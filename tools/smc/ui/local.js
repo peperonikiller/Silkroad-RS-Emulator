@@ -284,10 +284,12 @@ function updateControls() {
     $("scheduleSave").disabled = !admin || busy || scheduleBusy || savingSchedule || !editingSchedule;
     const reason = busy ? "Restarting the game agent…" :
         !admin || !current?.agent || !current?.database || !rpc?.healthy || !rpc.accepting ? "Agent unavailable" :
-        rpc.sessions !== 0 || rpc.reservations !== 0 ? "Waiting for players and logins to clear" :
+        !Number.isSafeInteger(rpc.sessions) || rpc.sessions < 0 || rpc.sessions !== (rpc.offline_hunters ?? 0) ||
+            rpc.reservations !== 0 ? "Waiting for players, stalls and logins to clear" :
         saving || changing ? "Saving changes…" : dirty ? "Save settings first" : "";
     $("restart").disabled = !!reason;
-    text("restartHint", reason || restartResult || "No active or pending logins");
+    text("restartHint", reason || restartResult || (rpc?.offline_hunters
+        ? "Offline hunters will log out and save on restart" : "No active or pending logins"));
     $("tuning").querySelectorAll("input,select,button").forEach(el => el.disabled = busy || saving);
     $("players").hidden = !admin;
     $("players").querySelectorAll("input,button,select").forEach(el => {
@@ -313,7 +315,7 @@ function confirmChange(title, detail, action) {
 $("restart").onclick = async () => {
     const saved = revision;
     if (!await confirmChange("Restart the game agent?",
-        "This applies your saved settings. The agent checks for players and pending logins again before stopping. The gateway and database stay online.", "Restart agent")) return;
+        "This applies your saved settings and logs out offline hunters. Connected players, stalls and pending logins block the restart. The gateway and database stay online.", "Restart agent")) return;
     if ($("restart").disabled) return;
     restarting = true;
     updateControls();

@@ -15,7 +15,8 @@ $agent = Get-Process -Id $AgentPid
 if ($agent.Path -ne $exe -or !(Test-AgentPorts $AgentPid)) { exit 2 }
 $rpc = 'http://127.0.0.1:15337'
 $state = Invoke-RestMethod "$rpc/status" -TimeoutSec 4 -MaximumRedirection 0
-if ($state.sessions -ne 0 -or $state.reservations -ne 0 -or !$state.accepting -or !$state.healthy) { exit 2 }
+$hunters = if ($null -eq $state.offline_hunters) { 0 } else { $state.offline_hunters }
+if ($null -eq $state.sessions -or $state.sessions -lt 0 -or $state.sessions -ne $hunters -or $state.reservations -ne 0 -or !$state.accepting -or !$state.healthy) { exit 2 }
 $key = [IO.File]::ReadAllText((Join-Path $dir 'agent.key'))
 if ($key -cnotmatch '^[0-9a-f]{64}$' -or $agent.HasExited) { exit 2 }
 $reply = Invoke-RestMethod "$rpc/smc/restart" -Method Post -TimeoutSec 5 -MaximumRedirection 0 -ContentType 'application/json' -Headers @{Authorization="Bearer $key"} -Body (@{pid=$AgentPid} | ConvertTo-Json -Compress)

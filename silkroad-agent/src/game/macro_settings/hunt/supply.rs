@@ -1,6 +1,5 @@
 //! Opt-in online resupply. All purchases, repairs and consumables go through
 //! the normal game handlers. Advance only after observing their result.
-mod route;
 use super::*;
 use crate::agent::goal::AgentGoal;
 use crate::comp::{

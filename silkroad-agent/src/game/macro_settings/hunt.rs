@@ -2,6 +2,9 @@
 use super::*;
 mod drive;
 mod protection;
+mod pursuit;
+mod route;
+pub(crate) use pursuit::Approach;
 pub(crate) mod supply;
 use crate::agent::goal::GoalTracker;
 use crate::comp::{
@@ -127,6 +130,7 @@ pub(crate) struct OfflineHunt;
 
 pub(crate) fn retire(
     time: Res<Time>,
+    shutdown: Option<Res<crate::management::ShutdownRequest>>,
     offline: Query<
         (
             Entity,
@@ -139,11 +143,12 @@ pub(crate) fn retire(
     mut exits: MessageWriter<crate::event::ClientDisconnectedEvent>,
 ) {
     let now = crate::game::inventory::current_unix_ms();
+    let restarting = shutdown.is_some_and(|s| s.offline_paused(std::time::Instant::now()));
     for (entity, run, boosts, playing) in &offline {
         if playing.is_some_and(|p| p.1.is_replaced()) {
             continue; // close_replaced_sessions already handles this case.
         }
-        if !run.is_some_and(|r| {
+        if restarting || !run.is_some_and(|r| {
             r.plan.as_ref().is_some_and(|p| p.offline)
                 && time.elapsed().saturating_sub(r.fresh) <= Duration::from_secs(6)
         }) || boosts.and_then(|b| b.offline_hunt_until(now)).is_none()
@@ -173,6 +178,7 @@ pub(crate) struct Run {
     pickups: u32,
     last: Option<(Entity, Duration)>,
     skip: Option<(Entity, Duration)>,
+    pursuit: pursuit::Pursuit,
 }
 impl Run {
     pub(crate) fn pet_allows(&self, drop: &Drop, at: &Position, owner: &Position) -> bool {
@@ -204,6 +210,7 @@ impl Run {
             pickups: 0,
             last: None,
             skip: None,
+            pursuit: default(),
         }
     }
     fn receive(&mut self, now: Duration, seq: i64, start: Option<String>, cfg: &str, at: Position) {
@@ -213,6 +220,7 @@ impl Run {
         }
         self.seq = seq;
         self.plan = None;
+        self.pursuit = default();
         if start.as_deref() != Some(&self.key) {
             self.state = "Stopped";
             return;
@@ -272,7 +280,8 @@ pub(crate) fn tick(
     server: Res<ServerId>,
     mut poll: Local<Poll>,
     stalls: Option<Res<Stalls>>,
-    (quests,nav): (Option<Res<crate::game::quest::StarterQuests>>,Option<Res<crate::ext::Navmesh>>),
+    (quests,nav,shutdown): (Option<Res<crate::game::quest::StarterQuests>>,Option<Res<crate::ext::Navmesh>>,
+        Option<Res<crate::management::ShutdownRequest>>),
     mut rage: MessageWriter<PlayerInputEvent<BerserkRequest>>,
     mut cmds: Commands,
     peers: Query<(
@@ -312,6 +321,7 @@ pub(crate) fn tick(
     mut medicines: MessageWriter<PlayerInputEvent<ItemUseRequest>>,
 ) {
     let now = time.elapsed();
+    let restarting = shutdown.is_some_and(|s| s.offline_paused(std::time::Instant::now()));
     let manual: HashSet<_> = moves.read().map(|e| e.player).collect();
     let mut updates = HashMap::new();
     if let Some((sent, mut rx)) = poll.pending.take() {
@@ -398,7 +408,9 @@ pub(crate) fn tick(
         };
         if let Some(plan) = &run.plan {
             let stop = unsafe_state.or_else(|| {
-                if plan.offline && plus.is_none() {
+                if plan.offline && restarting {
+                    Some("Offline hunting paused for restart")
+                } else if plan.offline && plus.is_none() {
                     Some("Premium PLUS required")
                 } else if offline && !plan.offline {
                     Some("Stopped")
@@ -430,6 +442,9 @@ pub(crate) fn tick(
         if detach {
             cmds.entity(entity).insert(OfflineHunt);
             client.close_transport();
+            if let Some(playing) = playing {
+                playing.1.mark_offline_hunt();
+            }
         }
         if send && !leaving && (p.character.state == SpawningState::Finished || run.trip.is_some()) {
             ids.push(id);
@@ -512,7 +527,10 @@ pub(crate) fn tick(
         }
 
         let skip = run.skip;
-        let skipped = |e: Entity| skip.is_some_and(|(x, t)| x == e && now < t);
+        run.pursuit.unreachable.retain(|_, until| now < *until);
+        let skipped = |e: Entity| {
+            skip.is_some_and(|(x, t)| x == e && now < t) || run.pursuit.unreachable.contains_key(&e)
+        };
         // Ordinary attack goals persist after a skill finishes. Keep the target,
         // but allow the next ready cast as soon as the queued skill is consumed.
         let locked = goal.attack_target();
@@ -744,6 +762,12 @@ pub(crate) fn tick(
             run.attempts += 1;
             run.last = Some((e, now));
         } else {
+            // A locked monster can disappear or become ineligible between
+            // casts. Do not leave a stale attack chasing it without a route.
+            if locked.is_some() && run.last.map(|(e, _)| e) == locked {
+                goal.reset();
+                actions.write(PlayerInputEvent::new(entity, PerformAction::Stop));
+            }
             run.state = "Searching";
             run.last = None;
         }
@@ -777,7 +801,14 @@ mod tests {
     const SETTINGS: &str = r#"{"radius":30,"minutes":15,"minHp":20,"minMp":0,"pace":1000,"priority":"nearest","avoidBusy":true,"partyMobs":false,"defend":true,"ranks":[0,1],"monsters":[],"exclude":[42],"loot":"allow","items":[15],"lootRadius":15,"fullStop":true,"attack":"basic","buffs":false,"skills":[],"buffSkills":[]}"#;
     #[test]
     fn offline_keeps_one_player_only_until_expiry_and_refuses_regular_tickets() {
-        exercise(false)
+        exercise(false, None)
+    }
+    #[test]
+    fn restart_retires_detached_hunters_on_first_warning_or_direct_shutdown() {
+        exercise(false, Some("Rusty will restart in 60 seconds for maintenance. Please log out safely."));
+        exercise(false, Some("Scheduled server restart in 15 minutes. Please find a safe place and log out."));
+        exercise(false, Some("shutdown"));
+        exercise(false, Some("before detach"));
     }
     #[test]
     #[ignore = "Requires isolated Global 1.696 Media.pk2"]
@@ -787,9 +818,9 @@ mod tests {
             pk2_sync::sync::readonly::Pk2::open_readonly(std::path::PathBuf::from(path), crate::world::BLOWFISH_KEY)
                 .unwrap();
         WorldData::load_data_from(&media).unwrap();
-        exercise(true)
+        exercise(true, None)
     }
-    fn exercise(rotation: bool) {
+    fn exercise(rotation: bool, restart: Option<&str>) {
         use crate::event::ClientDisconnectedEvent;
         use crate::game::boosters::plus_for_test;
         use std::sync::Arc;
@@ -963,12 +994,55 @@ mod tests {
             return;
         }
         start(&mut app, 2);
+        if restart == Some("before detach") {
+            let shutdown = crate::management::ShutdownRequest::default();
+            shutdown.observe_notice("Server restart in 30 seconds.", std::time::Instant::now());
+            app.insert_resource(shutdown);
+            app.update();
+            assert!(app.world().get::<Run>(e).unwrap().plan.is_none());
+            assert!(app.world().get::<OfflineHunt>(e).is_none());
+            assert!(!app.world().get::<Client>(e).unwrap().is_disconnected());
+            assert!(app.world().resource::<Messages<ClientDisconnectedEvent>>().is_empty());
+            return;
+        }
         app.update();
         app.update();
         assert_eq!(app.world().get::<Run>(e).unwrap().attempts, 1);
         assert!(app.world().get::<OfflineHunt>(e).is_some());
         assert!(app.world().get::<Client>(e).unwrap().is_disconnected());
         assert!(app.world().resource::<Messages<ClientDisconnectedEvent>>().is_empty());
+        if let Some(notice) = restart {
+            let shutdown = crate::management::ShutdownRequest::default();
+            if notice == "shutdown" {
+                shutdown.request();
+            } else {
+                shutdown.observe_notice(notice, std::time::Instant::now());
+            }
+            app.insert_resource(shutdown);
+            app.add_systems(Last, crate::net::despawn_disconnected);
+            app.update();
+            let closed = app.world_mut().resource_mut::<Messages<ClientDisconnectedEvent>>()
+                .drain().map(|event| event.0).collect::<Vec<_>>();
+            assert_eq!(closed, vec![e]);
+            assert!(app.world().get_entity(e).is_err());
+            return;
+        }
+        // The closest monster was unreachable. The next search must pick
+        // another one even if the blocked monster is still visible.
+        app.world_mut().get_mut::<Run>(e).unwrap().pursuit.unreachable
+            .insert(monster, Duration::from_secs(10));
+        let other = GameEntity { unique_id: 43, ref_id: 5 };
+        let alternative = app.world_mut().spawn((
+            other,
+            Position::new(GlobalPosition(cgmath::Vector3::new(10060., 0., 10000.)), Heading(0.)),
+            Health::new(100),
+            Monster { target: None, rarity: silkroad_definitions::rarity::EntityRarityType::Normal.into() },
+        )).id();
+        app.world_mut().get_mut::<Visibility>(e).unwrap().entities_in_radius
+            .insert(crate::comp::EntityReference(alternative, other));
+        app.world_mut().resource_mut::<Time>().advance_by(Duration::from_secs(1));
+        app.update();
+        assert_eq!(app.world().get::<Run>(e).unwrap().last.unwrap().0, alternative);
         app.world_mut().entity_mut(e).insert(plus_for_test(24305, 1));
         app.update();
         assert!(app.world().get::<Run>(e).unwrap().plan.is_none());

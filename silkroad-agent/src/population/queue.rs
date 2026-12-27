@@ -32,20 +32,29 @@ struct Reservation<T> {
     spot_token: QueueToken,
 }
 
-/// Sessions by account. The flag asks the game loop to close that session.
-type Sessions = Arc<Mutex<HashMap<i32, Arc<AtomicBool>>>>;
+/// Session state lasts exactly as long as the account's playing token.
+#[derive(Default)]
+struct SessionFlags {
+    replaced: AtomicBool,
+    offline_hunt: AtomicBool,
+}
+type Sessions = Arc<Mutex<HashMap<i32, Arc<SessionFlags>>>>;
 
 /// Held by the one session of an account until its connection is gone.
 pub struct SessionToken {
     user_id: i32,
-    replaced: Arc<AtomicBool>,
+    flags: Arc<SessionFlags>,
     sessions: Sessions,
     spot: Option<PlayingToken>,
 }
 
 impl SessionToken {
     pub(crate) fn is_replaced(&self) -> bool {
-        self.replaced.load(Ordering::Acquire)
+        self.flags.replaced.load(Ordering::Acquire)
+    }
+
+    pub(crate) fn mark_offline_hunt(&self) {
+        self.flags.offline_hunt.store(true, Ordering::Release);
     }
 }
 
@@ -107,8 +116,8 @@ impl LoginQueue {
         Self::cleanup_registrations(reservations);
 
         let sessions = self.sessions.lock().expect("Session mutex should not be poisoned");
-        if let Some(replaced) = sessions.get(&content.id) {
-            replaced.store(true, Ordering::Release);
+        if let Some(flags) = sessions.get(&content.id) {
+            flags.replaced.store(true, Ordering::Release);
             return Err(ReservationError::AlreadyPlaying);
         }
         drop(sessions);
@@ -165,14 +174,14 @@ impl LoginQueue {
             Some(index) => {
                 let reservation = reservations.remove(index);
                 let user_id = reservation.content.id;
-                let replaced = Arc::new(AtomicBool::new(false));
+                let flags = Arc::new(SessionFlags::default());
                 self.sessions
                     .lock()
                     .expect("Session mutex should not be poisoned")
-                    .insert(user_id, replaced.clone());
+                    .insert(user_id, flags.clone());
                 let session = SessionToken {
                     user_id,
-                    replaced,
+                    flags,
                     sessions: self.sessions.clone(),
                     spot: Some(self.capacity.start_playing(reservation.spot_token)),
                 };
@@ -194,8 +203,13 @@ impl LoginQueue {
     pub(crate) fn try_idle_restart(&self) -> bool {
         let mut state = self.state.lock().unwrap();
         Self::cleanup_registrations(&mut state.reservations);
-        if state.draining || !state.editing.is_empty() || self.capacity.admitted() != 0
-            || !self.sessions.lock().unwrap().is_empty() {
+        // A detached hunt can only exit through the normal disconnect/save
+        // pipeline. Keep its capacity until that completes. Never admit a
+        // restart over a live player, unattended stall, or login in flight.
+        let sessions = self.sessions.lock().unwrap();
+        if state.draining || !state.editing.is_empty() || !state.reservations.is_empty()
+            || usize::from(self.capacity.admitted()) != sessions.len()
+            || sessions.values().any(|s| !s.offline_hunt.load(Ordering::Acquire)) {
             return false;
         }
         state.draining = true;
@@ -220,6 +234,10 @@ impl LoginQueue {
         }
         state.editing.insert(user);
         Some(EditHold(self.clone(), user))
+    }
+
+    pub(crate) fn offline_hunters(&self) -> usize {
+        self.sessions.lock().unwrap().values().filter(|s| s.offline_hunt.load(Ordering::Acquire)).count()
     }
 
     pub(crate) fn status(&self) -> (bool, u16, usize) {
@@ -252,6 +270,29 @@ mod tests {
 
     fn queue(capacity: u16) -> LoginQueue {
         LoginQueue::new(CapacityController::new(capacity), 30)
+    }
+
+    #[test]
+    fn manual_restart_can_drain_only_detached_hunters() {
+        let queue = queue(3);
+        let (token, _) = queue.reserve_spot(user(1, "hunter")).unwrap();
+        let (hunter, _) = queue.hand_in_reservation(token, "hunter").unwrap();
+        hunter.mark_offline_hunt();
+        assert_eq!(queue.offline_hunters(), 1);
+        let (token, _) = queue.reserve_spot(user(2, "online")).unwrap();
+        assert!(!queue.try_idle_restart());
+        let (online, _) = queue.hand_in_reservation(token, "online").unwrap();
+        assert!(!queue.try_idle_restart());
+        drop(online);
+        let edit = queue.hold_offline(3).unwrap();
+        assert!(!queue.try_idle_restart());
+        drop(edit);
+        assert!(queue.try_idle_restart());
+        assert!(!queue.drain(), "still saving the offline hunter");
+        assert!(queue.reserve_spot(user(2, "online")).is_err());
+        drop(hunter);
+        assert!(queue.drain());
+        assert_eq!(queue.offline_hunters(), 0);
     }
 
     #[test]
