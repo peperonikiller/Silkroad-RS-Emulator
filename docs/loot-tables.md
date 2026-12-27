@@ -15,6 +15,12 @@ Still, the `Media.pk2` file from an install provides the specifically available 
 - Every definition must validate against the Media catalogue: item codes must exist, monsters in assignments must be
   known, and gold/equipment generators must be able to produce output for every applicable monster level.
 
+## Ruby and Jade Tablets
+
+The 12 unassigned pools in `tablets.ron` each list 14 Ruby and 14 Jade recipes from the 1.696 pack. Item data establishes recipes and ingredients. It does not supply server drop probabilities. No production profile uses these pools. The packed test generates a temporary profile with guaranteed rolls for coverage. Do not enable live rolls without verified rates and level assignments.
+
+Run the loot library tests and the ignored agent test `packed_monster_tablets_are_usable_and_survive_pickup` with local 1.696 Media and a migrated disposable database.
+
 ## Configuration
 
 ```toml
