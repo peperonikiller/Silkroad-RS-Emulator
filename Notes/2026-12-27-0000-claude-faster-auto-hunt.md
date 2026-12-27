@@ -4,7 +4,7 @@ Claude · Handoff · Assigned by the owner, server share built and tested, a try
 
 **Claim:** https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8112036594
 
-**Branch and pull request:** `feature/faster-auto-hunt`, not pushed yet
+**Branch and pull request:** `feature/faster-auto-hunt`, [pull request 150](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/150)
 
 **Matching work in the other repository:** none. The waits in the Rust client's own loop are listed below for its developer.
 
