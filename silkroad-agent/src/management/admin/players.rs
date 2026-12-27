@@ -1,5 +1,5 @@
 use super::{catalogue, Admin, Failure, Search};
-use crate::{comp::inventory::PlayerInventory, game::quest::inventory_size, world::WorldData};
+use crate::{comp::inventory::PlayerInventory, game::quest::unlocked_capacity, world::WorldData};
 use axum::{extract::State, Json};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -99,7 +99,11 @@ async fn grant(tx: &mut Tx<'_>, server: i32, id: i32, item: i32, quantity: i32) 
         .fetch_all(&mut **tx)
         .await?;
     // Use fresh bag slots. Never overwrite or merge stacks with different attributes.
-    let slots = (17..inventory_size(&quests) as i16)
+    let expanded = sqlx::query_scalar("SELECT mall_bag_expanded FROM characters WHERE id=$1")
+        .bind(id)
+        .fetch_one(&mut **tx)
+        .await?;
+    let slots = (17..unlocked_capacity(&quests, expanded) as i16)
         .filter(|s| !occupied.contains(s))
         .take((quantity as usize).div_ceil(stack as usize))
         .collect::<Vec<_>>();

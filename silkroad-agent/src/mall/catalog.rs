@@ -221,6 +221,17 @@ mod tests {
             table.iter().filter(|o| !o.tooltip.is_empty()).count()
         );
         assert_eq!(table.len(), 837);
+        let distinct: BTreeMap<_, _> = table.iter().map(|o| (o.ref_id, o)).collect();
+        assert_eq!(distinct.len(), 425);
+        for (id, offer) in distinct {
+            let reference = items.find_code(&offer.code).unwrap();
+            assert!(reference.common.service, "inactive item {}", offer.code);
+            assert_eq!(id as u32, reference.common.ref_id);
+            if std::env::var_os("SILKROAD_MALL_AUDIT").is_some() {
+                println!("ITEM|{}|{}|{:?}|{:?}|{:?}", id, offer.code, reference.max_stack_size,
+                    reference.linked_skill, reference.common.type_id.to_packed_le_bytes());
+            }
+        }
         assert!(table
             .iter()
             .all(|o| !o.tooltip.is_empty() && o.icon_png.starts_with("iVBOR")));
