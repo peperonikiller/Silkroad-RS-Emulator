@@ -1,4 +1,4 @@
-//! Hearts, towers and gates. They exist only while a war runs.
+//! Hearts, towers, gates, camps and barricades. They exist only while a war runs.
 use crate::agent::component::{Agent, MovementState};
 use crate::agent::state::AgentStateQueue;
 use crate::comp::damage::DamageReceiver;
@@ -14,8 +14,8 @@ use cgmath::Vector3;
 use silkroad_data::skilldata::RefSkillData;
 use silkroad_game_base::{GlobalLocation, Heading, LocalPosition};
 use silkroad_protocol::combat::PerformActionError;
-use silkroad_protocol::fortress::StructureRow;
-use silkroad_protocol::spawn::{STRUCTURE_DESTROYED, STRUCTURE_OPEN};
+use silkroad_protocol::fortress::{FortressNews, StructureRow};
+use silkroad_protocol::spawn::{CampGuild, STRUCTURE_DESTROYED, STRUCTURE_OPEN};
 use std::sync::OnceLock;
 
 /// The side of the holder and its allies in `Contests`.
@@ -26,6 +26,17 @@ pub(crate) enum Kind {
     Heart,
     Tower,
     Gate,
+    /// Attackers build it in the war. Its places are empty before.
+    Camp,
+    /// The same for the defenders.
+    Barricade,
+}
+
+impl Kind {
+    /// People build it in the war, and it does not stand before.
+    pub(super) fn is_put_up(self) -> bool {
+        matches!(self, Kind::Camp | Kind::Barricade)
+    }
 }
 
 /// What still protects the heart.
@@ -50,7 +61,7 @@ pub(super) struct Place {
     bounds: Option<[f32; 4]>,
 }
 
-/// Places from `objectstring.ifo`, measures of the gates from their models.
+/// Places from `objectstring.ifo`, measures of the gates and barricades from their models.
 pub(super) fn places(fortress: u32) -> impl Iterator<Item = &'static Place> {
     static PLACES: OnceLock<Vec<Place>> = OnceLock::new();
     PLACES
@@ -71,6 +82,8 @@ fn place(line: &str) -> Option<Place> {
             "heart" => Kind::Heart,
             "tower" => Kind::Tower,
             "gate" => Kind::Gate,
+            "camp" => Kind::Camp,
+            "barricade" => Kind::Barricade,
             _ => return None,
         },
         ref_id: columns[3].parse().ok()?,
@@ -94,6 +107,14 @@ impl Place {
     }
 }
 
+/// Who built a camp, and the side of that guild in the war.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Camp {
+    pub(super) guild: u32,
+    pub(super) name: String,
+    pub(super) side: u64,
+}
+
 #[derive(Component, Clone, Debug, PartialEq)]
 pub(crate) struct Structure {
     pub(super) fortress: u32,
@@ -103,11 +124,27 @@ pub(crate) struct Structure {
     pub(crate) state: u16,
     pub(super) seal: Seal,
     pub(crate) heading: u16,
-    /// The body of a gate. The files have none for Constantinople.
+    /// The body of a gate or a barricade. The files have none for Constantinople.
     door: Option<Door>,
+    pub(super) camp: Option<Camp>,
 }
 
 impl Structure {
+    pub(crate) fn camp_guild(&self) -> Option<CampGuild> {
+        self.camp.as_ref().map(|camp| CampGuild { guild: camp.guild, name: Some(camp.name.clone()) })
+    }
+
+    /// 385F 0B
+    pub(super) fn news(&self, unique_id: u32) -> FortressNews {
+        FortressNews::Structure {
+            fortress: self.fortress,
+            unique_id,
+            structure: self.id,
+            state: self.state,
+            guild: self.camp.as_ref().map(|camp| camp.name.clone()),
+        }
+    }
+
     pub(super) fn stands(&self) -> bool {
         self.state & STRUCTURE_DESTROYED == 0
     }
@@ -116,6 +153,10 @@ impl Structure {
     fn refusal(&self, side: Option<u64>) -> Option<PerformActionError> {
         match side.filter(|_| CONTESTS_OPEN) {
             None => Some(PerformActionError::NotInWar),
+            // Everybody else may attack a camp, the defenders above all.
+            Some(side) if self.camp.is_some() => (self.camp.as_ref().is_some_and(|camp| camp.side == side)
+                || !self.stands())
+            .then_some(PerformActionError::InvalidTarget),
             Some(DEFENDERS) => Some(PerformActionError::OwnStructure),
             // The client takes neither as a target (0087FD42).
             Some(_) if self.state & (STRUCTURE_DESTROYED | STRUCTURE_OPEN) != 0 => {
@@ -133,8 +174,10 @@ impl Structure {
     /// foot. A swing has to reach them from there.
     pub(crate) fn bulk(&self) -> f32 {
         match (self.kind, &self.door) {
-            (Kind::Gate, Some(_)) => 0.,
+            (Kind::Gate | Kind::Barricade, Some(_)) => 0.,
             (Kind::Gate, None) => 10.,
+            // Column 71 of the character data is 130.
+            (Kind::Camp, _) => 65.,
             _ => 67.,
         }
     }
@@ -185,6 +228,7 @@ impl StructureBundle {
                 seal: if place.kind == Kind::Heart { Seal::Towers } else { Seal::Broken },
                 heading: place.heading,
                 door: place.door(),
+                camp: None,
             },
             entity: GameEntity { unique_id, ref_id: place.ref_id },
             health: Health::new(health),
@@ -208,7 +252,7 @@ pub(crate) fn raise_for_test(world: &mut World, fortress: u32, id: u32, unique_i
 
 /// All structures of a fortress, whole and closed.
 pub(super) fn raise(fortress: u32, ids: &mut EntityIdPool, commands: &mut Commands) {
-    for place in places(fortress) {
+    for place in places(fortress).filter(|place| !place.kind.is_put_up()) {
         let Some(health) = health(place.ref_id) else {
             tracing::error!(structure = place.id, "The files do not know this structure");
             continue;
@@ -219,13 +263,13 @@ pub(super) fn raise(fortress: u32, ids: &mut EntityIdPool, commands: &mut Comman
 }
 
 #[cfg(not(test))]
-fn health(ref_id: u32) -> Option<u32> {
+pub(super) fn health(ref_id: u32) -> Option<u32> {
     crate::world::WorldData::characters().find_id(ref_id).map(|reference| reference.hp)
 }
 
 /// Most tests have no game data.
 #[cfg(test)]
-fn health(ref_id: u32) -> Option<u32> {
+pub(super) fn health(ref_id: u32) -> Option<u32> {
     (ref_id != 0).then_some(1_000)
 }
 
@@ -235,15 +279,15 @@ pub(super) fn row(structure: &Structure, entity: &GameEntity, health: &Health) -
         ref_id: entity.ref_id,
         health: health.current_health,
         state: structure.state,
-        guild: None,
+        guild: structure.camp.as_ref().map(|camp| camp.name.clone()),
     }
 }
 
-/// Closes the gates for the movement on the server. Everything else that stands
+/// Closes the gates and the barricades for the movement on the server. Everything else that stands
 /// is no obstacle here, although the client stops at it.
 pub(super) fn doors(structures: Query<&Structure>, mut navmesh: ResMut<Navmesh>, mut closed: Local<Vec<u32>>) {
     let shut = |structure: &&Structure| {
-        structure.kind == Kind::Gate && structure.state & (STRUCTURE_DESTROYED | STRUCTURE_OPEN) == 0
+        matches!(structure.kind, Kind::Gate | Kind::Barricade) && structure.state & (STRUCTURE_DESTROYED | STRUCTURE_OPEN) == 0
     };
     let mut now: Vec<_> = structures.iter().filter(shut).collect();
     now.sort_unstable_by_key(|gate| gate.id);

@@ -4,7 +4,7 @@ Claude (RobinNoop) · Handoff · Owner assignment, not tested with the official 
 
 **Claim:** [Contributor board](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8109518486)
 
-**Branch and pull request:** `feature/forgotten-world`, no pull request yet
+**Branch and pull request:** `feature/forgotten-world`, [pull request](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/144)
 
 **Matching work in the other repository:** none needed. A Rust client that should show the gate of a hole needs the shared crates of this revision.
 
@@ -23,7 +23,7 @@ See [the system page](../docs/systems/forgotten-world.md) for the messages with 
 
 - Unit tests of `silkroad-agent` (1076) and `silkroad-protocol` (208): passed. `cargo check`: no new warnings.
 - With the archives of the 1.696 client: all 22 worlds have their monsters, rulers, exits, pillars and a floor at the arrival. All 389 further quests lead to their reward. `packed_quest_routes` reports 873 of 873.
-- The tests with PostgreSQL did not run for this branch yet. Nothing new is stored.
+- Full run on the merge de1502f with main: 1461 regular tests, 256 tests with PostgreSQL, the mall test and 12 play-through scenarios passed.
 
 Official client: not run. Rust client: not run.
 

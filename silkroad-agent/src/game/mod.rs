@@ -254,7 +254,7 @@ impl Plugin for GamePlugin {
                 Update,
                 (
                     (toggles::run,links::run,pulses::auras,pulses::tick,tick_status_and_buffs).chain().before(AgentSet::Execute),
-                    (hawk::strike,reflect::reflect,handle_damage).chain().after(AgentSet::Execute),
+                    (hawk::strike,reflect::reflect,damage::advance_pushbacks,handle_damage).chain().after(AgentSet::Execute),
                     (unique::initialize_summoners,unique_minion_waves,unique::cleanup_escorts).chain().after(handle_damage),
                     (
                         quest::apply_writes,

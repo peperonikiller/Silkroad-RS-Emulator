@@ -16,25 +16,33 @@ const MARKER: &str = "RustyRoad-Media.json";
 const PACK: &str = "Media.pk2";
 
 pub fn busy(root: &Path) -> Result<bool> {
-    match OpenOptions::new()
-        .read(true)
-        .share_mode(0)
-        .open(root.join(PACK))
-    {
+    match OpenOptions::new().read(true).share_mode(0).open(root.join(PACK)) {
         Ok(_) => Ok(false),
         Err(e) if e.raw_os_error() == Some(ERROR_SHARING_VIOLATION as i32) => Ok(true),
         Err(e) => Err(e.into()),
     }
 }
 
-fn link(source: &Path, dir: &Path) -> Result<()> {
+pub(crate) fn link(source: &Path, dir: &Path, refresh: bool) -> Result<()> {
     let dest = dir.join(source.file_name().unwrap());
     if dest.try_exists()? {
-        ensure!(journal::identity(&File::open(source)?)? == journal::identity(&File::open(&dest)?)?,
-            "Game files changed. Close all games and rename the affected server folder before rebuilding.");
+        let current = journal::identity(&File::open(&dest)?)?;
+        if current != journal::identity(&File::open(source)?)? {
+            // The updater can atomically replace a file, leaving a link to its old
+            // contents. Only the idle, launcher-owned localhost view may refresh.
+            ensure!(
+                refresh && !dest.symlink_metadata()?.file_type().is_symlink(),
+                "Game files changed. Close all games and rename the affected server folder before rebuilding."
+            );
+            let staging = dir.join(format!("link-{}.tmp", std::process::id()));
+            fs::hard_link(source, &staging)?;
+            if let Err(e) = fs::rename(&staging, &dest) {
+                let _ = fs::remove_file(&staging);
+                return Err(e.into());
+            }
+        }
     } else {
-        fs::hard_link(source, dest)
-            .context("Use a writable NTFS game folder or two separate installs.")?;
+        fs::hard_link(source, dest).context("Use a writable NTFS game folder or two separate installs.")?;
     }
     Ok(())
 }
@@ -43,20 +51,12 @@ fn copy_new(source: &Path, destination: &Path) -> Result<()> {
     let mut input = File::open(source)?;
     let mut output = File::create_new(destination)?;
     let count = io::copy(&mut input, &mut output)?;
-    ensure!(
-        count == input.metadata()?.len(),
-        "The game pack changed while copying."
-    );
+    ensure!(count == input.metadata()?.len(), "The game pack changed while copying.");
     output.sync_all()?;
     Ok(())
 }
 
-fn secondary(
-    root: &Path,
-    exe: &Path,
-    target: &Target,
-    confirm: impl FnOnce(&str) -> bool,
-) -> Result<PathBuf> {
+fn secondary(root: &Path, exe: &Path, target: &Target, confirm: impl FnOnce(&str) -> bool) -> Result<PathBuf> {
     // Prefer a matching busy pack even if an earlier server slot is free.
     let mut free = None;
     let mut next = 2usize;
@@ -89,14 +89,13 @@ fn secondary(
         // linked to the prior installation also has its old private Media.
         let client = dir.join("sro_client.exe");
         if client.try_exists()?
-            && journal::identity(&File::open(client)?)?
-                != journal::identity(&File::open(root.join("sro_client.exe"))?)?
+            && journal::identity(&File::open(client)?)? != journal::identity(&File::open(root.join("sro_client.exe"))?)?
         {
             continue;
         }
         if busy(&dir)? {
             if profile::matches_target(&dir, target)? {
-                return link_game(root, exe, &dir);
+                return link_game(root, exe, &dir, false);
             }
         } else {
             free = Some(free.map_or(n, |prev: usize| prev.min(n)));
@@ -131,16 +130,14 @@ fn secondary(
             }
             let _ = fs::remove_dir(&temp);
         }
-        setup.context(
-            "Could not create the server folder. Check free disk space and folder permissions.",
-        )?;
+        setup.context("Could not create the server folder. Check free disk space and folder permissions.")?;
     }
-    let game = link_game(root, exe, &dir)?;
+    let game = link_game(root, exe, &dir, false)?;
     profile::prepare(&dir, Some(target))?;
     Ok(game)
 }
 
-fn link_game(root: &Path, exe: &Path, dir: &Path) -> Result<PathBuf> {
+pub(crate) fn link_game(root: &Path, exe: &Path, dir: &Path, refresh: bool) -> Result<PathBuf> {
     for name in [
         "Data.pk2",
         "Map.pk2",
@@ -153,19 +150,14 @@ fn link_game(root: &Path, exe: &Path, dir: &Path) -> Result<PathBuf> {
         "sro_client.exe",
     ] {
         if root.join(name).is_file() {
-            link(&root.join(name), dir)?;
+            link(&root.join(name), dir, refresh)?;
         }
     }
-    link(exe, dir)?;
+    link(exe, dir, refresh)?;
     Ok(dir.join(exe.file_name().unwrap()))
 }
 
-pub fn prepare(
-    root: &Path,
-    exe: PathBuf,
-    target: &Target,
-    confirm: impl FnOnce(&str) -> bool,
-) -> Result<PathBuf> {
+pub fn prepare(root: &Path, exe: PathBuf, target: &Target, confirm: impl FnOnce(&str) -> bool) -> Result<PathBuf> {
     // A global game profile can belong to a different installation. Decide
     // which pack is in use here independently of the window identifier.
     if busy(root)? {
@@ -177,4 +169,27 @@ pub fn prepare(
         profile::prepare(root, Some(target))?;
         Ok(exe)
     }
+}
+#[test]
+fn only_idle_managed_views_refresh_replaced_links() -> Result<()> {
+    let root = std::env::temp_dir().join(format!("rr-link-{}", std::process::id()));
+    let view = root.join("local");
+    fs::create_dir(&root)?;
+    fs::create_dir(&view)?;
+    let source = root.join("Data.pk2");
+    fs::write(&source, b"previous")?;
+    link(&source, &view, false)?;
+    journal::save(&source, b"updated")?;
+    assert!(link(&source, &view, false).is_err());
+    assert_eq!(fs::read(view.join("Data.pk2"))?, b"previous");
+    link(&source, &view, true)?;
+    assert_eq!(
+        journal::identity(&File::open(view.join("Data.pk2"))?)?,
+        journal::identity(&File::open(&source)?)?
+    );
+    fs::remove_file(view.join("Data.pk2"))?;
+    fs::remove_file(source)?;
+    fs::remove_dir(view)?;
+    fs::remove_dir(root)?;
+    Ok(())
 }

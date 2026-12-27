@@ -1,6 +1,7 @@
 //! Fortresses in iSRO 1.696: the list of owners, returning to the own fortress,
 //! the tax window, the application for the war and its news. docs/systems/fortress-war.md has every other layout.
 //! Each layout names the client function that writes or reads it.
+use crate::guild_events::HistoryRow;
 use bytes::BytesMut;
 use skrillax_packet::Packet;
 use skrillax_serde::*;
@@ -86,7 +87,7 @@ pub enum Manage {
         text: String,
     },
     #[silkroad(value = 0x1b)]
-    Blessings { fortress: u32 },
+    Spending { fortress: u32 },
     #[silkroad(value = 0x1c)]
     Bless { fortress: u32, buff: u32 },
     #[silkroad(value = 0x1d)]
@@ -110,7 +111,7 @@ impl Manage {
             Self::Gate { .. } => 0x15,
             Self::Introduction { .. } => 0x19,
             Self::SetIntroduction { .. } => 0x1a,
-            Self::Blessings { .. } => 0x1b,
+            Self::Spending { .. } => 0x1b,
             Self::Bless { .. } => 0x1c,
             Self::Cave { .. } => 0x1d,
             Self::OpenCave { .. } => 0x1e,
@@ -132,7 +133,7 @@ impl Manage {
             | Self::Gate { fortress, .. }
             | Self::Introduction { fortress }
             | Self::SetIntroduction { fortress, .. }
-            | Self::Blessings { fortress }
+            | Self::Spending { fortress }
             | Self::Bless { fortress, .. }
             | Self::Cave { fortress }
             | Self::OpenCave { fortress } => fortress,
@@ -180,6 +181,8 @@ pub enum ManageReply {
     Gate { fortress: u32, structure: u32, state: u16 },
     Introduction { fortress: u32, text: String },
     IntroductionSaved,
+    /// Spent guild points. Each row is read like those of B501 (00DA4DB3).
+    Spending(Vec<HistoryRow>),
     Refused { kind: u8, error: u16 },
 }
 
@@ -205,6 +208,7 @@ impl ByteSize for ManageReply {
                 WireIntroduction { fortress: *fortress, text: text.clone() }.byte_size()
             },
             Self::IntroductionSaved => 0,
+            Self::Spending(rows) => 1 + rows.iter().map(ByteSize::byte_size).sum::<usize>(),
         }
     }
 }
@@ -264,6 +268,10 @@ impl Serialize for ManageReply {
                 WireIntroduction { fortress: *fortress, text: text.clone() }.write_to(writer, ctx)
             },
             Self::IntroductionSaved => [0x1au8, 1].write_to(writer, ctx),
+            Self::Spending(rows) => {
+                [0x1bu8, 1, rows.len() as u8].write_to(writer, ctx)?;
+                rows.iter().try_for_each(|row| row.write_to(writer, ctx))
+            },
             Self::Refused { kind, error } => {
                 [*kind, 2].write_to(writer, ctx)?;
                 error.write_to(writer, ctx)
@@ -290,6 +298,24 @@ pub struct FortressRow {
     pub heart: Option<u32>,
 }
 
+/// The rows of eventzonedata.txt where a camp can stand. The client looks at the
+/// type of the object there.
+pub fn is_camp_place(structure: u32) -> bool {
+    matches!(structure, 127..=136 | 172..=179 | 224..=231 | 412..=419)
+}
+
+/// What 704C says behind the item for a camp or a barricade (00888955): the
+/// fortress and the row of eventzonedata.txt. Without a place nothing follows.
+pub fn building_site(extra: &[u8]) -> Option<(u32, u32)> {
+    let [a, b, c, d, e, f, g, h] = *extra else { return None };
+    Some((u32::from_le_bytes([a, b, c, d]), u32::from_le_bytes([e, f, g, h])))
+}
+
+/// What 704C says behind a repair kit (00888B06): the selected structure.
+pub fn repaired(extra: &[u8]) -> Option<u32> {
+    extra.try_into().ok().map(u32::from_le_bytes)
+}
+
 /// One part of a fortress in `FortressNews::Structures`.
 #[derive(Clone, Debug, Serialize, Deserialize, ByteSize, PartialEq, Eq)]
 pub struct StructureRow {
@@ -300,6 +326,15 @@ pub struct StructureRow {
     pub state: u16,
     /// The guild of a camp.
     pub guild: Option<String>,
+}
+
+/// Who reached a rank (00DE99E7).
+#[derive(Clone, Debug, Serialize, Deserialize, ByteSize, PartialEq, Eq)]
+pub enum RankHolder {
+    #[silkroad(value = 0)]
+    Other { name: String },
+    #[silkroad(value = 1)]
+    Own,
 }
 
 /// Reader 00DE6FF0.
@@ -347,13 +382,23 @@ pub enum FortressNews {
     /// Every tower fell. The client counts down 180 seconds (00DE8BD8).
     #[silkroad(value = 0x0a)]
     SealBroken { fortress: u32 },
-    /// Never for a camp. That has the name of a guild behind it (00DE8E69).
     #[silkroad(value = 0x0b)]
-    Structure { fortress: u32, unique_id: u32, structure: u32, state: u16 },
+    Structure {
+        fortress: u32,
+        unique_id: u32,
+        structure: u32,
+        state: u16,
+        /// The guild of a camp (00DE8E69).
+        #[silkroad(when = "is_camp_place(structure)")]
+        guild: Option<String>,
+    },
     #[silkroad(value = 0x0c)]
     Applied { fortress: u32, side: WarSide },
     #[silkroad(value = 0x0d)]
     ApplicationCancelled { fortress: u32, side: WarSide },
+    /// Ranks go from 1 to 6 (008FF02A).
+    #[silkroad(value = 0x0e)]
+    Rank { who: RankHolder, rank: u8 },
     #[silkroad(value = 0x0f)]
     Structures {
         fortress: u32,
@@ -367,6 +412,9 @@ pub enum FortressNews {
         #[silkroad(size = 1)]
         guilds: Vec<u32>,
     },
+    /// 00DE9F77. The client drops the first number. It finds the rank by itself.
+    #[silkroad(value = 0x11)]
+    Kills { unknown: u32, kills: u32, deaths: u32 },
     #[silkroad(value = 0x1a)]
     Introduction {
         fortress: u32,
@@ -405,6 +453,20 @@ pub mod codes {
     pub const GATE_NOT_IN_WAR: u16 = 0x1c1c;
     pub const GATE_NOT_OWNER: u16 = 0x1c1d;
     pub const GATE_FIVE_MINUTES: u16 = 0x1c1e;
+
+    /// `B04C` for the items of a fortress (00CDFB38).
+    pub const ITEM_WRONG_PLACE: u16 = 0x18e0;
+    pub const ITEM_OUTSIDE: u16 = 0x18e1;
+    pub const ITEM_ONLY_IN_WAR: u16 = 0x18e2;
+    pub const ITEM_NOT_FOR_DEFENDERS: u16 = 0x18e3;
+    pub const ITEM_NOT_FOR_ATTACKERS: u16 = 0x18e4;
+    pub const ITEM_NO_PERMISSION: u16 = 0x18e6;
+    pub const ITEM_NO_MORE_STRUCTURES: u16 = 0x18e8;
+    pub const ITEM_JOB_UNIFORM: u16 = 0x18e9;
+    pub const ITEM_NOT_ALLOWED: u16 = 0x18ea;
+    pub const ITEM_WRONG_TARGET: u16 = 0x18ec;
+    pub const ITEM_ALREADY_BUILT: u16 = 0x18f1;
+    pub const ITEM_NOT_IN_WAR: u16 = 0x18f2;
 
     pub const RETURN_JOB_UNIFORM: u16 = 0x7c06;
     pub const RETURN_NO_FORTRESS: u16 = 0x7c07;
@@ -487,6 +549,11 @@ mod tests {
         assert_eq!(wire(&ManageReply::Employed { mask: 0 }), [3, 1, 0]);
         let text = ManageReply::Introduction { fortress: 1, text: "h\u{e9}".into() };
         assert_eq!(wire(&text), [0x19, 1, 1, 0, 0, 0, 2, 0, b'h', 0, 0xe9, 0]);
+        // 00DA4DB3 to 00DA4E1D
+        let row = HistoryRow { time: 3, name: "Ab".into(), points: 500, kind: 6 };
+        let spent = [0x1b, 1, 1, 3, 0, 0, 0, 0, 0, 0, 0, 2, 0, b'A', b'b', 0xf4, 1, 0, 0, 6];
+        assert_eq!(wire(&ManageReply::Spending(vec![row])), spent);
+        assert_eq!(wire(&ManageReply::Spending(vec![])), [0x1b, 1, 0]);
         assert_eq!(wire(&ManageReply::IntroductionSaved), [0x1a, 1]);
         assert_eq!(wire(&ManageReply::Refused { kind: 4, error: codes::NOT_MASTER }), [4, 2, 0x07, 0x28]);
     }
@@ -511,6 +578,14 @@ mod tests {
         assert_eq!(wire(&cancelled), [8, 1, 6, 0, 0, 0, 1]);
         let gate = ManageReply::Gate { fortress: 6, structure: 140, state: 2 };
         assert_eq!(wire(&gate), [0x15, 1, 6, 0, 0, 0, 140, 0, 0, 0, 2, 0]);
+    }
+
+    /// 00888955.
+    #[test]
+    fn a_site_is_all_or_nothing() {
+        assert_eq!(building_site(&[6, 0, 0, 0, 172, 0, 0, 0]), Some((6, 172)));
+        assert_eq!((building_site(&[]), building_site(&[6, 0, 0, 0, 172])), (None, None));
+        assert_eq!((repaired(&[77, 0, 0, 0]), repaired(&[]), repaired(&[77, 0, 0, 0, 0])), (Some(77), None, None));
     }
 
     /// 00DE6FF0. The addresses are those of the reads of each kind.
@@ -547,11 +622,20 @@ mod tests {
         ]);
         assert_eq!(wire(&FortressNews::SealBroken { fortress: 6 }), [0x0a, 6, 0, 0, 0]);
         // 00DE8C62 to 00DE8CE3
-        let state = FortressNews::Structure { fortress: 6, unique_id: 77, structure: 140, state: 1 };
+        let state = FortressNews::Structure { fortress: 6, unique_id: 77, structure: 140, state: 1, guild: None };
         assert_eq!(wire(&state), [0x0b, 6, 0, 0, 0, 77, 0, 0, 0, 140, 0, 0, 0, 1, 0]);
+        // 00DE8E69
+        let camp = FortressNews::Structure { fortress: 6, unique_id: 77, structure: 172, state: 1, guild: Some("Ab".into()) };
+        assert_eq!(wire(&camp), [0x0b, 6, 0, 0, 0, 77, 0, 0, 0, 172, 0, 0, 0, 1, 0, 2, 0, b'A', b'b']);
         assert_eq!(wire(&FortressNews::Applied { fortress: 6, side: WarSide::Siege }), [0x0c, 6, 0, 0, 0, 0]);
         let cancelled = FortressNews::ApplicationCancelled { fortress: 6, side: WarSide::Defence };
         assert_eq!(wire(&cancelled), [0x0d, 6, 0, 0, 0, 1]);
+        // 00DE99E7 and 00DE9F77
+        assert_eq!(wire(&FortressNews::Rank { who: RankHolder::Own, rank: 1 }), [0x0e, 1, 1]);
+        let other = FortressNews::Rank { who: RankHolder::Other { name: "Ab".into() }, rank: 6 };
+        assert_eq!(wire(&other), [0x0e, 0, 2, 0, b'A', b'b', 6]);
+        let kills = FortressNews::Kills { unknown: 0, kills: 45, deaths: 2 };
+        assert_eq!(wire(&kills), [0x11, 0, 0, 0, 0, 45, 0, 0, 0, 2, 0, 0, 0]);
         // 00DEA067 to 00DEA328
         let row = StructureRow { structure: 137, ref_id: 22554, health: 464_000, state: 0, guild: None };
         let mut expected = vec![0x0f, 6, 0, 0, 0, 1, 137, 0, 0, 0];

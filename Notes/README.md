@@ -8,6 +8,7 @@ One short file per task, so people and agents can see what is in progress, what 
 | [Shared tracker](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/1) | Progress of each feature and its open checks |
 | `Notes/` | Who is on a task now, which files it touches, and the handoff |
 | `docs/` | Lasting facts about protocols, formats and behavior |
+| [Mechanics reference](SROCODEX-MECHANICS.md) | Game rules, formulas and numbers by topic: XP, damage, statuses, alchemy, drops, bosses, jobs, guilds. Search it before researching a mechanic. Unofficial source, so verify against 1.696 |
 
 ## See what is active
 

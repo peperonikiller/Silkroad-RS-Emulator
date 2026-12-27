@@ -38,6 +38,7 @@ pub(crate) struct ChestSavedItem {
     pub(crate) upgrade_level: u8,
     pub(crate) variance: Option<u64>,
     pub(crate) amount: u16,
+    pub(crate) pet_state: Option<silkroad_protocol::inventory::PetScrollState>,
 }
 
 #[derive(Clone, Debug)]
@@ -133,6 +134,7 @@ pub(super) async fn load_cells(
                 upgrade_level: u8::try_from(upgrade_level).unwrap_or(0),
                 variance: variance.map(|v| v as u64),
                 amount: u16::try_from(amount).unwrap_or(1).max(1),
+                pet_state: None,
             })
         })
         .collect())
@@ -278,6 +280,7 @@ pub(crate) struct AccountChest {
     capacity: u8,
     gold: u64,
     items: BTreeMap<u8, Item>,
+    pub(super) pets: BTreeMap<u64, silkroad_protocol::inventory::PetScrollState>,
     open_npc: Option<Entity>,
     client_loaded: bool,
     client_dirty: bool,
@@ -289,6 +292,7 @@ impl Default for AccountChest {
             capacity: DEFAULT_CHEST_CAPACITY,
             gold: 0,
             items: BTreeMap::new(),
+            pets: BTreeMap::new(),
             open_npc: None,
             client_loaded: false,
             client_dirty: false,
@@ -344,6 +348,7 @@ impl AccountChest {
             capacity: loaded.capacity,
             gold: loaded.gold,
             items,
+            pets: loaded.items.iter().filter_map(|row| Some((row.variance?, row.pet_state.clone()?))).collect(),
             open_npc: None,
             client_loaded: false,
             client_dirty: false,
@@ -406,7 +411,7 @@ impl AccountChest {
         (0..self.capacity).find(|slot| !self.items.contains_key(slot))
     }
 
-    fn can_stack(a: &Item, b: &Item) -> bool {
+    pub(in crate::game) fn can_stack(a: &Item, b: &Item) -> bool {
         a.same_stack_kind(b)
             && a.reference.max_stack_size > 1
             && matches!(a.type_data, ItemTypeData::Consumable { .. })
@@ -631,11 +636,12 @@ impl AccountChest {
     }
 
     fn check_storage_item(item: &Item) -> Result<(), InventoryOperationError> {
-        // The account chest is open to other characters. A pet belongs to one.
+        // The sealed runes share the quest family but explicitly allow storage.
+        // Never let a reward exception override the 1.696 storage permission.
+        let sealed_rune = matches!(item.reference.common.ref_id, 35141 | 36249 | 40583);
         if !item.reference.can_store
-            || crate::game::quest::is_quest_item(item)
-            || crate::game::companions::is_used_scroll(item)
-            // They exist only in a transport.
+            || (crate::game::quest::is_quest_item(item) && !sealed_rune)
+            // Trade cargo belongs to transports.
             || crate::game::companions::is_trade_goods(item.reference)
         {
             return Err(InventoryOperationError::InvalidStorageItem);
@@ -816,7 +822,13 @@ impl AccountChest {
         let items = self
             .items
             .iter()
-            .map(|(&slot, item)| InventoryItemData::new(slot, super::devil::rent(item), build_item_content_data(item)))
+            .map(|(&slot, item)| {
+                let mut data = build_item_content_data(item);
+                if crate::game::companions::is_used_scroll(item) {
+                    data.pet_state = item.variance.and_then(|id| self.pets.get(&id).cloned()).or(data.pet_state);
+                }
+                InventoryItemData::new(slot, super::devil::rent(item), data)
+            })
             .collect();
         StorageDataPayload {
             capacity: self.capacity,
@@ -1154,8 +1166,11 @@ mod tests {
         chest.items.insert(4, equip_item(equipment_def(15)));
         let mut blocked = consumable_def(10, 50).clone();
         blocked.can_store = false;
-        let quest = make_item_def(11, TypeId(3, 3, 9, 0), 50, 0);
-        for definition in [Box::leak(Box::new(blocked)) as &RefItemData, quest] {
+        for definition in [
+            Box::leak(Box::new(blocked)) as &RefItemData,
+            make_item_def(11, TypeId(3, 3, 9, 0), 50, 0),
+            make_item_def(12, TypeId(3, 3, 9, 1), 50, 0),
+        ] {
             inv.put_item_at(bag, stack_item(definition, 8)).unwrap();
             let _ = inv.changes();
             for result in [

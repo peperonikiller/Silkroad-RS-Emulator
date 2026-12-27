@@ -157,14 +157,9 @@ pub(super) fn move_player_item(
     let outgoing = inventory.get_item_at(source).ok_or(Error::InvalidTarget)?;
     let existing = inventory.get_item_at(target);
     check_destination(inventory, target, Some(outgoing), wearer)?;
-    // A stack merge never equips the destination in the source slot. In
-    // particular, allow players to unload ammo from an old invalid pairing.
-    let merge = existing.is_some_and(|item| {
-        item.reference.common.ref_id == outgoing.reference.common.ref_id && outgoing.reference.max_stack_size > 1
-    });
-    if !merge {
-        check_destination(inventory, source, existing, wearer)?;
-    }
+    // An occupied off-hand swaps even identical ammunition stacks.
+    // An empty bag destination still allows unloading an invalid pairing.
+    check_destination(inventory, source, existing, wearer)?;
     let amount = match (source, target) {
         (MainInventorySlot::Bag(_), MainInventorySlot::Bag(_)) => amount,
         _ => amount.max(1),
@@ -184,6 +179,11 @@ pub(super) fn plan_move(
     use MainInventorySlot::{Bag, Equipment};
     // The avatar window has operations of its own, see `avatars::change`.
     if [source, target].into_iter().any(|slot| super::avatars::cell(slot).is_some()) {
+        return Err(Error::InvalidTarget);
+    }
+    // A weapon change that stows the off-hand moves one weapon regardless
+    // of the wire count. Validate the original request before either path.
+    if amount > inventory.get_item_at(source).ok_or(Error::InvalidTarget)?.stack_size() {
         return Err(Error::InvalidTarget);
     }
     let offhand = Equipment(EquipmentSlot::SecondaryWeapon);
@@ -248,6 +248,40 @@ mod tests {
     use crate::comp::player::StatPoints;
     use crate::game::combat_stats::compute_player_combat_stats;
     use silkroad_game_base::{ChangeTracked, ItemTypeData, Stats};
+
+    #[test]
+    fn equipment_source_count_is_checked_before_moving_in_either_direction() {
+        let mut sword = crate::game::spend_item::ticket(71, "TEST_SWORD", 1);
+        let mut reference = sword.reference.clone();
+        reference.common.type_id = silkroad_definitions::TypeId(3, 1, 6, 2);
+        reference.max_stack_size = 1;
+        sword.reference = Box::leak(Box::new(reference));
+        sword.type_data = ItemTypeData::Equipment {
+            upgrade_level: 0,
+            durability: None,
+        };
+        let who = Wearer::from_model(40, Race::Chinese, "CHAR_CH_MAN_TEST", None);
+        let mut inv = Inventory::new(18);
+        inv.set_item(slot(17), sword).unwrap();
+        for (from, to, valid) in [(17, 6, 0), (6, 17, 1)] {
+            let _ = inv.changes();
+            for count in [2, u16::MAX] {
+                assert!(matches!(
+                    plan_move(&mut inv, who, slot(from), slot(to), count),
+                    Err(Error::InvalidTarget)
+                ));
+                assert!(inv.changes().is_empty());
+                assert!(inv.get_item_at(slot(from)).is_some());
+                assert!(inv.get_item_at(slot(to)).is_none());
+            }
+            assert!(matches!(
+                plan_move(&mut inv, who, slot(from), slot(to), valid),
+                Ok(InventoryOperationResponseData::UpdateSlots { amount: 1, .. })
+            ));
+            assert!(inv.get_item_at(slot(from)).is_none());
+            assert!(inv.get_item_at(slot(to)).is_some());
+        }
+    }
 
     #[test]
     fn offhand_matrix_includes_both_regions() {
@@ -476,6 +510,14 @@ mod tests {
         let mut inv = fixture(21);
         inv.set_item(slot(18), piece(62)).unwrap();
         inv.set_item(slot(19), piece(107)).unwrap();
+        // The bow would displace the shield. Reject before either can move.
+        let _ = inv.changes();
+        assert!(matches!(
+            plan_move(&mut inv, who, slot(17), slot(6), 2),
+            Err(Error::InvalidTarget)
+        ));
+        assert!(inv.changes().is_empty());
+        assert_eq!([6, 7, 17, 20].map(|n| id(&inv, n)), [Some(71), Some(251), Some(215), None]);
         assert!(matches!(
             plan_move(&mut inv, who, slot(18), slot(7), 20),
             Err(Error::EquipItemErr)

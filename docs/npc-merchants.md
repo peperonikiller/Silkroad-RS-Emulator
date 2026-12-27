@@ -47,6 +47,8 @@ Run the merchant and buy_item tests, including the optional disposable database 
 
 ### Zero-gold sales and protected items
 
+Transport cargo stays in the job trading system. Verify binding, NPC permission, quest exclusions and atomic buyback with the packed-data test 'bound_and_quest_sales_restore_the_exact_item_and_gold'.
+
 For a bag sale (`7034/09`), Media column 17 must allow NPC sales and column 31 must contain a valid price. Zero is a valid price. Column 16 controls player exchange independently. A bound item can therefore be sold to a merchant without enabling player exchange. The agent refuses quest items at every price. Pet food and equipment follow the ordinary item rules.
 
 A used pickup or attack pet scroll can be sold only with companions enabled, the pet dismissed and its bag empty. The agent verifies ownership, scroll and model, checks for pending changes and checks the saved bag again in the transaction that removes the pet and scroll. The sale is final. The agent sends the normal slot removal (`B034/0F`) after commit. The 1.696 client adds an icon to buyback even for a sale reply with index zero. Unused scrolls, transports, unreadable pets and pets waiting to resume stay protected.

@@ -8,6 +8,7 @@ use crate::game::events::schedule::Opening;
 use crate::persistence::WriteOutcome;
 use chrono::NaiveDateTime;
 use silkroad_protocol::fortress::{codes, WarSide};
+use silkroad_protocol::guild_events::HistoryRow;
 use sqlx::{PgConnection, PgPool};
 use std::collections::HashSet;
 
@@ -152,6 +153,8 @@ impl Tax {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Order {
     Look,
+    /// The guild points that the guild spent.
+    Spending,
     Rate(u8),
     Introduction(Option<String>),
     /// `gold` is what the master carries now.
@@ -177,6 +180,7 @@ pub(super) enum Settled {
     Introduction(String),
     IntroductionSaved(String),
     Levied(u64),
+    Spending(Vec<HistoryRow>),
     Enrolled { applicant: Applicant, paid: u64 },
     Withdrawn { guild: u32, side: WarSide },
     Refunded { guild: u32, side: WarSide, fee: u64 },
@@ -226,8 +230,8 @@ pub(super) async fn apply(
     }
     let (server, fortress) = (i32::from(server), fortress as i16);
     lock_guilds(db).await?;
-    let owned: Option<(i16, String, i64)> = sqlx::query_as(
-        "SELECT f.tax_rate, f.introduction, f.tax_income FROM local_fortress f
+    let owned: Option<(i16, String, i64, i32)> = sqlx::query_as(
+        "SELECT f.tax_rate, f.introduction, f.tax_income, f.guild_id FROM local_fortress f
          JOIN local_guild_member m ON m.guild_id = f.guild_id AND m.character_id = $3 AND m.grade = 3
          JOIN characters c ON c.id = m.character_id AND c.deletion_end IS NULL
          WHERE f.server_id = $1 AND f.fortress_id = $2 FOR NO KEY UPDATE OF f",
@@ -237,10 +241,13 @@ pub(super) async fn apply(
     .bind(character)
     .fetch_optional(&mut *db)
     .await?;
-    let Some((rate, introduction, stored)) = owned else { return Ok(Settled::Refused(codes::NOT_MASTER)) };
+    let Some((rate, introduction, stored, guild)) = owned else { return Ok(Settled::Refused(codes::NOT_MASTER)) };
     let settled = match order {
         Order::Look => {
             Settled::Taxes { rate: rate as u8, income: collect(db, server, fortress, stored, 0).await? as u64 }
+        },
+        Order::Spending => {
+            Settled::Spending(crate::chat::guild_extras::read_spending(db, guild, character).await?)
         },
         Order::Rate(new) if i16::from(*new) == rate => Settled::Refused(codes::SAME_RATE),
         Order::Rate(new) => {

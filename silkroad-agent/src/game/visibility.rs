@@ -262,6 +262,7 @@ pub(crate) fn player_visibility_update(
                         EntityMovementState::standing(MovementType::Running, 0, structure.heading),
                         // Its own state says whether it fell.
                         entity_state_from_agent(agent, false, None, entity.unique_id),
+                        structure.camp_guild(),
                     )));
                 } else if let Some(npc) = npc_opt {
                     let agent = agent_opt.unwrap();

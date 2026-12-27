@@ -1,7 +1,7 @@
 //! Hold inventory moves, merchant, portable repair and storage replies until all changes commit.
 //! The worn item, token stacks and sale history stay unchanged on rollback.
 use super::*;
-use crate::game::companions::{PetKeeper, PetSale};
+use crate::game::companions::{storage as pet_storage, PetKeeper, PetSale};
 use crate::chat::guild_extras::{spend, Bill, Spent};
 use crate::event::ClientDisconnectedEvent;
 use crate::game::chest::Vault;
@@ -156,6 +156,7 @@ pub(in crate::game) struct Draft {
     /// Stacks that only got smaller. Sent after `debits`.
     pub(in crate::game) amounts: Vec<BagItemUpdate>,
     pub(super) pet_sale: Option<PetSale>,
+    pub(super) pet_transfer: Option<pet_storage::Transfer>,
     before: u64,
     expansion: Option<Capacity>,
     storage: Option<StorageEdit>,
@@ -295,6 +296,7 @@ impl Draft {
             honor: 0,
             tax: None,
             pet_sale: None,
+            pet_transfer: None,
         }
     }
 }
@@ -360,6 +362,7 @@ struct Commit {
     account: i32,
     character: u32,
     pet_sale: Option<PetSale>,
+    pet_transfer: Option<pet_storage::Transfer>,
     before: i64,
     after: u64,
     expansion: Option<Capacity>,
@@ -377,6 +380,7 @@ struct Commit {
 #[derive(Debug)]
 enum Outcome {
     Saved,
+    Pets(Box<pet_storage::Update>),
     RolledBack,
     Reload,
 }
@@ -426,6 +430,7 @@ impl Commit {
             account,
             character,
             pet_sale: draft.pet_sale,
+            pet_transfer: draft.pet_transfer,
             before: i64::try_from(draft.before).ok()?,
             after: draft.gold.amount(),
             expansion: draft.expansion,
@@ -526,6 +531,15 @@ impl Commit {
                 return Ok(Outcome::Reload);
             }
         }
+        let pets = if let Some(pets) = self.pet_transfer {
+            if self.storage.is_none() || !matches!(self.vault, Vault::Account(_)) {
+                tx.rollback().await?;
+                return Ok(Outcome::RolledBack);
+            }
+            Some(pets.write(&mut tx, self.account, self.character).await?)
+        } else {
+            None
+        };
         if let Some(progress) = &self.progress {
             if !progress.write(&mut tx, self.character as i32).await? {
                 tx.rollback().await?;
@@ -543,7 +557,7 @@ impl Commit {
         let balance = (self.before != self.after as i64).then_some(self.after);
         crate::comp::inventory::apply_inventory_tx(&mut tx, self.character, &self.changes, balance).await?;
         match tx.commit().await {
-            Ok(()) => Ok(Outcome::Saved),
+            Ok(()) => Ok(pets.map_or(Outcome::Saved, |update| Outcome::Pets(Box::new(update)))),
             Err(error) if refused(&error) => Err(error),
             // A connection loss at COMMIT cannot safely be treated as a rollback.
             Err(_) => Ok(Outcome::Reload),
@@ -698,6 +712,11 @@ pub(crate) fn finish(
             Err(TryRecvError::Closed) => Outcome::Reload,
             Ok(outcome) => outcome,
         };
+        let (result, pets) = match result {
+            Outcome::Pets(update) if keepers.contains(entity) => (Outcome::Saved, Some(update)),
+            Outcome::Pets(_) => (Outcome::Reload, None),
+            other => (other, None),
+        };
         let stale_chest = matches!(result, Outcome::Saved)
             && job.draft.storage.as_ref().is_some_and(
                 |transfer| match (players.get(entity), job.draft.guild) {
@@ -736,6 +755,11 @@ pub(crate) fn finish(
                 // saved outfit and rejected inventory writes must never warp.
                 if let Some(change) = crate::game::jobs::ChangingOutfit::between(&bag, &draft.inventory) {
                     cmd.entity(entity).try_insert(change);
+                }
+                if let Some(update) = pets {
+                    if let (Ok(mut keeper), Some(room)) = (keepers.get_mut(entity), chest.as_deref_mut()) {
+                        update.apply(&mut keeper, room);
+                    }
                 }
                 if let Some(sale) = draft.pet_sale {
                     if let Ok(mut keeper) = keepers.get_mut(entity) {
