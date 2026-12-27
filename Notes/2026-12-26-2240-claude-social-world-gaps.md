@@ -22,7 +22,7 @@ Claude (RobinNoop) · Handoff · Assigned by RobinNoop. Close small gaps in even
 
 ## Verification
 
-Filtered tests with real data and without a database: everything passes except the tests that need `DATABASE_URL` or `SILKROAD_TEST_DATABASE_URL`. The migration, the new rules of `guild_transactions` and the full run are pending. Not run with the official client or the Rust client.
+1489 regular and 270 database tests, the mall test and all 12 scenarios of the script client passed on main `a7efb4d`. Not run: `gm_is_limited_to_the_selected_slot` and three portal test files. Not tried with the official client or the Rust client.
 
 ## Next
 
