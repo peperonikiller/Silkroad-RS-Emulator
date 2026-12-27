@@ -96,8 +96,8 @@ Addresses are image virtual addresses. The sender column uses nearby x86 functio
 | 7483 | 1 | 00866070 | 00DFFCB0 | Academy · `UIIT_MSG_TC_RECIEVE_BUFF` | Handled, see [academy](systems/academy.md) |
 | 74B2 | 1 | 00D2B060 | — | Capture the flag, register or cancel | Not built. See [capture the flag](systems/capture-the-flag.md) |
 | 74D3 | 2 | 00D2B060, 00E40350 | — | Battle arena, register or cancel | Built, on by default. See [battle arena](systems/battle-arena.md) |
-| 74DF | 1 | 00D47CD0 | 00E05240 | List of temple points | Not built. See [Egypt temple](systems/egypt-temple.md) |
-| 74E0 | 1 | 00D47C30 | 00E051B0 | Refreshes temple points | Not built. See [Egypt temple](systems/egypt-temple.md) |
+| 74DF | 1 | 00D47CD0 | 00E05240 | List of temple points | Built, on by default. See [Egypt temple](systems/egypt-temple.md) |
+| 74E0 | 1 | 00D47C30 | 00E051B0 | Refreshes temple points | Built, on by default. See [Egypt temple](systems/egypt-temple.md) |
 | 74F6 | 1 | 00D3E950 | 00DFABC0 | Event entry · `UIIT_MSG_ENTER_FOR_EVENT_SUCCESS` | Built, closed until the owner sets dates and offers. See [prize draw](systems/prize-draw.md) |
 | 74F8 | 1 | 00885220 | 00DE4DE0 | Crest registration | Not built. See [guild crests](systems/guild-crests.md) |
 | 7501 | 1 | 00D40340 | 00DBC6D0 | Unresolved | Open |

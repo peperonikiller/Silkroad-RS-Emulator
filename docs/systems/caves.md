@@ -18,7 +18,7 @@ A dungeon is one region with bit 15 set in its number. `dungeon/dungeoninfo.txt`
 | 8003 | Tomb of Qin-Shi, level 5 | `jinsi_floor05` | 5 | 98 to 100 | none | Closed. Nothing in the data says what opens the gate on level 4 |
 | 8002 | Tomb of Qin-Shi, level 6 | `jinsi_floor06` | 4 | 90 to 100 | none | Closed, it lies behind level 5 |
 | 8010 | Egypt temple | `pha_cv` | 73 | 105 to 110 | 105 | Open through two buildings |
-| 800A to 800F | Shrines of the temple | `selkis`, `neith`, `anubis`, `isis`, `haro`, `st_seth` | 33 | 105 to 110 | none | Closed. No gate leads there. See [Egypt temple](egypt-temple.md) |
+| 800A to 800F | Shrines of the temple | `selkis`, `neith`, `anubis`, `isis`, `haro`, `st_seth` | 33 | 105 to 110 | 105 | Open through portals in the temple. See [Egypt temple](egypt-temple.md) |
 | 8012 | Flame Mountain | `flame` | 608 | 71 to 89 | none | Closed. No gate leads there, it is an instance with a ticket |
 | 8011 | Cave of Discipline | `fortress_dungeon` | 86 | 60 to 106 | none | Closed. A fortress creates it as an instance |
 | 8009 | Event cave | `event` | 0 | | none | Closed, no gate and no monsters |
@@ -107,7 +107,7 @@ A field region keeps its short coordinates. All of these bytes are unchanged. A 
 ## Not known or not built
 
 - What opens the gate from level 4 to level 5 of the tomb. The client has the texts "Gate of Sarin Tribe has opened" and "closed", but the condition is not in its files. Levels 5 and 6 stay closed until then.
-- How players get into the shrines, Flame Mountain and the Cave of Discipline.
+- How players get into Flame Mountain and the Cave of Discipline.
 - How many players of each job union are in the temple. The server does not count them.
 - The 59 quests of the tomb.
 - The treasure boxes on level 2 of the tomb stand there but do nothing.

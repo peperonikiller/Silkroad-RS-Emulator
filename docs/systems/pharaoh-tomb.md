@@ -103,7 +103,7 @@ A Rust client needs the shared crates of this revision. An older one misreads th
 - The ordinary monsters of expert and master are elites by their own data, so elites count here. Elsewhere they do not.
 - Quest objects always drop. This is the local rule for all quests. The chances are not in the client data.
 - **The chain.** The client data links 659 (Chinese) and 663 (European) to 359 and 373, the last quests of the [Test Arena](test-arena.md). 660 and 664 give berserk level 3, 662 and 666 level 4. With the switch `test-arena` off the chain cannot be started.
-- 552 to 558 are quests of the temple shrines and stay out.
+- 552 to 558 are quests of the [temple shrines](egypt-temple.md).
 - 663 to 666 name an NPC `NPC_EU_GENARAL` that does not exist. Their texts name General Ratchel, so the server uses `NPC_EU_GENERAL`.
 
 ## Test with the official client
