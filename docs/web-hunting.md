@@ -2,7 +2,7 @@
 
 Open **Account**, choose a character, then choose **Botting**. Set the radius, time limit and stopping conditions. Save once to connect that character's controls. The agent reports status every few seconds while the character is in the world.
 
-1. Walk to the center of the hunting area. Get off your mount, finish trading, and turn off the game's Auto-Hunt and Auto-Skills switches.
+1. Choose where to train on the map or stand at your preferred center. Get off your mount, finish trading, and turn off the game's Auto-Hunt and Auto-Skills switches.
 2. Choose basic attacks, the attack list saved in the game's macro window or a custom order of learned skills. You can set self buffs separately. The selectors show IDs and reference names. Numeric lists accept comma-separated IDs.
 3. Choose monster ranks and optional filters. Search covers visible monsters inside the chosen radius. A wide radius does not reveal distant monsters or cause the character to patrol.
 4. Choose an item pickup rule. Only drops still assigned to the character qualify. Trade cargo is excluded.
@@ -13,15 +13,25 @@ Open **Account**, choose a character, then choose **Botting**. Set the radius, t
 
 Enter the world first. An active Premium Gold Time PLUS effect on that character enables **Hunt offline**. Confirming disconnects the game window. Keep the website open to monitor the character, or return later. Closing the browser does not stop it. **Stop** signs the detached character out. A fresh login does not replay a previous start. Wait for the old session to save before signing back in.
 
-The character remains in the world, can be attacked and can lose XP. If you want offline healing, enable the in-game Auto-Potion switch, set up your HP and MP items and percentages, then explicitly opt into offline potion use under Protection. Keep the potion thresholds above the stop limits. Normal item rules consume matching medicine in the inventory. No automated resurrection or town resupply is included.
+The character remains in the world, can be attacked and can lose XP. Choose HP and MP potions in Protection for offline healing. With both web slots off, you can opt into your enabled in-game HP and MP rules instead. Normal item rules consume matching medicine in the inventory. No automated resurrection or town resupply is included.
 
 The active PLUS effect is checked by the agent on every update. PLUS expiry, the session limit (up to eight hours), loss of the control connection, or a server restart ends the offline session. Normal disconnection never opts a character into this mode.
 
 ## Field map and skills
 
-The outdoor map follows the character. Zoom with + and − and use Fit to reset. Gold marks monsters, red shows attackers, and green squares mark your own nearby drops. Point at a marker for its name, ID, health and distance. The training circle also limits pickup. Inside dungeons the grid works without outdoor tiles.
+While idle, drag the outdoor map beneath the gold circle. Arrow keys move the center by one metre, or ten with Shift. **Set** saves the selected center and radius immediately for this character. Save other edits separately. **Cancel** discards the preview. **Follow me** clears the saved center and uses your position at the next start.
+
+With a saved center, an outdoor character outside the circle walks to training before attacking. A town start requires an enabled online Loop and a saved wilderness center. It starts with shopping and repair, skipping the return scroll. Blocked centers, instances and destinations inside town cannot be selected for hunting. Walkability is checked on Start. The character must be in the world to browse terrain. Moving the map never reveals distant characters, enemies or drops.
+
+During a hunt the map follows the character. Zoom with + and − and use Fit to reset. Gold marks monsters, red shows attackers, and green squares mark your own nearby drops. Point at a marker for its name, ID, health and distance. The training circle also limits pickup. Inside dungeons the grid works without outdoor tiles.
 
 In Skills, add learned attacks to the rotation or choose the saved game list. The controller skips unavailable ranks, rotates on the same live target and leaves basic attacks running between casts. Select one imbue for combat. Missing self buffs, speed, Devil’s Spirit and Berserk each have separate switches. A learned speed skill takes priority over a selected drug. Speed drugs consume real items. Ordinary cooldowns, gear and MP rules still apply.
+
+## Protection
+
+Enable the HP or MP slot, choose a matching regular or leveling potion in your bag, move the slider and save. A slot uses only its chosen item when the bar falls **below** the percentage. Only the web slots selected for this hunt are reserved against automatic merchant sales. Use a stop limit lower than the corresponding slider. The server checks cooldowns and prioritizes manual item use. You can run out of potions. No other item is substituted.
+
+Turn off in-game Auto-Potion when using web slots online. If left enabled, the game controls potion use online to avoid double dosing. Web slots work independently during PLUS offline hunts. They do not change the saved in-game macro.
 
 ## Loot categories
 
@@ -41,7 +51,7 @@ Use Loop to set desired **bag totals** for each potion size, arrows, return scro
 
 Enable the loop and save before starting an online hunt. A confirmation covers the cost of authorized shopping, repair and travel during that session. Keep a standard Return Scroll in your bag. When a selected potion or arrow count falls to 10% or less, the agent initiates a trip. It sends ordinary game actions and waits for town loading, goes to the shops, buys the missing quantities with gold and requests Repair All at the blacksmith. Stock and usable stack sizes vary by shop. Each completed purchase stands even if a later step fails.
 
-Choose walking, a red horse or a Reverse Return Scroll. The last option needs its own scroll and a valid last recall inside the training area. The character returns to the original center to resume hunting. Leave the game connected. Manual movement, interrupted travel, blocked routes, unavailable items or failed transactions can stop the hunt. The loop uses the outdoor navmesh, with a ten-minute timeout. It does not cross dungeons, ferries or teleport gates. Disable Loop before choosing Hunt offline.
+Choose walking, a red horse or a Reverse Return Scroll. Reverse travel uses its own scroll only if the last recall is inside the circle. Otherwise the return leg uses walking. The character returns to the original center to resume hunting. Leave the game connected. Manual movement, interrupted travel, blocked routes, unavailable items or failed transactions can stop the hunt. The loop uses the outdoor navmesh, with a ten-minute timeout. It does not cross dungeons, ferries or teleport gates. Disable Loop before choosing Hunt offline.
 
 ## Stall
 

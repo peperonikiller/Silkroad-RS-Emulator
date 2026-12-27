@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { isIP } from "node:net";
 import { accounts, email, field, InputError, requireThat } from "./accounts.mjs";
-import { botting, adjacentTile } from "./botting.mjs";
+import { botting, outdoorTile } from "./botting.mjs";
 import { world } from "./world.mjs";
 import { brevo, protect } from "./mail.mjs";
 
@@ -96,7 +96,7 @@ export async function site({agent,settings,root,dir,observe,reply,jsonBody,mailA
                 limit("tiles:"+u.id,180);
                 const region=Number(query.get("region"));
                 const {status}=await botting(pool,settings.server,u,{id:Number(query.get("id"))});
-                requireThat(adjacentTile(status,region),"Tile unavailable.",404);
+                requireThat(outdoorTile(status,region),"Tile unavailable.",404);
                 if(!tiles.has(region)){
                     if(tiles.size>=96)tiles.delete(tiles.keys().next().value);
                     tiles.set(region,agent.call("map-tile",{region}).then(([code,result])=>{

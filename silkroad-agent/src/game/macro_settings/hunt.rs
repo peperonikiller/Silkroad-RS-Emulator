@@ -1,6 +1,7 @@
 //! Web starts are single-use, tied to a live character. Never create a second player.
 use super::*;
 mod drive;
+mod protection;
 pub(crate) mod supply;
 use crate::agent::goal::GoalTracker;
 use crate::comp::{
@@ -31,6 +32,12 @@ struct Plan {
     offline: bool,
     #[serde(default)]
     offline_potions: bool,
+    #[serde(default)]
+    hp_potion: protection::Slot,
+    #[serde(default)]
+    mp_potion: protection::Slot,
+    #[serde(default)]
+    training: Option<[f32;2]>,
     radius: u32,
     minutes: u32,
     min_hp: u32,
@@ -72,6 +79,8 @@ impl Plan {
         (5..=100).contains(&self.radius)
             && (1..=480).contains(&self.minutes)
             && self.supply.valid()
+            && self.hp_potion.valid(self.min_hp)
+            && self.mp_potion.valid(self.min_mp)
             && self.sell_ids.len() <= 100 && !self.sell_ids.contains(&0)
             && !(self.supply.enabled && self.offline)
             && self.min_hp <= 95
@@ -254,40 +263,6 @@ pub(crate) fn attach(mut cmds: Commands, players: Query<(Entity, &Position), (Ad
         cmds.entity(e).insert(Run::new(*pos));
     }
 }
-// Native auto-potion normally lives in the client. While detached, only
-// consume matching HP or MP medicine via the same validated item-use path.
-fn medicine(mac: &MacroSession, bag: &PlayerInventory, hp: &Health, mp: &Mana) -> Option<ItemUseRequest> {
-    use silkroad_definitions::type_id::{
-        ObjectConsumable, ObjectConsumableRecovery as Recovery, ObjectItem, ObjectType,
-    };
-    use silkroad_game_base::MainInventorySlot;
-    if mac.enabled & MACRO_POTION == 0 {
-        return None;
-    }
-    let config = mac.saved[0].as_ref()?.potion_config()?;
-    for (rule, (kind, current, max)) in config.rules().into_iter().zip([
-        (Recovery::HP, hp.current_health, hp.max_health),
-        (Recovery::MP, mp.current_mana, mp.max_mana),
-    ]) {
-        if !rule.checked || rule.percent > 100 || u64::from(current) * 100 >= u64::from(max) * u64::from(rule.percent) {
-            continue;
-        }
-        for (slot, item) in bag.items() {
-            let t = item.reference.common.type_id;
-            if matches!(slot, MainInventorySlot::Bag(_))
-                && item.reference.common.ref_id == rule.item
-                && matches!(ObjectType::from_type_id(&t),Some(ObjectType::Item(ObjectItem::Consumable(ObjectConsumable::Recovery(k)))) if k==kind)
-            {
-                return Some(ItemUseRequest {
-                    slot: slot.into(),
-                    type_id: t.to_packed_le_bytes(),
-                    extra: vec![],
-                });
-            }
-        }
-    }
-    None
-}
 use silkroad_protocol::inventory::ItemUseRequest;
 
 pub(crate) fn tick(
@@ -297,7 +272,7 @@ pub(crate) fn tick(
     server: Res<ServerId>,
     mut poll: Local<Poll>,
     stalls: Option<Res<Stalls>>,
-    quests: Option<Res<crate::game::quest::StarterQuests>>,
+    (quests,nav): (Option<Res<crate::game::quest::StarterQuests>>,Option<Res<crate::ext::Navmesh>>),
     mut rage: MessageWriter<PlayerInputEvent<BerserkRequest>>,
     mut cmds: Commands,
     peers: Query<(
@@ -366,7 +341,17 @@ pub(crate) fn tick(
         if let Some((key, seq, start, cfg)) = updates.remove(&id) {
             if key == run.key {
                 let close = seq > run.seq && start.is_none();
+                let changed=seq>run.seq;
                 run.receive(now, seq, start, &cfg, *pos);
+                if changed && run.plan.is_some() {
+                    if let Err(reason)=supply::select_training(&mut run, *pos, nav.as_deref(), now) {
+                        run.plan=None;
+                        run.state=reason;
+                    } else if run.trip.is_some() {
+                        goal.reset();
+                        actions.write(PlayerInputEvent::new(entity,PerformAction::Stop));
+                    }
+                }
                 if close && stalls.as_ref().is_some_and(|s| s.web_status(entity).is_some()) {
                     cmds.entity(entity).insert(web::Close);
                 }
@@ -507,7 +492,7 @@ pub(crate) fn tick(
             let loc = pos.position().to_local();
             let effects: Vec<_> = status.buffs.iter().map(|b| (b.skill_id, b.remaining_ms)).collect();
             let active = quests.as_deref().zip(journal).map(|(q,j)|q.web_progress(j));
-            reports.push(json!({"quests":active,"bag":supply::inventory(bag),"location":xy(pos),"center":xy(if run.plan.is_some(){&run.center}else{pos}),"region":loc.0.id(),"dungeon":loc.0.is_dungeon(),"town":is_town(loc.0),"points":points,"effects":effects,"rage":p.character.berserk_points,"spirit":crate::game::devil::auto_skill(bag),"speedDrugs":drive::drugs(bag),"stall":sale,"stallOffline":shop_offline,"stallMessage":shop_msg.map(|m|m.0),"inventory":items,"nearby":nearby,"learned":learned(book),"supplies":supplies,"plusUntil":plus,"offline":offline || detach,"active":run.plan.is_some(),"state":run.state,"seq":run.seq,"hp":hp.current_health,"maxHp":hp.max_health,"mp":mp.current_mana,"maxMp":mp.max_mana,"elapsed":now.saturating_sub(run.since).as_secs(),"attempts":run.attempts,"pickups":run.pickups,"native":mac.enabled,"attackIds":skills.attack.skills,"buffIds":skills.buff.skills}).to_string());
+            reports.push(json!({"quests":active,"bag":supply::inventory(bag),"location":xy(pos),"huntRadius":run.plan.as_ref().map(|p|p.radius),"center":xy(if run.plan.is_some(){&run.center}else{pos}),"region":loc.0.id(),"dungeon":loc.0.is_dungeon(),"town":is_town(loc.0),"points":points,"effects":effects,"rage":p.character.berserk_points,"spirit":crate::game::devil::auto_skill(bag),"speedDrugs":drive::drugs(bag),"stall":sale,"stallOffline":shop_offline,"stallMessage":shop_msg.map(|m|m.0),"inventory":items,"nearby":nearby,"learned":learned(book),"supplies":supplies,"plusUntil":plus,"offline":offline || detach,"active":run.plan.is_some(),"state":run.state,"seq":run.seq,"hp":hp.current_health,"maxHp":hp.max_health,"mp":mp.current_mana,"maxMp":mp.max_mana,"elapsed":now.saturating_sub(run.since).as_secs(),"attempts":run.attempts,"pickups":run.pickups,"native":mac.enabled,"attackIds":skills.attack.skills,"buffIds":skills.buff.skills}).to_string());
         }
         if run.trip.is_some() || run.plan.is_none() || now < run.next || status.is_action_blocked() {
             continue;
@@ -525,11 +510,7 @@ pub(crate) fn tick(
             run.state = "Starting supply trip";
             continue;
         }
-        if offline && plan.offline_potions {
-            if let Some(request) = medicine(mac, bag, hp, mp) {
-                medicines.write(PlayerInputEvent::new(entity, request));
-            }
-        }
+
         let skip = run.skip;
         let skipped = |e: Entity| skip.is_some_and(|(x, t)| x == e && now < t);
         // Ordinary attack goals persist after a skill finishes. Keep the target,

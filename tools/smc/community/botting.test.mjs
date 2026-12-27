@@ -2,7 +2,16 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
 import pg from "pg";
-import {botting,defaults,validate,checkGoods,adjacentTile} from "./botting.mjs";
+import {botting,defaults,validate,checkGoods,outdoorTile} from "./botting.mjs";
+
+test("web potions require assigned items, real switches and safe thresholds",()=>{
+    const hpPotion={checked:true,item:7,percent:60};
+    assert.equal(validate({hpPotion}).hpPotion.item,7);
+    for(const invalid of [{item:0},{item:-1},{item:1.2},{percent:30},{percent:101},{checked:"false"},{qty:1}])
+        assert.throws(()=>validate({hpPotion:{...hpPotion,...invalid}}));
+    assert.throws(()=>validate({mpPotion:hpPotion,minMp:70}));
+    assert.equal(validate({}).mpPotion.checked,false);
+});
 
 test("hunt settings reject invalid plans and mode injection",()=>{
     assert.deepEqual(validate(defaults),defaults);
@@ -72,7 +81,9 @@ test("botting owner, agent and PLUS contract", {skip:!process.env.BOTTING_TEST_U
         assert.equal(JSON.parse(Object.values((await report(6,null))[0])[4]).webStall,undefined);
         for(const goods of [[],[line,line],[{...line,price:-5}],[{...line,amount:1.2}],[{...line,token:"foo"}]])
             assert.throws(()=>checkGoods({...stall,goods}));
-        await request("save",{revision:1,settings:{sellIds:[23,42],supply:{...defaults.supply,enabled:true,hpQty:50}}});
+        await request("save",{revision:1,settings:{training:[6444,1059],hpPotion:{checked:true,item:7,percent:65},sellIds:[23,42],supply:{...defaults.supply,enabled:true,hpQty:50}}});
+        assert.deepEqual((await request("view")).settings.training,[6444,1059]);
+        assert.equal((await request("view")).settings.hpPotion.percent,65);
         assert.deepEqual((await request("view")).settings.sellIds,[23,42]);
         assert.equal((await request("view")).saleNames[23],"Test arrows");
         await report(6,Date.now()+60000);
@@ -90,10 +101,12 @@ test("online supply loop and pickup exclusions are explicit and bounded",()=>{
         assert.throws(()=>validate({supply:{...enabled,...patch}}));
 });
 
-test("map scope only includes adjacent outdoor tiles",()=>{
+test("planning allows outdoor terrain across tile boundaries for a live outdoor character",()=>{
     const s={region:25000};
-    for(const r of [25000,24743,25257])assert.ok(adjacentTile(s,r));
-    for(const r of [25002,24742,-1,25000.1])assert.ok(!adjacentTile(s,r));
-    assert.ok(!adjacentTile({...s,dungeon:true},25000));
-    assert.ok(!adjacentTile(null,25000));
+    for(const r of [25000,24743,25257,25002,24742])assert.ok(outdoorTile(s,r));
+    for(const r of [0,32768,-1,25000.1])assert.ok(!outdoorTile(s,r));
+    assert.ok(!outdoorTile({...s,dungeon:true},25000));
+    assert.ok(!outdoorTile(null,25000));
+    assert.deepEqual(validate({training:[6444.4,-521]}).training,[6444.4,-521]);
+    for(const training of [[0],["1",2],[0,Infinity],[65535,2],[1,-30000],{x:1,y:2}])assert.throws(()=>validate({training}));
 });

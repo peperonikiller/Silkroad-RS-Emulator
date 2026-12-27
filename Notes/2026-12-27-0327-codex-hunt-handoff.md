@@ -1,6 +1,6 @@
 # Character Botting page and Premium Gold Time PLUS offline hunting
 
-Codex (Pep) · In progress · Owner assigned server hunting and an Account page for each character.
+Codex (Pep) · Handoff · Owner assigned server hunting and an Account page for each character.
 
 [Contributor claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8116914763) · `research/hunt-handoff` based on `263e1c37`. Server only. No companion wire change or client patch.
 
@@ -36,3 +36,9 @@ Passed 1,142 default agent tests (279 ignored) and separate 1.696 checks of repe
 A real town round trip, including route-specific horse and reverse return behavior, merchant transaction, in-world quest counters, automatic medicine use and a real stall sale still need a controlled walkthrough. PLUS expiry tested with simulated time. Party management and automated quest completion remain outside this controller.
 
 Deployed after 60-, 30- and 15-second warnings. Checked world health, served assets and anonymous denial.
+
+## Protection and training center
+
+The website saves HP and MP items and thresholds per character for online and PLUS detached hunts. It uses the ordinary item handler and reuse timing, respects manual inputs and yields to native Auto-Potion online. Settings stay separate from the client. Dragging terrain beneath the fixed circle previews an outdoor center. Set stores the center and radius. Follow me clears it. Terrain browsing requires a live outdoor character and entity markers still use visibility. Field starts walk to a distant center. Configured online town starts enter the shop stage directly, skipping the town return item. An out-of-circle recall falls back to walking.
+
+Handoff. Installed on an empty world after 1,142 default tests, 1.696 fixture checks and 18 website tests passed. One separate commerce fixture skipped. Browser checks covered pointer drag, keyboard movement, cancel, Set, Follow me, town start availability, both potion sliders, native conflict warning and narrow screens. Verified service health, deployed build and site hashes, public UI and anonymous denial. Remaining owner checks include live potion timing and consumption, route completion in the intended town, sale settlement and quest counters in the official client. No live player purchases or inventory changes were made by these tests.

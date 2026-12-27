@@ -874,7 +874,7 @@ fn refill_potion(inventory: &mut Inventory, empty: u8, used: &Item) -> Option<In
 
 // Check the deadline set by the previous successful use. The next item's
 // duration (or a changed status mask) must never shorten or extend it.
-fn ready_item_reuse(
+pub(in crate::game) fn ready_item_reuse(
     timers: &super::hwan::Timers,
     reference: &silkroad_data::itemdata::RefItemData,
     european: bool,
@@ -923,7 +923,11 @@ pub(crate) fn handle_item_use_input(
         ),
         Without<Recovery>,
     >,
-    mut reader: MessageReader<PlayerInputEvent<ItemUseRequest>>,
+    (mut reader, hunts, mut next_check): (
+        MessageReader<PlayerInputEvent<ItemUseRequest>>,
+        Query<(Entity, &super::macro_settings::hunt::Run, Has<super::macro_settings::hunt::OfflineHunt>)>,
+        Local<Duration>,
+    ),
     time: Res<Time>,
     real_time: Res<Time<Real>>,
     tokens: Res<ActionIdCounter>,
@@ -931,7 +935,23 @@ pub(crate) fn handle_item_use_input(
     // Commands insert the component after this batch. A second 704C can already
     // be in the same input queue, including an automatic potion request.
     let mut starting = std::collections::HashSet::new();
-    for event in reader.read() {
+    // Choose against the live inventory here, immediately before normal item
+    // validation. A player already using an item gets priority this frame.
+    let mut automatic = Vec::new();
+    if time.elapsed() >= *next_check {
+        *next_check = time.elapsed() + Duration::from_millis(250);
+        for (entity, hunt, offline) in &hunts {
+            let Ok((client, _, _, player, (_, pending, _, _, _, _, Some(mac), _), bag,
+                (hp, mp, status, ..), ..)) = query.get(entity) else { continue };
+            if pending.is_some() || (!offline && client.is_disconnected()) { continue }
+            if let Some(input) = hunt.dose(offline, mac, bag, player, hp, mp, status, time.elapsed()) {
+                automatic.push(PlayerInputEvent::new(entity, input));
+            }
+        }
+    }
+    let manual: Vec<_> = reader.read().collect();
+    automatic.retain(|a| !manual.iter().any(|m| m.player == a.player));
+    for event in manual.into_iter().chain(automatic.iter()) {
         use silkroad_protocol::inventory::ReverseTarget;
         let extra = &event.input.extra;
         let reverse = ReverseTarget::parse(extra, event.input.slot);

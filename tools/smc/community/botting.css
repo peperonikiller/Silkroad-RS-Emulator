@@ -76,3 +76,23 @@
 #bt .btObjective{display:grid;grid-template-columns:1fr auto;gap:6px 16px;margin-top:10px;font-size:14px}
 #bt .btObjective progress{grid-column:1/-1;width:100%;height:6px;accent-color:#ffca58}
 #bt #btRules button{min-height:32px;padding:6px 10px;overflow-wrap:anywhere}
+#bt .btDose{--dose:#f0745c;display:grid;grid-template-columns:72px minmax(0,1.2fr) minmax(150px,1fr);align-items:center;gap:16px;background:#100f0c;border:1px solid #3c3525;border-radius:8px;padding:14px}
+#bt .btDose[data-dose=mp]{--dose:#62a6ff}
+#bt .btDose.btOn{border-inline-start:3px solid var(--dose)}
+#bt .btBottle{display:flex;align-items:center;gap:8px;color:var(--dose);min-width:0}
+#bt .btBottle svg{flex:none}
+#bt .btBottle select{margin:0;min-width:0;width:100%}
+#bt .btSlider{display:grid;grid-template-columns:1fr auto;gap:4px}
+#bt .btSlider output{font-weight:bold;color:var(--dose);font-variant-numeric:tabular-nums}
+#bt .btSlider input{cursor:pointer;grid-column:1/-1;padding:0;min-height:22px;margin:0;accent-color:var(--dose);width:100%}
+@media(max-width:760px){#bt .btDose{grid-template-columns:minmax(0,1fr);gap:10px;padding:12px}}
+#btMap.btPan{cursor:grab;touch-action:none}
+#btMap.btPan:active{cursor:grabbing}
+#btMap:focus-visible{outline:2px solid #ffca58;outline-offset:-3px}
+#bt .btArea{margin-top:12px;padding-top:12px;border-top:1px solid #473b26}
+#bt .btArea strong{font-size:14px;color:#ffdb82;font-variant-numeric:tabular-nums}
+#bt .btArea p{font-size:14px;margin:6px 0 12px}
+#bt .btArea .btControls{gap:6px}
+#bt .btArea button{min-height:36px;padding:5px 12px}
+#bt .btArea button[hidden]{display:none}
+@media(max-width:720px){#bt .btChart{min-height:310px}}

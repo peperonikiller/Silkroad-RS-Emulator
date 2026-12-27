@@ -110,7 +110,7 @@ pub(super) fn inventory(bag: &PlayerInventory) -> Vec<serde_json::Value> {
             let quote = eligible(item);
             json!({"slot":u8::from(slot),"id":item.reference.common.ref_id,"code":item.reference.common.id,
             "plus":item.type_data.upgrade_level().unwrap_or_default(),"count":item.stack_size(),
-            "unit":quote.ok(),"reason":quote.err()})
+            "potion":protection::kind(item),"unit":quote.ok(),"reason":quote.err()})
         })
         .collect()
 }
@@ -132,6 +132,8 @@ impl AutoSale {
             if !matches!(slot, MainInventorySlot::Bag(_))
                 || !plan.sell_ids.contains(&id)
                 || id == plan.speed_drug
+                || plan.hp_potion.reserved(id)
+                || plan.mp_potion.reserved(id)
                 || plan.supply.goals().iter().any(|&(k, n)| k == id && n > 0)
                 || eligible(item).is_err()
             {
@@ -199,6 +201,7 @@ fn consume(bag: &PlayerInventory, ids: &[u32], reverse: bool) -> Option<ItemUseR
 enum Stage {
     Return,
     WaitTown,
+    Approach,
     Shop,
     VerifySale(u32, u32),
     VerifyBuy(u32, u32),
@@ -268,6 +271,52 @@ fn offer(npc: u32, id: u32, need: u32) -> Option<Purchase> {
         })
         .min_by_key(|p| (p.tab, p.slot))
 }
+/// Minimap metres use a south-west origin at outdoor tile (135, 92).
+/// Only the server resolves ground height. No position is teleported.
+pub(super) fn select_training(
+    run: &mut Run,
+    from: Position,
+    nav: Option<&Navmesh>,
+    now: Duration,
+) -> Result<(), &'static str> {
+    let Some(plan) = &run.plan else { return Ok(()) };
+    let Some([x, y]) = plan.training else { return Ok(()) };
+    if from.copy_number() != 0 || from.location().region().is_dungeon() {
+        return Err("Start in the open field");
+    }
+    let target = GlobalLocation(Vector2::new((x + 135. * 192.) * 10., (y + 92. * 192.) * 10.));
+    if !(0.0..256. * 1920.).contains(&target.0.x)
+        || !(0.0..128. * 1920.).contains(&target.0.y)
+        || is_town(target.region())
+        || target.region().is_dungeon()
+    {
+        return Err("Choose a wilderness training area");
+    }
+    let nav = nav.ok_or("Navigation unavailable")?;
+    let height = nav.walkable_height(target).ok_or("Choose a walkable training area")?;
+    let center = Position::new(target.with_y(height), from.rotation());
+    if nav.trapped(center.position()) {
+        return Err("Training center blocked");
+    }
+    if is_town(from.location().region()) {
+        if !plan.supply.enabled || plan.offline {
+            return Err("Enable Loop for online town starts");
+        }
+        let mut trip = Trip::new(now, from);
+        trip.go(Stage::Shop, now);
+        run.trip = Some(trip);
+        run.state = "Starting town loop";
+    } else if center.distance_to(&from) > (plan.radius as f32 * 10.).powi(2) {
+        step(nav, &from, &center).ok_or("No clear route to training area")?;
+        let mut trip = Trip::new(now, from);
+        trip.go(Stage::Approach, now);
+        run.trip = Some(trip);
+        run.state = "Walking to training";
+    }
+    run.center = center;
+    Ok(())
+}
+
 fn step(nav: &Navmesh, from: &Position, to: &Position) -> Option<silkroad_game_base::GlobalPosition> {
     let delta = to.location().0 - from.location().0;
     if !delta.magnitude().is_finite() || delta.magnitude() < 1.0 {
@@ -336,247 +385,269 @@ pub(crate) fn drive(
             continue;
         };
         let cfg = &plan.supply;
-        let result =
-            (|| -> Result<Option<&'static str>, &'static str> {
-                if now > trip.deadline {
-                    return Err("Supply trip timed out");
+        let result = (|| -> Result<Option<&'static str>, &'static str> {
+            if now > trip.deadline {
+                return Err("Supply trip timed out");
+            }
+            if now < trip.next || p.character.state != SpawningState::Finished || bag.busy() || scroll {
+                return Ok(Some(run.state));
+            }
+            trip.next = now + Duration::from_millis(850);
+            let nav = nav.as_deref().ok_or("Navigation unavailable")?;
+            #[cfg(feature = "riding-horses")]
+            let mount = rides
+                .as_deref()
+                .filter(|r| r.mounted(e))
+                .map(|r| r.actor(e, *actor).unique_id);
+            #[cfg(not(feature = "riding-horses"))]
+            let mount: Option<u32> = None;
+            if mount.is_some() && !matches!(trip.stage, Stage::Mount | Stage::Back | Stage::Dismount) {
+                return Err("Dismount before resupply");
+            }
+            if pos.distance_to(&trip.last) > 25.0 {
+                trip.last = *pos;
+                trip.moved = now
+            }
+            if now.saturating_sub(trip.moved) > Duration::from_secs(40) {
+                return Err("Supply trip stalled");
+            }
+            let mut walk = |to: &Position| -> Result<(), &'static str> {
+                if !moving {
+                    let wp = step(nav, pos, to).ok_or("No clear route to destination")?;
+                    goal.switch_goal(AgentGoal::moving_to(wp));
                 }
-                if now < trip.next || p.character.state != SpawningState::Finished || bag.busy() || scroll {
-                    return Ok(Some(run.state));
-                }
-                trip.next = now + Duration::from_millis(850);
-                let nav = nav.as_deref().ok_or("Navigation unavailable")?;
-                #[cfg(feature = "riding-horses")]
-                let mount = rides
-                    .as_deref()
-                    .filter(|r| r.mounted(e))
-                    .map(|r| r.actor(e, *actor).unique_id);
-                #[cfg(not(feature = "riding-horses"))]
-                let mount: Option<u32> = None;
-                if mount.is_some() && !matches!(trip.stage, Stage::Mount | Stage::Back | Stage::Dismount) {
-                    return Err("Dismount before resupply");
-                }
-                if pos.distance_to(&trip.last) > 25.0 {
-                    trip.last = *pos;
-                    trip.moved = now
-                }
-                if now.saturating_sub(trip.moved) > Duration::from_secs(40) {
-                    return Err("Supply trip stalled");
-                }
-                let mut walk = |to: &Position| -> Result<(), &'static str> {
-                    if !moving {
-                        let wp = step(nav, pos, to).ok_or("No clear route to destination")?;
-                        goal.switch_goal(AgentGoal::moving_to(wp));
+                Ok(())
+            };
+            match trip.stage {
+                Stage::Approach => {
+                    if pos.copy_number() != 0
+                        || pos.location().region().is_dungeon()
+                        || is_town(pos.location().region())
+                    {
+                        return Err("Training route left the field");
                     }
-                    Ok(())
-                };
-                match trip.stage {
-                    Stage::Return => {
-                        if moving {
-                            return Ok(Some("Waiting to return"));
-                        }
-                        if cfg.route == "reverse" && consume(bag, &REVERSE, true).is_none() {
-                            return Err("Missing reverse return scroll");
-                        }
-                        let item = consume(bag, &[SCROLL], false).ok_or("Missing return scroll")?;
-                        req.uses.write(PlayerInputEvent::new(e, item));
-                        trip.go(Stage::WaitTown, now);
-                        Ok(Some("Returning to town"))
-                    },
-                    Stage::WaitTown => {
-                        if !is_town(pos.location().region()) {
-                            return Err("Town return interrupted");
-                        }
-                        trip.go(Stage::Shop, now);
-                        Ok(Some("Planning town stops"))
-                    },
-                    Stage::VerifySale(item, before) => {
-                        if count(bag, item) >= before {
-                            return Err("Sale unconfirmed. Check bag");
-                        }
-                        trip.go(Stage::Shop, now);
-                        Ok(Some("Sale completed"))
-                    },
-                    Stage::VerifyBuy(item, before) => {
-                        if count(bag, item) <= before {
-                            return Err("Purchase failed. Check gold and bag space");
-                        }
-                        trip.go(Stage::Shop, now);
-                        Ok(Some("Checking supplies"))
-                    },
-                    Stage::VerifyRepair => {
-                        if !crate::game::inventory::repairs_done(bag) {
-                            return Err("Repair incomplete. Check gold");
-                        }
-                        trip.repaired = true;
-                        trip.go(Stage::Shop, now);
-                        Ok(Some("Repaired"))
-                    },
-                    Stage::Shop => {
-                        let sale = AutoSale::next(plan, bag, run.seq);
-                        let needed = cfg
-                            .goals()
-                            .into_iter()
-                            .filter(|_| sale.is_none())
-                            .find_map(|(id, want)| {
-                                let need = u32::from(want).saturating_sub(count(bag, id));
-                                (need > 0).then_some((id, need))
-                            });
-                        if sale.is_none() && needed.is_none() && trip.repaired {
-                            close(&mut trip, &mut req);
-                            trip.go(Stage::Depart, now);
-                            return Ok(Some("Supplies ready"));
-                        }
-                        let (npc, model, spot, buy) = npcs
-                            .iter()
-                            .filter_map(|(npc, model, spot, info)| {
-                                if info.menu != NpcMenu::Shop
-                                    || !is_town(spot.location().region())
-                                    || pos.distance_to(spot) > 5000.0f32.powi(2)
-                                {
+                    if pos.distance_to(&run.center) > 30.0f32.powi(2) {
+                        walk(&run.center)?;
+                        return Ok(Some("Walking to training"));
+                    }
+                    if moving {
+                        return Ok(Some("Arriving at training area"));
+                    }
+                    Ok(None)
+                },
+                Stage::Return => {
+                    if moving {
+                        return Ok(Some("Waiting to return"));
+                    }
+                    if cfg.route == "reverse" && consume(bag, &REVERSE, true).is_none() {
+                        return Err("Missing reverse return scroll");
+                    }
+                    let item = consume(bag, &[SCROLL], false).ok_or("Missing return scroll")?;
+                    req.uses.write(PlayerInputEvent::new(e, item));
+                    trip.go(Stage::WaitTown, now);
+                    Ok(Some("Returning to town"))
+                },
+                Stage::WaitTown => {
+                    if !is_town(pos.location().region()) {
+                        return Err("Town return interrupted");
+                    }
+                    trip.go(Stage::Shop, now);
+                    Ok(Some("Planning town stops"))
+                },
+                Stage::VerifySale(item, before) => {
+                    if count(bag, item) >= before {
+                        return Err("Sale unconfirmed. Check bag");
+                    }
+                    trip.go(Stage::Shop, now);
+                    Ok(Some("Sale completed"))
+                },
+                Stage::VerifyBuy(item, before) => {
+                    if count(bag, item) <= before {
+                        return Err("Purchase failed. Check gold and bag space");
+                    }
+                    trip.go(Stage::Shop, now);
+                    Ok(Some("Checking supplies"))
+                },
+                Stage::VerifyRepair => {
+                    if !crate::game::inventory::repairs_done(bag) {
+                        return Err("Repair incomplete. Check gold");
+                    }
+                    trip.repaired = true;
+                    trip.go(Stage::Shop, now);
+                    Ok(Some("Repaired"))
+                },
+                Stage::Shop => {
+                    let sale = AutoSale::next(plan, bag, run.seq);
+                    let needed = cfg
+                        .goals()
+                        .into_iter()
+                        .filter(|_| sale.is_none())
+                        .find_map(|(id, want)| {
+                            let need = u32::from(want).saturating_sub(count(bag, id));
+                            (need > 0).then_some((id, need))
+                        });
+                    if sale.is_none() && needed.is_none() && trip.repaired {
+                        close(&mut trip, &mut req);
+                        trip.go(Stage::Depart, now);
+                        return Ok(Some("Supplies ready"));
+                    }
+                    let (npc, model, spot, buy) = npcs
+                        .iter()
+                        .filter_map(|(npc, model, spot, info)| {
+                            if info.menu != NpcMenu::Shop
+                                || !is_town(spot.location().region())
+                                || pos.distance_to(spot) > 5000.0f32.powi(2)
+                            {
+                                return None;
+                            }
+                            let buy = if let Some((id, n)) = needed {
+                                Some(offer(model.ref_id, id, n)?)
+                            } else {
+                                if !WorldData::character_code(model.ref_id)?.ends_with("_SMITH") {
                                     return None;
                                 }
-                                let buy = if let Some((id, n)) = needed {
-                                    Some(offer(model.ref_id, id, n)?)
-                                } else {
-                                    if !WorldData::character_code(model.ref_id)?.ends_with("_SMITH") {
-                                        return None;
-                                    }
-                                    None
-                                };
-                                Some((npc, model, spot, buy))
-                            })
-                            .min_by_key(|(_, model, spot, _)| (pos.distance_to(spot) as u32, model.unique_id))
-                            .ok_or("No matching gold merchant nearby")?;
-                        let uid = model.unique_id;
-                        if trip.shop.is_some_and(|s| s != uid) {
-                            close(&mut trip, &mut req);
-                            trip.tries = 0;
-                            return Ok(Some("Leaving shop"));
-                        }
-                        if pos.gap_to(spot) > 80.0f32.powi(2) {
-                            walk(spot)?;
-                            return Ok(Some("Walking to merchant"));
-                        }
-                        if moving {
-                            return Ok(Some("Arriving at merchant"));
-                        }
-                        if trip.tries > 5 {
-                            return Err("Merchant unavailable");
-                        }
-                        trip.tries += 1;
-                        if !target.is_some_and(|t| t.entity() == npc) {
-                            req.target
-                                .write(PlayerInputEvent::new(e, TargetEntity { unique_id: uid }));
-                            return Ok(Some("Selecting merchant"));
-                        }
-                        trip.shop = Some(uid);
-                        if !open.is_some_and(|s| s.0 == npc) {
-                            req.talk(e, uid, NPC_SHOP_OPTION);
-                            return Ok(Some("Opening shop"));
-                        }
-                        if let Some(mut sale) = sale {
-                            sale.npc = uid;
-                            commands.entity(e).insert(sale);
-                            trip.go(Stage::VerifySale(sale.id, count(bag, sale.id)), now);
-                            return Ok(Some("Selling selected loot"));
-                        }
-                        if let Some(b) = buy {
-                            let data = InventoryOperationRequest::BuyItem {
-                                tab: b.tab,
-                                slot: b.slot,
-                                amount: b.amount,
-                                npc_unique_id: uid,
+                                None
                             };
-                            req.buy.write(PlayerInputEvent::new(e, InventoryOperation { data }));
-                            trip.go(Stage::VerifyBuy(b.item, count(bag, b.item)), now);
-                            Ok(Some("Buying supplies"))
-                        } else {
-                            req.repair.write(PlayerInputEvent::new(
-                                e,
-                                ItemRepairRequest {
-                                    npc_unique_id: uid,
-                                    repair_type: 0x82,
-                                    slot: None,
-                                },
-                            ));
-                            trip.go(Stage::VerifyRepair, now);
-                            Ok(Some("Repairing gear"))
-                        }
-                    },
-                    Stage::Depart => {
-                        match cfg.route.as_str() {
-                            "reverse" => {
-                                if !p.reverse.destination(ReverseTarget::Recall).is_some_and(|r| {
-                                    r.distance_to(&run.center) <= (plan.radius as f32 * 10. + 30.).powi(2)
-                                }) {
-                                    return Err("Recall point outside training area");
-                                }
-                                let item = consume(bag, &REVERSE, true).ok_or("Missing reverse scroll")?;
-                                req.uses.write(PlayerInputEvent::new(e, item));
-                                trip.go(Stage::WaitReverse, now);
+                            Some((npc, model, spot, buy))
+                        })
+                        .min_by_key(|(_, model, spot, _)| (pos.distance_to(spot) as u32, model.unique_id))
+                        .ok_or("No matching gold merchant nearby")?;
+                    let uid = model.unique_id;
+                    if trip.shop.is_some_and(|s| s != uid) {
+                        close(&mut trip, &mut req);
+                        trip.tries = 0;
+                        return Ok(Some("Leaving shop"));
+                    }
+                    if pos.gap_to(spot) > 80.0f32.powi(2) {
+                        walk(spot)?;
+                        return Ok(Some("Walking to merchant"));
+                    }
+                    if moving {
+                        return Ok(Some("Arriving at merchant"));
+                    }
+                    if trip.tries > 5 {
+                        return Err("Merchant unavailable");
+                    }
+                    trip.tries += 1;
+                    if !target.is_some_and(|t| t.entity() == npc) {
+                        req.target
+                            .write(PlayerInputEvent::new(e, TargetEntity { unique_id: uid }));
+                        return Ok(Some("Selecting merchant"));
+                    }
+                    trip.shop = Some(uid);
+                    if !open.is_some_and(|s| s.0 == npc) {
+                        req.talk(e, uid, NPC_SHOP_OPTION);
+                        return Ok(Some("Opening shop"));
+                    }
+                    if let Some(mut sale) = sale {
+                        sale.npc = uid;
+                        commands.entity(e).insert(sale);
+                        trip.go(Stage::VerifySale(sale.id, count(bag, sale.id)), now);
+                        return Ok(Some("Selling selected loot"));
+                    }
+                    if let Some(b) = buy {
+                        let data = InventoryOperationRequest::BuyItem {
+                            tab: b.tab,
+                            slot: b.slot,
+                            amount: b.amount,
+                            npc_unique_id: uid,
+                        };
+                        req.buy.write(PlayerInputEvent::new(e, InventoryOperation { data }));
+                        trip.go(Stage::VerifyBuy(b.item, count(bag, b.item)), now);
+                        Ok(Some("Buying supplies"))
+                    } else {
+                        req.repair.write(PlayerInputEvent::new(
+                            e,
+                            ItemRepairRequest {
+                                npc_unique_id: uid,
+                                repair_type: 0x82,
+                                slot: None,
                             },
-                            "horse" => {
-                                let item = consume(bag, &[HORSE], false).ok_or("Missing red horse")?;
-                                req.uses.write(PlayerInputEvent::new(e, item));
-                                trip.go(Stage::Mount, now);
+                        ));
+                        trip.go(Stage::VerifyRepair, now);
+                        Ok(Some("Repairing gear"))
+                    }
+                },
+                Stage::Depart => {
+                    match cfg.route.as_str() {
+                        "reverse" => {
+                            if !p
+                                .reverse
+                                .destination(ReverseTarget::Recall)
+                                .is_some_and(|r| r.distance_to(&run.center) <= (plan.radius as f32 * 10.).powi(2))
+                            {
+                                trip.go(Stage::Back, now);
+                                return Ok(Some("Recall outside circle. Walking to training"));
+                            }
+                            let item = consume(bag, &REVERSE, true).ok_or("Missing reverse scroll")?;
+                            req.uses.write(PlayerInputEvent::new(e, item));
+                            trip.go(Stage::WaitReverse, now);
+                        },
+                        "horse" => {
+                            let item = consume(bag, &[HORSE], false).ok_or("Missing red horse")?;
+                            req.uses.write(PlayerInputEvent::new(e, item));
+                            trip.go(Stage::Mount, now);
+                        },
+                        _ => trip.go(Stage::Back, now),
+                    }
+                    Ok(Some("Leaving town"))
+                },
+                Stage::WaitReverse => {
+                    if is_town(pos.location().region()) {
+                        return Err("Reverse return interrupted");
+                    }
+                    trip.go(Stage::Back, now);
+                    Ok(Some("Arriving at recall point"))
+                },
+                Stage::Mount => {
+                    trip.vehicle = Some(mount.ok_or("Horse unavailable")?);
+                    trip.go(Stage::Back, now);
+                    Ok(Some("Riding to training"))
+                },
+                Stage::Back => {
+                    if mount != trip.vehicle {
+                        return Err("Mount changed");
+                    }
+                    if pos.distance_to(&run.center) > 30.0f32.powi(2) {
+                        walk(&run.center)?;
+                        return Ok(Some("Returning to training"));
+                    }
+                    if moving {
+                        return Ok(Some("Arriving at training area"));
+                    }
+                    #[cfg(feature = "riding-horses")]
+                    if let Some(vehicle) = trip.vehicle {
+                        req.ride.write(PlayerInputEvent::new(
+                            e,
+                            silkroad_protocol::mounts::RideRequest {
+                                mounted: false,
+                                vehicle,
                             },
-                            _ => trip.go(Stage::Back, now),
-                        }
-                        Ok(Some("Leaving town"))
-                    },
-                    Stage::WaitReverse => {
-                        if is_town(pos.location().region()) {
-                            return Err("Reverse return interrupted");
-                        }
-                        trip.go(Stage::Back, now);
-                        Ok(Some("Arriving at recall point"))
-                    },
-                    Stage::Mount => {
-                        trip.vehicle = Some(mount.ok_or("Horse unavailable")?);
-                        trip.go(Stage::Back, now);
-                        Ok(Some("Riding to training"))
-                    },
-                    Stage::Back => {
-                        if mount != trip.vehicle {
-                            return Err("Mount changed");
-                        }
-                        if pos.distance_to(&run.center) > 30.0f32.powi(2) {
-                            walk(&run.center)?;
-                            return Ok(Some("Returning to training"));
-                        }
-                        if moving {
-                            return Ok(Some("Arriving at training area"));
-                        }
-                        #[cfg(feature = "riding-horses")]
-                        if let Some(vehicle) = trip.vehicle {
-                            req.ride.write(PlayerInputEvent::new(
-                                e,
-                                silkroad_protocol::mounts::RideRequest {
-                                    mounted: false,
-                                    vehicle,
-                                },
-                            ));
-                            trip.go(Stage::Dismount, now);
-                            return Ok(Some("Dismounting"));
-                        }
-                        Ok(None)
-                    },
-                    Stage::Dismount => {
-                        if mount.is_some() {
-                            return Err("Dismount failed");
-                        }
-                        Ok(None)
-                    },
-                }
-            })();
+                        ));
+                        trip.go(Stage::Dismount, now);
+                        return Ok(Some("Dismounting"));
+                    }
+                    Ok(None)
+                },
+                Stage::Dismount => {
+                    if mount.is_some() {
+                        return Err("Dismount failed");
+                    }
+                    Ok(None)
+                },
+            }
+        })();
         match result {
             Ok(Some(state)) => {
                 run.state = state;
                 run.trip = Some(trip)
             },
             Ok(None) => {
-                run.state = "Resupplied";
+                run.state = if matches!(trip.stage, Stage::Approach) {
+                    "At training area"
+                } else {
+                    "Resupplied"
+                };
                 run.next = now + Duration::from_secs(1)
             },
             Err(reason) => {
@@ -605,6 +676,19 @@ mod tests {
         };
         let region = at(0.).location().region();
         let nav = Navmesh::flat_for_test(region);
+        let mut run = Run::new(at(0.));
+        run.plan = Some(Plan {
+            radius: 30,
+            training: Some(xy(&at(1000.))),
+            ..default()
+        });
+        select_training(&mut run, at(0.), Some(&nav), Duration::ZERO).unwrap();
+        assert!(matches!(run.trip.take().unwrap().stage, Stage::Approach));
+        assert!(run.center.distance_to(&at(1000.)) < 0.1);
+        select_training(&mut run, at(800.), Some(&nav), Duration::ZERO).unwrap();
+        assert!(run.trip.is_none());
+        run.plan.as_mut().unwrap().training = Some([1e9, 1e9]);
+        assert!(select_training(&mut run, at(0.), Some(&nav), Duration::ZERO).is_err());
         let goal = step(&nav, &at(0.), &at(1000.)).unwrap();
         assert!(goal.0.x <= 10850.);
         let wall = Navmesh::walled_for_test(region, Some(650.));
@@ -641,6 +725,7 @@ mod tests {
             Heading(0.),
         );
         let field = Position::new(GlobalPosition(cgmath::Vector3::new(10000., 0., 10000.)), Heading(0.));
+        protection::check_packed_slots(field);
         let mut player = Player::for_test("Traveller");
         player.character.state = SpawningState::Finished;
         let mut run = Run::new(field);
@@ -687,7 +772,12 @@ mod tests {
             .filter(|q| crate::management::admin::catalogue::quest_label(&q.name_key).is_some())
             .count();
         assert!(named > 500, "only {named} quest names loaded");
+        plan.training = Some(xy(&field));
         run.plan = Some(plan);
+        let outdoor = Navmesh::flat_for_test(field.location().region());
+        select_training(&mut run, town, Some(&outdoor), Duration::ZERO).unwrap();
+        assert!(matches!(run.trip.take().unwrap().stage, Stage::Shop));
+        assert!(run.center.distance_to(&field) < 0.1);
         run.trip = Some(Trip::new(Duration::ZERO, field));
         app.init_resource::<Time>()
             .insert_resource(Navmesh::flat_for_test(town.location().region()))

@@ -1,7 +1,8 @@
 import {requireThat} from "./accounts.mjs";
 
 export const defaults={
-    sellIds:[],
+    hpPotion:{item:0,percent:70,checked:false},mpPotion:{item:0,percent:40,checked:false},
+    training:null,sellIds:[],
     supply:{enabled:false,hp:5,mp:12,pill:40652,hpQty:0,mpQty:0,pillQty:0,arrows:0,returns:0,horses:0,route:"walk"},
     radius:30,minutes:45,pace:1200,minHp:30,minMp:0,fullStop:true,
     priority:"nearest",avoidBusy:true,defend:true,partyMobs:false,ranks:[0,1],
@@ -22,6 +23,9 @@ export function validate(raw){
             (k==="ranks"?[0,1,3,4,5,6,7,8].includes(n):n>0&&n<=2147483647))&&new Set(v).size===v.length,
             "Use unique numeric IDs, up to "+max+" per list.");
     }
+    requireThat(s.training===null || (Array.isArray(s.training)&&s.training.length===2&&s.training.every(Number.isFinite)
+        && s.training[0]>=-135*192 && s.training[0]<121*192 && s.training[1]>=-92*192 && s.training[1]<36*192),
+        "Choose an outdoor training area.");
     requireThat(s.ranks.length,"Select at least one monster rank.");
     requireThat(!s.monsters.some(n=>s.exclude.includes(n)),"A monster cannot be on both lists.");
     requireThat(["nearest","weak","rare","center"].includes(s.priority)&&["basic","macro","custom"].includes(s.attack)
@@ -30,6 +34,13 @@ export function validate(raw){
     requireThat(s.loot!=="allow"||s.items.length,"Choose at least one item to collect.");
     requireThat(Array.isArray(s.skipLoot) && s.skipLoot.length<=7 && new Set(s.skipLoot).size===s.skipLoot.length &&
         s.skipLoot.every(k=>["alchemy","ammo","equipment","tokens","gold","elixirs","event"].includes(k)),"Check pickup categories.");
+    for(const [key,stop] of [["hpPotion","minHp"],["mpPotion","minMp"]]){
+        const row=s[key];
+        requireThat(row && typeof row.checked==="boolean" && Object.keys(row).every(k=>["item","checked","percent"].includes(k)) &&
+            Number.isInteger(row.percent)&&row.percent>=1&&row.percent<=100&&
+            Number.isInteger(row.item)&&row.item>=0&&row.item<=2147483647,"Check potion settings.");
+        requireThat(!row.checked||row.item>0&&row.percent>s[stop],"Choose a potion and set its threshold above the stop limit.");
+    }
     const v=s.supply;
     requireThat(v && typeof v.enabled==="boolean" && Object.keys(v).every(k=>Object.hasOwn(defaults.supply,k))
         && [5,6,7,8].includes(v.hp) && [12,13,14,15].includes(v.mp) && [40652,40653,40654].includes(v.pill)
@@ -75,14 +86,15 @@ export async function botting(pool,server,u,b){
         FROM characters c LEFT JOIN character_hunt h ON h.character_id=c.id WHERE ${owner}`,args);
     requireThat(r,"Character unavailable.",404);
     const saleNames={};
-    if(r.live || r.settings?.sellIds?.length){
+    const assigned=[r.settings?.hpPotion?.item,r.settings?.mpPotion?.item].filter(Boolean);
+    if(r.live || r.settings?.sellIds?.length || assigned.length){
         const status=r.live?r.status:{};
-        const ids=[...new Set([...(r.settings?.sellIds||[]),...(status.bag||[]).map(i=>i.id),...(status.inventory||[]).map(i=>i.id),...(status.speedDrugs||[]).map(i=>i[0]),
+        const ids=[...new Set([...assigned,...(r.settings?.sellIds||[]),...(status.bag||[]).map(i=>i.id),...(status.inventory||[]).map(i=>i.id),...(status.speedDrugs||[]).map(i=>i[0]),
             ...(status.stall?.listings||[]).map(i=>i.id),...(status.points||[]).filter(i=>i[1]==="drop").map(i=>i[2])])];
         if(ids.length){
             const names=await pool.query("SELECT item_id,name FROM smc_item_lookup WHERE server_id=$1 AND item_id=ANY($2::int[])",[server,ids]);
             status.names=Object.fromEntries(names.rows.map(i=>[i.item_id,i.name]));
-            for(const id of r.settings?.sellIds||[])if(status.names[id])saleNames[id]=status.names[id];
+            for(const id of [...assigned,...(r.settings?.sellIds||[])])if(status.names[id])saleNames[id]=status.names[id];
         }
     }
     return {id,saleNames,name:r.name,level:r.level,model:r.model,revision:Number(r.revision),command:Number(r.command),
@@ -102,7 +114,9 @@ export function checkGoods(v){
         used.add(line.slot);
     }
 }
-export function adjacentTile(s,region){
-    return !!s && !s.dungeon && Number.isInteger(s.region) && Number.isInteger(region) && region>0 && region<32768 &&
-        Math.abs((region&255)-(s.region&255))<=1 && Math.abs((region>>8)-(s.region>>8))<=1;
+// Only static outdoor terrain can be browsed. Entity data still comes exclusively
+// from the signed-in character's live visibility set.
+export function outdoorTile(s,region){
+    return !!s && !s.dungeon && Number.isInteger(s.region) && s.region>0 && s.region<32768 &&
+        Number.isInteger(region) && region>0 && region<32768;
 }
