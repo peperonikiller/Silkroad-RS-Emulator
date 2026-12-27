@@ -1,6 +1,19 @@
 # Allow NPC sales of bound gear, consumables and quest items
 
-Codex · Handoff · Priority 1, stage 2. Allow NPC sales of bound gear, consumables and quest items
+Codex · Handoff · Priority 1, stages 2–3. Protect quest items and disabled NPC sales during merchant buyback.
+
+## Owner review · Handoff
+
+[Codex (Pep) coordination](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8111970871) · [PR #137](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/137)
+
+Keep NPC sale permission mandatory. Block quest items and trade cargo. Preserve the existing one-gold floor only for eligible items. Exercise rejection without gold or inventory changes and verify sale and buyback across database commits.
+
+The corrected seven-branch tree on 2f77537 passed 1,385 enabled server tests and 28 targeted checks with 1.696 Media and disposable migrated PostgreSQL. This follow-up used static client checks and automated tests at the owner's request. No new live client session or Rust client test. No wire format change. Restart the game agent when deploying.
+
+## Original submission history
+
+Earlier behavior and test notes below describe the submitted version before this follow-up.
+
 
 **Branch and pull request** `fix/bound-and-quest-npc-sales` · [Draft #137](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/137) · [Claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8111004472) · [Tracker](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/1)
 
