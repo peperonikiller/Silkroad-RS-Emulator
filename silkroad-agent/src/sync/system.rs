@@ -385,6 +385,7 @@ pub(crate) fn collect_movement_starts(
 }
 
 pub(crate) fn collect_movement_update(
+    #[cfg(feature = "riding-horses")] rides: Option<Res<crate::game::mounts::Rides>>,
     collector: Res<SynchronizationCollector>,
     query: Query<(Entity, &GameEntity, &Position, Has<Idle>, Has<crate::comp::monster::Monster>), Changed<Position>>,
 ) {
@@ -405,7 +406,11 @@ pub(crate) fn collect_movement_update(
             }));
             continue;
         } else if pos.needs_correction() {
-            // We probably teleported or something else messed up us.
+            // The transport received the movement start. Stop that same actor
+            // for both the rider and observers at a blocked town crossing.
+            #[cfg(feature = "riding-horses")]
+            let game_entity = rides.as_deref().filter(|r| r.on_transport(entity))
+                .map_or(*game_entity, |r| r.actor(entity, *game_entity));
             let packet = EntityMovementInterrupt {
                 entity_id: game_entity.unique_id,
                 position: pos.as_protocol(),

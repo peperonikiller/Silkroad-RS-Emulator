@@ -128,6 +128,12 @@ impl Rides {
     }
 
     #[cfg(test)]
+    pub(crate) fn mount_transport_for_test(&mut self, owner: Entity) {
+        self.mount_for_test(owner, 50.0);
+        self.0.get_mut(&owner).unwrap().steed = Steed::Transport;
+    }
+
+    #[cfg(test)]
     pub(crate) fn mount_rider_for_test(&mut self, owner: Entity, rider: GameEntity) {
         let horse = Horse { object: rider, hp: 1, speeds: Agent::default() };
         self.0.insert(owner, Ride { rider, horse, ending: false, viewers: HashSet::default(), steed: Steed::Horse });
