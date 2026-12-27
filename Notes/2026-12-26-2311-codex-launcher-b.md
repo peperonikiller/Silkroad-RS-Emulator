@@ -26,9 +26,9 @@ After the fix, 13 launcher and 12 patcher tests passed, plus a fresh archive set
 
 ## Shared installation follow-up
 
-In progress on feature/rustyroad-shared-install. Owner requested RustyRoad only with localhost on the same game files. Check the stock client routing contract, remove the server picker and private pack setup, then verify before replacing 3.0.0. Same board claim.
+Done in [#149](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/149) on feature/rustyroad-shared-install. Owner requested RustyRoad only with localhost on the same game files. Check the stock client routing contract, remove the server picker and private pack setup, then verify before replacing 3.0.0. Same board claim.
 
-[Forgotten World #144](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/144) and [Monk’s Token checkout #145](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/145) review done. The combined workspace passed 1,570 tests excluding the optional packet viewer (no local wpcap.lib). The two additional tests against Global 1.696 passed for the 22 dungeon variants and the token dealers. No live dungeon walkthrough. Pillar rate and time limits remain documented estimates. Combined review of #146 and #148 in progress.
+[Forgotten World #144](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/144) and [Monk’s Token checkout #145](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/145) review done. The combined workspace passed 1,570 tests excluding the optional packet viewer (no local wpcap.lib). The two additional tests against Global 1.696 passed for the 22 dungeon variants and the token dealers. No live dungeon walkthrough. Pillar rate and time limits remain documented estimates. Combined review of #146 and #148 completed. All four gameplay PRs merged.
 
 ### Release checks
 
