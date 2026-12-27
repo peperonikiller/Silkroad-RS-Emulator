@@ -564,7 +564,7 @@ fn the_guild_stays_the_same_during_a_vote() {
         let entry = (state, guild(1).1, sheet.clone());
         [(1, entry.clone()), (2, entry)].into()
     };
-    let vote = Election::new(4, vec![1, 2], Duration::ZERO);
+    let vote = Election::new(4, election::Roll::of(&[1, 2]), Duration::ZERO);
     app.world_mut().resource_mut::<Queue>().elections.insert(9, vote);
     // A roster that arrives during the vote names it.
     finish_job(&mut app, one, REFRESH, states(&sheet));

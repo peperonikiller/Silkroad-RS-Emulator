@@ -195,7 +195,7 @@ impl Queue {
 
     #[cfg(test)]
     pub(crate) fn start_vote(&mut self, guild: u32) {
-        self.elections.insert(guild, Election::new(1, Vec::new(), Duration::ZERO));
+        self.elections.insert(guild, Election::new(1, election::Roll::default(), Duration::ZERO));
     }
 
     /// Reads these guilds again and tells their online members what changed.
