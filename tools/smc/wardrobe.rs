@@ -8,7 +8,7 @@ use bevy::{mesh::VertexAttributeValues as A, prelude::*};
 use std::path::PathBuf;
 const W: usize = 240;
 const H: usize = 310;
-const FRAMES: usize = 16;
+const FRAMES: usize = 1;
 
 pub fn render() -> Result<()> {
     let mut args = std::env::args().skip(1);

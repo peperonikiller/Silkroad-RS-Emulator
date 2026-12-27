@@ -171,7 +171,7 @@
             };
             function refresh(){
                 cancelAnimationFrame(frame);last=0;
-                if(reduced.matches)paint(ctx,0);
+                if(reduced.matches||document.documentElement.classList.contains("noMotion"))paint(ctx,0);
                 else if(visible&&!document.hidden)frame=requestAnimationFrame(tick);
             }
             const observer=new IntersectionObserver(([entry])=>{visible=entry.isIntersecting;refresh()});

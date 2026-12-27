@@ -1,5 +1,5 @@
 import {randomBytes} from "node:crypto";
-import {requireThat,field} from "./accounts.mjs";
+import {requireThat,field,transaction} from "./accounts.mjs";
 
 const positive=n=>Number.isSafeInteger(n)&&n>0&&n<=2147483647;
 export function categoryName(tab){
@@ -20,7 +20,7 @@ export function store(pool,server){
         return {...wallet,offers:offers.map(o=>({...o,category:categoryName(o.tab)}))};
     }
 
-    async function apply(u,b,admin,handle=null){
+    async function apply(u,b,admin,handle=null,db=pool){
         requireThat(u,"Sign in first.",401);
         requireThat(admin?u.admin&&["rate","grant"].includes(b.op):b.op==="purchase","Access denied.",403);
         requireThat(typeof b.request==="string"&&/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(b.request));
@@ -31,7 +31,7 @@ export function store(pool,server){
         let status;
         try{
             // Record the exact target in the same transaction as the wallet entry.
-            const {rows}=await pool.query(`WITH changed AS (
+            const {rows}=await db.query(`WITH changed AS (
                 SELECT road_silk($1,$2,$3,$4,$5,$6,$7,$8,$9) AS result
             ), logged AS (
                 INSERT INTO road_admin_action(shard,actor,operator_name,kind,subject,request)
@@ -70,5 +70,19 @@ export function store(pool,server){
         requireThat(row?.icon_png,"Icon unavailable.",404);
         return Buffer.from(row.icon_png,"base64");
     }
-    return {apply,view,gate,icon,live};
+    // F10 only. Each pack keeps its own journal key and delivery. Failure on
+    // any line rolls back the whole cart, including earlier wallet changes.
+    async function checkout(id,handle,orders){
+        requireThat(!!handle && orders.length>0 && orders.length<=30);
+        return transaction(pool,async db=>{
+            for(const order of orders){
+                await apply({id},order,false,handle,db);
+                // road_silk holds a share lock on this row through COMMIT.
+                const {rows:[current]}=await db.query("SELECT amount,code,title FROM silk_catalog WHERE server_id=$1 AND package_id=$2",[server,order.id]);
+                requireThat(current && current.amount===order.amount && current.code===order.code && current.title===order.title,
+                    "Contents changed. Remove the offer and add it again.",409);
+            }
+        });
+    }
+    return {apply,view,gate,icon,live,checkout};
 }

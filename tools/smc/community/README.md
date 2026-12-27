@@ -23,7 +23,7 @@ To upgrade an existing portal, back up the database, stop the website and apply 
 
 Only accounts with a non-deleted GM character on this server can publish News. The website chooses the highest-level eligible GM at publication. Markdown supports headings, lists, emphasis, code, quotes and HTTPS links. Raw HTML and embedded external images are disabled. STR and INT bylines indicate a stat more than 15% above the other, with Hybrid for the middle band.
 
-For animated portraits build the optional offline renderer with `tools/smc/build-wardrobe.ps1 -Client CLIENT_CHECKOUT -Server SERVER_CHECKOUT -Build FRESH_DIRECTORY` under PowerShell 7. Use the matching Rust client source (tested with 53a4ed8) and set CARGO_TARGET_DIR explicitly. Install the resulting debug/silkroad-rust-client.exe as wardrobe.exe in the protected SMC profile. This separate build renders idle poses and base equipment from server-side packs into a PNG strip. It never opens the game. A portrait is the fallback. Omit the renderer from public downloads.
+For static character portraits build the optional offline renderer with `tools/smc/build-wardrobe.ps1 -Client CLIENT_CHECKOUT -Server SERVER_CHECKOUT -Build FRESH_DIRECTORY` under PowerShell 7. Use the matching Rust client source (tested with 53a4ed8) and set CARGO_TARGET_DIR explicitly. Install the resulting debug/silkroad-rust-client.exe as wardrobe.exe in the protected SMC profile. This separate build renders one pose with equipment from server-side packs into a 240 × 310 PNG. The website can also extract a still frame from an older 16-frame strip. It never opens the game. A portrait is the fallback. Omit the renderer from public downloads.
 
 Install reviewed ZIPs named RustyRoad-Global-VERSION.zip for the full Windows installation, RustyRoad-Launcher-VERSION.zip for the launcher alone or RustyRoad-VERSION.zip for the Rust client under downloads in the protected SMC profile. Restart the site after adding a release. The site selects the newest version per product and computes SHA-256 from the served file. Full Windows downloads accept single byte ranges with the file hash as a strong ETag. Launcher notices use the existing gateway news table. The newest visible cropped artwork appears on /community/launcher. Save the schema and grants before upgrading and reinstall locked Node dependencies.
 
@@ -54,3 +54,11 @@ Trash is private. Restoring a post returns it to its prior state. A trashed topi
 For existing sites run `psql -1 -v ON_ERROR_STOP=1 -f bug-status.sql` as the database owner after installing moderation. Restart the website. Fresh provisioning includes this migration.
 
 Reports start Open. An admin can open a report, select Open, In Progress, Fixed or Closed and press Update status. The status is public. History records each transition with the moderator and topic ID. Lock and Unlock control replies independently. Archiving or restoring a report preserves its status.
+
+## World pages and cart
+
+Install the matching game agent, apply migration `20261231220000_world_sightings.sql`, and reload the portal. The website reads the local agent's authenticated world report. It hides stale reports and never needs direct access to the results table. Last kills begin with this release, scoped by shard and monster reference. Only enabled public timers and live public Uniques appear. Private encounters are excluded. Timers pause on the page while a Unique is alive. Carnival lists up to eight actual schedule windows in server time. Job account totals include accounts without a trained job character. The population chart keeps up to 60 anonymous minute samples in memory and starts over when the website restarts.
+
+Display preferences and up to 80 saved topics are local to the signed-in account on this browser. Forum reads still enforce access checks.
+
+The F10 cart belongs to one ten-minute game shop session. Opening a new session clears it. Add up to 30 packs, adjust quantities and review both Silk totals before confirming once. Each pack is delivered to the Item Chest. The database rolls back the entire order if any delivery or debit fails. Single-item Review is still available.

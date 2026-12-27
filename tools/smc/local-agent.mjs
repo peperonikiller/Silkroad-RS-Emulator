@@ -99,7 +99,7 @@ export function localAgent(key, status, audit, restart = restartAgent, request =
                     return error(409, "Restart blocked or unconfirmed. Check the service status and local agent logs.");
                 } finally { restarting = false; }
             }
-            if (!["players", "items", "change", "crest", "portraits", "map-tile"].includes(action)) return error(404, "Unknown operation.");
+            if (!["players", "items", "change", "crest", "portraits", "map-tile", "world-report"].includes(action)) return error(404, "Unknown operation.");
             const write = action === "change" || action === "crest";
             if (write) changes++;
             try {

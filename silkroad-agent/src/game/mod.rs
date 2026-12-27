@@ -126,7 +126,7 @@ pub(crate) mod stealth;
 pub(crate) mod trace;
 pub(crate) mod disguise;
 mod target_support;
-mod unique;
+pub(crate) mod unique;
 pub(crate) mod visibility;
 pub(crate) mod weather;
 
@@ -197,6 +197,7 @@ impl Plugin for GamePlugin {
             .add_message::<SpawnMonster>()
             .add_message::<LevelUpEvent>()
             .add_systems(Startup, setup_unique_timers)
+            .add_systems(PostUpdate, (unique::report::record, unique::report::publish))
             .add_systems(Update,hwan::update.after(handle_damage))
             .add_systems(Update, social::preferences)
             .add_systems(

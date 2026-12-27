@@ -1,3 +1,4 @@
+import {cart} from "./cart.mjs";
 import {randomBytes,randomUUID} from "node:crypto";
 import {InputError,requireThat} from "./accounts.mjs";
 
@@ -43,7 +44,7 @@ export function gameShop(host,limit){
         for(const [slot,s] of sessions)if(s.id===id)sessions.delete(slot);
         requireThat(sessions.size<3000,"Please retry later.",503);
         const slot=randomBytes(16).toString("hex"),token=secret(),path=route(slot);
-        sessions.set(slot,{id,player,handle,token,until:Date.now()+600000});
+        sessions.set(slot,{id,player,handle,token,cart:cart(),until:Date.now()+600000});
         res.writeHead(303,{"Set-Cookie":key(slot)+token+"; Path="+path+"; Max-Age=600; HttpOnly; Secure; SameSite=Lax",
             "Location":path,"Cache-Control":"no-store","Referrer-Policy":"no-referrer"});
         res.end();
@@ -63,6 +64,16 @@ export function gameShop(host,limit){
                 requireThat(!req.headers.origin||req.headers.origin==="https://"+host,"Check your shop window.",403);
                 requireThat(!req.headers["sec-fetch-site"]||req.headers["sec-fetch-site"]==="same-origin","Check your shop window.",403);
                 const data=await fields(req);
+                if(data.has("cart")){
+                    limit(data.get("action")==="checkout"?"silk:"+s.id:"basket:"+s.id,60);
+                    const count=await s.cart.change(data,s,mall,active);
+                    if(count)return page(res,`<div class="box"><strong>Purchase complete</strong><p>Collect ${count===1?"one pack":"all "+count+" packs"} from your Item Chest.</p></div>${link("Continue shopping")}`);
+                    const dest=new URLSearchParams();
+                    for(const [k,v] of Object.entries(s.browse||{}))dest.set(k,v);
+                    if(data.has("basket"))dest.set("basket","1");
+                    res.writeHead(303,{"Location":path+"?"+(dest.toString()||"page=1"),"Cache-Control":"no-store"});
+                    return res.end();
+                }
                 const order=s.pending;
                 requireThat(active()&&order&&order.csrf===data.get("csrf"),"Review the item again.",403);
                 delete s.pending;
@@ -83,19 +94,26 @@ export function gameShop(host,limit){
             const params={kind,tab,search,page:n};
             requireThat(active(),"Reopen F10 to keep shopping.",403);
             const banner=`<div class="box"><b>${esc(s.player)}</b> &nbsp; &middot; &nbsp; <b>${w.normal} Normal Silk</b> &nbsp; &middot; &nbsp; <b>${w.premium} Premium Silk</b> &nbsp; &middot; &nbsp; Delivery to your Item Chest.</div>`;
+            const basket=link("Cart ("+s.cart.size+")",{...params,basket:1},q.has("basket"));
+            if(!q.has("basket"))s.browse=params;
+            if(q.has("basket")){
+                return page(res,banner+link("Continue shopping",params)+" "+basket+
+                    s.cart.review(w,path,esc,icon)+
+                    "<small>Your cart expires with this F10 session. Each pack uses one chest entry.</small>");
+            }
             const pick=filtered.find(o=>o.id===Number(q.get("review")));
             if(pick){
                 const csrf=secret();
                 s.pending={op:"purchase",request:randomUUID(),id:pick.id,ref:pick.ref,premium,units:pick.price,csrf,title:pick.title};
                 return page(res,banner+`<div class="box">${icon(pick)}<strong>${esc(pick.title)} &times; ${pick.amount}</strong>
                 <p>${esc(pick.tooltip||"")}</p><p>Spend <b>${pick.price} ${name}</b> from your account?</p>
-                <form action="${path}" method="post"><input type="hidden" name="csrf" value="${csrf}">
-                <input class="btn" type="submit" value="Confirm purchase"> ${link("Cancel",params)}</form></div>`);
+                <form style="display:inline" action="${path}" method="post"><input type="hidden" name="csrf" value="${csrf}">
+                <input class="btn" type="submit" value="Confirm purchase"> ${link("Cancel",params)}</form> ${s.cart.form(path,"add",pick.id,"Add to cart")}</div>`);
             }
-            const rows=filtered.slice((n-1)*size,n*size).map(o=>`<tr><td width="52%" title="${esc(o.tooltip||o.title)}">${icon(o)}<b>${esc(o.title)}</b> &times; ${o.amount}</td>
+            const rows=filtered.slice((n-1)*size,n*size).map(o=>`<tr><td width="39%" title="${esc(o.tooltip||o.title)}">${icon(o)}<b>${esc(o.title)}</b> &times; ${o.amount}</td>
                 <td>${esc(label(o.tab))}</td><td align="right">${o.price} Silk</td>
-                <td align="right">${link("Review",{...params,review:o.id})}</td></tr>`).join("");
-            page(res,banner+link("Normal Silk",{kind:"normal"},!premium)+" "+link("Premium Silk",{kind:"premium"},premium)+
+                <td align="right">${s.cart.form(path,"add",o.id,"Add")} ${link("Review",{...params,review:o.id})}</td></tr>`).join("");
+            page(res,banner+link("Normal Silk",{kind:"normal"},!premium)+" "+link("Premium Silk",{kind:"premium"},premium)+" "+basket+
                 `<form class="box" method="get" action="${path}"><input type="hidden" name="kind" value="${kind}">
                 <select name="tab"><option value="">All categories</option>${tabs.map(t=>`<option value="${esc(t)}"${t===tab?" selected":""}>${esc(label(t))}</option>`).join("")}</select>
                 <input name="search" size="20" maxlength="60" value="${esc(search)}"> <input class="btn" type="submit" value="Search"> &nbsp; ${filtered.length} offers</form>
@@ -103,7 +121,7 @@ export function gameShop(host,limit){
                 ${n>1?link("Previous",{...params,page:n-1}):""} &nbsp; Page ${n} of ${last} &nbsp; ${n<last?link("Next",{...params,page:n+1}):""}`);
         }catch(e){
             if(!(e instanceof InputError))throw e;
-            page(res,`<p>${esc(e.message)}</p>${link("Back to shop")}`,e.status);
+            page(res,`<p>${esc(e.message)}</p>${link("Back to shop")} ${link("Cart",{basket:1})}`,e.status);
         }
     }
     return {open,handle};
