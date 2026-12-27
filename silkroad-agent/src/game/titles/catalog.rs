@@ -6,13 +6,24 @@ use std::io::Read;
 use std::sync::OnceLock;
 
 static CATALOG: OnceLock<Catalog> = OnceLock::new();
-/// The kind of a condition that counts one certain monster.
-const SLAY_MONSTER: &str = "10";
+
+/// What a condition counts, by its kind. The client names them UIIT_STT_ACHIEVE_TYPE_*.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Deed {
+    /// Kind 10, "Slay %s".
+    Slay(u32),
+    /// Kind 17, "Win %d Battle Arena matches".
+    BattleArenaWin,
+    /// Kind 21, "Successfully complete %d consignment trading".
+    Consignment,
+    /// Kind 22, "Successfully complete %d target trade trading".
+    TargetTrade,
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Condition {
     pub id: u32,
-    pub monster: u32,
+    pub deed: Deed,
     pub amount: u64,
 }
 
@@ -84,13 +95,18 @@ impl Catalog {
         let mut needed: HashMap<u32, Vec<Option<Condition>>> = HashMap::new();
         for row in rows(conditions).filter(|row| row.get(4) == Some(&"1")) {
             let Some(achievement) = number(&row, 1) else { continue };
-            let condition = (row[3] == SLAY_MONSTER)
-                .then(|| {
-                    let id = number(&row, 0)?;
-                    let amount = number(&row, 2).filter(|&amount| amount > 0)?;
-                    Some(Condition { id, monster: *monsters.get(&id)?, amount })
-                })
-                .flatten();
+            let condition = (|| {
+                let id = number(&row, 0)?;
+                let amount = number(&row, 2).filter(|&amount| amount > 0)?;
+                let deed = match row[3] {
+                    "10" => Deed::Slay(*monsters.get(&id)?),
+                    "17" => Deed::BattleArenaWin,
+                    "21" => Deed::Consignment,
+                    "22" => Deed::TargetTrade,
+                    _ => return None,
+                };
+                Some(Condition { id, deed, amount })
+            })();
             needed.entry(achievement).or_default().push(condition);
         }
         let achievements = rows(achievements)

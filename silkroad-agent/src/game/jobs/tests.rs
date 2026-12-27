@@ -144,6 +144,7 @@ impl Game {
             .init_resource::<JobDistribution>()
             .add_message::<ClientDisconnectedEvent>()
             .add_message::<PlayerInputEvent<JobRequest>>()
+            .add_message::<crate::game::titles::Achieved>()
             .add_systems(Update, (commands::settle, commands::requests).chain())
             .add_systems(PostUpdate, show_changed_dress);
         let npc = NPC { raw_heading: 0, menu: NpcMenu::Shop, option_mask: HUNTER_OPTION, travel: None };
@@ -215,6 +216,24 @@ fn alias(name: &str) -> JobRequest {
 
 fn leave() -> JobRequest {
     JobRequest::Leave { npc: NPC_UID }
+}
+
+#[test]
+fn only_a_finished_trade_counts_for_a_title() {
+    use crate::game::{jobs::runs::Trade, titles::{catalog::Deed, Achieved}};
+    let mut game = Game::new();
+    let (player, _peer) = game.join(1, &[]);
+    for (trade, outcome, deed) in [
+        (Trade::Invest(3), Outcome::Stored, None),
+        (Trade::Collect, Outcome::Refused(JobError::TradeUnfinished), None),
+        (Trade::Collect, Outcome::Stored, Some(Deed::Consignment)),
+        (Trade::Start(3), Outcome::Stored, None),
+        (Trade::Deliver(3), Outcome::Stored, Some(Deed::TargetTrade)),
+    ] {
+        game.answered(player, JobRequest::SettleInvestment { npc: NPC_UID }, Write::Trade(trade), outcome);
+        let mut messages = game.app.world_mut().resource_mut::<Messages<Achieved>>();
+        assert_eq!(messages.drain().map(|achieved| achieved.deed).collect::<Vec<_>>(), Vec::from_iter(deed), "{trade:?}");
+    }
 }
 
 #[test]
