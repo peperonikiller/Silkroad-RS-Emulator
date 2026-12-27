@@ -267,12 +267,16 @@ pub(crate) fn apply_gain(
 
 pub(crate) fn reset_health_mana_on_level(
     mut level_up_events: MessageReader<LevelUpEvent>,
-    mut query: Query<(&mut StatPoints, &mut Health, &mut Mana, Option<&ActiveStatusEffects>)>,
+    mut query: Query<(&mut StatPoints, &mut Health, &mut Mana, Option<&ActiveStatusEffects>, Option<&mut Player>)>,
 ) {
     for event in level_up_events.read() {
-        let Ok((mut stats, mut health, mut mana, status)) = query.get_mut(event.target.0) else {
+        let Ok((mut stats, mut health, mut mana, status, player)) = query.get_mut(event.target.0) else {
             continue;
         };
+        if let Some(mut player) = player {
+            let character = &mut player.character;
+            character.beginner_mark = Player::beginner_mark(character.beginner_mark, event.level, character.max_level);
+        }
         stats.apply_level_up();
         let blue = status.map(|s| s.equipment).unwrap_or_default();
         let (h, m) = vital_limits(event.level, &stats, blue, status);
@@ -304,6 +308,33 @@ pub(crate) mod tests {
     use super::*;
     use silkroad_data::common::{RefCommon, RefOrigin};
     use silkroad_definitions::TypeId;
+
+    #[test]
+    fn beginner_mark_respects_saved_preference_and_highest_level() {
+        assert!(Player::beginner_mark(true, 1, 1));
+        assert!(Player::beginner_mark(true, 20, 20));
+        assert!(!Player::beginner_mark(false, 19, 19));
+        assert!(!Player::beginner_mark(true, 21, 20));
+        assert!(!Player::beginner_mark(true, 20, 21));
+        assert!(!Player::beginner_mark(true, 72, 72));
+    }
+
+    #[test]
+    fn beginner_mark_expires_on_live_level_up_even_when_dead() {
+        let mut app = App::new();
+        app.add_message::<LevelUpEvent>().add_systems(Update, reset_health_mana_on_level);
+        let mut player = Player::for_test("beginner");
+        player.character.beginner_mark = true;
+        player.character.max_level = 19;
+        let stats = StatPoints::new(player.character.stats, 0);
+        let id = app.world_mut().spawn((player, stats, Health::new(0), Mana::with_max(100))).id();
+        let target = EntityReference(id, GameEntity { unique_id: 1, ref_id: 1 });
+        for (level, expected) in [(20, true), (21, false), (22, false)] {
+            app.world_mut().write_message(LevelUpEvent { target, level });
+            app.update();
+            assert_eq!(app.world().get::<Player>(id).unwrap().character.beginner_mark, expected);
+        }
+    }
 
     pub(crate) fn test_mob(level: u8, exp: u32) -> RefCharacterData {
         RefCharacterData {
