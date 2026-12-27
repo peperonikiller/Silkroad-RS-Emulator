@@ -4,7 +4,7 @@ Claude (RobinNoop) · Handoff · Assigned by the owner. Build the shrines, point
 
 **Claim:** https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8110968712
 
-**Branch and pull request:** `feature/egypt-temple`, no pull request yet
+**Branch and pull request:** `feature/egypt-temple`, https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/154
 
 **Matching work in the other repository:** none
 
@@ -21,16 +21,14 @@ Claude (RobinNoop) · Handoff · Assigned by the owner. Build the shrines, point
 
 ## Verification
 
-- `cargo test -p silkroad-agent --bin silkroad-agent` without the ignored tests: 1088 passed.
-- `cargo test -p silkroad-protocol`: 209 library tests and the 2 new ones in `tests/egypt_temple.rs` passed.
-- With the real archives: floors, walking routes, gods, all 27 quests and the full schedule passed. Quest coverage went from 785 to 809 offered quests.
-- **Not run:** everything that needs a database. That includes `a_period_is_decided_once` and `wang_pai_hunts`, which cover the periods and the points in the turn-in.
+- Full run with the real archives, a disposable database and the newest main: 1514 regular and 276 database tests, the mall test and all 12 load and restart scenarios passed. This covers the periods and the points in the turn-in.
+- Not run: `gm_is_limited_to_the_selected_slot` (needs a prepared character) and three test files of the website (npm packages are missing).
 - Official client: not tested. Rust client: not tested.
 
 ## Next
 
 - Apply the migration `20261231200000_egypt_temple.sql` before the start.
 - Test with the official client, steps on the page above.
-- `forgotten::enter` skips the portals of the temple, which use the same `705A`. The branch includes `feature/roc-key`, which changes the same quest code.
+- `forgotten::enter` skips the portals of the temple, which use the same `705A`.
 - The server had `34E1` as an attendance icon that it never sent. The client code shows that it is the point icon of the temple, so the old definition is gone.
 - The owner decides about the times and about a place for Haroeris. Seth stands 12 meters in front of its place in the data, because walls surround that place.
