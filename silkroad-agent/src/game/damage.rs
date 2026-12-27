@@ -275,6 +275,7 @@ pub(crate) fn handle_damage(
             if let (Some(nav), Some(distance)) = (nav.as_deref(), distance) {
                 if let Some(end) = knockback_end(&source_pos, target_pos, distance, nav) {
                     let start = target_pos.position();
+                    let since = time.elapsed();
                     cmd.entity(damage_event.target.0).queue_silenced(move |mut mob: EntityWorldMut| {
                         use crate::agent::state::Moving;
                         if !mob.contains::<Monster>() || mob.get::<Health>().is_none_or(Health::is_dead)
@@ -285,6 +286,9 @@ pub(crate) fn handle_damage(
                         let Some(mut position) = mob.get_mut::<Position>() else { return };
                         if position.position().0 != start.0 { return; }
                         position.move_to(end);
+                        mob.insert(crate::agent::state::Pushback {
+                            until: since + std::time::Duration::from_secs(2),
+                        });
                         if mob.contains::<Moving>() {
                             mob.remove::<Moving>().insert(Idle);
                         }
@@ -607,8 +611,21 @@ pub(crate) fn handle_monster_death(query: Query<Entity, (Added<Dead>, With<Monst
     }
 }
 
-// Skill distance and field coordinates are both in decimetres. Normalize
-// horizontally so neither range nor elevation multiplies the push.
+/// Expire the walk restriction without changing the monster's movement speed.
+pub(super) fn advance_pushbacks(
+    time: Res<Time>,
+    targets: Query<(Entity, &crate::agent::state::Pushback, &Health)>,
+    mut cmd: Commands,
+) {
+    for (entity, push, health) in &targets {
+        if health.is_dead() || time.elapsed() >= push.until {
+            cmd.entity(entity).try_remove::<crate::agent::state::Pushback>();
+        }
+    }
+}
+
+// Skill and field distances are in decimetres. Normalize horizontally so
+// neither range nor elevation multiplies the push.
 fn knockback_end(from: &Position, to: &Position, distance: u16, nav: &crate::ext::Navmesh)
     -> Option<silkroad_game_base::GlobalPosition> {
     let delta = to.location().0 - from.location().0;
@@ -734,10 +751,41 @@ mod tests {
 
     #[test]
     fn knockback_moves_once_and_reports_the_same_place_to_both_viewers() {
+        let skill = Box::leak(Box::new(dummy_skill(SkillType::Action, vec![
+            silkroad_data::skilldata::SkillParam::Knockback { chance: 100, distance: 50 },
+        ])));
+        check_push(skill, false);
+    }
+
+    #[test]
+    #[ignore = "requires SILKROAD_MEDIA_PK2 from 1.696"]
+    fn power_shot_and_upgrades_push_only_on_the_configured_stages() {
+        use silkroad_data::skilldata::SkillParam;
+        let skills = crate::world::packed_test_skills();
+        let mut stages = 0;
+        for skill in skills.iter().filter(|s| s.id.starts_with("SKILL_EU_ROG_BOWA_POWER_")) {
+            assert!(!skill.params.iter().any(|p| matches!(p, SkillParam::Knockdown { .. })));
+            let expected = if skill.id.contains("_POWER_B2_") { 75 } else { 50 };
+            if skill.params.iter().any(|p| matches!(p, SkillParam::Knockback { chance, distance: 50 } if *chance == expected)) {
+                stages += 1;
+            } else {
+                assert!(skill.next_in_chain.is_some(), "{}", skill.id);
+            }
+        }
+        assert_eq!(stages, 38);
+        for id in [8073, 8101, 35946, 35956] {
+            check_push(skills.find_id(id).unwrap(), id == 8073);
+        }
+        let blast = skills.find_id(8170).unwrap();
+        assert!(blast.params.iter().any(|p| matches!(p, SkillParam::Knockdown { chance: 50, .. })));
+    }
+
+    fn check_push(skill: &'static silkroad_data::skilldata::RefSkillData, prepared: bool) {
         use crate::comp::visibility::Visibility;
         use crate::agent::state::StateTransitionEvent;
-        use silkroad_data::skilldata::SkillParam;
-        use silkroad_protocol::movement::EntityMovementInterrupt;
+        use crate::agent::state::Pushback;
+        use silkroad_protocol::movement::{ChangeSpeed, EntityMovementInterrupt, PlayerMovementResponse};
+        use std::time::Duration;
         use skrillax_server::Connection;
         let mut app = arena();
         app.add_message::<StateTransitionEvent>();
@@ -760,12 +808,10 @@ mod tests {
             (viewer, peer)
         });
         app.world_mut().entity_mut(target.0).insert(view);
-        let skill = Box::leak(Box::new(dummy_skill(SkillType::Action, vec![
-            SkillParam::Knockback { chance: 100, distance: 50 },
-        ])));
+        app.add_systems(Update, advance_pushbacks.before(handle_damage));
         app.world_mut().write_message(DamageReceiveEvent {
             primary: target, source, target,
-            attack: SkillDefinition { origin: crate::event::DamageOrigin::Direct, skill, instance: 1, prepared: false },
+            attack: SkillDefinition { origin: crate::event::DamageOrigin::Direct, skill, instance: 1, prepared },
             hits: vec![DamageHitInstance {
                 amount: 10, is_crit: false, is_blocked: false, is_knockdown: false, is_knockback: true,
             }; 2],
@@ -775,10 +821,16 @@ mod tests {
         let end = app.world().get::<Position>(target.0).unwrap();
         assert_eq!(end.position().0.x, 10050.);
         let expected = end.as_protocol();
-        app.update();
+        for (ms, locked) in [(1999, true), (1, false)] {
+            app.world_mut().resource_mut::<Time>().advance_by(Duration::from_millis(ms));
+            app.update();
+            assert_eq!(app.world().entity(target.0).contains::<Pushback>(), locked);
+        }
         for peer in [first, second] {
             let mut count = 0;
             while let Some(packet) = peer.sent() {
+                assert!(packet.as_packet::<PlayerMovementResponse>().is_none());
+                assert!(packet.as_packet::<ChangeSpeed>().is_none());
                 if let Some(update) = packet.as_packet::<EntityMovementInterrupt>() {
                     assert_eq!(update.entity_id, 3);
                     assert_eq!(update.position.region, expected.region);
