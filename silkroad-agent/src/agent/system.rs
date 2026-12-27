@@ -1320,6 +1320,8 @@ pub(crate) fn movement(
                 pets.town_blocked(entity, &pos, next_location).then(|| pos.location())
             }
         });
+        let town_stop = edge.is_some() && companions.as_deref()
+            .is_some_and(|pets| pets.town_blocked(entity, &pos, next_location));
         let next_location = edge.unwrap_or(next_location);
         let target_y = if edge.is_some() { None } else { target_y };
         let mut blocked = settings.disabled_regions.contains(&next_location.to_local().0.id())
@@ -1367,8 +1369,12 @@ pub(crate) fn movement(
 
         if edge.is_some() && !blocked {
             // The client already predicted the longer leg. Correct the owner too.
-            let here = pos.position();
-            pos.move_to(here);
+            if town_stop {
+                pos.stop_at_town();
+            } else {
+                let here = pos.position();
+                pos.move_to(here);
+            }
             blocked = true;
         }
         if finished || blocked {

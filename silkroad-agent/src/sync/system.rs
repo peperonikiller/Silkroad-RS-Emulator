@@ -289,6 +289,12 @@ pub(crate) fn collect_movement_transitions(
                 continue;
             }
             if !matches!(event.to, AgentState::Moving(_)) {
+                if pos.stopped_at_town() {
+                    // A heading-only stop leaves the local client at its predicted
+                    // position. Replace even very short clicks with a legal location.
+                    collector.send_update(Update::update_all(event.entity, town_stop_packet(game_entity, pos)));
+                    continue;
+                }
                 let reached_destination = match from_target {
                     MovementTarget::Location(dest) => {
                         let dx = pos.location().0.x - dest.0.x;
@@ -427,6 +433,26 @@ pub(crate) fn collect_movement_update(
         let packet = create_movement_packet(game_entity, update);
         collector.send_update(Update::update_all(entity, packet));
     }
+}
+
+fn town_stop_packet(actor: &GameEntity, pos: &Position) -> PlayerMovementResponse {
+    let here = pos.position().to_local();
+    let mut target = here;
+    // B021 rounds to whole units. 1919.8 would become 1920, in the next region.
+    target.1.x = target.1.x.min(1919.0);
+    target.1.z = target.1.z.min(1919.0);
+    create_movement_packet(actor, MovementUpdate::StartMove(here, target))
+}
+
+#[cfg(test)]
+#[test]
+fn rejected_click_has_a_source_and_destination_on_the_road() {
+    let place = silkroad_game_base::LocalPosition(24744u16.into(), cgmath::Vector3::new(1121., 0., 1919.8));
+    let pos = Position::new(place.to_global(), silkroad_game_base::Heading(0.));
+    let packet = town_stop_packet(&GameEntity { unique_id: 142, ref_id: 1 }, &pos);
+    assert_eq!(packet.player_id, 142);
+    assert!(packet.source_position.is_some());
+    assert!(matches!(packet.destination, MovementDestination::Location { region: 24744, x: 1121, z: 1919, .. }));
 }
 
 fn create_movement_packet(entity: &GameEntity, update: MovementUpdate) -> PlayerMovementResponse {
