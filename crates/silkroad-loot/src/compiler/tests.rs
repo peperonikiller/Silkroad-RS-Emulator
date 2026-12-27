@@ -877,3 +877,17 @@ fn unknown_item_code_is_reported() {
     let error = compile_in(dir.path(), &catalog).unwrap_err();
     assert!(first_issue(&error).contains("unknown item code"), "{}", error);
 }
+
+#[test]
+fn shipped_high_level_seal_and_elixir_rates() {
+    let file: crate::definition::LootFileV1 =
+        ron::from_str(include_str!("../../../../configs/loot/level-tokens.ron")).unwrap();
+    for band in ["71-80", "81-90", "91-100", "101-110"] {
+        let profile = file.profiles.iter().find(|p| p.name == format!("rigid-lv{band}")).unwrap();
+        for (pool, chance) in [("equipment-rare-seal", 0.002), ("elixirs-reinforce", 0.0048)] {
+            let rolls: Vec<_> = profile.rolls.iter().filter(|r| r.pool == pool).collect();
+            assert_eq!(rolls.len(), 1);
+            assert_eq!((rolls[0].attempts, rolls[0].chance), (1, chance));
+        }
+    }
+}

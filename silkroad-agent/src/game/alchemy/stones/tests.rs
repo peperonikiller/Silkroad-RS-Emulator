@@ -316,3 +316,22 @@ fn packed_ordinary_stones_have_a_compatible_target() {
     assert_eq!(n, 820);
     assert!(missing.is_empty(), "{missing:?}");
 }
+
+#[test]
+fn drops_only_roll_compatible_positive_blues_without_duplicates() {
+    let table = catalog();
+    let weapon = sword();
+    let mut rng = StdRng::seed_from_u64(54);
+    let mut blue = 0;
+    for _ in 0..10000 {
+        let mut magic = [0; MAX_MAGIC];
+        roll_drop_blues(&table, &weapon, &mut magic, &mut rng);
+        assert_eq!(magic[1..], [0; MAX_MAGIC - 1]);
+        if magic[0] != 0 {
+            blue += 1;
+            assert_eq!(magic[0] as u32, 11);
+            assert!((1..=6).contains(&(magic[0] >> 32)));
+        }
+    }
+    assert!((2300..2700).contains(&blue));
+}

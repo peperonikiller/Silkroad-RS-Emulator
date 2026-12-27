@@ -1,3 +1,4 @@
+// Local balance overrides for elixirs and Seal rates. See docs/loot-tables.md.
 // Base loot configuration & rarity modifiers.
 // Probabilities and +upgrade weights derived from SILKROAD_R_SHARD (_RefDropGold,
 // _RefDropOptLvlSel, _RefDropClassSel_*) and validated against iSRO v1.696 Media.pk2.
@@ -132,7 +133,7 @@
                 (pool: "potions-high", attempts: 1, chance: 0.11),
                 (pool: "ammo-arrows-bolts", attempts: 1, chance: 0.10),
                 (pool: "scrolls-return", attempts: 1, chance: 0.016),
-                (pool: "elixirs-reinforce", attempts: 1, chance: 0.0024),
+                (pool: "elixirs-reinforce", attempts: 1, chance: 0.0048),
             ],
         ),
     ],
