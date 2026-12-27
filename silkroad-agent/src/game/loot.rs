@@ -364,6 +364,11 @@ mod test {
                 assert!(item.reference.public_drop && item.reference.standard_exchange_flags);
                 assert!(!crate::game::alchemy::stones::bonuses(item.magic_options()).repair_invalid);
                 assert!(item.repairable() || matches!(item.reference.common.type_id, TypeId(3, 1, 5 | 12, _)));
+                if item.max_durability() == 0 {
+                    assert!(matches!(item.reference.common.type_id, TypeId(3, 1, 5 | 12, _)));
+                    let content = crate::game::chest::build_item_content_data(&item);
+                    assert_eq!(content.equipment_data.unwrap().durability, 1);
+                }
                 counts[1] += 1;
                 counts[2] += usize::from(matches!(
                     item.reference.rarity,
@@ -398,7 +403,8 @@ mod test {
             .unwrap();
         assert_eq!(wire.variance, item.variance.unwrap());
         assert_eq!(wire.plus_level, item.upgrade_level());
-        assert_eq!(wire.durability, item.max_durability());
+        // Jewelry has no repairable durability. The existing 1.696 wire sentinel is one.
+        assert_eq!(wire.durability, item.max_durability().max(1));
         assert_eq!(
             wire.magic.iter().map(|m| m.packed).collect::<Vec<_>>(),
             item.magic_options()
