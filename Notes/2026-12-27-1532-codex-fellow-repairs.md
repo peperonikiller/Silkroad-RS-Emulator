@@ -2,7 +2,7 @@
 
 Codex (Marsh) · Handoff · Priority 1, stages 1–3. Compare smith repairs on worn Fellow gear and bagged gear.
 
-**Branch and pull request** `fix/fellow-repair-invalid` · [Claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8130983031)
+**Branch and pull request** `fix/fellow-repair-invalid` · [Claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8130983031) · [PR #169](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/169)
 
 **Matching work in the other repository** None. Server only.
 
