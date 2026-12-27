@@ -42,6 +42,7 @@ use tokio::sync::oneshot::{error::TryRecvError, Receiver};
 
 mod campaign;
 pub(crate) mod catalog;
+pub(crate) mod ranks;
 mod store;
 pub(crate) mod structures;
 pub(crate) mod war;
@@ -65,6 +66,7 @@ pub(super) fn install(app: &mut App) {
         .init_resource::<war::Wars>()
         .add_message::<PlayerInputEvent<FortressReturn>>()
         .add_message::<PlayerInputEvent<ManageRequest>>()
+        .add_message::<crate::event::EntityDeath>()
         .add_systems(
             Update,
             (refresh, settle, requests, give_back, return_home)
@@ -75,7 +77,7 @@ pub(super) fn install(app: &mut App) {
         )
         .add_systems(
             Update,
-            (war::run, war::people, war::evict, structures::doors)
+            (ranks::score, war::run, war::people, war::evict, structures::doors)
                 .chain()
                 .after(return_home)
                 .after(super::damage::handle_damage)

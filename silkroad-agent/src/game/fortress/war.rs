@@ -2,6 +2,7 @@
 //! who has to leave. `campaign` stores what must survive a restart.
 use super::campaign;
 use super::catalog::{self, Fortress};
+use super::ranks::Score;
 use super::structures::{self, Kind, Seal, Structure, DEFENDERS};
 use super::{Fortresses, Greeted, Holding, Snapshot};
 use crate::agent::goal::GoalTracker;
@@ -188,6 +189,8 @@ pub(crate) struct Wars {
     fronts: BTreeMap<u32, Front>,
     sweeps: BTreeMap<u32, Sweep>,
     seen: Option<NaiveDateTime>,
+    /// By character.
+    pub(super) scores: HashMap<u32, Score>,
     #[cfg(test)]
     pub(super) clock: Option<NaiveDateTime>,
 }
@@ -457,6 +460,7 @@ pub(super) fn run(
             match begun {
                 Some(snapshot) => {
                     fortresses.adopt(snapshot);
+                    wars.scores.clear();
                     for id in fortress {
                         wars.fronts.insert(id, Front::new());
                         wars.sweeps.insert(id, Sweep::Begin);
@@ -641,7 +645,7 @@ fn conquests(
 /// On everybody inside a fortress.
 #[derive(Component, Clone, PartialEq, Debug)]
 pub(super) struct Visitor {
-    fortress: u32,
+    pub(super) fortress: u32,
     /// The guilds that defend and the round, as this client knows them.
     known: Option<(Vec<u32>, u32)>,
     stray: Option<NaiveDateTime>,
@@ -769,6 +773,9 @@ pub(super) fn people(
                     .collect();
                 rows.sort_by_key(|row| row.structure);
                 client.send(FortressNews::Structures { fortress, structures: rows });
+                if let Some(score) = wars.scores.get(&player.character.id) {
+                    client.send(score.news());
+                }
             }
             next.known = Some(state);
         }

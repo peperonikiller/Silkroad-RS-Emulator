@@ -302,6 +302,15 @@ pub struct StructureRow {
     pub guild: Option<String>,
 }
 
+/// Who reached a rank (00DE99E7).
+#[derive(Clone, Debug, Serialize, Deserialize, ByteSize, PartialEq, Eq)]
+pub enum RankHolder {
+    #[silkroad(value = 0)]
+    Other { name: String },
+    #[silkroad(value = 1)]
+    Own,
+}
+
 /// Reader 00DE6FF0.
 #[derive(Clone, Debug, Serialize, Deserialize, ByteSize, Packet, PartialEq, Eq)]
 #[packet(opcode = 0x385f)]
@@ -354,6 +363,9 @@ pub enum FortressNews {
     Applied { fortress: u32, side: WarSide },
     #[silkroad(value = 0x0d)]
     ApplicationCancelled { fortress: u32, side: WarSide },
+    /// Ranks go from 1 to 6 (008FF02A).
+    #[silkroad(value = 0x0e)]
+    Rank { who: RankHolder, rank: u8 },
     #[silkroad(value = 0x0f)]
     Structures {
         fortress: u32,
@@ -367,6 +379,9 @@ pub enum FortressNews {
         #[silkroad(size = 1)]
         guilds: Vec<u32>,
     },
+    /// 00DE9F77. The client drops the first number. It finds the rank by itself.
+    #[silkroad(value = 0x11)]
+    Kills { unknown: u32, kills: u32, deaths: u32 },
     #[silkroad(value = 0x1a)]
     Introduction {
         fortress: u32,
@@ -552,6 +567,12 @@ mod tests {
         assert_eq!(wire(&FortressNews::Applied { fortress: 6, side: WarSide::Siege }), [0x0c, 6, 0, 0, 0, 0]);
         let cancelled = FortressNews::ApplicationCancelled { fortress: 6, side: WarSide::Defence };
         assert_eq!(wire(&cancelled), [0x0d, 6, 0, 0, 0, 1]);
+        // 00DE99E7 and 00DE9F77
+        assert_eq!(wire(&FortressNews::Rank { who: RankHolder::Own, rank: 1 }), [0x0e, 1, 1]);
+        let other = FortressNews::Rank { who: RankHolder::Other { name: "Ab".into() }, rank: 6 };
+        assert_eq!(wire(&other), [0x0e, 0, 2, 0, b'A', b'b', 6]);
+        let kills = FortressNews::Kills { unknown: 0, kills: 45, deaths: 2 };
+        assert_eq!(wire(&kills), [0x11, 0, 0, 0, 0, 45, 0, 0, 0, 2, 0, 0, 0]);
         // 00DEA067 to 00DEA328
         let row = StructureRow { structure: 137, ref_id: 22554, health: 464_000, state: 0, guild: None };
         let mut expected = vec![0x0f, 6, 0, 0, 0, 1, 137, 0, 0, 0];

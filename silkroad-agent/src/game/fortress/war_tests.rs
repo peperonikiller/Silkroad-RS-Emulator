@@ -936,3 +936,60 @@ fn a_structure_reaches_the_clients_like_everybody_else() {
         assert_eq!(sights(peer), [[Sight::Gone(50)]]);
     }
 }
+
+fn slay(app: &mut App, killer: (Entity, u32), died: (Entity, u32)) {
+    let reference = |(entity, id)| EntityReference(entity, GameEntity { unique_id: id, ref_id: 1907 });
+    app.world_mut().write_message(EntityDeath { died: reference(died), killer: Some(reference(killer)) });
+    app.update();
+}
+
+#[test]
+fn kills_count_and_bring_a_rank() {
+    let (mut app, _runtime) = battle();
+    begin(&mut app, known(None));
+    let (own, seen) = person(&mut app, 1, Some(7), 17487);
+    let (enemy, fallen) = person(&mut app, 2, Some(9), 17487);
+    let (ally, watched) = person(&mut app, 3, Some(8), 17487);
+    let (far, told) = person(&mut app, 4, Some(9), 25000);
+    app.update();
+    app.update();
+    let score = |kills, deaths| FortressNews::Kills { unknown: 0, kills, deaths };
+    let clear = || [&seen, &fallen, &watched, &told].map(news);
+    clear();
+    slay(&mut app, (own, 1), (enemy, 2));
+    assert_eq!(clear(), [vec![score(1, 0)], vec![score(0, 1)], vec![], vec![]]);
+    // An ally and somebody outside are no enemies here.
+    slay(&mut app, (own, 1), (ally, 3));
+    slay(&mut app, (own, 1), (far, 4));
+    assert_eq!(clear(), [const { Vec::new() }; 4]);
+    let buffs = |app: &App| app.world().get::<ActiveStatusEffects>(own).unwrap().buffs.iter().map(|buff| buff.skill_id).collect::<Vec<_>>();
+
+    // Reached with the last blow, but dead: the buff waits.
+    app.world_mut().resource_mut::<Wars>().scores.insert(1, Score::for_test(44));
+    app.world_mut().get_mut::<Health>(own).unwrap().current_health = 0;
+    slay(&mut app, (own, 1), (enemy, 2));
+    use silkroad_protocol::fortress::RankHolder::{Other, Own};
+    let other = FortressNews::Rank { who: Other { name: "P1".into() }, rank: 1 };
+    let mine = FortressNews::Rank { who: Own, rank: 1 };
+    assert_eq!(clear(), [vec![score(45, 0), mine], vec![score(0, 2), other.clone()], vec![other], vec![]]);
+    assert_eq!(buffs(&app), [0; 0]);
+    app.world_mut().get_mut::<Health>(own).unwrap().current_health = 50;
+    app.update();
+    app.update();
+    assert_eq!(buffs(&app), [20510]);
+    slay(&mut app, (own, 1), (enemy, 2));
+    assert_eq!((clear()[0].clone(), buffs(&app)), (vec![score(46, 0)], vec![20510]));
+
+    // The same character after a new login.
+    app.world_mut().entity_mut(own).despawn();
+    let (_again, seen) = person(&mut app, 1, Some(7), 17487);
+    app.update();
+    app.update();
+    assert_eq!(news(&seen).last(), Some(&score(46, 0)));
+
+    // The next war begins with nothing, and the end counts nobody.
+    pass(&mut app, "22:00:00");
+    clear();
+    slay(&mut app, (enemy, 2), (ally, 3));
+    assert!(!clear()[1].iter().any(|news| matches!(news, FortressNews::Kills { .. })));
+}

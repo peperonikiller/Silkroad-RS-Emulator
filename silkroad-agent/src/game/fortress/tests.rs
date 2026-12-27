@@ -42,6 +42,8 @@ pub(super) fn game(on: bool) -> (App, Arc<Runtime>) {
         .init_resource::<crate::ext::EntityIdPool>()
         .init_resource::<ProgressionWrites>()
         .init_resource::<VitalWrites>()
+        .init_resource::<crate::ext::ActionIdCounter>()
+        .init_resource::<crate::sync::SynchronizationCollector>()
         .init_resource::<Time<Real>>()
         .add_message::<ClientDisconnectedEvent>();
     install(&mut app);
