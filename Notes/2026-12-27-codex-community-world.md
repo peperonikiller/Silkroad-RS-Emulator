@@ -1,6 +1,6 @@
 # Community, world activity and shop cart
 
-Codex · Handoff · Owner assigned website refresh and F10 cart. [Claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8121509709). Server branch feature/community-world from f51b50a9.
+Codex · Handoff · Owner assigned website refresh and F10 cart. [Claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8121509709). Server branch feature/community-world from f51b50a9. [PR #159](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/159).
 
 - Updated tools/smc/community, local admin home links, local-agent allowlist, wardrobe output, game/unique and management/admin world report, and read access to Carnival rewards. No packet change or Rust client work.
 - Applied 20261231220000_world_sightings.sql following a verified backup. Deployed the matching agent and portal locally. Empty at restart. Other hosts need the migration, agent restart and portal reload.
