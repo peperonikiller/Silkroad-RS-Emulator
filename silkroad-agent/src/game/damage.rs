@@ -284,11 +284,11 @@ pub(crate) fn handle_damage(
                             return;
                         }
                         if mob.get::<Position>().is_none_or(|p| p.position().0 != start.0) { return; }
-                        if mob.contains::<crate::agent::component::Agent>() {
-                            mob.insert(crate::agent::state::Pushback { start, end, since });
-                        } else if let Some(mut position) = mob.get_mut::<Position>() {
-                            position.move_to(end);
-                        }
+                        let Some(mut position) = mob.get_mut::<Position>() else { return };
+                        position.move_to(end);
+                        mob.insert(crate::agent::state::Pushback {
+                            until: since + std::time::Duration::from_secs(2),
+                        });
                         if mob.contains::<Moving>() {
                             mob.remove::<Moving>().insert(Idle);
                         }
@@ -611,34 +611,20 @@ pub(crate) fn handle_monster_death(query: Query<Entity, (Added<Dead>, With<Monst
     }
 }
 
-/// Finish with one B023 correction and restore the current (possibly slowed) speeds.
+/// Expire the walk restriction without changing the monster's movement speed.
 pub(super) fn advance_pushbacks(
     time: Res<Time>,
-    mut targets: Query<(Entity, &GameEntity, &Health, &mut Position, &crate::agent::state::Pushback, &crate::agent::component::Agent)>,
-    collector: Res<SynchronizationCollector>,
+    targets: Query<(Entity, &crate::agent::state::Pushback, &Health)>,
     mut cmd: Commands,
 ) {
-    use crate::agent::state::Pushback;
-    for (entity, id, hp, mut pos, push, agent) in &mut targets {
-        let delta = push.end.0 - push.start.0;
-        let elapsed = time.elapsed().saturating_sub(push.since).as_secs_f32();
-        let fraction = elapsed * Pushback::SPEED / delta.x.hypot(delta.z);
-        if !hp.is_dead() && !pos.needs_correction() && !pos.dashed() {
-            if fraction < 1. {
-                let heading = pos.rotation();
-                pos.step(silkroad_game_base::GlobalPosition(push.start.0 + delta * fraction), heading);
-                continue;
-            }
-            pos.move_to(push.end);
+    for (entity, push, health) in &targets {
+        if health.is_dead() || time.elapsed() >= push.until {
+            cmd.entity(entity).try_remove::<crate::agent::state::Pushback>();
         }
-        cmd.entity(entity).try_remove::<Pushback>();
-        collector.send_update(Update::update_all(entity, silkroad_protocol::movement::ChangeSpeed {
-            entity: id.unique_id, walk_speed: agent.walking_speed, running_speed: agent.running_speed,
-        }));
     }
 }
 
-// Skill distance and field coordinates are both in decimetres. Normalize
+// Normalize the direction
 // horizontally so neither range nor elevation multiplies the push.
 fn knockback_end(from: &Position, to: &Position, distance: u16, nav: &crate::ext::Navmesh)
     -> Option<silkroad_game_base::GlobalPosition> {
@@ -797,7 +783,6 @@ mod tests {
     fn check_push(skill: &'static silkroad_data::skilldata::RefSkillData, prepared: bool) {
         use crate::comp::visibility::Visibility;
         use crate::agent::state::StateTransitionEvent;
-        use crate::agent::component::Agent;
         use crate::agent::state::Pushback;
         use silkroad_protocol::movement::{ChangeSpeed, EntityMovementInterrupt, PlayerMovementResponse};
         use std::time::Duration;
@@ -822,7 +807,7 @@ mod tests {
                 Position::new(GlobalPosition(cgmath::Vector3::new(9980., 0., 10000.)), Heading(0.))));
             (viewer, peer)
         });
-        app.world_mut().entity_mut(target.0).insert((view, Agent::default()));
+        app.world_mut().entity_mut(target.0).insert(view);
         app.add_systems(Update, advance_pushbacks.before(handle_damage));
         app.world_mut().write_message(DamageReceiveEvent {
             primary: target, source, target,
@@ -833,50 +818,19 @@ mod tests {
             threat_pct: 100,
         });
         app.update();
-        let destination = app.world().get::<Pushback>(target.0).unwrap().end;
-        assert_eq!(app.world().get::<Position>(target.0).unwrap().position().0.x, 10000.);
-        for peer in [&first, &second] {
-            let mut speeds = 0;
-            let mut starts = 0;
-            while let Some(packet) = peer.sent() {
-                assert!(packet.as_packet::<EntityMovementInterrupt>().is_none());
-                if let Some(speed) = packet.as_packet::<ChangeSpeed>() {
-                    assert_eq!((speed.entity, speed.running_speed, speed.walk_speed), (3, Pushback::SPEED, Pushback::SPEED));
-                    speeds += 1;
-                }
-                if let Some(motion) = packet.as_packet::<PlayerMovementResponse>() {
-                    assert_eq!((speeds, motion.player_id), (1, 3));
-                    assert_eq!(motion.source_position.unwrap().x, crate::comp::pos::source(start.position().to_local()).x);
-                    let xyz = |dest| match dest {
-                        silkroad_protocol::movement::MovementDestination::Location { region, x, y, z } => (region, x, y, z),
-                        _ => panic!("push must have a destination"),
-                    };
-                    assert_eq!(xyz(motion.destination), xyz(crate::comp::pos::destination(destination.to_local())));
-                    starts += 1;
-                }
-            }
-            assert_eq!(starts, 1);
-        }
-        for x in [10025., 10050.] {
-            app.world_mut().resource_mut::<Time>().advance_by(Duration::from_millis(125));
-            app.update();
-            assert_eq!(app.world().get::<Position>(target.0).unwrap().position().0.x, x);
-        }
-        assert!(app.world().get::<Pushback>(target.0).is_none());
-        assert!(!app.world().get::<ActiveStatusEffects>(target.0).unwrap().bad_status.has(BadStatusType::KnockDown));
         let end = app.world().get::<Position>(target.0).unwrap();
         assert_eq!(end.position().0.x, 10050.);
         let expected = end.as_protocol();
-        app.update();
+        for (ms, locked) in [(1999, true), (1, false)] {
+            app.world_mut().resource_mut::<Time>().advance_by(Duration::from_millis(ms));
+            app.update();
+            assert_eq!(app.world().entity(target.0).contains::<Pushback>(), locked);
+        }
         for peer in [first, second] {
             let mut count = 0;
-            let mut restored = 0;
             while let Some(packet) = peer.sent() {
                 assert!(packet.as_packet::<PlayerMovementResponse>().is_none());
-                if let Some(speed) = packet.as_packet::<ChangeSpeed>() {
-                    assert_eq!((speed.entity, speed.running_speed, speed.walk_speed), (3, 50., 16.));
-                    restored += 1;
-                }
+                assert!(packet.as_packet::<ChangeSpeed>().is_none());
                 if let Some(update) = packet.as_packet::<EntityMovementInterrupt>() {
                     assert_eq!(update.entity_id, 3);
                     assert_eq!(update.position.region, expected.region);
@@ -886,7 +840,7 @@ mod tests {
                     count += 1;
                 }
             }
-            assert_eq!((count, restored), (1, 1));
+            assert_eq!(count, 1);
         }
     }
 

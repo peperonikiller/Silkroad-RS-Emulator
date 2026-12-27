@@ -12,9 +12,9 @@ To verify, take a timed hit and watch the icon. Get hit again with the same effe
 
 Power Shot (8073 at rank one) has `kb 50 50` and `da 150` in the local 1.696 pack. It rolls a 50% chance to push the target five metres and deals extra damage to a fallen target. Blast Shot (8170) has `ko` instead. It can knock a target down. Intense Shot and Triple Shooter have pushback on their later stages. The agent uses the existing per-hit rolls for all these skills.
 
-On a successful push against a living monster, the agent checks the path and pursuit boundary, sends nearby viewers a temporary speed and a B021 movement destination, then restores the current speed and confirms the end position with B023. Movement uses 200 field units per second as local tuning. Pursuit resumes after the push. A blocked hit or a kill does not start a push. Player targets retain their existing hit results.
+Retain the existing checked endpoint and a single B023 correction. The [SRO Codex combat reference](https://srocodex.com/mechanics/combat) documents a two-second walk restriction after knockback with skills still available. This is a recovery window, not a movement velocity. Skip queued movement until recovery ends. Do not inject a temporary run speed or walk animation. Original visual timing still needs a native capture.
 
-With 1.696, equip a crossbow and bolts and use Power Shot repeatedly on a surviving monster in open ground. Watch from a second character. On a successful roll both should see one short push away from the shooter, followed by ordinary pursuit. Repeat beside a wall and verify the monster stays on the walkable side. Run `power_shot_and_upgrades_push_only_on_the_configured_stages` with `SILKROAD_MEDIA_PK2` and `--ignored` for packed data and two simulated viewers.
+With 1.696, equip a crossbow and bolts and use Power Shot repeatedly on a surviving monster in open ground. Watch from a second character. On a successful roll both should see one displacement away from the shooter and a two-second pause before pursuit. Repeat beside a wall and verify the monster stays on the walkable side. Run `power_shot_and_upgrades_push_only_on_the_configured_stages` with `SILKROAD_MEDIA_PK2` and `--ignored` for packed data and two simulated viewers.
 
 ## Movement during buffs
 

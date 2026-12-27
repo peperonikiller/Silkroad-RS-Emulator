@@ -230,18 +230,12 @@ impl PerformingSkill {
     }
 }
 
-/// A monster is being pushed along a checked segment, independently of its AI goal.
+/// Displacement uses the existing position correction. Only walking is
+/// restricted while the target recovers. Skills and death still transition.
 #[derive(Component)]
 #[component(storage = "SparseSet")]
 pub(crate) struct Pushback {
-    pub start: GlobalPosition,
-    pub end: GlobalPosition,
-    pub since: std::time::Duration,
-}
-
-impl Pushback {
-    // Local animation timing. Power Shot covers 50 field units in 250 ms.
-    pub const SPEED: f32 = 200.;
+    pub until: std::time::Duration,
 }
 
 #[derive(Component)]
@@ -448,6 +442,28 @@ impl AgentState {
 }
 
 #[test]
+fn pushback_stops_pursuit_but_permits_other_transitions() {
+    let mut app = App::new();
+    app.add_message::<StateTransitionEvent>()
+        .add_message::<AgentGoalReachedEvent>()
+        .add_systems(Update, run_transitions);
+    let id = app.world_mut().spawn((AgentStateQueue::default(), Idle,
+        Pushback { until: std::time::Duration::from_secs(2) })).id();
+    let target = MovementTarget::Direction(Heading(90.));
+    let walk = || Transition::force(AgentState::Moving(target));
+    app.world_mut().get_mut::<AgentStateQueue>(id).unwrap().push(walk());
+    app.update();
+    assert!(app.world().entity(id).contains::<Idle>());
+    app.world_mut().get_mut::<AgentStateQueue>(id).unwrap().push(Transition::force(AgentState::Sitting));
+    app.update();
+    assert!(app.world().entity(id).contains::<Sitting>());
+    app.world_mut().entity_mut(id).remove::<Pushback>();
+    app.world_mut().get_mut::<AgentStateQueue>(id).unwrap().push(walk());
+    app.update();
+    assert!(app.world().entity(id).contains::<Moving>());
+}
+
+#[test]
 fn stop_sit_stand_and_resume_movement() {
     let mut app = App::new();
     app.add_message::<StateTransitionEvent>()
@@ -487,8 +503,8 @@ pub(crate) fn run_transitions(
     query.par_iter_mut().for_each(
         |(entity, mut state_queue, dead, idle, skill, moving, sitting, action, pickup, pushed)| {
             if pushed {
-                // Retain the goal, but don't let a queued pursuit undo the push.
-                state_queue.next_states.retain(|next| matches!(next.target, AgentState::Dead));
+                // Keep combat and cancel only movement queued during recovery.
+                state_queue.next_states.retain(|next| !matches!(next.target, AgentState::Moving(_)));
             }
             commands.command_scope(|mut commands| {
                 let current_state = match (dead, idle, skill, moving, sitting, action, pickup) {

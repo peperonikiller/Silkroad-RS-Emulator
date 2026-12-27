@@ -207,7 +207,7 @@ pub(crate) fn apply_goal(
             Option<&Client>,
             Option<&ActiveStatusEffects>,
         ),
-        (Without<Dead>, Without<super::state::Pushback>),
+        Without<Dead>,
     >,
     target_query: Query<(&Position, Option<&Dead>, Has<Monster>, Has<Player>), Without<Recovery>>,
     identities: Query<&GameEntity>,
