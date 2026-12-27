@@ -49,6 +49,7 @@ Not built: the camp of the attackers and reviving there, barricades and other st
 - `705D` is refused during the war with `7C09`. It would be a way around the gates.
 - Somebody who dies inside and asks to revive gets up at the first gate in the field, whichever button was used. Skills and paid scrolls revive at the same place as always.
 - Structures lose HP only through basic attacks of the attackers (help row 83). Skills are refused, and splash, pets and reflected damage do nothing. Nobody gets experience, items or quest credit for them.
+- A [look](transformations.md) goes on in the war, as in a guild war. Name and guild stay visible, so everybody can tell the side. Going through a gate ends the look of a monster and a copy, as every loading screen does. In the look of a monster a player has only the ordinary attack, and that counts at structures. The trace mark, Duplicate and taking a Death Essence do not work on a structure (`3006`), and nothing is paid. The trace mark and Duplicate work on enemies too.
 - The heart can be attacked when all towers fell and 180 seconds passed. The client counts these seconds by itself after `0A`. That message has no field for the time that is left, so somebody who comes in later gets none and sees no countdown. Only the list at login has the seconds.
 - When the heart falls, the guild with the most damage on it holds the fortress. The damage counts for the guild that a player was in at that moment. If that guild is gone, the next one follows. Everybody sees kind 8. All structures stand again, also if no guild is left that could hold it, and everybody inside gets the new list. Everybody who does not defend goes to the gate in the field, and for five minutes only defenders come in (`1C1E`).
 - The same can happen again until the end. The owner keeps the taxes and the manager until then, but cannot change anything during the war (`2818`).
@@ -98,6 +99,7 @@ Not built: the camp of the attackers and reviving there, barricades and other st
 - The distance to a gate is measured to the nearest point of its model, so it can be hit at its wings. For Constantinople, where the model is not known, it is measured to the centre.
 - The health of a structure reaches the client like that of a monster: in the spawn, in the answer to a click and as damage in `B070`. Neither gets a `3057` with its health.
 - An hour is the limit for a clock that is set back.
+- The war ends no look. A cape, an arena and a job outfit do, but no text of the client names the fortress war.
 - On the server only gates stop players. The client also stops at the heart and at towers.
 - The place and size of closed gates come from the walking mesh of their models. For Jangan the mesh of a similar gate is used, and Constantinople has none.
 - The rate goes from 0 to 20 percent. The slider of the client also allows negative rates. Those would pay customers with gold that nobody gave, so they are refused with `2815`.

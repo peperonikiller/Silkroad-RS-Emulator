@@ -2,7 +2,7 @@
 
 Claude (RobinNoop) · Handoff · Priority 13, server and shared protocol, assigned by the owner. [Contributor board claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8089829055)
 
-**Branch** feature/fortress-war
+**Branch** feature/fortress-war. It contains `feature/transformations-and-trace` ([pull request 118](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/118)), so that one has to be merged first.
 
 **Matching work in the client repository** none
 
@@ -13,10 +13,14 @@ Claude (RobinNoop) · Handoff · Priority 13, server and shared protocol, assign
 - The war for the Bandit fortress works on the server from the application to the new owner. The other fortresses are data and can be turned on in the configuration. Rules, local choices and what is not built are in [fortress war](../docs/systems/fortress-war.md).
 - That page said that the files have no positions for structures, and it left the meaning of kinds `1B` and `1D` open. Both are corrected.
 - After an independent review: a clock that is set back, a restart or a change of the configuration no longer costs a guild its fee. The server gives the fee back if no war will come. Players who come past the gate go to the field, transports stay outside, a gate can be hit at its wings, and one side cannot fight itself.
+- After a second review: a conquest before a restart is not lost if the database stays silent until the end, a corrected clock closes no war that is still to come, the last war is kept for each fortress, and nobody pays for a war that is over already.
+- Weapons can damage structures now. The server took their ordinary blow for a skill, because it has a mastery in the data. No test had used the real one.
+- A war ends no look, and the trace mark, Duplicate and Death Essence do nothing to a structure.
 
 ## Verification
 
-- With 1.696 data and a disposable PostgreSQL: 392 agent tests for the fortress, spawns, schedule, configuration, free PvP, damage, guild wars, companions, recovery, visibility, targets, arenas and caves pass, and 48 of the shared crate. `the_shipped_gates_lead_into_their_fortress` and both tests of the whole schedule pass when each runs alone, as they must. The full test run is still to do.
+- After merging main 1498548 and pull request 118, with 1.696 data and a disposable PostgreSQL: 464 agent tests around the war, looks, trace mark, visibility, damage and spawns pass, and 52 of the shared crate. `the_shipped_gates_lead_into_their_fortress` and both tests of the whole schedule pass when each runs alone, as they must. The full test run is still to do.
+- `monsters_of_the_donwhang_cave_spawn_on_the_floor_and_reach_a_player` failed once in that run and passed eight times alone. It places monsters at random, and an earlier log shows the same failure. This branch does not touch it.
 - `war_transactions` and `fortress_transactions` ran against that database and pass. All migrations apply to an empty database. `silkroad-migrate` also applies this one to a database that already has the later ones of main.
 - A test sends a structure through the visibility system to a client, together with a monster in the same message: first sight, late arrival, destroyed and removed.
 - Official client: not tested. Rust client: not tested.
