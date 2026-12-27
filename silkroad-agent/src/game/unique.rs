@@ -367,7 +367,7 @@ pub(crate) fn placed_for_test(navmesh: &Navmesh) -> std::collections::BTreeSet<u
 }
 
 /// Uniques, and the bosses with a rarity of their own: the generals of the tomb and Apis.
-fn has_timer(rarity: EntityRarityType) -> bool {
+pub(crate) fn has_timer(rarity: EntityRarityType) -> bool {
     matches!(rarity, EntityRarityType::Unique | EntityRarityType::Unique2)
 }
 

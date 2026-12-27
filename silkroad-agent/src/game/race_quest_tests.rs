@@ -533,25 +533,32 @@ fn the_quests_for_the_levelling_estimate() {
     let npcs: NpcPositionList = NpcPosition::from(&media).unwrap().into();
     let mesh = silkroad_navmesh::builder::NavmeshBuilder::build_filtered(&open("SILKROAD_DATA_PK2"), |_| true).unwrap();
     let rules = StarterQuests::from_world(&npcs, &mesh, true);
-    let mut table = String::from("quest\tcode\tlevel\trace\tjob\tlimit\tprevious\tkills\texp\tsp\n");
+    let mut table = String::from("quest\tcode\tlevel\trace\tjob\tlimit\tprevious\tkills\tboss_kills\texp\tsp\n");
     let mut written = 0;
     for quest in rules.0.iter().filter(|quest| quest.can_offer(LEVEL) && !OF_HAROERIS.contains(&quest.id())) {
         let definition = quest.definition;
         // The kills until every objective is full, with the chance of each item.
-        let kills: f64 = quest.objectives.iter().enumerate().map(|(index, objective)| {
+        let (mut kills, mut bosses) = (0., 0.);
+        for (index, objective) in quest.objectives.iter().enumerate() {
             let sources: Vec<u32> = match &definition.collection {
                 Some(all) if all.items.len() == 1 => all.sources.iter().map(|source| source.0).collect(),
                 Some(all) => all.sources.get(index).map(|source| source.0).into_iter().collect(),
                 None => vec![objective.monster],
             };
+            // Bosses that come back after minutes or hours. A quest that also takes an ordinary monster is none.
+            let boss = !sources.is_empty() && sources.iter().all(|&source| {
+                WorldData::characters().find_id(source).is_some_and(|monster| crate::game::unique::has_timer(monster.rarity.kind()))
+            });
             let chance = sources.into_iter().filter(|&source| source != 0).flat_map(|source| quest.credited_by(source))
                 .filter(|&(at, _)| at == index).map(|(_, chance)| chance).max().unwrap_or(0);
-            if chance == 0 { 0. } else { f64::from(objective.needed) * 100. / f64::from(chance) }
-        }).sum();
+            if chance > 0 {
+                *(if boss { &mut bosses } else { &mut kills }) += f64::from(objective.needed) * 100. / f64::from(chance);
+            }
+        }
         let race = definition.race.map_or("both", label);
         let job = quest.more.and_then(|more| more.job.as_ref()).is_some();
         let previous: Vec<_> = definition.previous.iter().map(u32::to_string).collect();
-        writeln!(table, "{}\t{}\t{}\t{race}\t{job}\t{:?}\t{}\t{kills:.0}\t{}\t{}", definition.id, definition.code, quest.data.level.max(1),
+        writeln!(table, "{}\t{}\t{}\t{race}\t{job}\t{:?}\t{}\t{kills:.0}\t{bosses:.0}\t{}\t{}", definition.id, definition.code, quest.data.level.max(1),
             quest.limit(), previous.join(","), definition.exp, definition.sp).unwrap();
         written += 1;
     }

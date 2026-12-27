@@ -49,10 +49,11 @@ The [roadmap](ROADMAP.md#current-progress) tracks open live checks for repairs, 
 | Alchemy | [1.696 requests, rates, item storage and verification](docs/alchemy.md) |
 | Inventory and travel | [Public drops and Reverse Return](docs/inventory-travel-1696.md), [teleport NPCs](docs/npc-1696.md#travel-from-an-ordinary-npc) |
 | NPCs, shops and quests | [NPC interactions](docs/npc-1696.md), [merchant notes](docs/npc-merchants.md), [quest index](docs/quest-coverage.tsv) |
+| Levelling | [Kills, quests and hours to the highest level](docs/leveling-estimate.md) |
 | Combat, skills and parties | [Gameplay systems](silkroad-agent/src/game), [skill coverage](docs/skill-parity.md), [checking a skill across clients](#checking-a-skill-across-clients) |
 | Character saves and schema | [Persistence](crates/silkroad-agent-persistence), [migrations](migrations) |
 
-This is a work in progress. The last local quest audit found 785 available quests out of 1,248 records. A character sees a subset based on location, level, origin and prerequisites. See [quest coverage](docs/npc-quests.md) for outstanding routes and rules.
+This is a work in progress. The last local quest audit found 903 available quests out of 1,248 records. A character sees a subset based on location, level, origin and prerequisites. See [quest coverage](docs/npc-quests.md) for outstanding routes and rules.
 
 ## Equipment wear and inventory
 

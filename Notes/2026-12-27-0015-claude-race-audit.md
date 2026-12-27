@@ -4,11 +4,11 @@ Claude · Handoff · Owner assignment, server verification stage. Prove that eve
 
 **Claim:** [Contributor board](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8112068097)
 
-**Branch and pull request:** `test/race-audit`, local only
+**Branch and pull request:** `test/race-audit`. It includes `feature/roc-key`, `feature/faster-auto-hunt` and `feature/egypt-temple`, so that the audit covers their quests
 
 **Matching work in the other repository:** none
 
-**Files and packets:** new tests `race_quest_tests.rs`, `race_gear_tests.rs`, `leveling_tests.rs` and `docs/leveling-kill-times.tsv`. No packet changes.
+**Files and packets:** `tools/leveling_estimate.py`, `docs/leveling-estimate.md`, `docs/leveling-quests.tsv`, new tests `race_quest_tests.rs`, `race_gear_tests.rs`, `leveling_tests.rs` and `docs/leveling-kill-times.tsv`. No packet changes.
 
 ## Results
 
@@ -16,9 +16,9 @@ No fault of the server was found in the quests or the equipment, so no rule chan
 
 | Quests | Chinese | European |
 | --- | ---: | ---: |
-| Offered to the race and finished | 692 | 681 |
+| Offered to the race and finished | 722 | 711 |
 | Refused, as they are for the other race | 181 | 192 |
-| Runs from offer to reward (job quests in both modes) | 724 | 713 |
+| Runs from offer to reward (job quests in both modes) | 754 | 743 |
 | Gifts of the Goods Suppliers taken, by gender | 160 | 224 |
 | Faults | 0 | 0 |
 
@@ -37,6 +37,8 @@ Also checked: 612 pairs of armour kinds, 60 sets by race and gender, 4308 shop o
 
 Known and intended by the client data: sets 1 to 12 and the single weapons and shields of sets 39 to 42 name no effect. The storage keepers sell the honour goods of both races. A gift set of a Goods Supplier also holds pieces for the levels up to the next gift, so not every piece fits at once.
 
+**Levelling:** [leveling-estimate.md](../docs/leveling-estimate.md) has the kills, quests and hours to level 110 by race and build. It comes from `tools/leveling_estimate.py`.
+
 The kill times are in [leveling-kill-times.tsv](../docs/leveling-kill-times.tsv). Walking, looting, resting and drinking are not included, which makes real levelling slower. Timed buffs, better gear, parties and area attacks on several monsters are not included either, which makes it faster. The last column names the assumptions. The Chinese spear build at level 20 takes more damage in one kill than it has HP, so it needs potions there.
 
 ## Verification
@@ -50,4 +52,4 @@ The kill times are in [leveling-kill-times.tsv](../docs/leveling-kill-times.tsv)
 
 ## Next
 
-The tests do not show menus, texts, animations, walking to the place or the network messages in the official client, nor a real database. The 375 quests without a rule are not part of this, see [npc-quests.md](../docs/npc-quests.md). No migration or restart is needed. To write the kill times again, see the head of `silkroad-agent/src/agent/leveling_tests.rs`.
+The tests do not show menus, texts, animations, walking to the place or the network messages in the official client, nor a real database. The 342 quests without a rule and 556 to 558, which wait for a place for Haroeris, are not part of this, see [npc-quests.md](../docs/npc-quests.md). No migration or restart is needed. To write the kill times again, see the head of `silkroad-agent/src/agent/leveling_tests.rs`.
