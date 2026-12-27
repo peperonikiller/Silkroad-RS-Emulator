@@ -115,6 +115,8 @@ fn world() -> World_ {
     install(&mut app);
     super::super::hostility::install(&mut app);
     super::super::ground::install(&mut app);
+    super::super::trace::install(&mut app);
+    super::super::disguise::install(&mut app);
     World_ { app, _runtime: runtime }
 }
 

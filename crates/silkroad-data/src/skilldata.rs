@@ -495,11 +495,11 @@ pub enum SkillParam {
         max_links: u8,
         damage_share: bool,
     },
-    // temp name
-    ATCA {
-        unknown: u16,
-        // always 16832
-        unknown_2: u8, // always 50
+    /// `atca`: this much more damage against a target in one of these states.
+    AgainstStates {
+        /// The bits of the bad states.
+        mask: u32,
+        percent: u32,
     },
     MaxLinks,
     // temp name
@@ -1106,10 +1106,7 @@ fn parse_param(params: &[u32]) -> Option<(&[u32], SkillParam)> {
             let (param_data, remaining) = data.split_at_checked(2)?;
             Some((
                 remaining,
-                SkillParam::ATCA {
-                    unknown: param_data[0] as u16,
-                    unknown_2: param_data[1] as u8,
-                },
+                SkillParam::AgainstStates { mask: param_data[0], percent: param_data[1] },
             ))
         },
         "pet2" => {

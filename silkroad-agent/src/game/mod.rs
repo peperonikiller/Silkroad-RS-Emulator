@@ -117,6 +117,8 @@ pub(crate) mod caves;
 mod renaming;
 pub(crate) mod union;
 pub(crate) mod stealth;
+pub(crate) mod trace;
+pub(crate) mod disguise;
 mod target_support;
 mod unique;
 pub(crate) mod visibility;
@@ -161,11 +163,14 @@ impl Plugin for GamePlugin {
         stealth::install(app);
         hostility::install(app);
         ground::install(app);
+        trace::install(app);
+        disguise::install(app);
         flowers::install(app);
         weather::install(app);
         app.add_plugins(ChatPlugin)
             .init_resource::<party::Parties>()
             .init_resource::<revival::Offers>()
+            .init_resource::<revival::Kept>()
             .init_resource::<exchange::Exchanges>()
             .init_resource::<inventory::checkout::Pending>()
             .init_resource::<pulses::Pulses>()
@@ -313,6 +318,6 @@ impl Plugin for GamePlugin {
 
             .track_component::<SkillBook>()
             .track_component::<Hotbar>()
-            .add_systems(Last, (clear_visibility, party::departures.before(crate::net::despawn_disconnected)));
+            .add_systems(Last, (clear_visibility, (party::departures, revival::keep).before(crate::net::despawn_disconnected)));
     }
 }

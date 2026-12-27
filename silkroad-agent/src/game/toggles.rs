@@ -32,7 +32,7 @@ const FOREIGN_MUSIC: u8 = 32;
 const AWESOME_WORLD: u8 = 64;
 const OWN_MUSIC: u8 = 128;
 
-fn values<'a>(skill: &'a RefSkillData, name: &str) -> Option<&'a [u32]> {
+pub(super) fn values<'a>(skill: &'a RefSkillData, name: &str) -> Option<&'a [u32]> {
     skill.params.iter().find_map(|param| match param {
         SkillParam::Extension { tag, values } if tag == name => Some(&values[..]),
         _ => None,
