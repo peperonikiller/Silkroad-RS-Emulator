@@ -22,7 +22,7 @@ use crate::game::inventory::{
 };
 use crate::game::join::{finish_speed_drug_restore, load_finished};
 use crate::game::logout::{handle_logout, note_combat, tick_logout, Combats};
-use crate::game::magic_pop::{handle_magic_pop_open, handle_magic_pop_play};
+use crate::game::magic_pop::handle_magic_pop_play;
 use crate::game::mastery::{handle_mastery_levelup, learn_skill};
 use crate::game::movement::movement_monster;
 use crate::game::player_activity::{update_player_activity, PlayerActivity};
@@ -244,7 +244,6 @@ impl Plugin for GamePlugin {
                     handle_mastery_levelup,
                     learn_skill,
                     do_spawn_mobs,
-                    handle_magic_pop_open,
                     handle_magic_pop_play,
                 ),
             )

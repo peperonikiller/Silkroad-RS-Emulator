@@ -132,6 +132,11 @@ fn all_rules() -> impl Iterator<Item = &'static HuntDefinition> {
 }
 
 const INITIAL_INVENTORY_SIZE: usize = 49;
+pub(crate) const MALL_BAG_SLOTS: usize = 32;
+
+pub(crate) fn unlocked_capacity(quests: &[StoredQuest], mall: bool) -> usize {
+    inventory_size(quests) + if mall { MALL_BAG_SLOTS } else { 0 }
+}
 
 fn expansion_slots(id: u32) -> Option<usize> {
     BAG_EXPANSIONS.iter().find_map(|&(ids, slots)| ids.contains(&id).then_some(slots))
@@ -1407,6 +1412,13 @@ pub(crate) fn select_dialogue(
                     input.reply(player.client, false);
                     continue;
                 };
+                // ClaimGift delivers the same final message as a normal turn-in.
+                // Keep only its dismiss action, never the one-time reward choice.
+                session.dialogue = Some(Dialogue {
+                    npc: dialogue.npc,
+                    page: DialoguePage::Message,
+                    expires: time.elapsed() + Duration::from_secs(60),
+                });
                 session.pending.push_back(QuestWrite { input, ..write });
             },
             page @ (DialoguePage::Confirm { .. } | DialoguePage::Mode { .. }) => {

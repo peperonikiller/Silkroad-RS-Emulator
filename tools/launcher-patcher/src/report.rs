@@ -43,6 +43,7 @@ impl Game {
         );
         let before = fs::read(path)?;
         let mut after = before.clone();
+        let secure = crate::shop_tls::configure(&mut after, false)?;
         let edge = wide(EDGE);
         let prefix = PREFIX..PREFIX + edge.len();
         let forced = before[prefix.clone()] == edge;
@@ -70,9 +71,10 @@ impl Game {
                 .context("Unexpected report URL")?;
             address(site)?;
         } else {
-            ensure!(forced, "Unexpected browser edit in the game executable.");
+            ensure!(forced && !secure, "Unexpected browser edit in the game executable.");
         }
         if let Some(host) = host {
+            crate::shop_tls::configure(&mut after, true)?;
             after[prefix].fill(0);
             let mut link = wide(&address(host)?);
             link.resize(slot.len(), 0);
