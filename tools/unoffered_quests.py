@@ -4,10 +4,7 @@ Every quest without a rule needs a reason here. A reason names what is closed
 or what the client data does not say.
 """
 LEVEL_CAP = 110
-TEST_ARENA = "Starts in the Test Arena, an instance the server does not have"
-AFTER_ARENA = "Follows the Test Arena quest, and the client has no reward row for it"
 SHRINES = "Hunts a god in the shrines of the Egypt temple. No gate leads there, and Haroeris has no place in the client data"
-ARENA_CHAIN = "Has a rule, but the chain starts after the Test Arena quests 359 and 373"
 SHRINE = "Pays points of the temple contest between the job unions, which the server does not have"
 WORLD = "Needs the Forgotten World, which is closed"
 MARKET = "Opens a trade market for merchants only. The server has no merchant job, and the texts do not say what opens"
@@ -43,8 +40,6 @@ REASONS = {
     "294": "The four guardian beasts have to be woken deep in the tomb, which is closed there",
     "298": "Asks to capture a living monster with a powder. The server has no such objective",
     "299-312": VIPER,
-    "346 354 360 368": TEST_ARENA,
-    "347-353 355-359 361-367 369-373": AFTER_ARENA,
     "374-376": ALLIANCE,
     "377-384": EXCHANGE,
     "418": "Asks to use an item in front of the Donwhang cave. The exact place is not in the texts",
@@ -52,7 +47,6 @@ REASONS = {
     "552-557": SHRINES,
     "558": "Follows quest 557",
     "613-617 619-623 631-635 637-641": SHRINE,
-    "643-666": ARENA_CHAIN,
     "717 720-757 759-784 786-799 801-814": WORLD,
     "826 876": "The monsters of level 111 and above stand in places that are closed",
     "1116 1122": "A tutorial step without a reward, and the client has no speech for it",

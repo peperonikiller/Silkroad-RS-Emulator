@@ -231,6 +231,8 @@ pub struct WorldJoinCharacter {
     pub current_hp: u32,
     pub current_mp: u32,
     pub berserk_points: u8,
+    /// Rank of the berserk mode, 0 before the first quest that gives one.
+    pub berserk_level: u8,
     pub gold: u64,
     pub beginner_mark: bool,
     pub game_master: bool,

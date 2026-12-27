@@ -117,6 +117,8 @@ impl ItemCombatStats {
 
 /// Kind of the first two requirements of a scroll that names a lowest and a highest level.
 const LEVEL_SPAN: &str = "1025";
+/// Kind of the second requirement of the energy of life, a lowest berserk level.
+const BERSERK_LEVEL: &str = "769";
 /// The same for the level of a fellow pet.
 const FELLOW_LEVEL_SPAN: &str = "1026";
 
@@ -128,6 +130,8 @@ pub struct EquipmentRequirements {
     masteries: [(u16, u8); 4],
     /// Highest level that may use a scroll, from its second requirement ("1~49Lv").
     pub up_to: Option<NonZeroU8>,
+    /// Lowest berserk level, 1 to 4. Only the energy of life asks for one.
+    pub berserk_level: Option<NonZeroU8>,
 }
 
 impl EquipmentRequirements {
@@ -362,6 +366,10 @@ impl FromStr for RefItemData {
                 up_to: match (elements.get(32), elements.get(34), elements.get(35)) {
                     (Some(&LEVEL_SPAN), Some(&LEVEL_SPAN), Some(highest))
                     | (Some(&FELLOW_LEVEL_SPAN), Some(&FELLOW_LEVEL_SPAN), Some(highest)) => NonZeroU8::new(highest.parse()?),
+                    _ => None,
+                },
+                berserk_level: match (elements.get(34), elements.get(35)) {
+                    (Some(&BERSERK_LEVEL), Some(lowest)) => NonZeroU8::new(lowest.parse()?),
                     _ => None,
                 },
                 ..Default::default()

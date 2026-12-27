@@ -105,34 +105,34 @@ id	code	level	name	status	giver	turn_in	objectives	item_reward_rows	reason
 310	QNO_TQ_BAEKRYOUNG_16	99	The Truth 2	NO_RULE	NPC_TQ_MOONSHADOW	NPC_TQ_MOONSHADOW	SN_CON_QNO_TQ_BAEKRYOUNG_16_01	1	Follows quest 298, which asks to capture a living monster
 311	QNO_TQ_BAEKRYOUNG_17	100	The Blood of the White Viper	NO_RULE	NPC_TQ_MOONSHADOW	NPC_TQ_MOONSHADOW	SN_CON_QNO_TQ_BAEKRYOUNG_17_01	2	Follows quest 298, which asks to capture a living monster
 312	QNO_TQ_BAEKRYOUNG_18	100	Neutralize the Poison	NO_RULE	NPC_TQ_MOONSHADOW	NPC_CH_POTION	SN_CON_QNO_TQ_BAEKRYOUNG_18_01	0	Follows quest 298, which asks to capture a living monster
-346	QNO_CH_HWAN_1_1	95	Army Test 1 (Chinese)	NO_RULE	NPC_CH_GENARAL	NPC_CH_GENARAL	SN_CON_QNO_CH_HWAN_1_1_01	0	Starts in the Test Arena, an instance the server does not have
-347	QNO_CH_HWAN_1_2	95	Material for medicine (Chinese)	NO_RULE	NPC_CH_GENARAL	NPC_CH_SHAMAN	SN_CON_QNO_CH_HWAN_1_2_01	0	Follows the Test Arena quest, and the client has no reward row for it
-348	QNO_CH_HWAN_1_3	95	Stone Beast's Bell (Chinese)	NO_RULE	NPC_CH_SHAMAN	NPC_CH_PRIEST	SN_CON_QNO_CH_HWAN_1_3_01	0	Follows the Test Arena quest, and the client has no reward row for it
-349	QNO_CH_HWAN_1_3_1	95	Spirit's Shell (Chinese)	NO_RULE	NPC_CH_PRIEST	NPC_CH_SHAMAN	SN_CON_QNO_CH_HWAN_1_3_1_01	0	Follows the Test Arena quest, and the client has no reward row for it
-350	QNO_CH_HWAN_1_4	95	Miaoryeong's Charm (Chinese)	NO_RULE	NPC_CH_SHAMAN	NPC_CH_GENARAL_SW	SN_CON_QNO_CH_HWAN_1_4_01	0	Follows the Test Arena quest, and the client has no reward row for it
-351	QNO_CH_HWAN_1_4_1	95	The Spirit (Chinese)	NO_RULE	NPC_CH_GENARAL_SW	NPC_CH_SHAMAN	SN_CON_QNO_CH_HWAN_1_4_1_01	0	Follows the Test Arena quest, and the client has no reward row for it
-352	QNO_CH_HWAN_1_5	95	Piece of Spirit (Chinese)	NO_RULE	NPC_CH_SHAMAN	NPC_CH_SHAMAN	SN_CON_QNO_CH_HWAN_1_5_01	0	Follows the Test Arena quest, and the client has no reward row for it
-353	QNO_CH_HWAN_1_6	95	New Power (Chinese)	NO_RULE	NPC_CH_SHAMAN	NPC_CH_GENARAL	SN_CON_QNO_CH_HWAN_1_6_01	0	Follows the Test Arena quest, and the client has no reward row for it
-354	QNO_CH_HWAN_2_1	100	Army Test 2 (Chinese)	NO_RULE	NPC_CH_GENARAL	NPC_CH_GENARAL	SN_CON_QNO_CH_HWAN_2_1_01	0	Starts in the Test Arena, an instance the server does not have
-355	QNO_CH_HWAN_2_2	100	New Challenge (Chinese)	NO_RULE	NPC_CH_GENARAL	NPC_CH_SHAMAN	SN_CON_QNO_CH_HWAN_2_2_01	0	Follows the Test Arena quest, and the client has no reward row for it
-356	QNO_CH_HWAN_2_3	100	Branch of life (Chinese)	NO_RULE	NPC_CH_SHAMAN	NPC_CH_SHAMAN	SN_CON_QNO_CH_HWAN_2_3_01	0	Follows the Test Arena quest, and the client has no reward row for it
-357	QNO_CH_HWAN_2_4	100	Relic of Sun God (Chinese)	NO_RULE	NPC_CH_SHAMAN	NPC_CH_SHAMAN	SN_CON_QNO_CH_HWAN_2_4_01	0	Follows the Test Arena quest, and the client has no reward row for it
-358	QNO_CH_HWAN_2_5	100	Spirit of underworld (Chinese)	NO_RULE	NPC_CH_SHAMAN	NPC_CH_SHAMAN	SN_CON_QNO_CH_HWAN_2_5_01	0	Follows the Test Arena quest, and the client has no reward row for it
-359	QNO_CH_HWAN_2_6	100	Another  Increment (Chinese)	NO_RULE	NPC_CH_SHAMAN	NPC_CH_GENARAL	SN_CON_QNO_CH_HWAN_2_6_01	0	Follows the Test Arena quest, and the client has no reward row for it
-360	QNO_EU_HWAN_1_1	95	Military Test 1 (Europe)	NO_RULE	NPC_EU_GENERAL	NPC_EU_GENERAL	SN_CON_QNO_EU_HWAN_1_1_01	0	Starts in the Test Arena, an instance the server does not have
-361	QNO_EU_HWAN_1_2	95	Material for medicine (Europe)	NO_RULE	NPC_EU_GENERAL	NPC_EU_WITCH	SN_CON_QNO_EU_HWAN_1_2_01	0	Follows the Test Arena quest, and the client has no reward row for it
-362	QNO_EU_HWAN_1_3	95	Stone Beast's Bell (Europe)	NO_RULE	NPC_EU_WITCH	NPC_EU_POTION	SN_CON_QNO_EU_HWAN_1_3_01	0	Follows the Test Arena quest, and the client has no reward row for it
-363	QNO_EU_HWAN_1_3_1	95	Spirit's Shell (Europe)	NO_RULE	NPC_EU_POTION	NPC_EU_WITCH	SN_CON_QNO_EU_HWAN_1_3_1_01	0	Follows the Test Arena quest, and the client has no reward row for it
-364	QNO_EU_HWAN_1_4	95	Witch's Scroll (Europe)	NO_RULE	NPC_EU_WITCH	SN_NPC_EU_HUNTER	SN_CON_QNO_EU_HWAN_1_4_01	0	Follows the Test Arena quest, and the client has no reward row for it
-365	QNO_EU_HWAN_1_4_1	95	The Spirit (Europe)	NO_RULE	SN_NPC_EU_HUNTER	NPC_EU_WITCH	SN_CON_QNO_EU_HWAN_1_4_1_01	0	Follows the Test Arena quest, and the client has no reward row for it
-366	QNO_EU_HWAN_1_5	95	Piece of Spirit (Europe)	NO_RULE	NPC_EU_WITCH	NPC_EU_WITCH	SN_CON_QNO_EU_HWAN_1_5_01	0	Follows the Test Arena quest, and the client has no reward row for it
-367	QNO_EU_HWAN_1_6	95	New Power (Europe)	NO_RULE	NPC_EU_WITCH	NPC_EU_GENERAL	SN_CON_QNO_EU_HWAN_1_6_01	0	Follows the Test Arena quest, and the client has no reward row for it
-368	QNO_EU_HWAN_2_1	100	Military Test 2 (Europe)	NO_RULE	NPC_EU_GENERAL	NPC_EU_GENERAL	SN_CON_QNO_EU_HWAN_2_1_01	0	Starts in the Test Arena, an instance the server does not have
-369	QNO_EU_HWAN_2_2	100	New Challenge (Europe)	NO_RULE	NPC_EU_GENERAL	NPC_EU_WITCH	SN_CON_QNO_EU_HWAN_2_2_01	0	Follows the Test Arena quest, and the client has no reward row for it
-370	QNO_EU_HWAN_2_3	100	Branch of life (Europe)	NO_RULE	NPC_EU_WITCH	NPC_CH_SHAMAN	SN_CON_QNO_EU_HWAN_2_3_01	0	Follows the Test Arena quest, and the client has no reward row for it
-371	QNO_EU_HWAN_2_4	100	Relic of Sun God (Europe)	NO_RULE	NPC_CH_SHAMAN	NPC_CH_SHAMAN	SN_CON_QNO_EU_HWAN_2_4_01	0	Follows the Test Arena quest, and the client has no reward row for it
-372	QNO_EU_HWAN_2_5	100	Spirit of underworld (Europe)	NO_RULE	NPC_EU_WITCH	NPC_CH_SHAMAN	SN_CON_QNO_EU_HWAN_2_5_01	0	Follows the Test Arena quest, and the client has no reward row for it
-373	QNO_EU_HWAN_2_6	100	Another  Increment (Europe)	NO_RULE	NPC_EU_WITCH	NPC_EU_GENERAL	SN_CON_QNO_EU_HWAN_2_6_01	0	Follows the Test Arena quest, and the client has no reward row for it
+346	QNO_CH_HWAN_1_1	95	Army Test 1 (Chinese)	AVAILABLE	NPC_CH_GENARAL	NPC_CH_GENARAL	SN_CON_QNO_CH_HWAN_1_1_01	0	
+347	QNO_CH_HWAN_1_2	95	Material for medicine (Chinese)	AVAILABLE	NPC_CH_GENARAL	NPC_CH_SHAMAN	SN_CON_QNO_CH_HWAN_1_2_01	0	
+348	QNO_CH_HWAN_1_3	95	Stone Beast's Bell (Chinese)	AVAILABLE	NPC_CH_SHAMAN	NPC_CH_PRIEST	SN_CON_QNO_CH_HWAN_1_3_01	0	
+349	QNO_CH_HWAN_1_3_1	95	Spirit's Shell (Chinese)	AVAILABLE	NPC_CH_PRIEST	NPC_CH_SHAMAN	SN_CON_QNO_CH_HWAN_1_3_1_01	0	
+350	QNO_CH_HWAN_1_4	95	Miaoryeong's Charm (Chinese)	AVAILABLE	NPC_CH_SHAMAN	NPC_CH_GENARAL_SW	SN_CON_QNO_CH_HWAN_1_4_01	0	
+351	QNO_CH_HWAN_1_4_1	95	The Spirit (Chinese)	AVAILABLE	NPC_CH_GENARAL_SW	NPC_CH_SHAMAN	SN_CON_QNO_CH_HWAN_1_4_1_01	0	
+352	QNO_CH_HWAN_1_5	95	Piece of Spirit (Chinese)	AVAILABLE	NPC_CH_SHAMAN	NPC_CH_SHAMAN	SN_CON_QNO_CH_HWAN_1_5_01	0	
+353	QNO_CH_HWAN_1_6	95	New Power (Chinese)	AVAILABLE	NPC_CH_SHAMAN	NPC_CH_GENARAL	SN_CON_QNO_CH_HWAN_1_6_01	0	
+354	QNO_CH_HWAN_2_1	100	Army Test 2 (Chinese)	AVAILABLE	NPC_CH_GENARAL	NPC_CH_GENARAL	SN_CON_QNO_CH_HWAN_2_1_01	0	
+355	QNO_CH_HWAN_2_2	100	New Challenge (Chinese)	AVAILABLE	NPC_CH_GENARAL	NPC_CH_SHAMAN	SN_CON_QNO_CH_HWAN_2_2_01	0	
+356	QNO_CH_HWAN_2_3	100	Branch of life (Chinese)	AVAILABLE	NPC_CH_SHAMAN	NPC_CH_SHAMAN	SN_CON_QNO_CH_HWAN_2_3_01	0	
+357	QNO_CH_HWAN_2_4	100	Relic of Sun God (Chinese)	AVAILABLE	NPC_CH_SHAMAN	NPC_CH_SHAMAN	SN_CON_QNO_CH_HWAN_2_4_01	0	
+358	QNO_CH_HWAN_2_5	100	Spirit of underworld (Chinese)	AVAILABLE	NPC_CH_SHAMAN	NPC_CH_SHAMAN	SN_CON_QNO_CH_HWAN_2_5_01	0	
+359	QNO_CH_HWAN_2_6	100	Another  Increment (Chinese)	AVAILABLE	NPC_CH_SHAMAN	NPC_CH_GENARAL	SN_CON_QNO_CH_HWAN_2_6_01	0	
+360	QNO_EU_HWAN_1_1	95	Military Test 1 (Europe)	AVAILABLE	NPC_EU_GENERAL	NPC_EU_GENERAL	SN_CON_QNO_EU_HWAN_1_1_01	0	
+361	QNO_EU_HWAN_1_2	95	Material for medicine (Europe)	AVAILABLE	NPC_EU_GENERAL	NPC_EU_WITCH	SN_CON_QNO_EU_HWAN_1_2_01	0	
+362	QNO_EU_HWAN_1_3	95	Stone Beast's Bell (Europe)	AVAILABLE	NPC_EU_WITCH	NPC_EU_POTION	SN_CON_QNO_EU_HWAN_1_3_01	0	
+363	QNO_EU_HWAN_1_3_1	95	Spirit's Shell (Europe)	AVAILABLE	NPC_EU_POTION	NPC_EU_WITCH	SN_CON_QNO_EU_HWAN_1_3_1_01	0	
+364	QNO_EU_HWAN_1_4	95	Witch's Scroll (Europe)	AVAILABLE	NPC_EU_WITCH	SN_NPC_EU_HUNTER	SN_CON_QNO_EU_HWAN_1_4_01	0	
+365	QNO_EU_HWAN_1_4_1	95	The Spirit (Europe)	AVAILABLE	SN_NPC_EU_HUNTER	NPC_EU_WITCH	SN_CON_QNO_EU_HWAN_1_4_1_01	0	
+366	QNO_EU_HWAN_1_5	95	Piece of Spirit (Europe)	AVAILABLE	NPC_EU_WITCH	NPC_EU_WITCH	SN_CON_QNO_EU_HWAN_1_5_01	0	
+367	QNO_EU_HWAN_1_6	95	New Power (Europe)	AVAILABLE	NPC_EU_WITCH	NPC_EU_GENERAL	SN_CON_QNO_EU_HWAN_1_6_01	0	
+368	QNO_EU_HWAN_2_1	100	Military Test 2 (Europe)	AVAILABLE	NPC_EU_GENERAL	NPC_EU_GENERAL	SN_CON_QNO_EU_HWAN_2_1_01	0	
+369	QNO_EU_HWAN_2_2	100	New Challenge (Europe)	AVAILABLE	NPC_EU_GENERAL	NPC_EU_WITCH	SN_CON_QNO_EU_HWAN_2_2_01	0	
+370	QNO_EU_HWAN_2_3	100	Branch of life (Europe)	AVAILABLE	NPC_EU_WITCH	NPC_CH_SHAMAN	SN_CON_QNO_EU_HWAN_2_3_01	0	
+371	QNO_EU_HWAN_2_4	100	Relic of Sun God (Europe)	AVAILABLE	NPC_CH_SHAMAN	NPC_CH_SHAMAN	SN_CON_QNO_EU_HWAN_2_4_01	0	
+372	QNO_EU_HWAN_2_5	100	Spirit of underworld (Europe)	AVAILABLE	NPC_EU_WITCH	NPC_CH_SHAMAN	SN_CON_QNO_EU_HWAN_2_5_01	0	
+373	QNO_EU_HWAN_2_6	100	Another  Increment (Europe)	AVAILABLE	NPC_EU_WITCH	NPC_EU_GENERAL	SN_CON_QNO_EU_HWAN_2_6_01	0	
 374	QNO_RM_MEETROC_ECT_1	90	Battle commodities supply 1	NO_RULE	NPC_RM_YOUNGWOMAN1	NPC_RM_YOUNGWOMAN1	SN_CON_QNO_RM_MEETROC_ECT_1	1	Collects Marks of Alliance, the reward of quest 96
 375	QNO_RM_MEETROC_ECT_2	90	Battle commodities supply 2	NO_RULE	NPC_RM_YOUNGWOMAN2	NPC_RM_YOUNGWOMAN2	SN_CON_QNO_RM_MEETROC_ECT_2	1	Collects Marks of Alliance, the reward of quest 96
 376	QNO_RM_MEETROC_ECT_3	90	Battle commodities supply 3	NO_RULE	NPC_RM_VILLAGECHIEF	NPC_RM_VILLAGECHIEF	SN_CON_QNO_RM_MEETROC_ECT_3	1	Collects Marks of Alliance, the reward of quest 96
@@ -357,30 +357,30 @@ id	code	level	name	status	giver	turn_in	objectives	item_reward_rows	reason
 639	QNO_SD_GU_036	105	Hunting in the Middle of the Temple Dispute 5 (Thief)	NO_RULE	NPC_SD_GUILD_AGENT3	NPC_SD_GUILD_AGENT3	SN_CON_QNO_SD_GU_036_1, SN_CON_QNO_SD_GU_036_2	0	Pays points of the temple contest between the job unions, which the server does not have
 640	QNO_SD_GU_037	105	Hunting in the Middle of the Temple Dispute 6 (Thief)	NO_RULE	NPC_SD_GUILD_AGENT3	NPC_SD_GUILD_AGENT3	SN_CON_QNO_SD_GU_037_1	0	Pays points of the temple contest between the job unions, which the server does not have
 641	QNO_SD_GU_038	105	Proof of Strength 3 (Thief)	NO_RULE	NPC_SD_GUILD_AGENT3	NPC_SD_GUILD_AGENT3	SN_CON_QNO_SD_GU_038_1	0	Pays points of the temple contest between the job unions, which the server does not have
-643	QNO_SD_HW_001	105	The Ancient Power of Egypt	REQUIRES	NPC_SD_M_AREA_SENMUTE	NPC_SD_M_AREA_LENENUNE	SN_CON_QNO_SD_HW_001_1	0	Has a rule, but the chain starts after the Test Arena quests 359 and 373
-644	QNO_SD_HW_002	105	Intermediate Insect Ostracon	REQUIRES	NPC_SD_M_AREA_LENENUNE	NPC_SD_M_AREA_LENENUNE	SN_CON_QNO_SD_HW_002_1	0	Has a rule, but the chain starts after the Test Arena quests 359 and 373
-645	QNO_SD_HW_003	105	Intermediate Warrior Ostracon	REQUIRES	NPC_SD_M_AREA_LENENUNE	NPC_SD_M_AREA_LENENUNE	SN_CON_QNO_SD_HW_003_1	0	Has a rule, but the chain starts after the Test Arena quests 359 and 373
-646	QNO_SD_HW_004	105	Intermediate Fairy Ostracon	REQUIRES	NPC_SD_M_AREA_LENENUNE	NPC_SD_M_AREA_LENENUNE	SN_CON_QNO_SD_HW_004_1	0	Has a rule, but the chain starts after the Test Arena quests 359 and 373
-647	QNO_SD_HW_005	105	Intermediate Beholder Ostracon	REQUIRES	NPC_SD_M_AREA_LENENUNE	NPC_SD_M_AREA_LENENUNE	SN_CON_QNO_SD_HW_005_1	0	Has a rule, but the chain starts after the Test Arena quests 359 and 373
-648	QNO_SD_HW_006	105	Intermediate Beast Ostracon	REQUIRES	NPC_SD_M_AREA_LENENUNE	NPC_SD_M_AREA_LENENUNE	SN_CON_QNO_SD_HW_006_1	0	Has a rule, but the chain starts after the Test Arena quests 359 and 373
-649	QNO_SD_HW_007	105	Intermediate Dead Ostracon	REQUIRES	NPC_SD_M_AREA_LENENUNE	NPC_SD_M_AREA_LENENUNE	SN_CON_QNO_SD_HW_007_1	0	Has a rule, but the chain starts after the Test Arena quests 359 and 373
-650	QNO_SD_HW_008	105	Intermediate God Ostracon	REQUIRES	NPC_SD_M_AREA_LENENUNE	NPC_SD_M_AREA_LENENUNE	SN_CON_QNO_SD_HW_008_1	0	Has a rule, but the chain starts after the Test Arena quests 359 and 373
-651	QNO_SD_HW_009	110	The Ancient Power of Egypt (Advanced)	REQUIRES	NPC_SD_M_AREA_SENMUTE	NPC_SD_M_AREA_LENENUNE	SN_CON_QNO_SD_HW_009_1	0	Has a rule, but the chain starts after the Test Arena quests 359 and 373
-652	QNO_SD_HW_010	110	Advanced Insect Ostracon	REQUIRES	NPC_SD_M_AREA_LENENUNE	NPC_SD_M_AREA_LENENUNE	SN_CON_QNO_SD_HW_010_1	0	Has a rule, but the chain starts after the Test Arena quests 359 and 373
-653	QNO_SD_HW_011	110	Advanced Warrior Ostracon	REQUIRES	NPC_SD_M_AREA_LENENUNE	NPC_SD_M_AREA_LENENUNE	SN_CON_QNO_SD_HW_011_1	0	Has a rule, but the chain starts after the Test Arena quests 359 and 373
-654	QNO_SD_HW_012	110	Advanced Spirit Ostracon	REQUIRES	NPC_SD_M_AREA_LENENUNE	NPC_SD_M_AREA_LENENUNE	SN_CON_QNO_SD_HW_012_1	0	Has a rule, but the chain starts after the Test Arena quests 359 and 373
-655	QNO_SD_HW_013	110	Advanced Monitor Ostracon	REQUIRES	NPC_SD_M_AREA_LENENUNE	NPC_SD_M_AREA_LENENUNE	SN_CON_QNO_SD_HW_013_1	0	Has a rule, but the chain starts after the Test Arena quests 359 and 373
-656	QNO_SD_HW_014	110	Advanced Beast Ostracon	REQUIRES	NPC_SD_M_AREA_LENENUNE	NPC_SD_M_AREA_LENENUNE	SN_CON_QNO_SD_HW_014_1	0	Has a rule, but the chain starts after the Test Arena quests 359 and 373
-657	QNO_SD_HW_015	110	Advanced Dead Ostracon	REQUIRES	NPC_SD_M_AREA_LENENUNE	NPC_SD_M_AREA_LENENUNE	SN_CON_QNO_SD_HW_015_1	0	Has a rule, but the chain starts after the Test Arena quests 359 and 373
-658	QNO_SD_HW_016	110	Advanced God Ostracon	REQUIRES	NPC_SD_M_AREA_LENENUNE	NPC_SD_M_AREA_LENENUNE	SN_CON_QNO_SD_HW_016_1	0	Has a rule, but the chain starts after the Test Arena quests 359 and 373
-659	QNO_SD_HW_017	105	Higher Zenith (Intermediate)	REQUIRES	NPC_CH_GENARAL	NPC_SD_M_AREA_SENMUTE	SN_CON_QNO_SD_HW_017_1	0	Has a rule, but the chain starts after the Test Arena quests 359 and 373
-660	QNO_SD_HW_018	105	Leaping Over Another Obstacle	REQUIRES	NPC_SD_M_AREA_LENENUNE	NPC_CH_GENARAL	SN_CON_QNO_SD_HW_018_1	0	Has a rule, but the chain starts after the Test Arena quests 359 and 373
-661	QNO_SD_HW_019	110	Higher Zenith (Advanced)	REQUIRES	NPC_CH_GENARAL	NPC_SD_M_AREA_SENMUTE	SN_CON_QNO_SD_HW_019_1	0	Has a rule, but the chain starts after the Test Arena quests 359 and 373
-662	QNO_SD_HW_020	110	Breaking Your Limits	REQUIRES	NPC_SD_M_AREA_LENENUNE	NPC_CH_GENARAL	SN_CON_QNO_SD_HW_020_1	0	Has a rule, but the chain starts after the Test Arena quests 359 and 373
-663	QNO_SD_HW_021	105	Higher Zenith (Intermediate)	REQUIRES	NPC_EU_GENARAL	NPC_SD_M_AREA_SENMUTE	SN_CON_QNO_SD_HW_021_1	0	Has a rule, but the chain starts after the Test Arena quests 359 and 373
-664	QNO_SD_HW_022	105	Leaping Over Another Obstacle	REQUIRES	NPC_SD_M_AREA_LENENUNE	NPC_EU_GENARAL	SN_CON_QNO_SD_HW_022_1	0	Has a rule, but the chain starts after the Test Arena quests 359 and 373
-665	QNO_SD_HW_023	110	Higher Zenith (Advanced)	REQUIRES	NPC_EU_GENARAL	NPC_SD_M_AREA_SENMUTE	SN_CON_QNO_SD_HW_023_1	0	Has a rule, but the chain starts after the Test Arena quests 359 and 373
-666	QNO_SD_HW_024	110	Breaking Your Limits	REQUIRES	NPC_SD_M_AREA_LENENUNE	NPC_EU_GENARAL	SN_CON_QNO_SD_HW_024_1	0	Has a rule, but the chain starts after the Test Arena quests 359 and 373
+643	QNO_SD_HW_001	105	The Ancient Power of Egypt	AVAILABLE	NPC_SD_M_AREA_SENMUTE	NPC_SD_M_AREA_LENENUNE	SN_CON_QNO_SD_HW_001_1	0	
+644	QNO_SD_HW_002	105	Intermediate Insect Ostracon	AVAILABLE	NPC_SD_M_AREA_LENENUNE	NPC_SD_M_AREA_LENENUNE	SN_CON_QNO_SD_HW_002_1	0	
+645	QNO_SD_HW_003	105	Intermediate Warrior Ostracon	AVAILABLE	NPC_SD_M_AREA_LENENUNE	NPC_SD_M_AREA_LENENUNE	SN_CON_QNO_SD_HW_003_1	0	
+646	QNO_SD_HW_004	105	Intermediate Fairy Ostracon	AVAILABLE	NPC_SD_M_AREA_LENENUNE	NPC_SD_M_AREA_LENENUNE	SN_CON_QNO_SD_HW_004_1	0	
+647	QNO_SD_HW_005	105	Intermediate Beholder Ostracon	AVAILABLE	NPC_SD_M_AREA_LENENUNE	NPC_SD_M_AREA_LENENUNE	SN_CON_QNO_SD_HW_005_1	0	
+648	QNO_SD_HW_006	105	Intermediate Beast Ostracon	AVAILABLE	NPC_SD_M_AREA_LENENUNE	NPC_SD_M_AREA_LENENUNE	SN_CON_QNO_SD_HW_006_1	0	
+649	QNO_SD_HW_007	105	Intermediate Dead Ostracon	AVAILABLE	NPC_SD_M_AREA_LENENUNE	NPC_SD_M_AREA_LENENUNE	SN_CON_QNO_SD_HW_007_1	0	
+650	QNO_SD_HW_008	105	Intermediate God Ostracon	AVAILABLE	NPC_SD_M_AREA_LENENUNE	NPC_SD_M_AREA_LENENUNE	SN_CON_QNO_SD_HW_008_1	0	
+651	QNO_SD_HW_009	110	The Ancient Power of Egypt (Advanced)	AVAILABLE	NPC_SD_M_AREA_SENMUTE	NPC_SD_M_AREA_LENENUNE	SN_CON_QNO_SD_HW_009_1	0	
+652	QNO_SD_HW_010	110	Advanced Insect Ostracon	AVAILABLE	NPC_SD_M_AREA_LENENUNE	NPC_SD_M_AREA_LENENUNE	SN_CON_QNO_SD_HW_010_1	0	
+653	QNO_SD_HW_011	110	Advanced Warrior Ostracon	AVAILABLE	NPC_SD_M_AREA_LENENUNE	NPC_SD_M_AREA_LENENUNE	SN_CON_QNO_SD_HW_011_1	0	
+654	QNO_SD_HW_012	110	Advanced Spirit Ostracon	AVAILABLE	NPC_SD_M_AREA_LENENUNE	NPC_SD_M_AREA_LENENUNE	SN_CON_QNO_SD_HW_012_1	0	
+655	QNO_SD_HW_013	110	Advanced Monitor Ostracon	AVAILABLE	NPC_SD_M_AREA_LENENUNE	NPC_SD_M_AREA_LENENUNE	SN_CON_QNO_SD_HW_013_1	0	
+656	QNO_SD_HW_014	110	Advanced Beast Ostracon	AVAILABLE	NPC_SD_M_AREA_LENENUNE	NPC_SD_M_AREA_LENENUNE	SN_CON_QNO_SD_HW_014_1	0	
+657	QNO_SD_HW_015	110	Advanced Dead Ostracon	AVAILABLE	NPC_SD_M_AREA_LENENUNE	NPC_SD_M_AREA_LENENUNE	SN_CON_QNO_SD_HW_015_1	0	
+658	QNO_SD_HW_016	110	Advanced God Ostracon	AVAILABLE	NPC_SD_M_AREA_LENENUNE	NPC_SD_M_AREA_LENENUNE	SN_CON_QNO_SD_HW_016_1	0	
+659	QNO_SD_HW_017	105	Higher Zenith (Intermediate)	AVAILABLE	NPC_CH_GENARAL	NPC_SD_M_AREA_SENMUTE	SN_CON_QNO_SD_HW_017_1	0	
+660	QNO_SD_HW_018	105	Leaping Over Another Obstacle	AVAILABLE	NPC_SD_M_AREA_LENENUNE	NPC_CH_GENARAL	SN_CON_QNO_SD_HW_018_1	0	
+661	QNO_SD_HW_019	110	Higher Zenith (Advanced)	AVAILABLE	NPC_CH_GENARAL	NPC_SD_M_AREA_SENMUTE	SN_CON_QNO_SD_HW_019_1	0	
+662	QNO_SD_HW_020	110	Breaking Your Limits	AVAILABLE	NPC_SD_M_AREA_LENENUNE	NPC_CH_GENARAL	SN_CON_QNO_SD_HW_020_1	0	
+663	QNO_SD_HW_021	105	Higher Zenith (Intermediate)	AVAILABLE	NPC_EU_GENARAL	NPC_SD_M_AREA_SENMUTE	SN_CON_QNO_SD_HW_021_1	0	
+664	QNO_SD_HW_022	105	Leaping Over Another Obstacle	AVAILABLE	NPC_SD_M_AREA_LENENUNE	NPC_EU_GENARAL	SN_CON_QNO_SD_HW_022_1	0	
+665	QNO_SD_HW_023	110	Higher Zenith (Advanced)	AVAILABLE	NPC_EU_GENARAL	NPC_SD_M_AREA_SENMUTE	SN_CON_QNO_SD_HW_023_1	0	
+666	QNO_SD_HW_024	110	Breaking Your Limits	AVAILABLE	NPC_SD_M_AREA_LENENUNE	NPC_EU_GENARAL	SN_CON_QNO_SD_HW_024_1	0	
 717	QNO_FW_RB1_001	60	The Phantom of the Crimson Blood Collection	NO_RULE	NPC_KT_DESIGNER	NPC_KT_DESIGNER	SN_CON_QNO_FW_RB1_001_1	14	Needs the Forgotten World, which is closed
 718	QNO_FW_RB1_002	35	Strange Incidents	AVAILABLE	NPC_CH_GENARAL	NPC_KT_MINISTER	SN_CON_QNO_FW_RB1_002_1	0	
 719	QNO_FW_RB1_003	35	Any Clues?	AVAILABLE	NPC_KT_MINISTER	NPC_KT_DESIGNER	SN_CON_QNO_FW_RB1_003_1	0	

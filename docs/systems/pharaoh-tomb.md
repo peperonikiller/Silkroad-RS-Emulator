@@ -96,13 +96,13 @@ A Rust client needs the shared crates of this revision. An older one misreads th
 | --- | --- | --- |
 | 540 to 551 | The hearts of the five gods and samples of six kinds of monsters, novice | Offered after 539 |
 | 574 to 578, 585 to 589, 598 to 602 | Ten of one god, again and again | Offered |
-| 643 to 666 | The Ostracons, expert and master | Rules are there, but the chain is locked |
+| 643 to 666 | The Ostracons, expert and master | Offered after the [Test Arena](test-arena.md) |
 
 - 540 to 544 and the 15 hunts are only offered in a party that shares experience and items. The speech says so. The party is not asked for again at the end.
 - The quest table names the tomb, but not the monsters. They come from the objectives and the speeches. `tools/more_quests.py` has the list.
 - The ordinary monsters of expert and master are elites by their own data, so elites count here. Elsewhere they do not.
 - Quest objects always drop. This is the local rule for all quests. The chances are not in the client data.
-- **The locked chain.** The client data links 659 (Chinese) and 663 (European) to 359 and 373, the last quests of the Test Arena. Those have no rules. The table `AFTER` in `tools/more_quests.py` holds these two links. Without them the whole chain can be played, but that is a decision for the owner.
+- **The chain.** The client data links 659 (Chinese) and 663 (European) to 359 and 373, the last quests of the [Test Arena](test-arena.md). 660 and 664 give berserk level 3, 662 and 666 level 4. With the switch `test-arena` off the chain cannot be started.
 - 552 to 558 are quests of the temple shrines and stay out.
 - 663 to 666 name an NPC `NPC_EU_GENARAL` that does not exist. Their texts name General Ratchel, so the server uses `NPC_EU_GENERAL`.
 

@@ -449,6 +449,11 @@ impl Recovery {
         Self { phase: Phase::AwaitingFinish, deadline: Duration::MAX }
     }
 
+    #[cfg(test)]
+    pub(crate) fn revives_for_test(&self) -> bool {
+        matches!(self.phase, Phase::AwaitingReset { restore_vitals: Some(_), .. })
+    }
+
     /// None once the player has been moved there.
     pub(crate) fn destination(&self) -> Option<Position> {
         match self.phase {
@@ -551,6 +556,7 @@ pub(crate) struct RecoveringPlayer {
     pets: Option<&'static super::companions::PetKeeper>,
     career: Option<&'static super::jobs::Career>,
     pvp: &'static super::free_pvp::FreePvp,
+    berserk: Option<&'static super::hwan::BerserkLevel>,
 }
 
 // A death in the same tick as the teleport request can still reach this point
@@ -646,6 +652,7 @@ pub(crate) fn finish_reset(
             &character,
             &player.player.user,
             player.player.preferences.guide_flags,
+            player.berserk.copied().unwrap_or_default(),
             player.pvp.team(),
             player.inventory,
             &player.position,
@@ -765,6 +772,35 @@ mod tests {
         assert_eq!(tick(&mut app), (0, 1));
         // The lethal tick also credits only the HP that was left.
         assert_eq!(app.world().get::<DamageReceiver>(player).unwrap().total_damage_of(7), 100);
+    }
+
+    #[test]
+    fn states_and_curses_end_on_a_warded_ghost() {
+        use silkroad_data::skilldata::SkillType;
+        let mut app = App::new();
+        app.init_resource::<Time>()
+            .init_resource::<EntityLookup>()
+            .init_resource::<SynchronizationCollector>()
+            .add_message::<EntityDeath>()
+            .add_systems(Update, super::super::status::tick_status_and_buffs);
+        let position = Position::new(GlobalPosition(Vector3::new(1., 0., 1.)), Heading(0.));
+        let mut status = ActiveStatusEffects::default();
+        status.bad_status.apply(BadStatusType::Burn, 60_000, 500, 1, 7);
+        status.bad_status.apply(BadStatusType::Stun, 60_000, 0, 1, 7);
+        let skill = super::super::status::tests::dummy_skill(SkillType::Action, vec![]);
+        status.add_curse(super::super::status::build_skill_buff(&skill, 9, 100, 100), 7);
+        let ghost = app.world_mut().spawn((
+            GameEntity { unique_id: 1, ref_id: 23476 }, position, Health::new(100), status,
+            DamageReceiver::default(), AgentStateQueue::default(), super::super::instance::Warded,
+        )).id();
+        app.world_mut().resource_mut::<Time>().advance_by(Duration::from_secs(2));
+        app.update();
+        assert_eq!(app.world_mut().resource_mut::<Messages<EntityDeath>>().drain().count(), 0);
+        let ghost = app.world().entity(ghost);
+        let status = ghost.get::<ActiveStatusEffects>().unwrap();
+        assert_eq!(ghost.get::<Health>().unwrap().current_health, 100);
+        assert_eq!(ghost.get::<DamageReceiver>().unwrap().total_damage(), 0);
+        assert!(status.bad_status.is_empty() && status.curses.is_empty() && status.buffs.is_empty());
     }
 
     #[test]

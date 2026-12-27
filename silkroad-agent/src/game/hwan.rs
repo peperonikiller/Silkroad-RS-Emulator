@@ -1,7 +1,7 @@
 use crate::{
     agent::component::{Agent, MovementState},
     comp::{
-        exp::Leveled, monster::Monster, net::Client, player::Player, status::ActiveStatusEffects, GameEntity, Health,
+        exp::Leveled, monster::{Monster, SpawnedBy}, net::Client, player::Player, status::ActiveStatusEffects, GameEntity, Health,
     },
     event::EntityDeath,
     ext::DbPool,
@@ -17,6 +17,11 @@ use silkroad_definitions::rarity::EntityRarityType;
 use silkroad_game_base::MovementSpeed;
 use silkroad_protocol::world::{BerserkRequest, BodyState, CharacterPointsUpdate, EntityUpdateState};
 use std::{collections::HashMap, time::Duration};
+
+/// The rank of the berserk mode, 0 to 6. The quests of the Test Arena and those after them give it,
+/// and it never falls. Every player has this component from the login on.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct BerserkLevel(pub(crate) u8);
 
 #[derive(Default)]
 pub(crate) struct Timers {
@@ -73,7 +78,7 @@ pub(crate) fn update(
         &Leveled,
         Option<&super::boosters::Boosters>,
     )>,
-    monsters: Query<&Monster>,
+    monsters: Query<(&Monster, Option<&SpawnedBy>)>,
     mut deaths: MessageReader<EntityDeath>,
     mut requests: MessageReader<PlayerInputEvent<BerserkRequest>>,
     time: Res<Time>,
@@ -115,7 +120,10 @@ pub(crate) fn update(
     }
     for death in deaths.read() {
         let Some(killer) = death.killer.as_ref() else { continue };
-        let Ok(mob) = monsters.get(death.died.0) else { continue };
+        let Ok((mob, origin)) = monsters.get(death.died.0) else { continue };
+        if !SpawnedBy::pays(origin) {
+            continue;
+        }
         let Some(data) = WorldData::characters().find_id(death.died.1.ref_id) else {
             continue;
         };

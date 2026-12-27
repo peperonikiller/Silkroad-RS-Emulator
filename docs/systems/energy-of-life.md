@@ -32,6 +32,8 @@ The macro does not look at the uses left. It asks again while the player has few
 
 ## What the server does
 
+- **Berserk level.** Columns 34 and 35 ask for a [berserk level](test-arena.md) of 1 to 4. No other item does. The client does not check it before it sends the request. The server refuses a level that is too low with `18F7`, and the item stays in the bag. That error is read: "Insufficient ... Berserk Level". That 769 means this level is inferred: nothing in the client compares it.
+- The berserk itself asks for no level. Its data has no such requirement.
 - `game/boosters.rs` stores the package with the experience scrolls, in `character_boosters` as kind 3. `percent` holds the seconds, `refills` the potions left. It runs in real time, also while the player is away.
 - A second package is refused while one runs (1894).
 - `game/hwan.rs` adds the seconds to the 60 of a berserk that starts while the package runs. A berserk that already runs stays as it is.
@@ -40,5 +42,4 @@ The macro does not look at the uses left. It asks again while the player has few
 
 ## Open
 
-- **The 769 requirement.** Columns 34 and 35 hold a requirement next to the level, most likely a berserk level of 1 to 4: error 18F7 reads "Insufficient ... Berserk Level". The client does not check it before it sends the request, so the server has to. The server has no berserk level yet, so it does not ask for one. Once `feature/berserk-level` is merged, a level that is too low must be refused with `18F7`.
 - **The A in the first part.** It is A in every package.

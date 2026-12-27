@@ -62,6 +62,7 @@ impl Hunt {
                 objectives,
                 offer_marker: None,
                 turn_in_marker: None,
+                closed: false,
             }]))
             .add_message::<EntityDeath>()
             .add_message::<SpawnDrop>()
@@ -230,7 +231,7 @@ fn handed_over_items_are_never_announced_as_gained() {
         }
     }
     let (client, peer) = skrillax_server::Connection::detached();
-    InventoryPlan::new(&bag, next, None).apply(&mut bag, &Client(client));
+    InventoryPlan::new(&bag, next, None).apply(&mut bag, &Client(client), None);
     let packets: Vec<_> = std::iter::from_fn(|| peer.sent()).collect();
     assert_eq!(packets.iter().map(|packet| packet.opcode()).collect::<Vec<_>>(), [0x3040, 0xb034, 0xb034]);
     assert_eq!(packets[0].as_packet::<BagItemUpdate>(), Some(&BagItemUpdate::amount(18, 4)));

@@ -15,6 +15,7 @@ use crate::ext::{CharacterPersistenceResource, DbPool, EntityIdPool, Navmesh};
 use crate::game::block_list::BlockList;
 use crate::game::chest::{load_account_chest, AccountChest};
 use crate::game::daylight::DaylightCycle;
+use crate::game::hwan::BerserkLevel;
 use crate::game::macro_settings::MacroSession;
 use crate::game::starter_gear::StarterGearResource;
 use crate::input::PlayerInputEvent;
@@ -409,6 +410,7 @@ pub(crate) fn handle_character_join_received(
         };
 
         let quest_journal = QuestJournal::restore(&mut loaded, &starter_quests, settings.max_level);
+        let berserk_level = BerserkLevel(loaded.berserk_level);
         let macro_session = MacroSession::restore(std::mem::take(&mut loaded.macro_settings));
         let player = Player::from_loaded(playing.0.clone(), &loaded, &inventory);
         let gold = GoldPouch::new(loaded.gold);
@@ -458,6 +460,7 @@ pub(crate) fn handle_character_join_received(
             &player.character,
             &player.user,
             player.preferences.guide_flags,
+            berserk_level,
             0,
             &inventory,
             &position,
@@ -495,6 +498,7 @@ pub(crate) fn handle_character_join_received(
                 macro_session,
                 AccountChest::from_loaded(&loaded_chest),
                 blocks,
+                berserk_level,
             ))
             .remove::<CharacterSelect>()
             .remove::<CharacterJoining>();
@@ -690,6 +694,7 @@ pub(crate) fn send_spawn(
     character_data: &Character,
     user: &silkroad_agent_persistence::ServerUser,
     guide_flags: u64,
+    berserk_level: BerserkLevel,
     pvp_team: u8,
     inventory: &PlayerInventory,
     position: &Position,
@@ -761,7 +766,7 @@ pub(crate) fn send_spawn(
         0,
         0,
         0,
-        0,
+        berserk_level.0,
         pvp_team,
         0,
         Utc.with_ymd_and_hms(2000, 1, 1, 0, 0, 0).unwrap(),
@@ -961,6 +966,7 @@ mod tests {
             &me.character,
             &me.user,
             0,
+            BerserkLevel(3),
             0xff,
             &crate::game::spend_item::bag(&[]),
             &Position::new(place, silkroad_game_base::Heading(0.0)),
@@ -978,7 +984,7 @@ mod tests {
             CelestialSync { day: 3, hour: 18, minute: 5 },
         );
         let spawns = crate::chat::fixture::received::<CharacterSpawn>(&peer);
-        assert_eq!(spawns.iter().map(|spawn| spawn.jid).collect::<Vec<_>>(), [5001]);
+        assert_eq!(spawns.iter().map(|spawn| (spawn.jid, spawn.berserk_level)).collect::<Vec<_>>(), [(5001, 3)]);
     }
 
     #[test]

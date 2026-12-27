@@ -28,6 +28,8 @@ use tokio::runtime::Runtime;
 
 #[path = "tomb_tests.rs"]
 mod tomb_tests;
+#[path = "trial_tests.rs"]
+mod trial_tests;
 
 const SOLO: usize = 0;
 const PARTY: usize = 2;
