@@ -2,7 +2,7 @@
 
 Codex · Handoff · Priority 1, stage 2. Transfer a dismissed pet with its scroll and bag between characters of one account.
 
-**Branch and pull request** `feature/dismissed-pet-storage` · [Claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8111014679) · [Tracker](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/1) · Base #136
+**Branch and pull request** `feature/dismissed-pet-storage` · [Draft #139](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/139) · [Claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8111014679) · [Tracker](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/1) · Base #136
 
 **Matching work in the other repository** None. Server only.
 
