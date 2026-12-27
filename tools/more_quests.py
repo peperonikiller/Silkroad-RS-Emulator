@@ -55,6 +55,11 @@ SPEECHES = {
     '136': TALK,
     '559-573 579-584 590-597': {},
     '603 605 606 718 721 758 785 800': TALK,
+    # The key of Mount Roc, and the marks that come with it.
+    '91': dict(turn=8, ready=9),
+    '92': {},
+    '96': dict(full=7),
+    '374-376': dict(full=5, turn=6, ready=7),
     # The Pharaoh's Tomb and what follows it.
     '540-544 546-550 574-578 585-589 598-602 644-650 652-658': {},
     '545 551 643 651 659 661 663 665': TALK,
@@ -120,7 +125,7 @@ FORGOTTEN = {
 FORGOTTEN_MAPS = {'Phantom of the Crimson Blood': 'TOGUI', 'Burning Abyss': 'FLAME', 'Green Abyss': 'GHOST',
                   'Sea of Resentment': 'GHOST'}
 FORGOTTEN_LEVELS = {'35~50': 'A', '51~60': 'B', '61~70': 'C', '71~80': 'A', '81~90': 'B', '91~100': 'A', '101~110': 'B'}
-REWARD_ITEM = {269: 10, 123: 1, 413: 10, 414: 10, 416: 10, 417: 10, 419: 10}
+REWARD_ITEM = {269: 10, 123: 1, 413: 10, 414: 10, 416: 10, 417: 10, 419: 10, 374: 5, 375: 3, 376: 1}
 GUILD_MANAGERS = ['NPC_CA_GUILD', 'NPC_EU_GUILD', 'NPC_WC_GUILD', 'NPC_KT_GUILD', 'NPC_SD_M_AREA_GUILD',
                   'NPC_SD_T_AREA_GUILD2', 'NPC_AR_GUILD', 'NPC_CH_GENARAL_SP']
 # The quests for the berserk level. The client has no text for their objectives, only one key for
@@ -160,7 +165,28 @@ ERRANDS = {
     133: (['04'], [(['NPC_RM_SLAVE3'], ['04'], ['03', '01'], [2, 3], 6, 8, 17, 9, 15),
                    (['NPC_RM_SLAVE2'], ['01'], ['02'], [0, 1], 10, 11, 18, 12, None)], ['02', '03']),
     416: ([], [(GUILD_MANAGERS, [], [], [0], 8, 31, 31, 8, None)], []),
+    # The slave has one speech for the handover, so the reminder follows it.
+    91: ([], [(['NPC_RM_SLAVE1'], [], ['03'], [2], 5, 6, 6, 7, None)], ['03']),
 }
+# The key of Mount Roc. For each objective the monsters, by the names in the texts, and the amount.
+# The texts of 91 and 96 say one of each, those of 92 have the number.
+ROC = {
+    91: [(['MOB_QT_RM_FEATHERMASK_01'], 1), (['MOB_QT_RM_ROCKY_CLON_01'], 1), ([], 1)],
+    92: [(['MOB_RM_WINGTRIBE_CLON', 'MOB_RM_WINGTRIBE'], 5),
+         (['MOB_RM_WINGTRIBESPEAR_CLON', 'MOB_RM_WINGTRIBESPEAR'], 7)],
+    96: [([f'MOB_QT_{n:02}_ROCKY_CLON2'], 1) for n in range(1, 8)],
+}
+# QuestContentsData lists two objectives of 91 and one of 96. The client has the texts of all.
+OBJECTIVES = {91: 3, 96: 7}
+# "After completing Preparation of material 2, may attempt from Test of Village Chief."
+ROUND = [91, 92, 96]
+# The first item is the usual reward, the others come on top.
+SEVERAL_GIFTS = [96]
+# Paid with the marks that quest 96 gives.
+MARKS = {374: 'ITEM_QNO_RM_MEETROC_ECT_01', 375: 'ITEM_QNO_RM_MEETROC_ECT_02', 376: 'ITEM_QNO_RM_MEETROC_ECT_03'}
+# QuestContentsData names the slave on the way as the receiver of 91. The speeches 08 and 09 belong
+# to the chief.
+RECEIVER = {91: 'NPC_RM_VILLAGECHIEF'}
 # The quest table names the tomb, not the monsters. They are in the texts: the
 # objective names the god, and the speeches of 644 to 649 name the monsters.
 TOMB_ZONES = {'SN_ZONE_21836_10': '', 'SN_ZONE_21836_11': '_2', 'SN_ZONE_21836_12': '_3'}
@@ -171,6 +197,9 @@ TOMB_HUNTS = {first + n: [god] for first in (540, 574, 585, 598) for n, god in e
 TOMB_HUNTS |= {first + n: names for first in (644, 652) for n, names in enumerate(OSTRACONS)}
 # Speech 7 sends everybody away who is not in a party with shared experience and items.
 PARTY_ONLY = '540-544 574-578 585-589 598-602'
+# "Quest available only when in a party." It has no speech of its own for that: the one that asks
+# for allies with shared experience and items is also the answer to whoever accepts.
+PARTY_LINES = {i: 7 for i in ids(PARTY_ONLY)} | {96: 2}
 # The task text of these two belongs to another level. The name, the level and
 # the reward table of the quest agree with each other.
 WRONG_BAND = {827: (1, 9), 828: (10, 19)}
@@ -230,7 +259,7 @@ def repeats(data, row):
     if int(row[1]) in ARENA_QUESTS:
         require(re.search(r'Available (?:1 Time Only|once)', note, re.I), (row[2], note))
         return 'Once'
-    if re.search(r'Can be repeat|Unlimited Repeatable', note):
+    if re.search(r'Can be repeat|Unlimited Repeatable|Repetition available', note):
         return 'Unlimited'
     match = re.search(r'(?:Available )?(\d+) [Tt]imes?', note)
     if match and int(match[1]) > 1:
@@ -333,9 +362,29 @@ def generate(data):
     yield '/// The berserk level after these quests.'
     yield '#[rustfmt::skip]'
     yield f'pub(super) const BERSERK_LEVELS: &[(u32, u8)] = {rust(levels)};'
-    yield '/// Offered only in a party that shares experience and items. The others hear speech 7.'
+    yield '/// Items that come on top of the reward of these quests.'
     yield '#[rustfmt::skip]'
-    yield f'const PARTY_ONLY: &[u32] = {rust(ids(PARTY_ONLY))};'
+    more = [f'({i}, {rust((data.items[r[3]], int(r[7])) for r in data.gifts[i][1:])})' for i in SEVERAL_GIFTS]
+    yield f'const MORE_GIFTS: &[(u32, &[(u32, u16)])] = {rust(more)};'
+    yield '/// The texts of all objectives, where the quest table has only some.'
+    yield '#[rustfmt::skip]'
+    more = [f'({i}, {rust(chr(34) + key + chr(34) for key in objective_keys(data, i))})' for i in OBJECTIVES]
+    yield f'const OBJECTIVES: &[(u32, &[&str])] = {rust(more)};'
+    yield '/// These follow each other, and the first one opens again only after the last.'
+    yield '#[rustfmt::skip]'
+    yield f'const ROUND: &[u32] = {rust(ROUND)};'
+    yield '/// Offered only in a party that shares experience and items, and what the others hear.'
+    yield '#[rustfmt::skip]'
+    yield f'const PARTY_ONLY: &[(u32, u8)] = {rust(PARTY_LINES.items())};'
+
+
+def objective_keys(data, i):
+    code = data.quests[i][2]
+    if i not in OBJECTIVES:
+        return [key for key in data.contents[code][5:13] if key != 'xxx']
+    keys = [f'SN_CON_{code}_{n:02}' for n in range(1, OBJECTIVES[i] + 1)]
+    require(all(key in data.texts for key in keys) and f'SN_CON_{code}_{len(keys) + 1:02}' not in data.texts, code)
+    return keys
 
 
 def quest(data, i, lines, previous, bands, daily):
@@ -343,7 +392,7 @@ def quest(data, i, lines, previous, bands, daily):
     code = row[2]
     info = data.contents[code]
     actor = {name: int(r[1]) for name, r in data.actors.items()}
-    texts = [data.texts.get(key, '') for key in info[5:13] if key != 'xxx']
+    texts = [data.texts.get(key, '') for key in objective_keys(data, i)]
     require(all(texts) or i in ARENA_QUESTS, (code, 'an objective without text'))
     pay = data.rewards.get(i)
     exp, sp_exp, sp, gold, job_exp = (int(pay[n]) for n in (11, 12, 13, 10, 19)) if pay else (0,) * 5
@@ -360,7 +409,7 @@ def quest(data, i, lines, previous, bands, daily):
         found = [n for n in found if reachable(data, n)]
         require(found, (code, names))
         return found
-    givers, receivers = people(info[-2]), people(info[-1])
+    givers, receivers = people(info[-2]), people(RECEIVER.get(i, info[-1]))
     if len(receivers) > 1 and len(givers) == 1:
         # The marker leads back to the giver.
         receivers.sort(key=lambda n: n not in givers)
@@ -392,15 +441,28 @@ def quest(data, i, lines, previous, bands, daily):
             collection = f'Some(CollectionDefinition {{ items: {rust([data.items["ITEM_QNO_" + item]])}, sources: {rust(drops)} }})'
         else:
             also = [(n, 0) for n in sources]
-    elif i in ERRANDS:
-        first, stops, last = ERRANDS[i]
+    elif i in MARKS:
+        monsters, deed = [(0, int(counts[0][2]))], f'Some(Deed::Holding({data.items[MARKS[i]]}))'
+        require(len(texts) == 1 and counts[0][1] == 'Collect' and 'Proof of Alliance' in texts[0], (code, texts))
+    elif i in ERRANDS or i in ROC:
+        hunted = ROC.get(i, [([], 1)] * len(texts))
+        first, stops, last = ERRANDS.get(i, ([], [], []))
         packages, returns = [items[k] for k in first], [items[k] for k in last]
-        monsters = [(0, 1)] * len(texts)
+        groups = [[actor[name] for name in names] for names, _ in hunted]
+        require(len(groups) == len(texts) and all(reachable(data, n) for group in groups for n in group), code)
+        monsters = [(group[0] if group else 0, n) for group, (_, n) in zip(groups, hunted)]
+        also = [(n, k) for k, group in enumerate(groups) for n in group[1:]]
+        for text, (_, n) in zip(texts, hunted):
+            require(n == int((re.search(r'collect (\d+) ', text) or [0, 1])[1]), (code, text))
+        if i in (91, 92):
+            found = [items[f'{n:02}'] for n, group in enumerate(groups, 1) if group]
+            drops = [(group[0], 100) for group in groups if group]
+            collection = f'Some(CollectionDefinition {{ items: {rust(found)}, sources: {rust(drops)} }})'
         for who, takes, gives, objectives, greeting, given, after, full, notice in stops:
             who = [actor[name] for name in who if name in actor and reachable(data, actor[name])]
             visits.append((who, [items[k] for k in takes], [items[k] for k in gives], bits(objectives),
                            greeting, given, after, full, notice))
-        require(sum(v[3] for v in visits) == (1 << len(texts)) - 1, code)
+        require(sum(v[3] for v in visits) == bits(n for n, group in enumerate(groups) if not group), code)
     elif i in DEEDS:
         monsters, deed = [(0, 1)], f'Some(Deed::{DEEDS[i]})'
         require(len(texts) == 1 and not items, code)
@@ -457,6 +519,9 @@ def quest(data, i, lines, previous, bands, daily):
         ((*_, item, _, _, _, amount, _, _, _),) = [r[:2] + r[3:] for r in data.gifts[i]]
         require(int(amount) == REWARD_ITEM[i], (code, amount))
         reward = f'Some(({data.items[item]}, {amount}))'
+    elif i in SEVERAL_GIFTS:
+        require(all(r[4] == 'xxx' for r in data.gifts[i]), (code, data.gifts[i]))
+        reward = f'Some(({data.items[data.gifts[i][0][3]]}, {data.gifts[i][0][7]}))'
     elif code.startswith('QNO_FW_') and data.gifts[i]:
         # "Select 1". Every item of the list has the amount 1.
         note = plain(data.texts[row[8]])

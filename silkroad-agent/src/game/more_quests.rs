@@ -58,6 +58,8 @@ pub(super) enum Deed {
     FriendRequest,
     Dismantling,
     AcademyFounding,
+    /// Having enough of an item that belongs to the player and is paid at the end.
+    Holding(u32),
 }
 
 pub(super) struct More {
@@ -89,6 +91,23 @@ pub(super) fn rules() -> impl Iterator<Item = &'static HuntDefinition> {
     MORE.iter().map(|more| &more.rule)
 }
 
+/// The Guardrokies of Mount Roc. One lives on each of the seven peaks.
+const GUARDROKIES: std::ops::RangeInclusive<u32> = 5872..=5878;
+
+/// How many of a monster stand at each of its places. The client data has the places and the time
+/// to come back, but no number. Local choice: one Guardroky, and as many as usual of the others.
+pub(crate) fn crowd(monster: u32, usual: usize) -> usize {
+    if GUARDROKIES.contains(&monster) { usual.min(1) } else { usual }
+}
+
+/// Whether one of these quests hunts the monster.
+pub(crate) fn is_quarry(monster: u32) -> bool {
+    rules().any(|rule| {
+        rule.monsters.iter().any(|&(id, _)| id == monster)
+            || rule.collection.iter().flat_map(|collection| collection.sources).any(|&(id, _)| id == monster)
+    })
+}
+
 pub(super) fn find(id: u32) -> Option<&'static More> {
     MORE.iter().find(|more| more.rule.id == id)
 }
@@ -96,7 +115,39 @@ pub(super) fn find(id: u32) -> Option<&'static More> {
 impl More {
     /// What somebody hears who has no party with shared experience and items.
     pub(super) fn party_line(&self) -> Option<u8> {
-        PARTY_ONLY.contains(&self.rule.id).then_some(7)
+        PARTY_ONLY.iter().find(|quest| quest.0 == self.rule.id).map(|quest| quest.1)
+    }
+
+    /// What the player gets besides the usual reward.
+    pub(super) fn gifts(&self) -> &'static [(u32, u16)] {
+        MORE_GIFTS.iter().find(|quest| quest.0 == self.rule.id).map_or(&[], |quest| quest.1)
+    }
+
+    /// The texts of the objectives, if the quest table does not have all of them.
+    pub(super) fn objectives(&self) -> Option<&'static [&'static str]> {
+        OBJECTIVES.iter().find(|quest| quest.0 == self.rule.id).map(|quest| quest.1)
+    }
+
+    pub(super) fn in_round(&self) -> bool {
+        ROUND.contains(&self.rule.id)
+    }
+
+    /// Whether it is the turn of this quest, if it belongs to the round. Every key takes a whole round.
+    pub(super) fn has_turn(&self, journal: &QuestJournal) -> bool {
+        let times = |id: &u32| journal.quests.get(id).map_or(0, |row| row.completions);
+        match ROUND.iter().position(|&id| id == self.rule.id) {
+            None => true,
+            Some(0) => times(&ROUND[0]) <= times(&ROUND[ROUND.len() - 1]),
+            Some(place) => times(&ROUND[place - 1]) > times(&ROUND[place]),
+        }
+    }
+
+    /// The item and the amount that the player pays at the end.
+    pub(super) fn price(&self) -> Option<(u32, u16)> {
+        match self.deed {
+            Some(Deed::Holding(item)) => Some((item, self.rule.monsters[0].1)),
+            _ => None,
+        }
     }
 
     pub(super) fn line(&self, data: &QuestDefinition, number: u8) -> String {
@@ -110,6 +161,7 @@ impl More {
         let mut errands = self.visits.iter().flat_map(|visit| visit.takes.iter().chain(visit.gives)).chain(self.returns);
         // The SP of the daily quests stand in their own column.
         (paid == published || !self.same_day.is_empty())
+            && self.gifts().iter().copied().chain(self.price()).all(|(id, amount)| quest_item(id, amount).is_some())
             && self.select.iter().all(|&(id, _)| supplier::equipment(id).is_some())
             && errands.all(|&id| quest_item(id, 1).is_some_and(|item| is_quest_item(&item)))
     }
@@ -174,6 +226,11 @@ impl JobTerms {
     }
 }
 
+/// How many of an item are in the bag.
+pub(super) fn held(inventory: &Inventory, item: u32) -> u32 {
+    inventory.items().filter(|(_, held)| held.reference.ref_id() == item).map(|(_, held)| u32::from(held.stack_size())).sum()
+}
+
 /// A dismantling that was stored. Removed as soon as the quests have seen it.
 #[derive(Component)]
 pub(crate) struct Dismantled;
@@ -182,7 +239,7 @@ pub(crate) fn credit_deeds(
     mut matching: MessageReader<PlayerInputEvent<silkroad_protocol::community::MentorPageRequest>>,
     mut friends: MessageReader<PlayerInputEvent<silkroad_protocol::community::FriendCommand>>,
     academies: Res<crate::game::academy::Academies>,
-    mut players: Query<(Entity, &Player, &QuestJournal, &mut QuestSession, Has<Dismantled>), Without<Recovery>>,
+    mut players: Query<(Entity, &Player, &QuestJournal, &PlayerInventory, &mut QuestSession, Has<Dismantled>), Without<Recovery>>,
     rules: Res<StarterQuests>,
     mut writes: QuestWrites,
     mut commands: Commands,
@@ -191,20 +248,29 @@ pub(crate) fn credit_deeds(
     let looked: Vec<Entity> = matching.read().map(|event| event.player).collect();
     let asked: Vec<Entity> =
         friends.read().filter(|event| matches!(event.input, FriendCommand::Add(_))).map(|event| event.player).collect();
-    for (entity, player, journal, mut session, dismantled) in &mut players {
+    for (entity, player, journal, inventory, mut session, dismantled) in &mut players {
         if dismantled {
             commands.entity(entity).try_remove::<Dismantled>();
         }
         for row in journal.quests.values().filter(|row| row.state == QuestState::Hunting) {
             let Some(deed) = rules.by_id(row.id).and_then(|quest| quest.more?.deed) else { continue };
-            let done = match deed {
-                Deed::AcademyMatching => looked.contains(&entity),
-                Deed::FriendRequest => asked.contains(&entity),
-                Deed::Dismantling => dismantled,
-                Deed::AcademyFounding => academies.leads(player.character.id),
+            if session.pending.iter().any(|write| write.quest == row.id) {
+                continue;
+            }
+            let mut needed = 1;
+            let steps = match deed {
+                Deed::AcademyMatching => looked.contains(&entity).into(),
+                Deed::FriendRequest => asked.contains(&entity).into(),
+                Deed::Dismantling => dismantled.into(),
+                Deed::AcademyFounding => academies.leads(player.character.id).into(),
+                Deed::Holding(item) => {
+                    needed = rules.by_id(row.id).map_or(1, StarterQuest::total);
+                    let counted = row.objective_counts.first().copied().unwrap_or(0);
+                    held(inventory, item).min(needed.into()).saturating_sub(counted.into())
+                },
             };
-            if done && !session.pending.iter().any(|write| write.quest == row.id) {
-                let credit = QuestTransition::CreditKill { index: 0, needed: 1, total: 1 };
+            for _ in 0..steps {
+                let credit = QuestTransition::CreditKill { index: 0, needed, total: needed };
                 session.pending.push_back(writes.transition(player, row.id, credit, QuestTerms::default()));
             }
         }

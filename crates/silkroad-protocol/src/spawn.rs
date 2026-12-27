@@ -1399,6 +1399,7 @@ pub(crate) mod tests {
     /// 00D59CC0 reads four bytes, a string because the fourth is 6, and the item.
     #[test]
     fn the_gate_of_a_hole_names_its_owner() {
+        ensure_test_ref_ids();
         let gate = EntityTypeSpawnData::hole_gate(77, Position::new(1, 2.0, 3.0, 4.0, 5), "Ann".into(), 33214);
         let context = SerdeContext::default();
         WireEntityCatalog::install(&context);
