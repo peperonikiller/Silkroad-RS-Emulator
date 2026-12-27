@@ -157,14 +157,9 @@ pub(super) fn move_player_item(
     let outgoing = inventory.get_item_at(source).ok_or(Error::InvalidTarget)?;
     let existing = inventory.get_item_at(target);
     check_destination(inventory, target, Some(outgoing), wearer)?;
-    // A stack merge never equips the destination in the source slot. In
-    // particular, allow players to unload ammo from an old invalid pairing.
-    let merge = existing.is_some_and(|item| {
-        item.reference.common.ref_id == outgoing.reference.common.ref_id && outgoing.reference.max_stack_size > 1
-    });
-    if !merge {
-        check_destination(inventory, source, existing, wearer)?;
-    }
+    // An occupied off-hand swaps even identical ammunition stacks.
+    // An empty bag destination still allows unloading an invalid pairing.
+    check_destination(inventory, source, existing, wearer)?;
     let amount = match (source, target) {
         (MainInventorySlot::Bag(_), MainInventorySlot::Bag(_)) => amount,
         _ => amount.max(1),

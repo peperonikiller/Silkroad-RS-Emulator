@@ -53,6 +53,12 @@ Our server uses this list to put an incompatible shield or ammunition stack in t
 
 Whole moves, swaps and capped merges run on a draft. The database transaction checks ownership, wallet and every affected slot, including empty destinations. Only a successful commit updates the live inventory and sends the receipt. Run the `equipment_followups` tests with the 1.696 agent and protocol packages enabled together, `--include-ignored`, local Media and a disposable `SILKROAD_TEST_DATABASE_URL`. They cover both races, complete ammo stacks, explicit refusal, full bags, stale slots, rollback and retry.
 
+### Swapping and unloading ammunition
+
+With a Copper Bow equipped, drag 20 arrows from slot 7 onto ten in bag slot 18. Official iSRO 1.696 displays ten equipped and 20 in the bag. Moving the bag stack back restores 20 equipped and ten in the bag. The local server now saves both complete stacks in one swap, even for overlap count one. The previous merge left 19 equipped and 11 in the bag after the first drag.
+
+Run `offhand_swap_checks_the_return_stack_but_allows_unloading` with local Media and a disposable database. With no bow, start with 20 arrows (62, variance zero) in slot 7, five (variance 27) in 17 and ten (unset variance) in 18. Moves from 7 to either occupied slot must fail with `180E` because the returning arrows require a bow. Moving to an empty bag slot still unloads all 20. Equip the bow and check the swap above, including the saved quantities after reconnecting.
+
 ### Weapons, shields and the last shot
 
 In the local 1.696 executable, REA found the ammunition, weapon and HP/MP failure keys in the range starting at `01497F78`. Read-only Ghidra inspection of `00CDD5A0` confirmed `300D` for wrong equipment, `300E` for insufficient ammunition (arrow or bolt text by origin), `300F` for a broken weapon, `3004` for low MP and `3013` for low HP. The server pairs a rejected `B070` with `B074` completion. A previously announced draw also gets the existing `B071` interruption.
