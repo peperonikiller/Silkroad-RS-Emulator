@@ -1805,7 +1805,7 @@ fn magic_pop_machine_to_guide() {
             bag, GoldPouch::new(0), Player::for_test("visitor"), Client(conn),
             at(6200.), Leveled::new(50, 50), Health::new(100),
         )).id();
-        let play = MagicPopPlayRequest { npc_unique_id: 100, target_item_ref_id: 25833, card_slot: 17, card_kind: 0 };
+        let play = MagicPopPlayRequest { npc_unique_id: 100, selection_id: 3847, card_slot: 17, card_kind: 0 };
         app.world_mut().write_message(PlayerInputEvent::new(e, play));
         app.update();
         assert!(matches!(peer.sent().unwrap().as_packet::<MagicPopPlayResponse>(), Some(MagicPopPlayResponse::Failure { .. })));

@@ -34,6 +34,8 @@ static CATALOG: OnceLock<Catalog> = OnceLock::new();
 struct Catalog {
     machine: u32,
     sets: [u32; 4],
+    // 7118 sends the sixth column of GachaItemSet, scoped to the card tier.
+    selections: HashMap<(u32, u32), u32>,
     targets: HashMap<(u32, u32), Prize>,
     consolation: HashMap<u32, Vec<u32>>,
 }
@@ -59,6 +61,7 @@ impl Catalog {
         if mappings.next().is_some() {
             return None;
         }
+        let mut selections = HashMap::new();
         let mut targets = HashMap::new();
         let mut consolation: HashMap<u32, Vec<u32>> = HashMap::new();
         for line in table.lines().filter(|s| s.starts_with("1\t")) {
@@ -71,7 +74,12 @@ impl Catalog {
                 return None;
             }
             match (index % 2, *cols.get(4)?) {
-                (0, "1") => (),
+                (0, "1") => {
+                    let selection = cols.get(5)?.parse().ok()?;
+                    if selection == 0 || selections.insert((set, selection), id).is_some() {
+                        return None;
+                    }
+                }
                 (1, "3") => consolation.entry(set).or_default().push(id),
                 _ => return None,
             }
@@ -112,6 +120,7 @@ impl Catalog {
         Some(Self {
             machine,
             sets,
+            selections,
             targets,
             consolation,
         })
@@ -161,7 +170,7 @@ impl Catalog {
             _ => return None,
         };
         let mut set = self.sets[index];
-        let mut id = req.target_item_ref_id;
+        let mut id = *self.selections.get(&(set, req.selection_id))?;
         let selected = self.targets.get(&(set, id))?;
         if level < selected.level {
             return None;
@@ -368,12 +377,12 @@ pub(crate) fn handle_magic_pop_play(
                 .map(|v| v.reference.common.ref_id);
             let target_known = CATALOG.get().is_some_and(|cat| {
                 let set = cat.sets[if req.card_kind == 0 { 0 } else { 2 }];
-                cat.targets.contains_key(&(set, req.target_item_ref_id))
+                cat.selections.contains_key(&(set, req.selection_id))
             });
             tracing::info!(
                 reason,
                 machine = id,
-                target = req.target_item_ref_id,
+                target = req.selection_id,
                 target_known,
                 slot = req.card_slot,
                 tier = req.card_kind,
@@ -421,15 +430,20 @@ async fn magic_pop_packed() -> Result<(), sqlx::Error> {
         assert_eq!(flag.magic[0] >> 32, points);
         assert_eq!(flag.magic[1] >> 32, points);
     }
-    for (card, tier, id) in [
-        (9238, 0, 25833),
-        (35511, 0, 25833),
-        (42441, 1, 4014),
-        (42684, 2, 4014),
-        (35511, 0, 10144),
-        (35511, 0, 10145),
-        (35511, 0, 41740),
-        (35511, 0, 41741),
+    assert_eq!(catalog.selections.len(), 7792);
+    // 4014 is both an item and a different selection. Never fall back to a raw item ID.
+    assert_eq!(catalog.selections.get(&(3, 4014)), Some(&4092));
+    for (card, tier, selection_id, id) in [
+        (9238, 0, 1, 25833),
+        (35511, 0, 1, 25833),
+        (42441, 1, 3918, 4014),
+        (42684, 2, 3918, 4014),
+        (35511, 0, 3841, 10144),
+        (35511, 0, 3842, 10145),
+        (35511, 0, 3845, 41740),
+        (35511, 0, 3846, 41741),
+        (35511, 0, 3847, 41742),
+        (42441, 1, 8712, 10144),
     ] {
         let set = if tier == 0 { 1 } else { 3 };
         let weight = catalog.targets[&(set, id)].weight;
@@ -443,7 +457,7 @@ async fn magic_pop_packed() -> Result<(), sqlx::Error> {
             let mut draft = Draft::new(&bag, GoldPouch::new(0));
             let req = MagicPopPlayRequest {
                 npc_unique_id: 1,
-                target_item_ref_id: id,
+                selection_id,
                 card_slot: raw,
                 card_kind: tier,
             };
@@ -462,7 +476,7 @@ async fn magic_pop_packed() -> Result<(), sqlx::Error> {
                     &mut draft,
                     items,
                     &MagicPopPlayRequest {
-                        target_item_ref_id: 9238,
+                        selection_id: if tier == 0 { 8712 } else { 3847 },
                         ..req
                     },
                     110,
