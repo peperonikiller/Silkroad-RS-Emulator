@@ -4,6 +4,8 @@ Claude · Handoff · Follow-up of PR 164, found while playing main `5f91308` in 
 
 **Branch:** `fix/wreck-seam`
 
+**Pull request:** [168](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/168)
+
 **Claim:** [Contributor board](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8126924018)
 
 **Matching work in the other repository:** none needed. The Rust client sends places between 0 and 1920, those bytes are the same as before.
