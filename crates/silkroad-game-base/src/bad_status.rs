@@ -1,7 +1,7 @@
 //! Complete 25-slot BadStatus (Debuffs, DoTs, Hard CC, Zombie Potion Inversion) engine
 //! recovered from SR_GameServer.exe (Phase 1G / Phase 1W-E `PHASE_1W_E_BADSTATUS_22_TABLE.csv`).
 
-use crate::balance::SLOWED_SPEED_SHARE;
+use crate::balance::{SHOCK_PARRY_LOSS_PCT, SHORT_SIGHT_LEAVES, SLOWED_SPEED_SHARE};
 use crate::combat_engine::CombatStatModifiers;
 use std::collections::BTreeMap;
 
@@ -62,7 +62,8 @@ pub struct ActiveBadStatus {
     pub tick_accum_ms: u32,
     pub level: u8,
     pub source_unique_id: u32,
-    /// Strength of a curse: points for Decay and Weaken, percent for Impotent and Division.
+    /// Strength of a curse: points for Decay and Weaken, a distance for ShortSight, percent for
+    /// Impotent, Division, Darkness, Disease, Panic and Bleed.
     pub amount: u32,
 }
 
@@ -208,9 +209,30 @@ impl BadStatusState {
         }
     }
 
-    /// Receiving direct damage breaks Sleep. Returns true if bitmask changed.
-    pub fn on_damage_received(&mut self) -> bool {
-        self.cure(BadStatusType::Sleep)
+    /// What short sight leaves of a reach.
+    pub fn reach(&self, reach: f32) -> f32 {
+        (reach - self.amount(BadStatusType::ShortSight)).max(reach.min(SHORT_SIGHT_LEAVES))
+    }
+
+    /// Chance of another state: a disease raises it by its percentage.
+    pub fn catching(&self, chance: f32) -> f32 {
+        chance * (1.0 + self.amount(BadStatusType::Disease) / 100.0)
+    }
+
+    /// Part of a heal that arrives in a panic.
+    pub fn heal_share(&self) -> f32 {
+        1.0 - self.amount(BadStatusType::Panic).min(100.0) / 100.0
+    }
+
+    /// "You cannot select or attack the target you fear."
+    pub fn fears(&self, unique_id: u32) -> bool {
+        self.active.get(&BadStatusType::Fear).is_some_and(|entry| entry.source_unique_id == unique_id)
+    }
+
+    /// Receiving direct damage breaks Sleep, and a magical hit also Bind. Returns true if bitmask changed.
+    pub fn on_damage_received(&mut self, magical: bool) -> bool {
+        let released = magical && self.cure(BadStatusType::Bind);
+        self.cure(BadStatusType::Sleep) || released
     }
 
     /// Advances active timers and returns accumulated DoT damage and mask-change flag.
@@ -257,12 +279,11 @@ impl BadStatusState {
         mods.mag_def_curse += self.amount(BadStatusType::Weaken);
         mods.damage_dealt_pct -= self.amount(BadStatusType::Impotent);
         if self.has(BadStatusType::ElectricShock) {
-            mods.parry_rate_pct -= 20.0;
+            mods.parry_rate_pct -= SHOCK_PARRY_LOSS_PCT;
         }
-        if self.has(BadStatusType::Panic) {
-            mods.phy_atk_pct -= 10.0;
-            mods.mag_atk_pct -= 10.0;
-        }
+        mods.hit_rate_pct -= self.amount(BadStatusType::Darkness);
+        mods.phy_def_pct -= self.amount(BadStatusType::Bleed);
+        mods.mag_def_pct -= self.amount(BadStatusType::Bleed);
     }
 
     /// Mirrors Zombie HP Potion Inversion (0x0055C436 / 0x0056767A):
@@ -338,8 +359,56 @@ mod tests {
         bs.apply(BadStatusType::Sleep, 10_000, 0, 1, 7);
         assert_eq!(bs.resolve_hp_potion_delta(500), -500);
         assert!(bs.is_action_blocked());
-        assert!(bs.on_damage_received());
+        assert!(bs.on_damage_received(false));
         assert!(!bs.has(BadStatusType::Sleep));
+        assert!(!bs.is_action_blocked());
+    }
+
+    #[test]
+    fn only_a_magical_hit_ends_a_bind() {
+        let mut bs = BadStatusState::default();
+        bs.apply(BadStatusType::Bind, 10_000, 0, 1, 7);
+        assert!(!bs.on_damage_received(false) && bs.is_movement_blocked());
+        assert!(bs.on_damage_received(true) && !bs.is_movement_blocked());
+        assert!(!bs.on_damage_received(true), "nothing is left to end");
+    }
+
+    #[test]
+    fn darkness_bleeding_and_shock_lower_their_rates_and_end_with_the_state() {
+        let mut bs = BadStatusState::default();
+        for (kind, amount) in [(BadStatusType::Darkness, 30), (BadStatusType::Bleed, 20), (BadStatusType::ElectricShock, 0)] {
+            bs.apply(kind, 10_000, 0, 1, 7);
+            bs.set_amount(kind, amount);
+        }
+        let of = |bs: &BadStatusState| {
+            let mut mods = CombatStatModifiers::default();
+            bs.apply_modifiers(&mut mods);
+            [mods.hit_rate_pct, mods.phy_def_pct, mods.mag_def_pct, mods.parry_rate_pct, mods.phy_atk_pct]
+        };
+        assert_eq!(of(&bs), [-30., -20., -20., -50., 0.]);
+        bs.tick(10_000);
+        assert_eq!(of(&bs), [0.; 5]);
+    }
+
+    #[test]
+    fn short_sight_shortens_shots_and_no_blade() {
+        let mut bs = BadStatusState::default();
+        assert_eq!(bs.reach(180.), 180.);
+        bs.apply(BadStatusType::ShortSight, 10_000, 0, 1, 7);
+        bs.set_amount(BadStatusType::ShortSight, 59);
+        assert_eq!([180., 100., 60., 18.].map(|reach| bs.reach(reach)), [121., 60., 60., 18.]);
+    }
+
+    #[test]
+    fn disease_panic_and_fear_carry_their_numbers() {
+        let mut bs = BadStatusState::default();
+        assert_eq!((bs.catching(50.), bs.heal_share(), bs.fears(7)), (50., 1., false));
+        for (kind, amount) in [(BadStatusType::Disease, 20), (BadStatusType::Panic, 50), (BadStatusType::Fear, 0)] {
+            bs.apply(kind, 10_000, 0, 1, 7);
+            bs.set_amount(kind, amount);
+        }
+        assert_eq!((bs.catching(50.), bs.heal_share()), (60., 0.5));
+        assert!(bs.fears(7) && !bs.fears(8), "only whoever caused it");
         assert!(!bs.is_action_blocked());
     }
 }

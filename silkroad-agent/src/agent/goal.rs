@@ -23,7 +23,7 @@ use bevy::prelude::*;
 use cgmath::num_traits::Pow;
 use cgmath::{InnerSpace, MetricSpace};
 use silkroad_data::skilldata::RefSkillData;
-use silkroad_game_base::{AttackSkill, EquipmentSlot, GlobalPosition, Heading};
+use silkroad_game_base::{EquipmentSlot, GlobalPosition, Heading};
 use silkroad_protocol::combat::{
     ActionTarget, DoActionResponseCode, DoActionType, PerformAction, PerformActionError, PerformActionResponse,
 };
@@ -260,6 +260,17 @@ pub(crate) fn apply_goal(
                     continue;
                 }
 
+                // Players have to choose somebody else. A monster stands there until the fear is over.
+                if status.is_some_and(|status| identities.get(args.target).is_ok_and(|object| status.bad_status.fears(object.unique_id))) {
+                    if inventory.is_some() {
+                        if let Some(client) = client.filter(|_| goal.should_notify()) {
+                            client.reject_action(PerformActionError::InvalidTarget);
+                        }
+                        goal.reset();
+                    }
+                    continue;
+                }
+
                 // Players can interrupt walking. Monsters finish their current waypoint.
                 if idle.is_none() && (stroll.is_some() || moving.is_none()) {
                     continue;
@@ -283,9 +294,7 @@ pub(crate) fn apply_goal(
                     goal.reset();
                     continue;
                 }
-                let range = AttackSkill::get_range_for_attack(skill, weapon.map(|item| item.reference))
-                    + status.map_or(0.0, |s| s.shot_range(weapon.map(|item| item.reference)))
-                    + crate::game::training::reach(status, skill) + 15.0
+                let range = crate::game::training::attack_reach(status, skill, weapon.map(|item| item.reference)) + 15.0
                     + fighters.structure(args.target).map_or(0.0, |structure| structure.bulk());
                 let range_squared = range.pow(2);
                 let aim = fighters.aim(args.target, position, target_pos);
@@ -527,8 +536,7 @@ pub(crate) fn apply_goal(
                     continue;
                 }
                 let weapon = inventory.and_then(|bag| bag.weapon()).map(|item| item.reference);
-                let range = AttackSkill::get_range_for_attack(args.skill, weapon)
-                    + crate::game::training::reach(status, args.skill) + 15.0;
+                let range = crate::game::training::curse_reach(status, args.skill, weapon) + 15.0;
                 if position.distance_to(target_pos).is_infinite() {
                     if let Some(client) = client {
                         client.reject_action(PerformActionError::InvalidTarget);

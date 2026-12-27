@@ -19,6 +19,11 @@ pub const SNOW_SHIELD_MP_RATIO: f32 = 1.5;
 pub struct CombatStatModifiers {
     pub phy_atk_pct: f32,
     pub mag_atk_pct: f32,
+    /// Points on top of the finished attack (`apau`, `spda`).
+    pub phy_atk_flat: f32,
+    pub mag_atk_flat: f32,
+    /// Part of the physical defence of the shield that a stance costs (`spda`).
+    pub shield_def_loss_pct: f32,
     pub phy_def_pct: f32,
     pub mag_def_pct: f32,
     pub phy_def_flat: f32,
@@ -66,6 +71,8 @@ pub struct CombatStatModifiers {
     pub scorn_reach: f32,
     pub reflect: Option<Reflection>,
     pub resistance: Option<StateResistance>,
+    /// Mask and points by which its states are less strong (`reat`, `bgra`).
+    pub state_reduction: Option<(u32, u32)>,
 }
 
 /// Chance and part of a hit that goes back to an attacker within `radius`. All but the last in percent.
@@ -83,6 +90,11 @@ pub struct StateResistance {
     pub mask: u32,
     pub percent: u8,
     pub level: u8,
+}
+
+fn is_shield(item: &RefItemData) -> bool {
+    // As the client and the skill requirements tell them apart: 1 Chinese, 2 European.
+    matches!(item.common.type_id, silkroad_definitions::TypeId(3, 1, 4, _))
 }
 
 /// The defence that a curse of this many points leaves.
@@ -164,6 +176,7 @@ pub fn compute_character_combat_stats<'a>(
     let mut crit_ratio = 2.0f32;
     let mut block_ratio = 0.0f32;
 
+    let shield_share = 1.0 - mods.shield_def_loss_pct.clamp(0.0, 100.0) / 100.0;
     for (item, opt_level, variance) in equipped {
         let bonus = item.bonuses(variance, opt_level);
         phy_atk_min += bonus.physical_attack[0];
@@ -172,7 +185,7 @@ pub fn compute_character_combat_stats<'a>(
         mag_atk_max += bonus.magical_attack[1];
         hit_rate += bonus.hit;
         crit_ratio = crit_ratio.max(bonus.critical);
-        phy_def += bonus.physical_defense;
+        phy_def += bonus.physical_defense * if is_shield(item) { shield_share } else { 1.0 };
         mag_def += bonus.magical_defense;
         parry_rate += bonus.parry;
         block_ratio += bonus.block;
@@ -186,6 +199,12 @@ pub fn compute_character_combat_stats<'a>(
     phy_atk_max *= mastery_mult;
     mag_atk_min *= mastery_mult;
     mag_atk_max *= mastery_mult;
+
+    // The client prints these as points, so the character window shows exactly as many more.
+    phy_atk_min += mods.phy_atk_flat;
+    phy_atk_max += mods.phy_atk_flat;
+    mag_atk_min += mods.mag_atk_flat;
+    mag_atk_max += mods.mag_atk_flat;
 
     // Apply active buff/debuff percentage and flat modifiers
     let phy_atk_scale = (1.0 + mods.phy_atk_pct / 100.0).max(0.1);

@@ -259,7 +259,7 @@ pub(crate) fn handle_damage(
                 landed += 1;
                 total_applied = total_applied.saturating_add(u64::from(amount));
                 // Receiving damage breaks Sleep immediately (SR_GameServer.exe BadStatus rule)
-                target_status.bad_status.on_damage_received();
+                target_status.bad_status.on_damage_received(magical);
                 health.reduce(amount);
             }
 
