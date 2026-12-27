@@ -529,9 +529,10 @@ if (location.pathname === "/admin") {
 {
     const panel=$("seasons"),form=$("seasonForm");
     const titles={carnival:"Balloon Carnival",winter:"Freezing Winter",lucky:"Lucky Boxes",letters:"Event Letters"};
+    let goalPerCharacter=1_000;
     const info={
         carnival:"Schedule one run. Jooa offers balloons during the last ten minutes of each active hour. When the event ends, new summons, giveaways, exchanges and Rubber Piece drops stop. Players can finish balloons already in play.",
-        winter:"Snow Slaves drop Snowflakes. Trade 10 at So-Ok to advance the gauge. The goal is 10,000 Snowflakes per character on this server, including offline characters, counted at the start of each round. Everyone gets +20% EXP and skill EXP for one hour. Each goal earns a White Knight wave. After five clears, the Princess joins the Knights. Each boss winner gets one cleaning credit for a Dirty Lamp at So-Ok.",
+        get winter(){return `Snow Slaves drop Snowflakes. Trade 10 at So-Ok to advance the gauge. The goal is ${goalPerCharacter.toLocaleString("en-US")} Snowflakes per character on this server, including offline characters, counted at the start of each round. Everyone gets +20% EXP and skill EXP for one hour. Each goal earns a White Knight wave. After five clears, the Princess joins the Knights. Each boss winner gets one cleaning credit for a Dirty Lamp at So-Ok.`;},
         lucky:"Collect boxes from monsters and exchange them at So-Ok. Unspent event boxes expire at the scheduled end.",
         letters:"Collect one item per letter, including repeats. Use only T, H, A, N, K and S. Keep an empty bag slot for the prize."
     };
@@ -566,6 +567,7 @@ if (location.pathname === "/admin") {
     }
     function draw(data){
         const {names,report,...plan}=data;
+        goalPerCharacter=report?.goalPerCharacter ?? goalPerCharacter;
         draft=plan;
         draftNames=names;
         const cards=$("seasonCards");
