@@ -179,9 +179,9 @@ pub(crate) fn system_collect_sp_update(
 
 pub(crate) fn system_collect_exp_update(
     collector: Res<SynchronizationCollector>,
-    mut query: Query<(Entity, &Leveled, &Experienced), Changed<Experienced>>,
+    mut query: Query<(Entity, &Leveled, &Experienced, Option<&StatPoints>), Changed<Experienced>>,
 ) {
-    for (entity, level, exp) in query.iter_mut() {
+    for (entity, level, exp, stats) in query.iter_mut() {
         for event in exp.experience_gains() {
             collector.send_update(Update::self_update(
                 entity,
@@ -193,6 +193,7 @@ pub(crate) fn system_collect_exp_update(
                     bonus_exp: None,
                     new_level: event.trigged_level_up.then(|| level.current_level() as u32),
                     level_up_param: event.trigged_level_up.then_some(0),
+                    stat_points: event.trigged_level_up.then(|| stats.map_or(0, StatPoints::remaining_points)),
                 },
             ));
         }
