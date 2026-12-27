@@ -1,5 +1,5 @@
 use super::*;
-use silkroad_definitions::rarity::EntityRarity;
+use silkroad_definitions::rarity::{EntityRarity, EntityRarityType};
 use std::sync::Arc;
 
 const FIELD: (f32, f32) = (10_000., 10_000.);
