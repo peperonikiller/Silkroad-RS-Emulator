@@ -130,10 +130,14 @@ fn read(media: &Pk2<impl Read + Seek>, items: &DataMap<RefItemData>) -> Result<C
         }
     }
     let mut presentation = BTreeMap::new();
+    // There are active lamp items but no published packages in Global 1.697.
+    // Reserve local package IDs outside the native range for the Rusty prices.
+    let lamps = [(1_900_041_385, "ITEM_MALL_ALL_LAMP", false), (1_900_041_401, "ITEM_PRE_MALL_ALL_LAMP", true)];
     let wanted = contents
         .values()
         .flatten()
         .map(|(_, code, _)| code.as_str())
+        .chain(lamps.iter().map(|row| row.1))
         .collect::<std::collections::HashSet<_>>();
     // Take Log also contains retired offers, event items and deliveries outside the shop.
     let mut item_names = BTreeMap::new();
@@ -186,6 +190,14 @@ fn read(media: &Pk2<impl Read + Seek>, items: &DataMap<RefItemData>) -> Result<C
     })?;
     // The chest stores an item code, not a package ID. Prefer the shop label
     // only when every package for that item agrees.
+    for (package_id,code,premium) in lamps {
+        let Some(item)=items.find_code(code).filter(|i|i.common.service) else {continue};
+        if result.iter().any(|o|o.code==code || o.package_id==package_id){continue}
+        let (_,icon_png)=presentation.get(code).cloned().unwrap_or_default();
+        result.push(Offer {package_id, tab: if premium {"PRE_MALL_CONSUME_SPECIAL"}else{"MALL_CONSUME_SPECIAL"}.into(),
+            title:"Genie's Lamp".into(), code:code.into(), ref_id:item.common.ref_id as i32,amount:1,premium,price:10,
+            tooltip:"Level 71 and above. Exchange one lamp with the Homeless Genie for one random reward. No daily quest required.".into(),icon_png});
+    }
     let mut titles = BTreeMap::new();
     for offer in &result {
         titles.entry(&offer.code)
@@ -263,9 +275,9 @@ mod tests {
             table.iter().filter(|o| !o.icon_png.is_empty()).count(),
             table.iter().filter(|o| !o.tooltip.is_empty()).count()
         );
-        assert_eq!(table.len(), 837);
+        assert_eq!(table.len(), 839);
         let distinct: BTreeMap<_, _> = table.iter().map(|o| (o.ref_id, o)).collect();
-        assert_eq!(distinct.len(), 425);
+        assert_eq!(distinct.len(), 427);
         for (id, offer) in distinct {
             let reference = items.find_code(&offer.code).unwrap();
             assert!(reference.common.service, "inactive item {}", offer.code);
@@ -278,7 +290,7 @@ mod tests {
         assert!(table
             .iter()
             .all(|o| !o.tooltip.is_empty() && o.icon_png.starts_with("iVBOR")));
-        assert_eq!(table.iter().filter(|v| v.premium).count(), 415);
+        assert_eq!(table.iter().filter(|v| v.premium).count(), 416);
         assert!(table.iter().all(|v| v.price > 0
             && v.amount > 0
             && v.amount <= i32::from(items.find_code(&v.code).unwrap().max_stack_size.max(1))));

@@ -226,6 +226,10 @@ pub(crate) struct Seasonal {
     retry_at: Duration,
 }
 impl Seasonal {
+    pub(crate) fn has_cleaning_credit(&self, id: u32, claims: &super::claims::Claims) -> bool {
+        self.progress.credits.get(&id).copied().unwrap_or(0) > 0 && claims.allows(&self.progress.cleaning(id))
+    }
+
     fn cleanup(&self) -> Option<super::claims::Claim> {
         if self.progress.expired == 0 {
             return None;
@@ -380,7 +384,7 @@ pub(super) fn trade(
     }
     Some(draft)
 }
-fn notice(client: &Client, msg: String) {
+pub(super) fn notice(client: &Client, msg: String) {
     client.send(ChatUpdate::new(ChatSource::Notice, msg));
 }
 fn tell(players: &Query<(&Client, &Player)>, msg: String) {

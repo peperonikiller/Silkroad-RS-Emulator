@@ -16,6 +16,7 @@ pub(super) enum Host {
     CarnivalManager,
     /// NPC_CH_EVENT_KISAENG1. The texts of the prize draw name her.
     SoOk,
+    Genie,
 }
 
 /// The NPC talks about an event now, so its usual conversation waits.
@@ -56,6 +57,7 @@ impl Doors {
     pub(super) fn topic(&self, host: Host) -> Option<Topic> {
         match host {
             Host::CarnivalManager => self.balloon.map(|_| Topic::Balloon),
+            Host::Genie => Some(Topic::Genie(0)),
             Host::SoOk => self.draw.map(|_| Topic::Draw),
         }
     }
@@ -64,6 +66,7 @@ impl Doors {
 pub(super) fn host(code: &str) -> Option<Host> {
     match code {
         "NPC_CH_EVENT_CLOWN_BALLOON" => Some(Host::CarnivalManager),
+        "NPC_GACHA_LAMP_GENIE" => Some(Host::Genie),
         "NPC_CH_EVENT_KISAENG1" => Some(Host::SoOk),
         _ => None,
     }

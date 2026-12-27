@@ -26,6 +26,7 @@ pub(crate) mod claims;
 pub(crate) mod config;
 mod doors;
 mod draw;
+mod genie;
 // Arenas and the fortress war use more of these two than the events here.
 #[allow(dead_code)]
 pub(crate) mod rewards;

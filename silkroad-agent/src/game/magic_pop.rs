@@ -252,7 +252,7 @@ pub(super) fn unit(items: Items, id: u32) -> Option<Item> {
     })
 }
 
-fn replace(draft: &mut Draft, raw: u8, item: Item) -> Option<()> {
+pub(super) fn replace(draft: &mut Draft, raw: u8, item: Item) -> Option<()> {
     let slot = draft.inventory.slot_from_raw(raw).ok()?;
     draft.inventory.take_from_slot(slot, 1).ok()?;
     draft.inventory.put_item_at(slot, item).ok()?;

@@ -125,5 +125,14 @@ fn run(systems: bool, winter: bool) {
             })
             .count();
         assert!(hosts > 0, "expected an active So-Ok");
+        let genies = world
+            .query::<(&GameEntity, &crate::game::events::HoldsEvent)>()
+            .iter(world)
+            .filter(|(id, _)| id.ref_id == 41370)
+            .count();
+        assert!(genies >= 5, "expected five Homeless Genies, found {genies}");
+        for manager in 40771..=40775 {
+            assert!(world.query::<&GameEntity>().iter(world).any(|id| id.ref_id == manager), "missing daily manager {manager}");
+        }
     }
 }

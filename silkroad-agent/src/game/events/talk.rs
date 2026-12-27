@@ -26,6 +26,7 @@ pub(super) enum Topic {
     Draw,
     Seasonal(u8, bool),
     SnowGift(u8),
+    Genie(u32),
 }
 
 /// A page that waits for an answer.
@@ -68,6 +69,7 @@ fn close(client: &Client) {
 pub(super) fn open(
     mut requests: MessageReader<PlayerInputEvent<NpcTalkRequest>>,
     players: Query<(&Client, Guest)>,
+    inventories: Query<(&PlayerInventory, &GoldPouch, &crate::comp::exp::Leveled)>,
     hosts: Query<&HoldsEvent>,
     seasons: Option<Res<super::seasonal::Seasonal>>,
     npcs: Hosts,
@@ -92,7 +94,32 @@ pub(super) fn open(
         let Ok(HoldsEvent(topic)) = hosts.get(npc) else {
             continue;
         };
+        let mut shown = *topic;
         match topic {
+            Topic::Genie(_) => {
+                let Ok((bag, gold, level)) = inventories.get(event.player) else {
+                    continue;
+                };
+                if bag.busy() || super::genie::degree(level.current_level()).is_none() {
+                    say(client, "SN_QEV_GACHA_LAMP_E");
+                    continue;
+                }
+                let Some((_, id)) = super::genie::next_lamp(&Draft::new(bag, *gold)) else {
+                    say(client, "SN_QEV_GACHA_LAMP_E");
+                    continue;
+                };
+                shown = Topic::Genie(id);
+                if id != 41440 {
+                    super::seasonal::notice(
+                        client,
+                        format!(
+                            "Hand the lamp will use one {} Silk Genie's Lamp.",
+                            if id == 41385 { "Normal" } else { "Premium" }
+                        ),
+                    );
+                }
+                ask(client, "SN_QEV_GACHA_LAMP_A", "SN_QEV_GACHA_LAMP_B");
+            },
             Topic::Balloon => ask(
                 client,
                 "SN_TALK_QEV_CH_EVENT_CLOWN_101216_A",
@@ -121,7 +148,7 @@ pub(super) fn open(
         let expires = time.elapsed() + Duration::from_secs(60);
         cmd.entity(event.player).try_insert(Talk {
             npc,
-            topic: Some(*topic),
+            topic: Some(shown),
             revision: seasons.as_ref().map(|s| s.revision().to_owned()).unwrap_or_default(),
             expires,
         });
@@ -132,6 +159,8 @@ pub(super) fn choose(
     mut requests: MessageReader<PlayerInputEvent<QuestDialogueSelection>>,
     mut players: Query<(&Client, Guest, &mut Talk, &mut PlayerInventory, &GoldPouch)>,
     npcs: Hosts,
+    journals: Query<&crate::game::quest::QuestJournal>,
+    models: Query<(&crate::comp::exp::Leveled, &crate::comp::GameEntity)>,
     doors: Res<Doors>,
     seasons: Option<Res<super::seasonal::Seasonal>>,
     settings: Res<GameConfig>,
@@ -175,6 +204,10 @@ pub(super) fn choose(
             if draw && doors.draw.is_some() && u32::from(index) == mask.count_ones() {
                 draw::open_window(client, &settings, &doors);
             } else if let Some(kind) = (0..4).filter(|i| mask & (1 << i) != 0).nth(index as usize) {
+                if kind == 3 && !journals.get(event.player).is_ok_and(|q| !q.has_lamp_mission()) {
+                    super::seasonal::notice(client, "Finish your daily lamp hunt at the Daily Quest Manager first.".into());
+                    continue;
+                }
                 if kind == 1 && !s.ready(guest.claims) {
                     continue;
                 }
@@ -210,6 +243,41 @@ pub(super) fn choose(
         }
         match topic {
             None | Some(Topic::Seasonal(..) | Topic::SnowGift(_)) => {},
+            Some(Topic::Genie(id)) => {
+                use silkroad_data::DataEntry;
+                let Ok((level, model)) = models.get(event.player) else {
+                    continue;
+                };
+                if bag.busy() {
+                    continue;
+                }
+                let Some(ch) = crate::world::WorldData::characters().find_id(model.ref_id) else {
+                    continue;
+                };
+                let mut draft = Draft::new(&bag, *gold);
+                if super::genie::redeem(
+                    &mut draft,
+                    super::goods(),
+                    level.current_level(),
+                    guest.player.character.race,
+                    ch.code().contains("_WOMAN_"),
+                    id,
+                    rand::random_range(0..100),
+                )
+                .is_none()
+                {
+                    say(client, "SN_QEV_GACHA_LAMP_E");
+                    continue;
+                }
+                store.submit(
+                    event.player,
+                    guest.player,
+                    &mut bag,
+                    draft,
+                    Receipt::Event(Reply::Seasonal(None)),
+                    client,
+                );
+            },
             Some(Topic::Draw) => draw::open_window(client, &settings, &doors),
             Some(Topic::Balloon) => {
                 let events = &settings.events.balloon;

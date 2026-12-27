@@ -89,6 +89,7 @@ pub(super) struct More {
 
 include!("more_quests_data.rs");
 include!("egypt_temple_data.rs");
+include!("lamp_quests.rs");
 
 /// What the quests of the temple have in common.
 const PLAIN: More = More {
@@ -134,7 +135,7 @@ pub(crate) fn is_quarry(monster: u32) -> bool {
 }
 
 pub(super) fn find(id: u32) -> Option<&'static More> {
-    MORE.iter().chain(TEMPLE).find(|more| more.rule.id == id)
+    MORE.iter().chain(TEMPLE).chain(LAMPS).find(|more| more.rule.id == id)
 }
 
 pub(super) fn of_temple(id: u32) -> bool {

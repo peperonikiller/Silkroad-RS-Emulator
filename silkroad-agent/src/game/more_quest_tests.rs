@@ -586,6 +586,37 @@ fn play(game: &mut Game, id: u32, safe_mode: bool) {
     assert_eq!(row.completions, 1, "{id}");
 }
 
+#[test]
+fn genie_winter_credit_keeps_one_spare() {
+    let bag = PlayerInventory::for_test(49);
+    let mut next = bag.preview();
+    next.add_item(quest_item(41440, 1).unwrap()).unwrap();
+    let first = winter_spare(&bag, InventoryPlan::new(&bag, next, None));
+    let again = winter_spare(&bag, first);
+    let mut items = again.next.items().map(|(_, i)| (i.reference.ref_id(), i.stack_size())).collect::<Vec<_>>();
+    items.sort_unstable();
+    assert_eq!(items, [(41436, 1), (41440, 1)]);
+}
+
+#[test]
+fn lamp_daily_all_towns_and_brackets() {
+    // Exercise the same quest journal, inventory transaction and reconnect
+    // machinery as the other daily missions. Force a successful roll here.
+    for entry in more::LAMPS {
+        let id=entry.rule.id;
+        let mut game=Game::new(vec![stand_in_quest(&entry.rule)]);
+        let range=more::lamp_range(id).unwrap();
+        game.level=*range.start();
+        assert!(!game.rule(id).can_offer(game.level-1));
+        assert!(!game.rule(id).can_offer(range.end()+1));
+        play(&mut game,id,false);
+        assert_eq!(game.stored.bag.values().copied().collect::<Vec<_>>(),vec![(41440,1)]);
+        game.relog();
+        game.talk_about(entry.rule.giver,id);
+        assert_ne!(game.offered(),Some(QuestTransition::Accept));
+    }
+}
+
 fn play_every(share: usize) {
     let rules: Vec<_> = every_rule().skip(share).step_by(4).collect();
     let mut game = Game::new(rules.iter().map(|rule| stand_in_quest(rule)).collect());
@@ -1404,4 +1435,28 @@ fn the_quests_of_the_shrines_close_with_the_temple() {
     game.app.world_mut().resource_mut::<StarterQuests>().close_temple();
     let offered = game.app.world().resource::<StarterQuests>().offered(LEVEL);
     assert_eq!(offered, BTreeSet::from([605]));
+}
+
+
+#[test]
+#[ignore = "set SILKROAD_MEDIA_PK2 and SILKROAD_DATA_PK2"]
+fn genie_manager_packed_quest_and_regions() {
+    let open = |name| pk2_sync::sync::readonly::Pk2::open_readonly(std::env::var_os(name).unwrap(), "169841").unwrap();
+    let media = open("SILKROAD_MEDIA_PK2");
+    WorldData::load_data_from(&media).unwrap();
+    crate::game::caves::load(&media).unwrap();
+    let npcs: NpcPositionList = NpcPosition::from(&media).unwrap().into();
+    let mesh = silkroad_navmesh::builder::NavmeshBuilder::build_filtered(&open("SILKROAD_DATA_PK2"), |_| true).unwrap();
+    let rules = StarterQuests::from_world(&npcs,&mesh,true);
+    assert!(npcs.positions_of(41370).count() >= 5);
+    for lamp in more::LAMPS {
+        let id=lamp.rule.id;
+        let quest=rules.by_id(id).unwrap_or_else(||panic!("no lamp rule {id}"));
+        let band=more::lamp_range(id).unwrap();
+        assert_eq!(quest.data.level,*band.start());
+        assert!(quest.can_offer(*band.start()) && quest.can_offer(*band.end()),"not reachable {id}");
+        assert_eq!(quest.credited_by(lamp.rule.monsters[0].0),[(0,1)]);
+        assert!(quest.credited_by(1954).is_empty());
+        assert!(npcs.positions_of(lamp.rule.giver).count()>0);
+    }
 }
