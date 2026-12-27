@@ -414,7 +414,7 @@ document.addEventListener("change",async ev=>{
 async function downloads(){
     const files=await api("downloads");
     const products={
-        "RustyRoad-Launcher":["RustyRoad Launcher","One Windows app for setup and multi-client play. Extract beside Silkroad.exe, choose your server and apply the patch. Run Silkroad.exe for updates before using Play for each game window."],
+        "RustyRoad-Launcher":["RustyRoad Launcher","One Silkroad.exe for server selection, official updates and multiple game windows."],
         "Rusty-Development-Bridge":["Development Bridge · Admin only","Windows MCP tools for a dedicated local test client. Read START-HERE.txt before pairing. Requires Python and a loopback server."],
         "RustyRoad-Press-Kit":["RustyRoad Press Kit","72 loading screens, ultrawide wallpapers, launcher artwork, icons and the RustyRoad wordmark."],
         "RustyRoad-Launcher-Patcher":["RustyRoad Launcher Patcher","Give the official Global launcher RustyRoad artwork and icons. Connect to RustyRoad or your own server for updates, notices, website links, game login and the F10 Item Mall."],
@@ -428,6 +428,13 @@ async function downloads(){
         <div><h2>${e(products[f.product][0])}${version?" "+e(version):""}</h2><small>${e(f.name)} · ${num(f.size)} bytes</small></div>
         <a class="btn" href="/community/download?file=${encodeURIComponent(f.name)}" download>${patcher?"Download patcher":"Download ZIP"} ↓</a></div>
         <p>${e(products[f.product][1])}</p>
+        ${f.product==="RustyRoad-Launcher"&&Number(version?.split(".")[0])>=3?`<ol>
+            <li>Start with a clean install of SilkroadOnlineGlobal_Official_v1_657.exe.</li>
+            <li>Use the original Silkroad.exe to update to Global 1.696, then close it. Stop if this build is unavailable.</li>
+            <li>Rename the updated original Silkroad.exe to RustyRoad-StockLauncher.bak. If you already have this backup, keep it and save the current launcher separately.</li>
+            <li>Extract the ZIP beside sro_client.exe. Run the new Silkroad.exe, choose a trusted server, let it update and press Start.</li>
+            <li>Use Start another client for extra windows. Localhost applies to the next window only and shares your graphics settings.</li>
+        </ol><p><small>Unsigned Windows launcher. Allow 6 GB per server and 1 GB extra for Localhost. See START-HERE.txt for details.</small></p>`:""}
         ${version==="1.4.0"?`<p>F10 signs you in with your current game character. No website code is needed.</p>`:""}
         ${version==="1.3.0"?`<p>The button below the minimap now opens Bug reports instead of Facebook. External links open in your default browser. Reapply once to upgrade.</p>`:""}
         ${version==="1.2.1"?`<p><strong>Upgrading from 1.2.0?</strong> This release fixes the “Please Execute the Silkroad.exe” error when you press Start. Replace the old patcher and apply once. You can skip Restore and keep your server address.</p>`:""}
