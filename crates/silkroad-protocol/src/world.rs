@@ -1775,6 +1775,7 @@ impl WorldPacketRegistryExt for PacketRegistryBuilder {
             .register::<CharacterPointsUpdate>()
             .register::<BerserkRequest>()
             .register::<WeatherUpdate>()
+            .register::<GameNotification>()
             .register::<CharacterFinished>()
             .register::<GuildMatchingList>()
             .register::<CelestialUpdate>()

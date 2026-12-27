@@ -100,7 +100,7 @@ pub(super) fn list(mut requests: MessageReader<PlayerInputEvent<CallListRequest>
                 CallState::Possible if entries_left == 0 => CallState::Impossible,
                 state => state,
             };
-            Some(CallRow { member: row.object.unique_id, state, entries_left, minutes_left })
+            Some(CallRow { member: row.object.unique_id, state, level: row.level.current_level(), minutes_left })
         });
         row.client.send(CallListReply::Rows(rows.collect()));
     }

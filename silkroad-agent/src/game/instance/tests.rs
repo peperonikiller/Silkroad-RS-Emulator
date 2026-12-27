@@ -511,12 +511,12 @@ fn the_window_shows_who_can_be_called() {
     reply.send(Ok([(2, 2), (3, 2), (4, 1), (5, 0)].into())).unwrap();
     game.app.world_mut().resource_mut::<Instances>().lists[0].answer_for_test(entries);
     game.app.update();
-    let row = |member, state, entries_left| CallRow { member, state, entries_left, minutes_left: 10 };
+    let row = |member, state, level| CallRow { member, state, level, minutes_left: 10 };
     assert_eq!(sent::<CallListReply>(&pl), [CallListReply::Rows(vec![
-        row(2, CallState::Possible, 2),
-        row(3, CallState::Impossible, 2),
-        row(4, CallState::Inside, 1),
-        row(5, CallState::Impossible, 0),
+        row(2, CallState::Possible, 75),
+        row(3, CallState::Impossible, 20),
+        row(4, CallState::Inside, 75),
+        row(5, CallState::Impossible, 75),
     ])]);
 }
 

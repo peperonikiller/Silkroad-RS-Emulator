@@ -135,7 +135,7 @@ pub(super) struct Visitor {
     pub(super) player: &'static mut Player,
     pub(super) position: &'static Position,
     pub(super) health: &'static Health,
-    level: &'static Leveled,
+    pub(super) level: &'static Leveled,
     pub(super) bag: &'static PlayerInventory,
     visibility: &'static mut Visibility,
     goals: &'static mut GoalTracker,

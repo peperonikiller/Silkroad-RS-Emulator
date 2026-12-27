@@ -41,7 +41,8 @@ pub struct CallRow {
     /// Unique ID as in the party list.
     pub member: u32,
     pub state: CallState,
-    pub entries_left: u8,
+    /// Of the member. The window has a column for it.
+    pub level: u8,
     pub minutes_left: u16,
 }
 

@@ -74,6 +74,10 @@ fn depths() -> impl Iterator<Item = &'static Depth> {
     DEPTHS.iter().filter_map(|arena| arena.tomb.as_ref())
 }
 
+pub(super) fn one_depth(from: Region, to: Region) -> bool {
+    depths().any(|depth| depth.holds(from) && depth.holds(to))
+}
+
 /// Whether this region is only there in copies.
 pub(crate) fn in_tomb(region: Region) -> bool {
     depths().any(|depth| depth.holds(region))

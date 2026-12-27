@@ -1,6 +1,7 @@
 //! Dimension Holes, their gates and the copies behind them. The game around them is the one of the
 //! battlefield tests.
 use super::*;
+use crate::comp::pos::Copied;
 use crate::comp::gold::GoldPouch;
 use crate::game::instance::forgotten::{in_forgotten, Ground, HoleGate, HOLES};
 use crate::game::inventory::checkout::{self, Pending};
@@ -140,7 +141,7 @@ fn a_hole_leads_the_party_into_a_copy_and_out_again() {
     game.app.update();
     let rows = sent::<CallListReply>(&pl);
     assert!(matches!(&rows[..], [CallListReply::Rows(rows)]
-        if rows.len() == 1 && rows[0].state == CallState::Possible && rows[0].entries_left == 1), "{rows:?}");
+        if rows.len() == 1 && rows[0].state == CallState::Possible && rows[0].level == 40), "{rows:?}");
     game.send(leader, CallRequest { member: 2 });
     let question = sent::<CallQuestion>(&pm).pop().unwrap();
     game.send(member, CallAnswer { call: question.call, unknown: 0, accepted: 1 });
@@ -154,6 +155,43 @@ fn a_hole_leads_the_party_into_a_copy_and_out_again() {
     assert_eq!((game.copy(leader), game.region(leader)), (0, 25000));
     assert_eq!(walk_in(&mut game, leader, gate), copy);
     assert_eq!(game.open_copies(), 1);
+}
+
+/// The wreck, seen in the official client: clicks past the edge of a map square did nothing.
+#[test]
+fn a_copy_of_many_regions_can_be_crossed_on_foot() {
+    use bevy::ecs::system::RunSystemOnce;
+    use silkroad_protocol::movement::{MovementTarget, PlayerMovementRequest};
+    type Clicks = Messages<PlayerInputEvent<PlayerMovementRequest>>;
+    let mut game = hole_game();
+    game.app.init_resource::<Clicks>();
+    let [(player, _peer)] = join(&mut game);
+    let wreck = HOLES.iter().find(|hole| hole.entrance().position().region().id() == 29427).unwrap();
+    let mut heads_for = |from: Position, region: u16| {
+        game.change(player, |player| {
+            let number = std::num::NonZeroU32::new(7).unwrap();
+            let inside = from.inside(Copied::new(number, town().position()));
+            player.insert((inside, GoalTracker::default()));
+        });
+        let kind = MovementTarget::targetlocation(region, 1800u16, -780i16, 1500u16);
+        // Alone, because the other systems send everybody home whose copy does not exist.
+        let world = game.app.world_mut();
+        world.insert_resource(Navmesh::flat_for_test(region.into()));
+        world.resource_mut::<Clicks>().clear();
+        world.write_message(PlayerInputEvent::new(player, PlayerMovementRequest { kind }));
+        world.run_system_once(crate::agent::system::movement_input).unwrap();
+        world.get::<GoalTracker>(player).unwrap().has_goal()
+    };
+    // West, east and south of the entrance lies the ship, a town does not.
+    assert!([29427, 29426, 29428, 29171].iter().all(|&region| heads_for(wreck.entrance(), region)));
+    assert!(!heads_for(wreck.entrance(), 25000));
+    // The other wreck is another copy.
+    assert!(!heads_for(wreck.entrance(), 28644));
+    // The same in the Pharaoh's Tomb, and never from one depth to another.
+    let arrival = Position::new(LocalPosition(29631u16.into(), cgmath::Vector3::new(900., 0., 900.)).to_global(), Heading::from(0u16));
+    assert!(heads_for(arrival, 29632) && !heads_for(arrival, 31423));
+    // A battlefield has one region.
+    assert!(!heads_for(data::entrance(), data::entrance().position().region().id() + 1));
 }
 
 #[test]

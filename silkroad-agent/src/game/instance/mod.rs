@@ -13,6 +13,7 @@ use crate::ext::Navmesh;
 use crate::input::PlayerInputEvent;
 use bevy::prelude::*;
 use data::{Arena, Fight};
+use silkroad_definitions::Region;
 use silkroad_protocol::dungeon::{
     menu, BattlefieldRequest, CallAnswer, CallListRequest, CallRequest, LeaveDungeonRequest,
 };
@@ -101,6 +102,11 @@ impl Arena {
         let systems = &settings.systems;
         if self.tomb.is_some() { systems.pharaoh_tomb } else { systems.battlefield_of_infinity }
     }
+}
+
+/// Whether both regions belong to the same copy. The tomb and the Forgotten World have many.
+pub(crate) fn one_map(from: Region, to: Region) -> bool {
+    from == to || tomb::one_depth(from, to) || forgotten::one_wreck_or_village(from, to)
 }
 
 /// Whether this building in the field leads into copies, so that its menu shows the way.
