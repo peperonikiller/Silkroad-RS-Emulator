@@ -84,15 +84,33 @@ impl Plan {
     }
 }
 
+/// The only monsters that step into a trap of a quest. Skills without `qest` have none.
+fn prey(skill: &RefSkillData) -> Option<&[u32]> {
+    skill.params.iter().find_map(|param| match param {
+        SkillParam::Extension { tag, values } if tag == "qest" => values.get(1..),
+        _ => None,
+    })
+}
+
 /// Lies on the ground instead of flying at somebody.
 pub(super) fn lies(skill: &RefSkillData) -> bool {
     Plan::of(skill).is_some()
 }
 
 #[derive(Message)]
-pub(super) struct Plant {
+pub(crate) struct Plant {
     pub planter: EntityReference,
     pub skill: &'static RefSkillData,
+}
+
+/// A trap of a quest caught something. What that means is up to the quest.
+#[derive(Message)]
+pub(crate) struct Sprung {
+    pub planter: EntityReference,
+    pub victim: EntityReference,
+    pub skill: &'static RefSkillData,
+    /// The victim is the first one that the skill names.
+    pub first: bool,
 }
 
 /// A trap or a field that lies on the ground.
@@ -153,7 +171,7 @@ type Bodies<'w, 's> = Query<'w, 's,
 >;
 
 /// The enemies of the planter in this circle, the nearest first.
-fn enemies(planter: Entity, center: &Position, circle: Circle, bodies: &Bodies, everybody: &[Entity], fighters: &Fighters, nav: &Navmesh) -> Vec<Entity> {
+fn enemies(planter: Entity, center: &Position, circle: Circle, prey: Option<&[u32]>, bodies: &Bodies, everybody: &[Entity], fighters: &Fighters, nav: &Navmesh) -> Vec<Entity> {
     if is_town(center.location().region()) {
         return Vec::new();
     }
@@ -162,6 +180,7 @@ fn enemies(planter: Entity, center: &Position, circle: Circle, bodies: &Bodies, 
         let distance = center.distance_to(place);
         let kind = if monster.is_some() { MONSTERS } else { PLAYERS };
         (entity != planter
+            && prey.is_none_or(|prey| prey.contains(&identity.ref_id))
             && circle.kinds & kind != 0
             && place.copy_number() == center.copy_number()
             && distance <= circle.radius.powi(2)
@@ -186,6 +205,7 @@ fn run(
     ids: Res<ActionIdCounter>,
     collector: Res<SynchronizationCollector>,
     mut damage: MessageWriter<DamageReceiveEvent>,
+    mut sprung: MessageWriter<Sprung>,
     mut cmd: Commands,
 ) {
     if objects.is_empty() {
@@ -211,11 +231,18 @@ fn run(
         }
         let victims = match plan {
             Plan::Trap { step, blast, .. } => {
-                if enemies(planter.0, center, step, &bodies, &everybody, &fighters, &nav).is_empty() {
+                let prey = prey(skill);
+                let caught = enemies(planter.0, center, step, prey, &bodies, &everybody, &fighters, &nav);
+                let Some(&first) = caught.first() else { continue };
+                cmd.entity(entity).try_despawn();
+                if let Some(prey) = prey {
+                    if let Ok((identity, ..)) = bodies.get(first) {
+                        let victim = EntityReference(first, *identity);
+                        sprung.write(Sprung { planter, victim, skill, first: prey.first() == Some(&identity.ref_id) });
+                    }
                     continue;
                 }
-                cmd.entity(entity).try_despawn();
-                enemies(planter.0, center, blast, &bodies, &everybody, &fighters, &nav)
+                enemies(planter.0, center, blast, None, &bodies, &everybody, &fighters, &nav)
             },
             Plan::Field { around, every_ms, .. } => {
                 if object.wait_ms > dt {
@@ -223,7 +250,7 @@ fn run(
                     continue;
                 }
                 object.wait_ms = every_ms;
-                enemies(planter.0, center, around, &bodies, &everybody, &fighters, &nav)
+                enemies(planter.0, center, around, None, &bodies, &everybody, &fighters, &nav)
             },
         };
         let instance = ids.next();
@@ -262,7 +289,7 @@ fn run(
 }
 
 pub(super) fn install(app: &mut App) {
-    app.add_message::<Plant>().add_systems(
+    app.add_message::<Plant>().add_message::<Sprung>().add_systems(
         Update,
         (plant, run).chain().after(super::action::handle_action).after(AgentSet::Transition).before(AgentSet::Execute),
     );

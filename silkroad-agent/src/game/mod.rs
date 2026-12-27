@@ -261,6 +261,7 @@ impl Plugin for GamePlugin {
                         quest::pickup,
                         quest::credit_kills,
                         quest::credit_deeds,
+                        (quest::credit_survivors, quest::drop_supplies, quest::spring_traps, quest::use_item, quest::follow_up, quest::send_away).chain(),
                     )
                         .chain()
                         .after(handle_damage)

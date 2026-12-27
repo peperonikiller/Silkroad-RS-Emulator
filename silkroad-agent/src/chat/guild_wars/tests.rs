@@ -260,6 +260,24 @@ fn kills_score_and_the_points_end_the_war() {
 }
 
 #[test]
+fn who_falls_for_a_fortress_scores_nothing() {
+    let runtime = Arc::new(Runtime::new().unwrap());
+    let mut app = app(&runtime, true);
+    let players = two(&mut app);
+    at_war(&mut app, &players, FREE);
+    players.iter().for_each(|(_, peer)| drop(changes(peer)));
+    for (side, (player, _)) in players.iter().enumerate() {
+        let side = Side { kind: ContestKind::Fortress, id: 6, side: side as u64 };
+        app.world_mut().get_mut::<Contests>(*player).unwrap().join(side);
+    }
+    kill(&mut app, players[0].0, players[1].0);
+    assert!(changes(&players[0].1).is_empty() && app.world().resource::<Wars>().open[0].points == [0, 0]);
+    app.world_mut().get_mut::<Contests>(players[1].0).unwrap().leave_all(ContestKind::Fortress);
+    kill(&mut app, players[0].0, players[1].0);
+    assert_eq!(changes(&players[0].1).len(), 1);
+}
+
+#[test]
 fn giving_up_ends_the_war_after_a_minute() {
     let runtime = Arc::new(Runtime::new().unwrap());
     let mut app = app(&runtime, true);

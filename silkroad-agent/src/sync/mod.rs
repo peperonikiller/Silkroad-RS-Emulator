@@ -20,6 +20,7 @@ use silkroad_protocol::free_pvp::{CountdownCancel, CountdownStart, FreePvpReply}
 use silkroad_protocol::movement::{EntityMovementInterrupt, PlayerMovementResponse};
 use silkroad_protocol::skill::LevelUpMasteryResponse;
 use silkroad_protocol::world::{
+    BerserkLevelUpdate,
     CharacterEquipmentRemove, CharacterEquipmentUpdate, CharacterPointsUpdate, EntityBarsUpdate, EntityUpdateState,
     LevelUpEffect, PlayerPickupAnimation, SingleBuffRemoved, TimedItemBuffAdded, BuffAdded,
 };
@@ -50,6 +51,7 @@ pub(crate) fn install_bar_sync(app: &mut App) {
         .reset::<Mana>();
 }
 
+#[cfg_attr(test, derive(Debug))]
 pub(crate) struct Update {
     source: Entity,
     change_self: Option<SelfUpdate>,
@@ -95,6 +97,7 @@ pub(crate) enum SelfUpdate {
     EntityMovementInterrupt(EntityMovementInterrupt),
     PlayerMovementResponse(PlayerMovementResponse),
     EntityUpdateState(EntityUpdateState),
+    BerserkLevelUpdate(BerserkLevelUpdate),
     PlayerPickupAnimation(PlayerPickupAnimation),
     LevelUpMasteryResponse(LevelUpMasteryResponse),
     PerformActionUpdate(PerformActionUpdate),
@@ -123,6 +126,7 @@ impl Into<DynamicPacket> for SelfUpdate {
             SelfUpdate::EntityMovementInterrupt(p) => p.into(),
             SelfUpdate::PlayerMovementResponse(p) => p.into(),
             SelfUpdate::EntityUpdateState(p) => p.into(),
+            SelfUpdate::BerserkLevelUpdate(p) => p.into(),
             SelfUpdate::PlayerPickupAnimation(p) => p.into(),
             SelfUpdate::LevelUpMasteryResponse(p) => p.into(),
             SelfUpdate::PerformActionUpdate(p) => p.into(),
@@ -148,6 +152,7 @@ pub(crate) enum OtherUpdate {
     EntityMovementInterrupt(EntityMovementInterrupt),
     PlayerMovementResponse(PlayerMovementResponse),
     EntityUpdateState(EntityUpdateState),
+    BerserkLevelUpdate(BerserkLevelUpdate),
     PlayerPickupAnimation(PlayerPickupAnimation),
     PerformActionUpdate(PerformActionUpdate),
     SkillRelease(SkillRelease),
@@ -170,6 +175,7 @@ impl Into<DynamicPacket> for OtherUpdate {
             OtherUpdate::EntityMovementInterrupt(p) => p.into(),
             OtherUpdate::PlayerMovementResponse(p) => p.into(),
             OtherUpdate::EntityUpdateState(p) => p.into(),
+            OtherUpdate::BerserkLevelUpdate(p) => p.into(),
             OtherUpdate::PlayerPickupAnimation(p) => p.into(),
             OtherUpdate::PerformActionUpdate(p) => p.into(),
             OtherUpdate::SkillRelease(p) => p.into(),

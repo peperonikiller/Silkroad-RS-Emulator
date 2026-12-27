@@ -255,12 +255,19 @@ impl Queue {
     }
 
     #[cfg(test)]
-    pub(super) fn remember(&mut self, player: Entity, state: GuildState) {
+    pub(crate) fn remember(&mut self, player: Entity, state: GuildState) {
         self.last.insert(player, state);
     }
 
-    pub(super) fn is_master(&self, player: Entity) -> bool {
+    pub(crate) fn is_master(&self, player: Entity) -> bool {
         self.last.get(&player).is_some_and(|state| state.grade == 3)
+    }
+
+    /// The master, the deputies and the battle administrator (help rows 83 and 87).
+    pub(crate) fn leads_battles(&self, player: Entity, character: u32) -> bool {
+        use silkroad_protocol::guild_war::role::{BATTLE, DEPUTY};
+        let role = self.sheet(player).and_then(|sheet| sheet.people.get(&character)).map(|person| person.role);
+        self.is_master(player) || matches!(role, Some(DEPUTY | BATTLE))
     }
 
     /// Everybody else in the guild sees who came or left.

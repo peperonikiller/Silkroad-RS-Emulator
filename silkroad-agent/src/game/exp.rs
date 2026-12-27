@@ -1,7 +1,7 @@
 use crate::comp::damage::DamageReceiver;
 use crate::comp::exp::{Experienced, Leveled, SP};
 use crate::comp::mastery::MasteryKnowledge;
-use crate::comp::monster::Monster;
+use crate::comp::monster::{Monster, SpawnedBy};
 use crate::comp::player::{Player, StatPoints};
 use crate::comp::status::ActiveStatusEffects;
 use crate::comp::pos::Position;
@@ -87,7 +87,7 @@ pub(crate) fn distribute_experience(
     mut death_events: MessageReader<EntityDeath>,
     mut experience_writer: MessageWriter<ReceiveExperienceEvent>,
     // A defeated player and a destroyed transport are worth nothing.
-    dead_query: Query<(&DamageReceiver, &Position, Option<&Monster>), (Without<Player>, Without<super::companions::raid::Cart>, Without<super::companions::ambush::Raider>)>,
+    dead_query: Query<(&DamageReceiver, &Position, Option<&Monster>, Option<&SpawnedBy>), (Without<Player>, Without<super::companions::raid::Cart>, Without<super::companions::ambush::Raider>)>,
     lookup: Res<EntityLookup>,
     parties: Res<Parties>,
     receiver_query: Query<(
@@ -102,9 +102,12 @@ pub(crate) fn distribute_experience(
 ) {
     let characters = WorldData::characters();
     for event in death_events.read() {
-        let Ok((damage_distribution, death_location, monster_opt)) = dead_query.get(event.died.0) else {
+        let Ok((damage_distribution, death_location, monster_opt, origin)) = dead_query.get(event.died.0) else {
             continue;
         };
+        if !SpawnedBy::pays(origin) {
+            continue;
+        }
 
         let Some(monster_data) = characters.find_id(event.died.1.ref_id) else {
             continue;
@@ -373,6 +376,11 @@ pub(crate) mod tests {
                 assert!(rewards[0].1.abs_diff(rewards[1].1) <= 1);
                 assert!(rewards[0].2.abs_diff(rewards[1].2) <= 1);
             }
+            // What the bell of a quest woke teaches nothing.
+            app.world_mut().entity_mut(dead).insert(crate::comp::monster::SpawnedBy::Quest(1));
+            app.world_mut().write_message(EntityDeath { died: EntityReference(dead, id), killer: None });
+            app.update();
+            assert_eq!(app.world_mut().resource_mut::<Messages<ReceiveExperienceEvent>>().drain().count(), 0);
         }
     }
 

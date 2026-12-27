@@ -1,5 +1,5 @@
 use bevy::prelude::*;
-use cgmath::{MetricSpace, Vector2};
+use cgmath::{InnerSpace, MetricSpace, Vector2};
 use derive_more::{Deref, DerefMut, From};
 use id_pool::IdPool;
 use silkroad_agent_persistence::{CharacterPersistence, UserPersistence};
@@ -29,8 +29,88 @@ pub struct CharacterPersistenceResource(CharacterPersistence);
 #[derive(Resource, Deref, Clone, From)]
 pub struct UserPersistenceResource(UserPersistence);
 
-#[derive(Resource, Deref, From)]
-pub struct Navmesh(GlobalNavmesh);
+#[derive(Resource, Deref)]
+pub struct Navmesh(#[deref] GlobalNavmesh, Vec<Door>);
+
+impl From<GlobalNavmesh> for Navmesh {
+    fn from(mesh: GlobalNavmesh) -> Self {
+        Self(mesh, Vec::new())
+    }
+}
+
+/// A closed gate. The ground below it is open in the navmesh, and the client
+/// asks the gate itself (00D8A400).
+#[derive(Clone, PartialEq)]
+pub(crate) struct Door {
+    at: GlobalPosition,
+    sin: f32,
+    cos: f32,
+    /// The least x, the greatest x, the least z and the greatest z of the model.
+    bounds: [f32; 4],
+    /// Nothing of it is farther from its place.
+    reach: f32,
+}
+
+impl std::fmt::Debug for Door {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Door{:?}", self.bounds)
+    }
+}
+
+impl Door {
+    pub(crate) fn new(at: GlobalPosition, yaw: f32, bounds: [f32; 4]) -> Self {
+        let [left, right, back, front] = bounds;
+        let reach = left.abs().max(right.abs()).hypot(back.abs().max(front.abs()));
+        Self { at, sin: yaw.sin(), cos: yaw.cos(), bounds, reach }
+    }
+
+    /// The way back of `silkroad_navmesh::dungeon::placed`.
+    fn local(&self, place: GlobalLocation) -> (f32, f32) {
+        let far = place.0 - self.at.to_location().0;
+        (far.x * self.cos + far.y * self.sin, far.y * self.cos - far.x * self.sin)
+    }
+
+    fn holds(&self, place: GlobalLocation) -> bool {
+        let (x, z) = self.local(place);
+        let [left, right, back, front] = self.bounds;
+        (left..=right).contains(&x) && (back..=front).contains(&z)
+    }
+
+    /// The point of the gate that is closest to this place.
+    pub(crate) fn nearest(&self, place: GlobalLocation) -> GlobalLocation {
+        let (x, z) = self.local(place);
+        let [left, right, back, front] = self.bounds;
+        let (x, z) = (x.clamp(left, right), z.clamp(back, front));
+        let centre = self.at.to_location().0;
+        GlobalLocation(cgmath::Vector2::new(
+            centre.x + x * self.cos - z * self.sin,
+            centre.y + x * self.sin + z * self.cos,
+        ))
+    }
+
+    /// Almost every way on the map is far from every gate.
+    fn is_far_from(&self, from: GlobalLocation, to: GlobalLocation) -> bool {
+        let (way, there) = (to.0 - from.0, self.at.to_location().0 - from.0);
+        let length = way.magnitude2();
+        let part = if length > 0. { (way.dot(there) / length).clamp(0., 1.) } else { 0. };
+        (there - way * part).magnitude2() > self.reach * self.reach
+    }
+
+    /// Whoever stands in it can leave, as on the client (00D8A488).
+    fn stops(&self, from: &Spot, to: GlobalLocation) -> bool {
+        // Closer than half of the thinnest gate.
+        const STEP: f32 = 3.;
+        if self.is_far_from(from.location, to) {
+            return false;
+        }
+        let near = |y: f32| (y - self.at.0.y).abs() <= silkroad_navmesh::collision::OBJECT_VERTICAL_TOLERANCE;
+        let way = to.0 - from.location.0;
+        let steps = (way.magnitude() / STEP).ceil().max(1.);
+        from.y.is_none_or(near)
+            && !self.holds(from.location)
+            && (1..=steps as u32).any(|step| self.holds(GlobalLocation(from.location.0 + way * (step as f32 / steps))))
+    }
+}
 
 /// Where a way begins or ends. A dungeon has floors above each other, so there the height counts.
 /// In the field it is ignored.
@@ -64,6 +144,11 @@ fn directions() -> impl Iterator<Item = f32> {
 }
 
 impl Navmesh {
+    /// Replaces all closed gates.
+    pub(crate) fn close(&mut self, doors: Vec<Door>) {
+        self.1 = doors;
+    }
+
     /// The floor of a dungeon next to this height.
     pub fn dungeon_floor(&self, position: GlobalPosition) -> Option<f32> {
         let local = position.to_local();
@@ -113,6 +198,9 @@ impl Navmesh {
 
     /// Where a short step over the field takes a player on the client.
     pub fn player_stride(&self, from: GlobalPosition, to: GlobalLocation) -> silkroad_navmesh::stride::Stride {
+        if self.1.iter().any(|door| door.stops(&from.into(), to)) {
+            return silkroad_navmesh::stride::Stride::Blocked;
+        }
         let local = from.to_local();
         // A step can end in the next region. The border stands in this mesh too.
         let origin = LocalLocation(local.0, Vector2::new(0.0, 0.0)).to_global();
@@ -185,9 +273,10 @@ impl Navmesh {
     pub fn walk(
         &self, from: impl Into<Spot>, to: GlobalLocation, allowed: impl Fn(GlobalLocation) -> bool,
     ) -> Option<f32> {
-        let Spot { location: from, y } = from.into();
+        let spot = from.into();
+        let Spot { location: from, y } = spot;
         let length = from.0.distance(to.0);
-        if !length.is_finite() || length > 3840.0 {
+        if !length.is_finite() || length > 3840.0 || self.1.iter().any(|door| door.stops(&spot, to)) {
             return None;
         }
         let segments = (length / 8.0).ceil().max(1.0) as u32;

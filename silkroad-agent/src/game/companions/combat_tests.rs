@@ -377,8 +377,12 @@ fn owner_damage_credits_only_the_nearby_summoned_attack_pet_once() {
     let (owner, peer, _) = game.tamer(Pet::new(WOLF, 20, Kind::Attack, model, i64::MAX), place(1000.0));
     sent(&peer);
     // The owner kills before the wolf can swing. Another player contributed half.
-    for (uid, x, contribution) in [(9001, 1050.0, 30), (9002, 1050.0, 0), (9003, 1800.0, 60)] {
+    for (uid, x, contribution) in [(9001, 1050.0, 30), (9002, 1050.0, 0), (9003, 1800.0, 60), (9004, 1050.0, 60)] {
         let died = game.prey(owner, uid, monster.ref_id(), place(x), 0);
+        if uid == 9004 {
+            // The bell of a quest woke this one.
+            game.app.world_mut().entity_mut(died.0).insert(crate::comp::monster::SpawnedBy::Quest(1));
+        }
         let mut damage = game.app.world_mut().get_mut::<DamageReceiver>(died.0).unwrap();
         damage.record_damage(5001, contribution);
         damage.record_damage(5002, 60 - contribution);

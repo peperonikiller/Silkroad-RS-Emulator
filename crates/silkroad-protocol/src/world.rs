@@ -82,6 +82,8 @@ pub enum BodyState {
     #[silkroad(value = 0)]
     None,
     #[silkroad(value = 1)]
+    /// `enhanced` is the mode of several players together. The second look of a single player
+    /// comes from the berserk level alone (`009DC2F0`, `00A1345F`).
     Berserk { enhanced: bool },
     #[silkroad(value = 2)]
     Untouchable,
@@ -1104,6 +1106,15 @@ pub enum UpdatedState {
     Scroll(u8),
 }
 
+/// The berserk rank of a player. The client changes the name of the rank over the head
+/// (`hwanleveldata.txt`) and, above 0, uses the second berserk look (`00DDC880`, `009DC2F0`).
+#[derive(Clone, Copy, Serialize, ByteSize, Deserialize, Packet, Debug, PartialEq, Eq)]
+#[packet(opcode = 0x30DF)]
+pub struct BerserkLevelUpdate {
+    pub unique_id: u32,
+    pub level: u8,
+}
+
 #[derive(Clone, Copy, Serialize, ByteSize, Deserialize, Packet, Debug)]
 #[packet(opcode = 0x30BF)]
 pub struct EntityUpdateState {
@@ -1621,6 +1632,7 @@ impl WorldPacketRegistryExt for PacketRegistryBuilder {
             .register::<CharacterEquipmentRemove>()
             .register_outgoing::<GameGuideResponse>()
             .register::<EntityUpdateState>()
+            .register::<BerserkLevelUpdate>()
             .register::<CharacterPointsUpdate>()
             .register::<BerserkRequest>()
             .register::<WeatherUpdate>()

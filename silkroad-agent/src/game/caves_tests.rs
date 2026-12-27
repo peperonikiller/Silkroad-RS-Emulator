@@ -373,9 +373,11 @@ fn the_quests_of_the_donwhang_cave_have_targets() {
     let added: Vec<u32> = with.difference(&without).copied().collect();
     // The Tomb of Qin-Shi, the Egypt temple and the Donwhang cave.
     let tomb = [254, 255, 256, 257, 258, 259, 261, 263, 266, 267, 268, 269, 270, 271, 272, 274, 278, 280, 281, 284, 293];
+    // The tombstone ghosts of the way to the berserk level live in the tomb too.
+    let bell = [348];
     let temple = [605, 606];
     let donwhang = [1206, 1207, 1209, 1210, 1212, 1213, 1214, 1215, 1218, 1220, 1221];
-    assert_eq!(added, [&tomb[..], &temple, &donwhang].concat());
+    assert_eq!(added, [&tomb[..], &bell, &temple, &donwhang].concat());
     assert!(without.is_subset(&with), "the open world keeps its quests");
 }
 

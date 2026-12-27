@@ -5,6 +5,7 @@ use super::arena::Contestant;
 use super::attack::{Fighter, hostile_action_allowed};
 use super::companions::raid::Cart;
 use super::contest::{CONTESTS_OPEN, ContestKind, Contests};
+use super::fortress::structures::Structure;
 use super::party::Parties;
 use super::recovery::Recovery;
 use crate::comp::monster::Monster;
@@ -77,6 +78,12 @@ fn fighter(id: Entity, pvp: Option<&FreePvp>, position: Option<&Position>, conte
     }
 }
 
+/// Defenders and allied attackers of one fortress are on one side. Neither free
+/// PvP nor another fight sets them against each other there.
+fn comrades(contests: [Option<&Contests>; 2]) -> bool {
+    matches!(contests, [Some(a), Some(b)] if a.shares_side(ContestKind::Fortress, b))
+}
+
 fn set_opponents(source: &mut Option<Fighter>, target: &mut Option<Fighter>, contests: [Option<&Contests>; 2]) {
     // A guild war or a job does not make opponents of team mates in an arena.
     let arena = [&*source, &*target].into_iter().flatten().any(|fighter| fighter.contestant);
@@ -103,6 +110,7 @@ pub(crate) struct Fighters<'w, 's> {
     monsters: Query<'w, 's, (), With<Monster>>,
     carts: Query<'w, 's, &'static Cart>,
     raiders: Query<'w, 's, &'static super::companions::ambush::Raider>,
+    structures: Query<'w, 's, &'static Structure>,
     parties: Option<Res<'w, Parties>>,
     sight: super::stealth::Sight<'w, 's>,
 }
@@ -110,6 +118,15 @@ pub(crate) struct Fighters<'w, 's> {
 impl Fighters<'_, '_> {
     fn get(&self, entity: Entity) -> Option<Fighter> {
         self.players.get(entity).ok().map(|(pvp, position, contestant)| fighter(entity, pvp, position, contestant))
+    }
+
+    pub(crate) fn structure(&self, entity: Entity) -> Option<&Structure> {
+        self.structures.get(entity).ok()
+    }
+
+    /// The point of the target that a swing from here meets.
+    pub(crate) fn aim(&self, target: Entity, from: &Position, at: &Position) -> silkroad_game_base::GlobalLocation {
+        self.structure(target).map_or_else(|| at.location(), |structure| structure.aim(from, at))
     }
 
     pub(crate) fn is_player(&self, entity: Entity) -> bool {
@@ -132,11 +149,18 @@ impl Fighters<'_, '_> {
             return self.carts.get(raid.cart).is_ok_and(|cart|
                 !cart.in_town && cart.owner == raid.owner && (target == raid.cart || target == raid.owner));
         }
+        if let Some(structure) = self.structure(target) {
+            return self.is_player(source) && structure.attack(self.contests.get(source).ok(), None).is_ok();
+        }
         if let Ok(cart) = self.carts.get(target) {
             return may_raid(self.get(source), target, cart, [source, cart.owner].map(|player| self.contests.get(player).ok()));
         }
+        let contests = [source, target].map(|player| self.contests.get(player).ok());
+        if comrades(contests) {
+            return false;
+        }
         let (mut attacker, mut victim) = (self.get(source), self.get(target));
-        set_opponents(&mut attacker, &mut victim, [source, target].map(|player| self.contests.get(player).ok()));
+        set_opponents(&mut attacker, &mut victim, contests);
         // Pets, NPCs and everything else that is no monster cannot be hurt by players.
         (attacker.is_none() || victim.is_some() || self.monsters.contains(target))
             && hostile_action_allowed(attacker, victim)
@@ -160,24 +184,36 @@ impl Fighters<'_, '_> {
 }
 
 /// For the action handler, which already borrows every position mutably.
-pub(crate) type Kinds<'w, 's> = Query<'w, 's, (Has<Player>, Has<Monster>, Option<&'static FreePvp>, Option<&'static Contests>, Option<&'static Cart>, Has<Contestant>)>;
+pub(crate) type Kinds<'w, 's> = Query<'w, 's, (Has<Player>, Has<Monster>, Option<&'static FreePvp>, Option<&'static Contests>, Option<&'static Cart>, Has<Contestant>, Option<&'static Structure>)>;
+
+/// `None` if this is no structure. Otherwise whether this player may hit it.
+pub(crate) fn may_besiege(
+    source: Entity,
+    target: Entity,
+    skill: Option<&silkroad_data::skilldata::RefSkillData>,
+    kinds: &Kinds,
+) -> Option<Result<(), silkroad_protocol::combat::PerformActionError>> {
+    let structure = kinds.get(target).ok()?.6?;
+    Some(structure.attack(kinds.get(source).ok().and_then(|kind| kind.3), skill))
+}
 
 pub(crate) fn may_attack(source: Entity, target: Entity, kinds: &Kinds, positions: &Query<&mut Position>) -> bool {
     let get = |entity| {
-        let (player, monster, pvp, contests, _, contestant) = kinds.get(entity).ok()?;
+        let (player, monster, pvp, contests, _, contestant, _) = kinds.get(entity).ok()?;
         Some((player.then(|| fighter(entity, pvp, positions.get(entity).ok(), contestant)), monster, contests))
     };
     let copy = |entity| positions.get(entity).ok().map(Position::copy_number);
     if copy(source) != copy(target) {
         return false;
     }
-    if let Ok((.., Some(cart), _)) = kinds.get(target) {
+    if let Ok((.., Some(cart), _, _)) = kinds.get(target) {
         let sides = [source, cart.owner].map(|player| kinds.get(player).ok().and_then(|(_, _, _, contests, ..)| contests));
         return may_raid(get(source).and_then(|(attacker, ..)| attacker), target, cart, sides);
     }
     match (get(source), get(target)) {
-        // Pets and NPCs are neither.
+        // Pets, NPCs and structures are neither.
         (Some((Some(_), ..)), Some((None, false, _))) => false,
+        (Some((.., a)), Some((.., b))) if comrades([a, b]) => false,
         (Some((mut source, _, a)), Some((mut target, _, b))) => {
             set_opponents(&mut source, &mut target, [a, b]);
             hostile_action_allowed(source, target)

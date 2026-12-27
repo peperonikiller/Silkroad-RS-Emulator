@@ -81,7 +81,7 @@ fn a_booster_is_taken_once_and_only_when_it_may_run() {
     let item = made(1, BOOSTER, [3600, 1, 100, 0], 50, 100);
     let idle = Boosters::default();
     let ask = |draft: &mut Draft, request: &ItemUseRequest, level, boosters: &Boosters| {
-        plan(draft, request, level, false, boosters, NOW)
+        plan(draft, request, level, BerserkLevel(0), false, boosters, NOW)
     };
     let request = using(&item, 17);
     let mut paid = draft(item);
@@ -111,7 +111,44 @@ fn a_booster_is_taken_once_and_only_when_it_may_run() {
     assert!(ask(&mut draft(skill), &using(&skill, 17), 50, &running).is_ok());
     let both = made(3, BOOSTER, [3600, 3, 100, 0], 0, 0);
     assert_eq!(ask(&mut draft(both), &using(&both, 17), 50, &running), Err(codes::ALREADY_IN_USE));
-    assert!(plan(&mut draft(item), &request, 50, false, &running, NOW + 3_600_000).is_ok());
+    assert!(plan(&mut draft(item), &request, 50, BerserkLevel(0), false, &running, NOW + 3_600_000).is_ok());
+}
+
+#[test]
+fn an_energy_of_life_asks_for_its_berserk_level() {
+    for lowest in 1..=4 {
+        let mut item = made(1, BOOSTER, [3600, 1, 5, 0], 95, 0);
+        let mut reference = item.reference.clone();
+        reference.equip_requirements.berserk_level = NonZeroU8::new(lowest);
+        item.reference = Box::leak(Box::new(reference));
+        let ask = |draft: &mut Draft, level, berserk| {
+            plan(draft, &using(&item, 17), level, BerserkLevel(berserk), false, &Boosters::default(), NOW)
+        };
+        for berserk in 0..lowest {
+            let mut unpaid = draft(item);
+            assert_eq!(ask(&mut unpaid, 110, berserk), Err(0x18F7));
+            assert!(left(&unpaid) == 2 && unpaid.progress.is_none(), "nothing is taken");
+        }
+        assert_eq!(ask(&mut draft(item), 94, 6), Err(codes::LEVEL_TOO_LOW));
+        for berserk in [lowest, 6] {
+            assert!(ask(&mut draft(item), 95, berserk).is_ok());
+        }
+    }
+}
+
+/// No other item of the client asks for a berserk level.
+#[test]
+#[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 Media.pk2"]
+fn packed_items_with_a_berserk_level() {
+    let media = std::env::var_os("SILKROAD_MEDIA_PK2").unwrap();
+    let media = pk2_sync::sync::readonly::Pk2::open_readonly(media, crate::world::BLOWFISH_KEY).unwrap();
+    WorldData::load_data_from(&media).unwrap();
+    let mut asking: Vec<_> = WorldData::items()
+        .iter()
+        .filter_map(|item| Some((item.common.ref_id, item.equip_requirements.berserk_level?.get())))
+        .collect();
+    asking.sort_unstable();
+    assert_eq!(asking, [(23448, 1), (23449, 2), (23450, 3), (23451, 4)]);
 }
 
 #[test]
@@ -121,7 +158,7 @@ fn a_resurrection_scroll_is_for_the_dead() {
     let request = ItemUseRequest { slot: 0x91, type_id: [0x31, 0x0C, 0x0D, 0x06], extra: vec![] };
     let mut alive = draft(item);
     assert!(claims_item_use(&alive.inventory, &request));
-    let ask = |draft: &mut Draft, dead| plan(draft, &request, 20, dead, &Boosters::default(), NOW);
+    let ask = |draft: &mut Draft, dead| plan(draft, &request, 20, BerserkLevel(0), dead, &Boosters::default(), NOW);
     assert_eq!(ask(&mut alive, false), Err(codes::ONLY_FOR_THE_DEAD));
     assert_eq!(left(&alive), 2);
     let mut dead = draft(item);
@@ -375,5 +412,51 @@ fn berserk_lasts_longer_only_while_the_effect_runs() {
         let started = app.world().resource::<Time>().elapsed();
         let end = app.world().get::<ActiveStatusEffects>(player).unwrap().frenzy_until;
         assert_eq!(end, Some(started + Duration::from_secs(seconds)), "{until:?}");
+    }
+}
+
+/// The ghosts of a quest bell are giants, and a bell never runs out.
+#[test]
+#[ignore = "set SILKROAD_MEDIA_PK2 to the 1.696 Media.pk2"]
+fn a_ghost_of_a_quest_bell_gives_no_berserk_points() {
+    use crate::agent::component::{Agent, MovementState};
+    use crate::comp::monster::{Monster, SpawnedBy};
+    use crate::comp::status::ActiveStatusEffects;
+    use crate::comp::EntityReference;
+    use crate::event::EntityDeath;
+    use crate::persistence::ProgressionWrites;
+    use silkroad_definitions::rarity::EntityRarityType;
+    use silkroad_protocol::world::BerserkRequest;
+    let path = std::env::var_os("SILKROAD_MEDIA_PK2").unwrap();
+    crate::world::WorldData::load_data_from(&pk2_sync::sync::readonly::Pk2::open_readonly(path, "169841").unwrap()).unwrap();
+    let runtime = std::sync::Arc::new(tokio::runtime::Runtime::new().unwrap());
+    let _guard = runtime.enter();
+    let pool = sqlx::postgres::PgPoolOptions::new()
+        .connect_lazy_with(sqlx::postgres::PgConnectOptions::new().host("127.0.0.1").port(1));
+    let mut app = App::new();
+    app.init_resource::<Time>()
+        .init_resource::<ProgressionWrites>()
+        .init_resource::<crate::sync::SynchronizationCollector>()
+        .insert_resource(TaskCreator::from(runtime.clone()))
+        .insert_resource::<DbPool>(pool.into())
+        .add_message::<EntityDeath>()
+        .add_message::<PlayerInputEvent<BerserkRequest>>()
+        .add_systems(Update, crate::game::hwan::update);
+    let (player, _peer) = crate::chat::fixture::join(&mut app, 1, "Bell");
+    let actor = GameEntity { unique_id: 1, ref_id: 1907 };
+    app.world_mut().entity_mut(player).insert((
+        (Health::new(100), ActiveStatusEffects::default(), MovementState::default_player()),
+        (Agent::default(), Leveled::new(95, 95), Boosters::default(), actor),
+    ));
+    for (by, earns) in [(SpawnedBy::Quest(1), false), (SpawnedBy::None, true)] {
+        let body = GameEntity { unique_id: 9, ref_id: 23475 };
+        for _ in 0..200 {
+            let giant = Monster { target: None, rarity: EntityRarityType::Giant.into() };
+            let ghost = app.world_mut().spawn((giant, body, by)).id();
+            let death = EntityDeath { died: EntityReference(ghost, body), killer: Some(EntityReference(player, actor)) };
+            app.world_mut().write_message(death);
+            app.update();
+        }
+        assert_eq!(app.world().get::<Player>(player).unwrap().character.berserk_points > 0, earns);
     }
 }

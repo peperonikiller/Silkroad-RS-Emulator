@@ -91,6 +91,8 @@ pub struct QuestTerms {
     /// The turn-in pays no EXP or skill points, so nothing is left to settle.
     pub settled: bool,
     pub job: Option<QuestJobGain>,
+    /// The berserk level that the turn-in gives, or 0. A higher one is kept.
+    pub berserk_level: u8,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -102,6 +104,8 @@ pub enum QuestTransition {
     Collect { index: u8, needed: u16, total: u16 },
     /// Fulfils the objectives of this bit mask at once. Each of them needs one.
     Visit { done: u8, total: u16 },
+    /// Moves items during the hunt, without progress.
+    Exchange,
     Complete,
     /// Turns in what has been collected so far.
     CompletePart,
@@ -280,6 +284,14 @@ pub(super) async fn transition(
             .execute(&mut *tx)
             .await?;
     }
+    let finished = matches!(&result, QuestWriteResult::Saved(row) if row.state == QuestState::Completed);
+    if terms.berserk_level > 0 && finished {
+        sqlx::query("UPDATE characters SET berserk_level = GREATEST(berserk_level, $2) WHERE id = $1")
+            .bind(character_id)
+            .bind(i16::from(terms.berserk_level))
+            .execute(&mut *tx)
+            .await?;
+    }
     if let Some(QuestJobGain { before, after }) = terms.job {
         let grown = sqlx::query(
             "UPDATE character_jobs SET level = $1, exp = $2 WHERE character_id = $3 AND level = $4 AND exp = $5",
@@ -365,6 +377,10 @@ pub fn advance(
             };
             let every = (0..8).filter(|index| done & (1 << index) != 0).all(|index| credit(&mut row, index, 1, total));
             if every { Next::Stored(row) } else { Next::Rejected }
+        },
+        T::Exchange => match row.filter(|row| row.state == QuestState::Hunting && !inventory.is_empty()) {
+            Some(row) => Next::Stored(row.clone()),
+            None => Next::Rejected,
         },
         T::CreditKill { index, needed, total } => {
             let Some(mut row) = row.cloned() else { return Next::Rejected };
@@ -693,6 +709,22 @@ mod tests {
         let left = stored(Some(&again), T::Abandon, &terms, TODAY + 1);
         assert_eq!((left.state, left.completions, left.completed_day), (QuestState::Completed, 1, Some(TODAY)));
         assert!(left.reward_pending && !left.safe_mode && left.objective_counts.is_empty());
+    }
+
+    #[test]
+    fn items_can_change_hands_only_during_the_hunt() {
+        let items = [QuestInventorySlot { slot: 17, before: Some((23342, 2)), after: Some((23342, 1)) }];
+        let exchange = |row: Option<&StoredQuest>, items| {
+            advance(357, row, T::Exchange, &QuestTerms::default(), TODAY, items)
+        };
+        let mut row = StoredQuest { objective_counts: vec![0], ..StoredQuest::new(357, QuestState::Hunting) };
+        assert_eq!(exchange(Some(&row), &items), Next::Stored(row.clone()));
+        assert_eq!(exchange(Some(&row), &[]), Next::Rejected);
+        assert_eq!(exchange(None, &items), Next::Rejected);
+        for state in [QuestState::Ready, QuestState::Completed] {
+            row.state = state;
+            assert_eq!(exchange(Some(&row), &items), Next::Rejected);
+        }
     }
 
     #[test]

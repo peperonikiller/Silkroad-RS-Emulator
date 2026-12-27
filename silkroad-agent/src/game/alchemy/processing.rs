@@ -89,6 +89,59 @@ fn process_with(
         _ => return Err(Invalid),
     };
     spend(&mut staged, (slot, item), cost)?;
+    finish(inventory, staged, slots, rewards)
+}
+
+// The official window counts Rondos across the bag but sends only targets.
+// Record every charged stack for show_changes, including slots reused by rewards.
+pub(super) fn automatic_rondo(
+    inventory: &mut Inventory,
+    inputs: &mut Vec<Input>,
+    catalog: Catalog,
+) -> Result<Vec<u8>, ProcessError> {
+    let mut staged = inventory.preview();
+    let mut rewards = Vec::new();
+    let (mut cost, codes) = match inputs.as_slice() {
+        &[(slot, gear)] if matches!(gear.type_data, ItemTypeData::Equipment { .. }) => {
+            let cost = dismantle(gear, false, catalog, &mut rewards, &mut rand::rng())?;
+            staged.remove_from_slot(slot).ok_or(Invalid)?;
+            (cost, ["ITEM_ETC_ARCHEMY_RONDO_02", "ITEM_ETC_ARCHEMY_LEVEL_RONDO_02"])
+        },
+        materials if (1..=8).contains(&materials.len()) => (
+            dissolve(&mut staged, materials, catalog, &mut rewards)?,
+            ["ITEM_ETC_ARCHEMY_RONDO_01", "ITEM_ETC_ARCHEMY_LEVEL_RONDO_01"],
+        ),
+        _ => return Err(Invalid),
+    };
+    for raw in 0..inventory.size() as u8 {
+        let Ok(slot @ MainInventorySlot::Bag(_)) = inventory.slot_from_raw(raw) else { continue };
+        let Some(&item) = inventory.get_item_at(slot) else { continue };
+        if item.reference.common.type_id != TypeId(3, 3, 11, 6)
+            || !codes.contains(&item.reference.code())
+            || !item.reference.common.service
+            || !matches!(item.type_data, ItemTypeData::Consumable { .. })
+            || !(1..=item.reference.max_stack_size).contains(&item.stack_size())
+        {
+            continue;
+        }
+        let charge = cost.min(item.stack_size());
+        spend(&mut staged, (slot, item), charge)?;
+        inputs.push((slot, item));
+        cost -= charge;
+        if cost == 0 {
+            let slots: Vec<u8> = inputs.iter().map(|(slot, _)| (*slot).into()).collect();
+            return finish(inventory, staged, &slots, rewards);
+        }
+    }
+    Err(Invalid)
+}
+
+fn finish(
+    inventory: &mut Inventory,
+    mut staged: Inventory,
+    slots: &[u8],
+    rewards: Vec<(Item, u32)>,
+) -> Result<Vec<u8>, ProcessError> {
     let mut outputs = Vec::new();
     for (item, quantity) in rewards {
         deposit(&mut staged, item, quantity, &mut outputs)?;

@@ -6,13 +6,15 @@ use super::tests::*;
 use super::world::Companions;
 use super::*;
 use crate::comp::gold::GoldPouch;
+use crate::comp::player::Player;
+use crate::comp::pos::Position;
 use crate::event::ClientDisconnectedEvent;
 use crate::game::jobs::Career;
 use crate::persistence::{ProgressionWrites, VitalWrites, WriteOutcome};
 use crate::tasks::TaskCreator;
 use crate::world::ShopOffer;
 use silkroad_data::characterdata::RefCharacterData;
-use silkroad_game_base::ItemTypeData;
+use silkroad_game_base::{ItemTypeData, SpawningState};
 use silkroad_protocol::inventory::{
     InventoryOperationError as Error, InventoryOperationRequest as Operation, InventoryOperationResponseData as Reply,
 };
@@ -200,6 +202,45 @@ fn only_a_hunter_or_thief_leads_a_transport_and_only_one() {
     game.app.world_mut().get_mut::<crate::comp::inventory::PlayerInventory>(owner).unwrap().remove_from_slot(slot);
     game.app.update();
     assert!(game.cart(owner).is_none() && !game.keeper(owner).leads_transport());
+}
+
+#[test]
+fn no_transport_is_called_inside_a_fortress() {
+    crate::game::fortress::catalog::set_regions_for_test();
+    let mut game = Game::new();
+    let (owner, peer) = game.carter(3);
+    let outside = *game.app.world().get::<Position>(owner).unwrap();
+    let place = silkroad_game_base::LocalPosition(17487.into(), cgmath::Vector3::new(500., 0., 500.));
+    let inside = Position::new(place.to_global(), outside.rotation());
+    game.app.world_mut().entity_mut(owner).insert(inside);
+    game.lead(owner);
+    assert!(game.cart(owner).is_none() && matches!(sent(&peer)[..], [Sent::Used(false)]));
+    game.app.world_mut().entity_mut(owner).insert(outside);
+    game.lead(owner);
+    assert!(game.cart(owner).is_some());
+}
+
+/// The war can send somebody away without asking.
+#[test]
+fn a_loaded_transport_follows_wherever_its_owner_is_sent() {
+    let mut game = Game::new();
+    let (owner, _peer) = game.carter(3);
+    game.lead(owner);
+    let first = game.cart(owner).unwrap();
+    let load = |keeper: &mut PetKeeper| keeper.get_mut(CART).unwrap().bag.set(0, Some(goods(30, 5)));
+    load(&mut game.app.world_mut().get_mut::<PetKeeper>(owner).unwrap());
+    game.app.world_mut().get_mut::<Player>(owner).unwrap().character.state = SpawningState::Loading;
+    game.app.update();
+    let far = place(90_000.);
+    game.app.world_mut().entity_mut(owner).insert(far);
+    game.app.world_mut().get_mut::<Player>(owner).unwrap().character.state = SpawningState::Finished;
+    game.app.update();
+    game.app.update();
+    let again = game.cart(owner).unwrap();
+    assert_ne!(first, again);
+    let there = game.app.world().resource::<Companions>().position(owner, again).unwrap();
+    assert!(there.distance_to(&far) < 100. * 100.);
+    assert_eq!(stacks(game.keeper(owner).get(CART).unwrap()), [(0, 30, 5)]);
 }
 
 #[test]

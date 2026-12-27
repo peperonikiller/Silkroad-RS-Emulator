@@ -191,6 +191,7 @@ impl Schedule {
         self.0.is_empty()
     }
 
+    #[cfg(test)]
     pub(crate) fn is_open(&self, now: NaiveDateTime) -> bool {
         self.current(now).is_some()
     }
@@ -204,6 +205,16 @@ impl Schedule {
             .iter()
             .flat_map(|window| days.into_iter().flatten().flat_map(|day| window.openings_of(day)))
             .filter(|opening| opening.start <= now && now < opening.end)
+            .max_by_key(|opening| opening.end)
+    }
+
+    /// The last opening that is over, if there was one in the past week.
+    pub(crate) fn previous(&self, now: NaiveDateTime) -> Option<Opening> {
+        let days = std::iter::successors(Some(now.date()), NaiveDate::pred_opt).take(9);
+        self.0
+            .iter()
+            .flat_map(|window| days.clone().flat_map(|day| window.openings_of(day)))
+            .filter(|opening| opening.end <= now)
             .max_by_key(|opening| opening.end)
     }
 
@@ -284,6 +295,8 @@ mod tests {
         assert!(!war.is_open(at("2026-12-26 20:00:00")));
         assert_eq!(war.next(at("2026-12-23 12:00:00")), opening("2026-12-27 20:00:00", "2026-12-27 22:00:00"));
         assert_eq!(war.next(at("2026-12-27 20:00:00")), opening("2027-01-03 20:00:00", "2027-01-03 22:00:00"));
+        assert_eq!(war.previous(at("2026-12-27 21:59:59")), opening("2026-12-20 20:00:00", "2026-12-20 22:00:00"));
+        assert_eq!(war.previous(at("2026-12-27 22:00:00")), opening("2026-12-27 20:00:00", "2026-12-27 22:00:00"));
     }
 
     #[test]
