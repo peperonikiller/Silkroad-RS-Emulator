@@ -73,6 +73,14 @@ test("local dashboard separates status, admin controls and cross-origin requests
     assert.match(key, /^[a-f0-9]{64}$/);
     assert.equal(String(output[0]).includes(key) || html.includes(key), false);
     const headers = { Authorization: "Bearer " + key, Origin: base, "Content-Type": "application/json" };
+    const eventsUrl = base + "/api/seasons";
+    assert.equal((await fetch(eventsUrl)).status,401);
+    const events = await (await fetch(eventsUrl,{headers})).json();
+    assert.equal(events.events.winter.enabled,false);
+    assert.equal(events.winter.percent,20);
+    const saveEvents = () => fetch(eventsUrl,{method:"PUT",headers,body:JSON.stringify(events)});
+    assert.equal((await saveEvents()).status,200);
+    assert.equal((await saveEvents()).status,409);
     const savePlan = (h, data) => fetch(base + "/api/schedule", {
         method: "PUT", headers: h, body: JSON.stringify(data),
     });

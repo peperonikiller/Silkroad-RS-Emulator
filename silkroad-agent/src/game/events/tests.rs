@@ -179,6 +179,29 @@ fn an_entry_takes_all_costs_and_gives_the_prize_only_to_a_winner() {
 }
 
 #[test]
+fn managed_carnival_ends_at_midnight_and_stays_closed() {
+    let mut settings = GameConfig::default();
+    settings.systems.balloon_event = true;
+    let end = at("2026-12-28 00:00");
+    let ms = end.and_local_timezone(chrono::Local).single().unwrap().timestamp_millis();
+    let plan = serde_json::json!({"enabled":true,"start":ms-86_400_000,"end":ms});
+    let managed = Some(serde_json::from_value(plan.clone()).unwrap());
+    let run = |offset| Doors::scheduled(&settings, end + chrono::Duration::milliseconds(offset), managed, ms + offset);
+    assert!(run(-86_400_001).balloon.is_none());
+    assert!(run(-86_400_000).balloon.is_some());
+    assert!(run(-600_001).giveaway.is_none());
+    assert_eq!(run(-600_000).giveaway.unwrap().end, end);
+    assert!(run(-1).topic(Host::CarnivalManager).is_some());
+    for offset in [0, 1, 86_399_999, 86_400_000] {
+        let closed = run(offset);
+        assert!(closed.topic(Host::CarnivalManager).is_none());
+        assert!(closed.giveaway.is_none());
+    }
+    assert!(Doors::at(&settings, end).balloon.is_some());
+    assert!(Doors::scheduled(&settings, end, Some(Default::default()), ms).balloon.is_none());
+}
+
+#[test]
 fn a_closed_event_has_no_door_and_no_flag() {
     let mut settings = GameConfig::default();
     let morning = at("2026-12-23 10:05");

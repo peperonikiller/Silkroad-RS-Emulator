@@ -133,7 +133,7 @@ pub(crate) use feats::{
 };
 
 fn all_rules() -> impl Iterator<Item = &'static HuntDefinition> {
-    HUNTS.iter().chain(EGYPT).chain(supplier::rules()).chain(more::rules())
+    HUNTS.iter().chain(EGYPT).chain(supplier::rules()).chain(more::rules()).chain(more::LAMPS.iter().map(|m| &m.rule))
 }
 
 const INITIAL_INVENTORY_SIZE: usize = 49;
@@ -301,7 +301,7 @@ impl StarterQuests {
                         text_key: key,
                         // No place leads into the Forgotten World. Its gate stands wherever a hole
                         // was used, so the marker stays with the person. Local choice.
-                        marker: hunt_pos.and_then(|point| {
+                        marker: hunt_pos.or_else(|| more::lamp_range(definition.id).and(turn_in_pos)).and_then(|point| {
                             if super::instance::in_forgotten(point.region.into()) { turn_in_pos } else { Some(point) }
                         }).map(|point| place_marker(definition.id, 2, point)),
                     }
@@ -489,6 +489,14 @@ impl StarterQuest {
 
     /// Objectives that a killed monster counts for, with the chance to credit each.
     fn credited_by(&self, monster: u32) -> Vec<(usize, u8)> {
+        if let Some(range) = more::lamp_range(self.id()) {
+            // The client specifies a monster level band, not a fixed species.
+            #[cfg(test)]
+            if !WorldData::loaded() { return self.definition.credited_by(monster).into_iter().map(|(i, _)| (i, 100)).collect(); }
+            return WorldData::characters().find_id(monster)
+                .filter(|m| range.contains(&m.level))
+                .map_or_else(Vec::new, |_| vec![(0, 1)]); // Local 1% until measured.
+        }
         let mut credits = self.definition.credited_by(monster);
         let also = self.more.map_or(&[][..], |more| more.also);
         credits.extend(also.iter().filter(|&&(id, _)| id == monster).map(|&(_, index)| (usize::from(index), 100)));
@@ -531,6 +539,7 @@ impl StarterQuest {
     fn can_offer(&self, level: u8) -> bool {
         !self.closed
             && level >= self.data.level
+            && more::lamp_range(self.id()).is_none_or(|range| range.contains(&level))
             // Only the two original tutorial hunts can start at the turn-in
             // soldier when the introductory NPC is absent from the world.
             && (self.offer_marker.is_some() || matches!(self.id(), 1128 | 1237))
@@ -673,6 +682,10 @@ impl QuestJournal {
         loaded.skill_experience = experience.sp_experience() as u32;
         loaded.skill_points = sp.current();
         journal
+    }
+
+    pub(crate) fn has_lamp_mission(&self) -> bool {
+        more::LAMP_IDS.iter().any(|id| self.quests.get(id).is_some_and(|q| q.active()))
     }
 
     pub(crate) fn state(&self, id: u32) -> Option<QuestState> {
@@ -984,6 +997,18 @@ impl TurnInFee {
     }
 }
 
+// Keep the bonus optional. No free space means the credit carries forward.
+// Only So-Ok debits the credit, atomically with exchanging the spare.
+fn winter_spare(inventory: &Inventory, plan: InventoryPlan) -> InventoryPlan {
+    if plan.next.items().any(|(_, item)| item.reference.ref_id() == 41436) {
+        return plan;
+    }
+    let mut next = plan.next.preview();
+    if quest_item(41436, 1).and_then(|item| next.add_item(item)).is_some() {
+        InventoryPlan::new(inventory, next, None)
+    } else { plan }
+}
+
 fn quest_inventory(
     inventory: &Inventory, rule: &StarterQuest, action: QuestTransition, fee: TurnInFee, row: Option<&StoredQuest>,
     prize: Option<u32>,
@@ -1018,6 +1043,15 @@ fn quest_inventory(
     };
     for (id, amount) in wanted {
         let stacks = stacks(id);
+        // A winter cleaning credit can leave a spare Dirty Lamp in the bag.
+        // Neither completing nor abandoning a later hunt may take that spare.
+        if id == 41436 && more::lamp_range(def.id).is_some() {
+            if amount.is_some() || row.is_some_and(|q| q.state == QuestState::Ready) {
+                let (slot, _) = stacks.first()?;
+                next.take_from_slot(*slot, 1).ok()?;
+            }
+            continue;
+        }
         if amount.is_some_and(|amount| stacks.iter().map(|&(_, n)| u32::from(n)).sum::<u32>() != u32::from(amount)) {
             return None;
         }
@@ -1473,6 +1507,8 @@ pub(crate) fn select_dialogue(
     mut rewards: MessageReader<PlayerInputEvent<SelectQuestReward>>,
     mut choices: MessageReader<PlayerInputEvent<QuestDialogueSelection>>,
     mut players: Query<(QuestPlayer, &mut QuestSession, &mut PlayerInventory, &GoldPouch), Without<Recovery>>,
+    seasons: Option<Res<super::events::seasonal::Seasonal>>,
+    claims: Query<&super::events::claims::Claims>,
     npcs: Query<(&NPC, &Position, &GameEntity)>,
     rules: Res<StarterQuests>,
     parties: Res<Parties>,
@@ -1713,6 +1749,14 @@ pub(crate) fn select_dialogue(
                             });
                             continue;
                         };
+                        let plan = if matches!(action, QuestTransition::Complete)
+                            && more::lamp_range(quest).is_some()
+                            && seasons.as_ref().zip(claims.get(entity).ok()).is_some_and(|(s, c)| {
+                                s.has_cleaning_credit(player.player.character.id as u32, c)
+                            })
+                        {
+                            winter_spare(&inventory, plan)
+                        } else { plan };
                         let Some(write) = writes.transition_inventory(
                             player.player, quest, action, &mut inventory, plan, payment, terms,
                         ) else {
@@ -1779,7 +1823,7 @@ pub(crate) fn abandon(
         }
         session.dialogue = None;
         let write = if let Some(rule) = rules.by_id(id).filter(|rule| rule.moves_items(QuestTransition::Abandon)) {
-            let Some(plan) = quest_inventory(&inventory,rule,QuestTransition::Abandon,TurnInFee::Free,None,None) else {
+            let Some(plan) = quest_inventory(&inventory,rule,QuestTransition::Abandon,TurnInFee::Free,player.journal.quests.get(&id),None) else {
                 player.client.send(AbandonQuestResult::Failure(ABANDON_NOT_ALLOWED));
                 continue;
             };
@@ -1876,6 +1920,7 @@ pub(crate) fn credit_kills(
     >,
     rules: Res<StarterQuests>,
     parties: Res<Parties>,
+    mut bags: Query<&mut PlayerInventory>,
     mut turns: Local<QuestTurns>,
     mut writes: QuestWrites,
     mut drops: MessageWriter<SpawnDrop>,
@@ -1932,6 +1977,21 @@ pub(crate) fn credit_kills(
                     let Some(owner) = next_in_turn(&members, &needy, last) else { continue };
                     let Ok((_, owner_object, ..)) = players.get(owner) else { continue };
                     if let Some(item) = quest_item(collection.items[index], 1) {
+                        if more::lamp_range(id).is_some() {
+                            // The lamp and quest objective must commit together, even on disconnect.
+                            let Ok((player, _, _, mut session, ..)) = players.get_mut(owner) else { continue };
+                            let Ok(mut bag) = bags.get_mut(owner) else { continue };
+                            if bag.busy() || session.pending.iter().any(|w| w.quest == id) { continue; }
+                            let mut next: Inventory = bag.preview();
+                            if next.add_item(item).is_none() { continue; }
+                            let plan = InventoryPlan::new(&bag, next, None);
+                            let action = QuestTransition::Collect { index: 0, needed: 1, total: 1 };
+                            if let Some(write) = writes.transition_inventory(player, id, action, &mut bag, plan, None, QuestTerms::default()) {
+                                session.pending.push_back(write);
+                                if let Some(party) = party { turns.insert((party, id, index), owner); }
+                            }
+                            continue;
+                        }
                         drops.write(SpawnDrop {
                             shared_party: None,
                             item,
@@ -2227,13 +2287,16 @@ pub(crate) fn refresh_hunt_guidance(
                         .entities_in_radius
                         .iter()
                         .filter_map(|reference| {
-                            let matches = quest.definition.collection.as_ref().filter(|c|c.items.len()==1).map_or(
+                            let matches = if more::lamp_range(id).is_some() {
+                                !quest.credited_by(reference.1.ref_id).is_empty()
+                            } else { quest.definition.collection.as_ref().filter(|c|c.items.len()==1).map_or(
                                 reference.1.ref_id == monster_ref,
                                 |collection| collection.sources.iter().any(|&(source, _)| source == reference.1.ref_id),
                             ) || quest.more.is_some_and(|more| more.also.iter().any(|&(id, index)| {
                                 id == reference.1.ref_id
                                     && quest.definition.monsters.get(usize::from(index)).is_some_and(|hunted| hunted.0 == monster_ref)
-                            }));
+                            }))
+                            };
                             if !matches {
                                 return None;
                             }

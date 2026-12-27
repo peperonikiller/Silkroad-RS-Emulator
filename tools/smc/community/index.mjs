@@ -202,9 +202,31 @@ export async function site({agent,settings,root,dir,observe,reply,jsonBody,mailA
                 res.end();
                 return true;
             }
-            if(!assets.has(path)&&!path.startsWith("/community/"))return false;
+            if(path!=="/genie"&&!assets.has(path)&&!path.startsWith("/community/"))return false;
             try{
-                if(req.method==="GET" && path==="/community/mall-preview"){
+                if(req.method==="GET" && path==="/genie"){
+                    // The game appends its mall parameters here. Never copy them to the destination.
+                    const {rows:[guide]}=await pool.query(
+                        "SELECT id FROM road_topics WHERE board='help' AND pinned AND NOT hidden AND staff_character IS NOT NULL AND title=$1 ORDER BY id LIMIT 1",
+                        ["Genie's Lamp and the Daily Quest Manager"]);
+                    const classic=/MSIE|Trident/i.test(req.headers["user-agent"]||"");
+                    const reader=classic&&guide?"?guide="+guide.id:"";
+                    const link=guide?"/"+reader+"#topic/"+guide.id:"/#forum/help";
+                    res.writeHead(303,{"Location":link,"Cache-Control":"no-store","Referrer-Policy":"no-referrer"});
+                    res.end();
+                }else if(req.method==="GET" && path==="/" && new URLSearchParams(qs).has("guide")){
+                    // The embedded browser cannot run the modern forum application.
+                    // Render the same public topic with the existing visibility and Markdown rules.
+                    const query=new URLSearchParams({id:new URLSearchParams(qs).get("guide")});
+                    const topic=await game.read("topic",null,query);
+                    requireThat(topic.board==="help"&&topic.pinned&&topic.character,"Guide unavailable.",404);
+                    const title=escape(topic.title);
+                    reply(res,200,Buffer.from(`<!doctype html><html lang="en"><head><meta charset="utf-8">
+                        <meta http-equiv="X-UA-Compatible" content="IE=edge"><title>${title}</title>
+                        <link rel="stylesheet" href="/community/site.css"></head><body>
+                        <div class="wrap"><h1>${title}</h1><p>RustyRoad &middot; ${escape(topic.author)}</p>
+                        ${markdown(topic.body)}</div></body></html>`),"text/html; charset=utf-8");
+                }else if(req.method==="GET" && path==="/community/mall-preview"){
                     // Send web previews to the catalog without forwarding any client query.
                     res.writeHead(303,{"Location":"/#mall","Cache-Control":"no-store","Referrer-Policy":"no-referrer"});
                     res.end();

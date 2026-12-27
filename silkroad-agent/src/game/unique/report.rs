@@ -2,7 +2,7 @@
 use super::*;
 use crate::{
     ext::DbPool,
-    game::events::schedule,
+    game::events::seasonal::Carnival,
     management::admin::catalogue::label,
     server_plugin::ServerId,
     tasks::TaskCreator,
@@ -57,18 +57,27 @@ pub(crate) fn record(
     }
 }
 
-fn carnival(config: &GameConfig, now: chrono::NaiveDateTime) -> Value {
+fn carnival(config: &GameConfig, clock: chrono::DateTime<chrono::Local>, managed: Option<Carnival>) -> Value {
+    let now = clock.naive_local();
     let b = &config.events.balloon;
     if !config.systems.balloon_event || !b.planned() {
         return Value::Null;
     }
     let mut windows = Vec::new();
-    let mut opening = b.schedule.current(now).or_else(|| b.schedule.next(now));
-    for _ in 0..8 {
-        let Some(window) = opening else { break };
+    let active = if let Some(event) = managed {
+        let Some((window, active)) = event.window(clock.timestamp_millis()) else { return Value::Null };
         windows.push(json!({"start":window.start.to_string(),"end":window.end.to_string()}));
-        opening = b.schedule.next(window.start);
-    }
+        active
+    } else {
+        let current = b.schedule.current(now);
+        let mut opening = current.or_else(|| b.schedule.next(now));
+        for _ in 0..8 {
+            let Some(window) = opening else { break };
+            windows.push(json!({"start":window.start.to_string(),"end":window.end.to_string()}));
+            opening = b.schedule.next(window.start);
+        }
+        current.is_some()
+    };
     if windows.is_empty() {
         return Value::Null;
     }
@@ -87,7 +96,7 @@ fn carnival(config: &GameConfig, now: chrono::NaiveDateTime) -> Value {
                 .collect::<Vec<_>>()
         })
         .collect();
-    json!({"active":b.schedule.current(now).is_some(),"windows":windows,"daily":b.daily_limit,
+    json!({"active":active,"windows":windows,"daily":b.daily_limit,
         "claims":b.hourly_claims,"gap":b.level_gap,"rubber":b.rubber_chance,
         "season":b.season,"points":b.points,"chances":b.chances,"gifts":gifts})
 }
@@ -103,6 +112,7 @@ fn next_in(alive: bool, delay: Option<Duration>) -> Option<u64> {
 pub(crate) fn publish(
     time: Res<Time>,
     mut last: Local<Option<Duration>>,
+    seasons: Option<Res<crate::game::events::seasonal::Seasonal>>,
     timers: Res<UniqueTimers>,
     config: Res<GameConfig>,
     monsters: Query<(&GameEntity, &Monster, &Position, &Health), Without<Dead>>,
@@ -136,9 +146,11 @@ pub(crate) fn publish(
             )
         })
         .collect();
-    let now = schedule::now();
-    let data = json!({"sampled":chrono::Utc::now().timestamp_millis(),"clock":now.to_string(),
-        "uniques":rows,"carnival":carnival(&config,now)});
+    let clock = chrono::Local::now();
+    let event = carnival(&config, clock, seasons.as_ref().and_then(|s| s.carnival()));
+    let active = event["active"].as_bool().unwrap_or(false);
+    let data = json!({"sampled":clock.timestamp_millis(),"clock":clock.naive_local().to_string(),
+        "uniques":rows,"seasonal":seasons.as_ref().map(|s|s.report(active)),"carnival":event});
     if let Ok(mut current) = REPORT.write() {
         *current = Some(data)
     }
@@ -151,15 +163,32 @@ fn living_boss_never_exposes_a_poll_as_a_spawn() {
     assert_eq!(next_in(false, None), None);
 }
 #[test]
+fn managed_carnival_has_one_window_and_no_repeating_fallback() {
+    let mut config = GameConfig::default();
+    config.systems.balloon_event = true;
+    let clock = chrono::Local::now();
+    let ms = clock.timestamp_millis();
+    let managed = Some(serde_json::from_value(json!({"enabled":true, "start":ms, "end":ms+60_000})).unwrap());
+    let data = carnival(&config, clock, managed);
+    assert_eq!(data["windows"].as_array().unwrap().len(), 1);
+    assert_eq!(data["active"], true);
+    assert_eq!(carnival(&config, clock - chrono::Duration::seconds(1), managed)["active"], false);
+    assert!(carnival(&config, clock + chrono::Duration::minutes(1), managed).is_null());
+    assert!(carnival(&config, clock, Some(Carnival::default())).is_null());
+    config.systems.balloon_event = false;
+    assert!(carnival(&config, clock, managed).is_null());
+}
+
+#[test]
 fn event_uses_live_switch_and_settings() {
     let mut config = GameConfig::default();
-    let now = schedule::now();
+    let now = chrono::Local::now();
     config.systems.balloon_event = true;
     config.events.balloon.daily_limit = 7;
-    let data = carnival(&config, now);
+    let data = carnival(&config, now, None);
     assert_eq!(data["daily"], 7);
     assert_eq!(data["active"], true);
     assert_eq!(data["windows"].as_array().unwrap().len(), 8);
     config.systems.balloon_event = false;
-    assert!(carnival(&config, now).is_null());
+    assert!(carnival(&config, now, None).is_null());
 }

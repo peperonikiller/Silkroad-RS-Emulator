@@ -2,7 +2,7 @@
 
 Switch: `balloon-event` under `[game.systems]`, on by default. While it is off, the request is ignored without a reply, a balloon in the bag is refused like any other unknown item and the Carnival Manager has no event text.
 
-A player gets a balloon from the Carnival Manager, summons it in town and pumps it up. Each pump can raise the level or burst the balloon. "Tack" ends it early for the gift of the present level. The event runs all day by default. It needs the migration `20261229000017_event_claims.sql`. The official 1.696 dialogue in Jangan described the :50 giveaway and rubber exchange.
+A player gets a balloon from the Carnival Manager, summons it in town and pumps it up. Each pump can raise the level or burst the balloon. "Tack" ends it early for the gift of the present level. The event runs all day by default until the [Seasonal Event Manager](seasonal-events.md#balloon-carnival) sets a one-time window. It needs the migration `20261229000017_event_claims.sql`. The official 1.696 dialogue in Jangan described the :50 giveaway and rubber exchange.
 
 ## Rubber Pieces
 
