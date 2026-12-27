@@ -37,7 +37,7 @@ Also checked: 612 pairs of armour kinds, 60 sets by race and gender, 4308 shop o
 
 Known and intended by the client data: sets 1 to 12 and the single weapons and shields of sets 39 to 42 name no effect. The storage keepers sell the honour goods of both races. A gift set of a Goods Supplier also holds pieces for the levels up to the next gift, so not every piece fits at once.
 
-The kill times are in [leveling-kill-times.tsv](../docs/leveling-kill-times.tsv). They are a lower limit, as walking, looting, resting and drinking are not included. The last column names the assumptions. The Chinese spear build at level 20 takes more damage in one kill than it has HP, so it needs potions there.
+The kill times are in [leveling-kill-times.tsv](../docs/leveling-kill-times.tsv). Walking, looting, resting and drinking are not included, which makes real levelling slower. Timed buffs, better gear, parties and area attacks on several monsters are not included either, which makes it faster. The last column names the assumptions. The Chinese spear build at level 20 takes more damage in one kill than it has HP, so it needs potions there.
 
 ## Verification
 
