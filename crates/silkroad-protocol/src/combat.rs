@@ -421,7 +421,8 @@ pub struct DidLevelUp;
 pub struct ReceiveExperience {
     /// Unique ID of the entity that provided the experience
     pub exp_origin: u32,
-    /// The amount of experience points
+    /// The amount of experience points. The client reads it as signed: a loss is
+    /// `-n as u64` (00DDBCD4, "[%I64d] experience points lost").
     pub experience: u64,
     /// the amount of skill experience points
     pub sp: u64,

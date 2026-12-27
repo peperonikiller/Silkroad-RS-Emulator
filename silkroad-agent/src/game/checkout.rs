@@ -62,6 +62,7 @@ pub(in crate::game) enum Receipt {
     Withdrawal(crate::game::withdrawal::Reply),
     Crafting(crate::game::crafting::Reply),
     ItemExchange(silkroad_protocol::item_exchange::ItemExchangeReply),
+    EquipmentExchange(silkroad_protocol::item_exchange::EquipmentExchangeReply),
     Event(crate::game::events::Reply),
     Avatar(crate::game::avatar_options::Reply),
     Scroll(crate::game::boosters::Reply),
@@ -84,6 +85,7 @@ impl Receipt {
             Self::Withdrawal(reply) => reply.send(client),
             Self::Crafting(reply) => reply.send(client),
             Self::ItemExchange(reply) => client.send(reply),
+            Self::EquipmentExchange(reply) => client.send(reply),
             Self::Event(reply) => reply.send(client),
             Self::Avatar(reply) => reply.send(client),
             Self::Scroll(reply) => reply.send(client),
@@ -128,6 +130,9 @@ impl Receipt {
             Self::Withdrawal(reply) => reply.reject(client),
             Self::Crafting(reply) => reply.reject(client),
             Self::ItemExchange(_) => client.send(crate::game::item_exchange::refusal(InventoryOperationError::Busy)),
+            Self::EquipmentExchange(_) => {
+                client.send(crate::game::item_exchange::equipment::refusal(InventoryOperationError::Busy))
+            },
             Self::Event(reply) => reply.reject(client),
             Self::Avatar(reply) => reply.reject(client),
             Self::Scroll(reply) => reply.reject(client),
@@ -744,8 +749,8 @@ pub(crate) fn finish(
                 if matches!(&receipt, Receipt::Alchemy { reply, .. } if matches!(**reply, crate::game::alchemy::Reply::Dismantle)) {
                     cmd.entity(entity).try_insert(crate::game::quest::Dismantled);
                 }
-                if matches!(receipt, Receipt::Scroll(crate::game::boosters::Reply::Rise { .. })) {
-                    cmd.entity(entity).try_insert(crate::game::boosters::Risen);
+                if let Receipt::Scroll(crate::game::boosters::Reply::Rise { experience, .. }) = receipt {
+                    cmd.entity(entity).try_insert(crate::game::boosters::Risen(experience));
                 }
                 if let Some(progress) = draft.progress {
                     progress.apply(&mut parts, player.as_deref_mut());

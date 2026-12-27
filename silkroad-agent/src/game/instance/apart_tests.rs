@@ -153,6 +153,56 @@ fn the_others_read_who_got_a_shared_item() {
     assert!(heard().iter().all(Vec::is_empty));
 }
 
+#[test]
+fn a_sharing_party_divides_the_gold_of_a_monster() {
+    use crate::chat::fixture::received;
+    use silkroad_game_base::{Item, ItemTypeData, SpawningState};
+    use silkroad_protocol::party::{LootAmount, PartyLoot};
+    let runtime = Arc::new(tokio::runtime::Runtime::new().unwrap());
+    // Settings, amount, whether it fell from a monster, and what each of the six has afterwards.
+    let nobody = [0, 0, 0, 0, 0];
+    for (settings, amount, owned, one, others) in [
+        (2, 1_000, true, 334, [333, 333, 0, 0, 0]),
+        (3, 1_000, true, 334, [333, 333, 0, 0, 0]),
+        (2, 2, true, 2, nobody),
+        // Without item share, and for gold that a player put down.
+        (1, 1_000, true, 1_000, nobody),
+        (2, 1_000, false, 1_000, nobody),
+    ] {
+        let mut app = ground(&runtime);
+        // The fourth is in another copy, the fifth is dead and the sixth is loading.
+        let places = [copy(1), copy(1), copy(1), copy(2), copy(1), copy(1)];
+        let members: Vec<_> = (1..).zip(places).map(|(uid, place)| collector(&mut app, uid, place)).collect();
+        let peers: Vec<_> = members.iter().map(|&member| {
+            let (connection, peer) = Connection::detached();
+            app.world_mut().entity_mut(member).insert(Client(connection));
+            peer
+        }).collect();
+        app.world_mut().get_mut::<Health>(members[4]).unwrap().current_health = 0;
+        app.world_mut().get_mut::<Player>(members[5]).unwrap().character.state = SpawningState::Loading;
+        app.insert_resource(Parties::for_test(&members, settings));
+        let killer = crate::comp::EntityReference(members[0], GameEntity { unique_id: 1, ref_id: 1907 });
+        let drop = drop_item(&mut app, None);
+        let mut ground = app.world_mut().get_mut::<Drop>(drop).unwrap();
+        ground.owner = owned.then_some(killer);
+        ground.item = Item { type_data: ItemTypeData::Gold { amount }, ..ground.item };
+        let item = ground.item.reference.common.ref_id;
+        pick_up(&mut app, members[0], drop);
+        assert!(app.world().get_entity(drop).is_err());
+        let gold: Vec<_> = members.iter().map(|&member| app.world().get::<GoldPouch>(member).unwrap().amount()).collect();
+        assert_eq!(gold, [&[one][..], &others].concat(), "settings {settings}, {amount} gold");
+        assert_eq!(gold.iter().sum::<u64>(), u64::from(amount));
+        // Everybody reads what the others got.
+        let line = |member, amount| PartyLoot { member, item, amount: LootAmount::Gold(amount) };
+        let shared = others[0] > 0;
+        for (index, peer) in peers.iter().enumerate().take(5) {
+            let mut expected = vec![line(2, 333), line(3, 333), line(1, 334)];
+            expected.retain(|loot| shared && loot.member != index as u32 + 1);
+            assert_eq!(received::<PartyLoot>(peer), expected, "member {}", index + 1);
+        }
+    }
+}
+
 fn pick_up(app: &mut App, player: Entity, target: Entity) {
     app.world_mut().entity_mut(player).insert(PickingUp::new(PickupParameter { target }));
     app.update();

@@ -74,7 +74,8 @@ async fn reserve<T>(
     Ok(Some(items))
 }
 enum Claimed {
-    Stored(Vec<(u8, Item)>),
+    /// The items, and when each letter was sent.
+    Stored(Vec<(u8, Item)>, Vec<i64>),
     /// Nothing was stored.
     Rejected,
     /// The connection was lost before COMMIT was answered.
@@ -88,8 +89,13 @@ async fn claim(db: sqlx::PgPool, actor: i32, ids: Vec<u64>, slots: Vec<u8>) -> C
             tx.rollback().await?;
             return Ok(Claimed::Rejected);
         };
+        let mut sent = Vec::new();
+        for &id in &ids {
+            let query = sqlx::query_scalar("SELECT extract(epoch from sent)::bigint FROM personal_mail WHERE id=$1");
+            sent.push(query.bind(id as i64).fetch_one(&mut *tx).await?);
+        }
         Ok(match WriteOutcome::of(tx.commit().await.map(|()| 1), actor as u32, "mail claim") {
-            WriteOutcome::Stored => Claimed::Stored(items),
+            WriteOutcome::Stored => Claimed::Stored(items, sent),
             WriteOutcome::Rejected => Claimed::Rejected,
             WriteOutcome::Uncertain => Claimed::Uncertain,
         })
@@ -105,7 +111,7 @@ async fn claim(db: sqlx::PgPool, actor: i32, ids: Vec<u64>, slots: Vec<u8>) -> C
 /// keeps the bag locked if only a reload can tell what is stored.
 fn settle(inv: &mut PlayerInventory, claimed: Claimed) -> Option<Vec<(u8, Item)>> {
     let items = match claimed {
-        Claimed::Stored(items) => items,
+        Claimed::Stored(items, _) => items,
         Claimed::Rejected => Vec::new(),
         Claimed::Uncertain => return None,
     };
@@ -149,6 +155,7 @@ pub(super) fn handle(
         if p.character.id as i32 != *actor {
             return false;
         }
+        let sent = if let Claimed::Stored(_, sent) = &claimed { sent.clone() } else { Vec::new() };
         // Showing the items replaces the bag, so queue its own changes first.
         flush_inventory(&mut writes, &tasks, &pool, p, &mut inv);
         let Some(items) = settle(&mut inv, claimed) else {
@@ -167,7 +174,11 @@ pub(super) fn handle(
             ));
         }
         client.send(ClaimResult::Success {
-            messages: ids.iter().map(|id| ClaimedMail { id: *id, expires: super::mail::NEVER }).collect(),
+            messages: ids
+                .iter()
+                .zip(sent)
+                .map(|(id, sent)| ClaimedMail { id: *id, expires: super::mail::end_of(sent, false) })
+                .collect(),
         });
         false
     });
@@ -339,7 +350,7 @@ mod tests {
         assert!(!bag(&app, player).busy());
         assert_eq!(replies(&peer), [false]);
 
-        assert_eq!(answer(&mut app, player, Some(Claimed::Stored(vec![(17, potions())]))), 0);
+        assert_eq!(answer(&mut app, player, Some(Claimed::Stored(vec![(17, potions())], vec![0]))), 0);
         assert!(!bag(&app, player).busy());
         assert_eq!(bag(&app, player).items().count(), 1);
         assert_eq!(replies(&peer), [true]);
@@ -363,7 +374,7 @@ mod tests {
         for slots in [[17, 17], [17, 200]] {
             let (mut app, player, peer) = app(&runtime);
             let items = slots.map(|slot| (slot, potions())).to_vec();
-            assert_eq!(answer(&mut app, player, Some(Claimed::Stored(items))), 1);
+            assert_eq!(answer(&mut app, player, Some(Claimed::Stored(items, vec![0]))), 1);
             assert!(bag(&app, player).busy());
             assert_eq!(bag(&app, player).items().count(), 0);
             assert!(replies(&peer).is_empty());

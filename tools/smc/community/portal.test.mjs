@@ -204,4 +204,20 @@ test("launcher patcher, client and multi-client have independent downloads", asy
     assert.equal((await extras({dir}).releases())[2].product,"RustyRoad-Press-Kit");
     add("RustyRoad-1.0");
     assert.equal((await extras({dir}).releases())[3].name,"RustyRoad-1.0.zip");
+    add("RustyRoad-Launcher-2.0.0");
+    const bridge="Rusty-Development-Bridge-0.1.0";
+    add(bridge);
+    const site=extras({dir}), admin={admin:true};
+    assert.equal((await site.releases(admin)).at(-1).name,bridge+".zip");
+    for(const user of [undefined,{admin:false},{admin:"false"}]){
+        assert.deepEqual((await site.releases(user)).map(f=>f.product),["RustyRoad-Launcher","RustyRoad-Press-Kit","RustyRoad"]);
+        await assert.rejects(site.send(bridge+".zip",{},user),e=>e.status===404);
+    }
+    await assert.rejects(site.send("Rusty-Multi-client-1.2.0.zip",{},admin),e=>e.status===404);
+    const server=createServer((req,res)=>site.send(bridge+".zip",res,admin));
+    await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
+    t.after(()=>server.close());
+    const result=await fetch("http://127.0.0.1:"+server.address().port);
+    assert.equal(result.headers.get("cache-control"),"private, no-store");
+    assert.equal(await result.text(),"abc");
 });

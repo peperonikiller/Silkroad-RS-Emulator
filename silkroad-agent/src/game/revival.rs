@@ -21,6 +21,8 @@ impl Restore {
 #[derive(Clone, Copy)]
 pub(super) struct RevivalEffect {
     pub vitals: Restore,
+    /// Percent of the lost experience that comes back.
+    pub experience: u8,
     pub followup: Option<u32>,
 }
 #[derive(Resource, Default)]
@@ -112,6 +114,10 @@ impl Cast {
             cap,
             restore: RevivalEffect {
                 vitals: restore,
+                experience: skill.params.iter().find_map(|p| match *p {
+                    SkillParam::Resurrect { experience_restore, .. } => Some(experience_restore),
+                    _ => None,
+                }).unwrap_or(0),
                 followup: skill.params.iter().find_map(|p| match p {
                     SkillParam::Extension { tag, values } if tag == "rmut" => values.first().copied(),
                     _ => None,
@@ -192,6 +198,7 @@ fn revival_consent_is_single_use_and_expires() {
                 end,
                 RevivalEffect {
                     vitals: Restore(152, 0, 152, 0),
+                    experience: 0,
                     followup: Some(10275),
                 },
             ),

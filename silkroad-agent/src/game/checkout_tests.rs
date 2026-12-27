@@ -111,7 +111,7 @@ fn a_paid_resurrection_scroll_raises_the_player() {
         let mut vitals = VitalWrites::default();
         let write = ProgressionWrites::default().enqueue_wallet(&mut vitals, &tasks, 1, 11, async move { outcome }).unwrap();
         let used = silkroad_protocol::inventory::ItemUseResponse::Success { slot: 17, remaining_amount: 2, type_id: [0; 4] };
-        let receipt = Receipt::Scroll(Reply::Rise { used });
+        let receipt = Receipt::Scroll(Reply::Rise { used, experience: 60 });
         app.world_mut().resource_mut::<Pending>().0.push(Order { entity, draft, receipt, write, discarding: false });
         app.insert_resource(vitals);
         let start = std::time::Instant::now();
@@ -120,7 +120,7 @@ fn a_paid_resurrection_scroll_raises_the_player() {
             app.update();
             std::thread::yield_now();
         }
-        assert_eq!(app.world().entity(entity).contains::<Risen>(), rises);
+        assert_eq!(app.world().entity(entity).get::<Risen>().map(|risen| risen.0), rises.then_some(60));
     }
 }
 

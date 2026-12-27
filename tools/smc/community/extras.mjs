@@ -66,14 +66,14 @@ export function extras({pool,server,dir,root,agent}){
             return run;
         });
     }
-    async function releases(){
+    async function releases(user){
         if(!files)files=(async()=>{
             const folder=join(dir,"downloads"),out=[];
             const entries=await readdir(folder,{withFileTypes:true}).catch(e=>{if(e.code==="ENOENT")return [];throw e});
-            // The patcher shares the client prefix. Classify it before choosing each version.
-            for(const product of ["RustyRoad-Launcher-Patcher","Rusty-Multi-client","RustyRoad-Press-Kit","RustyRoad"]){
-                const name=entries.filter(f=>f.isFile()&&f.name.startsWith(product+"-")
-                    &&(product!=="RustyRoad"||!/^RustyRoad-(Launcher-Patcher|Press-Kit)-/.test(f.name))&&/^[\w.-]+\.zip$/i.test(f.name))
+            for(const product of ["RustyRoad-Launcher","RustyRoad-Launcher-Patcher","Rusty-Multi-client","RustyRoad-Press-Kit","RustyRoad","Rusty-Development-Bridge"]){
+                if(out[0]?.product==="RustyRoad-Launcher" && ["RustyRoad-Launcher-Patcher","Rusty-Multi-client"].includes(product))continue;
+                const versioned=new RegExp("^"+product+"-[0-9]+(?:[.][0-9]+)+[.]zip$");
+                const name=entries.filter(f=>f.isFile()&&versioned.test(f.name))
                     .map(f=>f.name).sort((a,b)=>b.localeCompare(a,"en",{numeric:true}))[0];
                 if(!name)continue;
                 const file=join(folder,name),hash=createHash("sha256");
@@ -82,12 +82,13 @@ export function extras({pool,server,dir,root,agent}){
             }
             return out;
         })().catch(e=>{files=null;throw e});
-        return files;
+        // Share hashes across requests, never share an authorization decision.
+        return (await files).filter(f=>f.product!=="Rusty-Development-Bridge"||user?.admin===true);
     }
-    async function send(name,res){
-        const f=(await releases()).find(v=>v.name===name);
+    async function send(name,res,user){
+        const f=(await releases(user)).find(v=>v.name===name);
         requireThat(f,"File unavailable.",404);
-        res.writeHead(200,{"Content-Type":"application/zip","Content-Disposition":'attachment; filename="'+f.name+'"',"Content-Length":f.size,"X-Content-Type-Options":"nosniff"});
+        res.writeHead(200,{"Cache-Control":"private, no-store","Vary":"Cookie","Content-Type":"application/zip","Content-Disposition":'attachment; filename="'+f.name+'"',"Content-Length":f.size,"X-Content-Type-Options":"nosniff"});
         await pipeline(createReadStream(join(dir,"downloads",f.name)),res).catch(()=>res.destroy());
     }
     async function cover(u,b){

@@ -187,7 +187,7 @@ pub(crate) fn system_collect_exp_update(
                 entity,
                 ReceiveExperience {
                     exp_origin: event.from.map(|source| source.1.unique_id).unwrap_or(0),
-                    experience: event.exp,
+                    experience: event.exp as u64,
                     sp: event.sp_exp,
                     unknown: if event.trigged_level_up { 0x10 } else { 0 },
                     bonus_exp: None,

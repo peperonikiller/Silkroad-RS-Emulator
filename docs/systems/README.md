@@ -14,7 +14,7 @@ Trading between players (`player-exchange`) and riding horses (`riding-horses`) 
 | Items | [Cures](cures.md), [item extras](item-extras.md), [energy of life](energy-of-life.md), [item exchange](item-exchange.md), [avatar clothes](avatars.md), [avatar options](avatar-options.md), [crafting](crafting.md), [item links](item-links.md), [experience and resurrection scrolls](boosters.md), [flowers](flowers.md) |
 | Movement | [Walls outdoors](walls-outdoors.md) |
 | World | [Weather](weather.md) |
-| Health | [Natural recovery](natural-recovery.md) |
+| Health | [Natural recovery](natural-recovery.md), [experience loss on death](death.md) |
 | Shops between players | [Stalls and the stall network](stalls.md), [consignment](consignment.md) |
 | Guilds | [Guild extras](guild-extras.md), [guild wars](guild-wars.md), [guild roles](guild-roles.md), [guild crests](guild-crests.md), [fortress war](fortress-war.md) |
 | Parties and people | [Party basics](party-basics.md), [party extras](party_extras.md), [party guide](party-guide.md), [party proximity](party-proximity.md), [academy](academy.md), [block list](block_list.md), [name changes](renaming.md), [titles](titles.md), [target support](target-support.md), [global chat](global-chat.md) |

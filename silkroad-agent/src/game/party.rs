@@ -13,7 +13,7 @@ use crate::input::PlayerInputEvent;
 use crate::world::EntityLookup;
 use bevy::ecs::query::QueryData;
 use bevy::prelude::*;
-use silkroad_game_base::{Item, SpawningState};
+use silkroad_game_base::{Item, ItemTypeData, SpawningState};
 use silkroad_protocol::block_list::BlockKind;
 use silkroad_protocol::party::*;
 use silkroad_protocol::union_party::GroupUpdate;
@@ -28,6 +28,11 @@ const DISTRIBUTION: u8 = 4; // Individual XP and drops, members may invite.
 pub(crate) fn world_layer(position: &Position) -> u32 {
     let world = super::fortress::catalog::world_at(position.location().region()).unwrap_or(1);
     0x0001_0000 | u32::from(world)
+}
+
+/// Equal parts. What cannot be divided goes to whoever picks it up.
+pub(crate) fn gold_part(amount: u32, people: usize) -> u32 {
+    amount / people.max(1) as u32
 }
 
 pub(crate) fn in_range(a: &Position, b: &Position) -> bool {
@@ -296,6 +301,14 @@ impl Parties {
         None
     }
 
+    /// The others who may get a part of this gold. Gold that a player put down
+    /// has no owner and belongs to whoever takes it.
+    pub(crate) fn gold_mates(&self, picker: Entity, drop: &crate::comp::drop::Drop) -> Vec<Entity> {
+        let shared = drop.owner.is_some() && self.loot_party(picker).is_some();
+        let members = self.members(picker).filter(|_| shared).unwrap_or_default();
+        members.iter().copied().filter(|&member| member != picker).collect()
+    }
+
     /// Tells the others who got a shared item. The recipient sees it in the bag.
     /// `person` gives the client and world number of a player who is loaded.
     pub(crate) fn tell_loot<'a>(
@@ -306,7 +319,11 @@ impl Parties {
     ) {
         let Some((_, member)) = person(recipient) else { return };
         let kind = item.reference.common.type_id;
-        let amount = if kind.1 == 3 { LootAmount::Stack(item.stack_size()) } else { LootAmount::Single };
+        let amount = match item.type_data {
+            ItemTypeData::Gold { amount } => LootAmount::Gold(amount),
+            _ if kind.1 == 3 => LootAmount::Stack(item.stack_size()),
+            _ => LootAmount::Single,
+        };
         let loot = PartyLoot { member, item: item.reference.common.ref_id, amount };
         for &other in self.members(recipient).unwrap_or_default().iter().filter(|&&other| other != recipient) {
             if let Some((client, _)) = person(other) {

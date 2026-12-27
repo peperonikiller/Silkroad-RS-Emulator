@@ -7,7 +7,8 @@ use std::cmp::max;
 const EXP_PER_SP: u64 = 400;
 
 pub(crate) struct ExperienceGained {
-    pub(crate) exp: u64,
+    /// Negative after a death.
+    pub(crate) exp: i64,
     pub(crate) sp_exp: u64,
     pub(crate) trigged_level_up: bool,
     pub(crate) from: Option<EntityReference>,
@@ -39,11 +40,29 @@ impl Experienced {
         self.experience += exp;
         self.sp_exp += sp_exp;
         self.experience_received.push(ExperienceGained {
-            exp,
+            exp: exp as i64,
             sp_exp,
             from,
             trigged_level_up: false,
         });
+    }
+
+    /// At most what there is. The level stays.
+    pub(crate) fn lose(&mut self, exp: u64, from: Option<EntityReference>) {
+        let exp = exp.min(self.experience);
+        self.experience -= exp;
+        self.experience_received.push(ExperienceGained {
+            exp: -(exp as i64),
+            sp_exp: 0,
+            from,
+            trigged_level_up: false,
+        });
+    }
+
+    /// Gives lost points back without a message. The character data that the
+    /// client loads next has them already.
+    pub(crate) fn restore(&mut self, exp: u64) {
+        self.experience += exp;
     }
 
     pub(crate) fn experience(&self) -> u64 {
