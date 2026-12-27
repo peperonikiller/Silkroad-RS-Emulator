@@ -299,6 +299,11 @@ fn holds(inventory: &PlayerInventory, item: u32) -> bool {
     Spend::find(inventory, |reference| reference.common.ref_id == item).is_some()
 }
 
+/// The bag holds the key of this way, or it needs none. The key stays there.
+pub(super) fn has_key(link: &TeleportLink, inventory: &PlayerInventory) -> bool {
+    link.key().is_none_or(|key| holds(inventory, key))
+}
+
 struct Traveller {
     level: u8,
     /// The fare depends on it.
@@ -411,7 +416,7 @@ pub(crate) fn begin_gate_travel(
                 .get(&link.target_id)
                 .filter(|_| settings.systems.jobs)
                 .and_then(|gate| suit_for(&gate.code));
-            traveller.key = link.key().is_none_or(|key| holds(inventory, key));
+            traveller.key = has_key(link, inventory);
             match gate_refusal(link, needed, &traveller) {
                 Some(code) => Err(code),
                 None => Ok((destination, link.fare(traveller.highest_level))),

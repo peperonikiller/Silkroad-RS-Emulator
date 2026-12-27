@@ -388,6 +388,10 @@ impl Game {
         self.equip(id);
     }
 
+    fn held(&self, item: u32) -> u16 {
+        self.stored.bag.values().filter(|held| held.0 == item).map(|held| held.1).sum()
+    }
+
     fn accept(&mut self, id: u32, safe_mode: bool) {
         self.equip(id);
         if self.rule(id).more.is_some_and(|more| more.party_line().is_some()) {
@@ -422,9 +426,20 @@ impl Game {
                     self.app.world_mut().resource_mut::<crate::game::academy::Academies>().found_for_test(id);
                     self.app.update();
                 },
+                more::Deed::Holding(item) => {
+                    let missing = definition.monsters[0].1 - self.held(item).min(definition.monsters[0].1);
+                    if missing > 0 {
+                        let slot = (17..).find(|slot| !self.stored.bag.contains_key(slot)).unwrap();
+                        self.stored.bag.insert(slot, (item, missing));
+                    }
+                    self.relog();
+                    self.app.update();
+                },
             }
-            assert_eq!(self.open_writes(), 1, "{id}");
-            self.answer(false);
+            assert!(self.open_writes() > 0, "{id}");
+            while self.open_writes() > 0 {
+                self.answer(false);
+            }
         }
         for visit in more.map_or(&[][..], |more| more.visits) {
             for &npc in visit.npcs {
@@ -451,7 +466,8 @@ impl Game {
                 let also = more.map_or(&[][..], |more| more.also).iter().filter(|a| usize::from(a.1) == index).map(|a| a.0);
                 named.into_iter().chain(also).collect()
             };
-            for index in 0..definition.monsters.len() {
+            // An objective without a monster was fulfilled by a visit.
+            for index in (0..definition.monsters.len()).filter(|&index| definition.monsters[index].0 != 0) {
                 let needed = definition.monsters[index].1;
                 let monsters = sources(index);
                 let count = |game: &Self| game.stored.rows[&id].objective_counts.get(index).copied().unwrap_or(0);
@@ -522,7 +538,8 @@ fn play(game: &mut Game, id: u32, safe_mode: bool) {
     let reward: BTreeMap<u32, u16> = game.stored.bag.values().copied().collect();
     let select = more.map_or(&[][..], |more| more.select);
     if select.is_empty() {
-        assert_eq!(reward, definition.item_reward.into_iter().collect(), "{id}");
+        let gifts = more.map_or(&[][..], |more| more.gifts());
+        assert_eq!(reward, definition.item_reward.iter().chain(gifts).copied().collect(), "{id}");
     } else {
         assert_eq!(reward, BTreeMap::from([(select[0].0, 1)]), "{id}");
     }
@@ -593,7 +610,9 @@ fn the_further_rules_are_consistent() {
         let job = more.job.as_ref().map_or(0, |job| job.exp);
         assert!(rule.exp > 0 || rule.sp > 0 || rule.item_reward.is_some() || job > 0
             // The way to the berserk level pays only at its end.
-            || (346..=373).contains(&rule.id), "{}", rule.code);
+            || (346..=373).contains(&rule.id)
+            // So does the way to the key of Mount Roc.
+            || more.in_round(), "{}", rule.code);
         for other in more.same_day {
             let other = more::find(*other).unwrap();
             assert_eq!(more.same_day, other.same_day);
@@ -1013,5 +1032,322 @@ fn the_offers_with_a_speech_of_their_own() {
     for (id, offer, again) in [(46, 1, 1), (38, 2, 2), (44, 2, 2), (45, 2, 2)] {
         let lines = &more::find(id).unwrap().lines;
         assert_eq!((lines.offer, lines.again), (offer, again), "{id}");
+    }
+}
+
+const KEY: u32 = 24164;
+const CHIEF: u32 = 5903;
+const MARKS: [u32; 3] = [24167, 24292, 24293];
+
+/// One round to the key, with every monster and visit.
+fn earn_a_key(game: &mut Game) {
+    for id in [91, 92, 96] {
+        game.accept(id, false);
+        game.relog();
+        game.fulfil(id);
+        game.relog();
+        game.turn_in(id, CHIEF);
+    }
+}
+
+#[test]
+fn every_key_of_mount_roc_takes_a_whole_round() {
+    let mut game = game(&[91, 92, 96]);
+    let next = |game: &mut Game| {
+        [91, 92, 96].into_iter().filter(|&id| {
+            game.talk_about(CHIEF, id);
+            let asked = game.player::<QuestSession, _>(|session| session.dialogue.as_ref().map(|dialogue| match &dialogue.page {
+                DialoguePage::Confirm { quest, .. } => *quest == id,
+                // 96 is only for a party. The others hear why.
+                DialoguePage::Message => id == 96 && game_offers_96(game),
+                _ => false,
+            }));
+            asked == Some(true)
+        }).collect::<Vec<_>>()
+    };
+    for keys in 1..=3 {
+        for id in [91, 92, 96] {
+            assert_eq!(next(&mut game), [id], "before key {keys}");
+            game.accept(id, false);
+            // Giving up costs the progress of this quest only.
+            game.send(AbandonQuest { id });
+            assert!(matches!(game.answer(false), QuestWriteResult::Abandoned(_)));
+            assert_eq!(next(&mut game), [id], "given up before key {keys}");
+            game.accept(id, false);
+            game.relog();
+            game.fulfil(id);
+            game.relog();
+            game.turn_in(id, CHIEF);
+            // Nothing is paid twice.
+            game.choose(FIRST_CHOICE);
+            game.send(SelectQuestReward { quest: id, choices: vec![] });
+            assert_eq!(game.open_writes(), 0);
+        }
+        assert_eq!(game.held(KEY), keys);
+        assert!(MARKS.iter().all(|&mark| game.held(mark) == keys));
+        assert_eq!(game.stored.bag.len(), 4, "only the key and the marks are left");
+    }
+}
+
+fn game_offers_96(game: &Game) -> bool {
+    game.player::<QuestJournal, _>(|journal| game.rule(96).open(journal, game.today) && game.rule(96).definition.unlocked(journal))
+}
+
+#[test]
+fn the_test_of_the_chief_gives_and_takes_its_items() {
+    let (voucher, sign, tablet, slave) = (24156, 24157, 24158, 5904);
+    let mut game = game(&[91]);
+    // The items of the start of the quest do not exist without it.
+    game.kill(24179);
+    assert!(game.stored.bag.is_empty());
+    game.accept(91, false);
+    // One of each is enough, in any order.
+    for _ in 0..2 {
+        game.kill(24180);
+    }
+    assert_eq!(game.stored.bag.values().copied().collect::<Vec<_>>(), [(sign, 1)]);
+    // No room for the tablet.
+    let bag = game.stored.bag.clone();
+    for slot in 17..109 {
+        game.stored.bag.entry(slot).or_insert((1, 250));
+    }
+    game.relog();
+    game.talk(slave);
+    game.choose(FIRST_CHOICE);
+    assert_eq!((game.open_writes(), game.held(tablet)), (0, 0));
+    game.stored.bag = bag;
+    game.relog();
+    game.talk(slave);
+    game.choose(FIRST_CHOICE);
+    game.answer(false);
+    game.talk(slave);
+    assert_eq!((game.offered(), game.held(tablet)), (None, 1));
+    game.talk(CHIEF);
+    assert_eq!((game.offered(), game.state(91)), (None, Some(QuestState::Hunting)));
+    // Giving up takes everything back.
+    game.send(AbandonQuest { id: 91 });
+    game.answer(false);
+    assert!(game.stored.bag.is_empty());
+    game.accept(91, false);
+    game.fulfil(91);
+    assert_eq!([voucher, sign, tablet].map(|item| game.held(item)), [1; 3]);
+    game.turn_in(91, CHIEF);
+    assert!(game.stored.bag.is_empty());
+}
+
+#[test]
+fn both_kinds_of_wing_tribe_leave_the_stone_of_their_color() {
+    let (red, blue) = (24159, 24160);
+    let mut game = game(&[92]);
+    game.stored.rows.insert(91, StoredQuest::new(91, QuestState::Completed));
+    game.relog();
+    game.accept(92, false);
+    for monster in [3868, 3869, 3868, 3869, 3868, 3869] {
+        game.kill(monster);
+    }
+    assert_eq!([red, blue].map(|item| game.held(item)), [5, 0]);
+    for monster in [3872, 3873, 3872, 3873, 3872, 3873, 3872, 3873] {
+        game.kill(monster);
+    }
+    assert_eq!([red, blue].map(|item| game.held(item)), [5, 7]);
+    assert_eq!(game.state(92), Some(QuestState::Ready));
+}
+
+#[test]
+fn the_seven_guardrokies_are_for_a_party_and_count_once_each() {
+    let mut game = game(&[96]);
+    game.stored.rows.insert(92, StoredQuest::new(92, QuestState::Completed));
+    game.relog();
+    assert_eq!(game.rule(96).line(2), "SN_TALK_QNO_RM_MEETROC_6_02");
+    for settings in [None, Some(0), Some(1), Some(2)] {
+        let member = Entity::from_bits(9_999);
+        let party = settings.map(|settings| Parties::for_test(&[game.player, member], settings));
+        game.app.insert_resource(party.unwrap_or_default());
+        game.talk(CHIEF);
+        assert_eq!((game.offered(), game.page().as_deref()), (None, Some("Message")));
+    }
+    game.accept(96, false);
+    for monster in [5872, 5872, 5873, 5874, 5875, 5876, 5877] {
+        game.kill(monster);
+    }
+    game.relog();
+    assert_eq!(game.stored.rows[&96].objective_counts, [1; 6]);
+    assert_eq!(game.state(96), Some(QuestState::Hunting));
+    game.kill(5878);
+    assert_eq!(game.state(96), Some(QuestState::Ready));
+    // Three free places are not enough for a key and three marks.
+    for slot in 20..109 {
+        game.stored.bag.insert(slot, (1, 250));
+    }
+    game.relog();
+    game.talk(CHIEF);
+    game.choose(FIRST_CHOICE);
+    assert_eq!((game.open_writes(), game.state(96)), (0, Some(QuestState::Ready)));
+    assert_eq!(game.held(KEY), 0);
+    game.stored.bag.remove(&20);
+    game.relog();
+    game.turn_in(96, CHIEF);
+    assert_eq!([KEY, MARKS[0], MARKS[1], MARKS[2]].map(|item| game.held(item)), [1; 4]);
+}
+
+#[test]
+fn marks_of_alliance_are_paid_from_the_bag() {
+    for (id, npc, mark, price, prize) in
+        [(374, 5907, MARKS[0], 7, (24168, 5)), (375, 5908, MARKS[1], 10, (24169, 3)), (376, CHIEF, MARKS[2], 15, (24170, 1))]
+    {
+        let mut game = game(&[id]);
+        game.stored.bag.insert(30, (mark, price - 1));
+        game.relog();
+        game.accept(id, false);
+        let settle = |game: &mut Game| {
+            game.app.update();
+            while game.open_writes() > 0 {
+                game.answer(false);
+            }
+        };
+        settle(&mut game);
+        // The marks that the player brought count at once.
+        assert_eq!((game.stored.rows[&id].objective_counts.clone(), game.state(id)), (vec![price - 1], Some(QuestState::Hunting)));
+        game.stored.bag.insert(31, (mark, 3));
+        game.relog();
+        settle(&mut game);
+        assert_eq!(game.state(id), Some(QuestState::Ready));
+        // They belong to the player. Whoever puts them away cannot pay.
+        let away = game.stored.bag.remove(&31).unwrap();
+        game.relog();
+        game.talk(npc);
+        game.choose(FIRST_CHOICE);
+        assert_eq!((game.open_writes(), game.state(id)), (0, Some(QuestState::Ready)));
+        game.stored.bag.insert(31, away);
+        game.relog();
+        game.turn_in(id, npc);
+        assert_eq!((game.held(mark), game.held(prize.0)), (2, prize.1), "{id}");
+        // Giving up costs none.
+        game.accept(id, false);
+        settle(&mut game);
+        game.send(AbandonQuest { id });
+        game.answer(false);
+        assert_eq!(game.held(mark), 2);
+    }
+}
+
+/// From quest 91 to the open gate, with the real client data.
+#[test]
+#[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 archive"]
+fn the_key_of_mount_roc_can_be_earned() {
+    let open = |name| pk2_sync::sync::readonly::Pk2::open_readonly(std::env::var_os(name).unwrap(), "169841").unwrap();
+    let media = open("SILKROAD_MEDIA_PK2");
+    WorldData::load_data_from(&media).unwrap();
+    crate::game::caves::load(&media).unwrap();
+    let npcs: NpcPositionList = NpcPosition::from(&media).unwrap().into();
+    let mesh = silkroad_navmesh::builder::NavmeshBuilder::build_filtered(&open("SILKROAD_DATA_PK2"), |_| true).unwrap();
+    let rules = StarterQuests::from_world(&npcs, &mesh, true);
+    let names = |id: u32| rules.by_id(id).unwrap().objectives.iter().map(|objective| objective.text_key).collect::<Vec<_>>();
+    assert_eq!(names(91), [1, 2, 3].map(|n| format!("SN_CON_QNO_RM_MEETROC_1_{n:02}")));
+    assert_eq!(names(96), [1, 2, 3, 4, 5, 6, 7].map(|n| format!("SN_CON_QNO_RM_MEETROC_6_{n:02}")));
+    for id in [91, 92, 96, 374, 375, 376] {
+        let quest = rules.by_id(id).unwrap();
+        assert!(quest.can_offer(90) && !quest.can_offer(89), "{id}");
+    }
+
+    // The quest monsters have a place, a time to come back, and ground to stand on.
+    let ground = crate::ext::Navmesh::from(mesh);
+    let nests = crate::world::monster_data::nest_rules();
+    for monster in [24179, 24180].into_iter().chain(5872..=5878) {
+        let data = WorldData::characters().find_id(monster).unwrap();
+        let places: Vec<_> = npcs.positions_of(monster).collect();
+        assert_eq!(places.len(), if monster < 6000 { 1 } else { 3 }, "{monster}");
+        for spawn in places {
+            assert!(crate::world::spawning::is_nest(spawn, data), "{monster}");
+            let nest = nests[&crate::world::monster_data::nest_key(monster, spawn.region, spawn.x, spawn.y, spawn.z)];
+            assert_eq!(nest.respawn_seconds, if monster < 6000 { (50, 70) } else { (8, 12) });
+            let place = LocalPosition(spawn.region.into(), Vector3::new(spawn.x, spawn.y, spawn.z)).to_global();
+            let height = ground.walkable_height(place.to_location()).unwrap();
+            assert!((height - spawn.y).abs() < 60., "{monster}: {height} instead of {}", spawn.y);
+        }
+        assert_eq!(crowd(monster, 10), if monster < 6000 { 1 } else { 10 });
+    }
+
+    let link = WorldData::gate_links().iter().find(|link| (link.source_id, link.target_id) == (160, 162)).unwrap();
+    assert_eq!(link.key(), Some(KEY));
+    let mut game = Game::new(rules.0);
+    let opens = |game: &Game| game.player::<PlayerInventory, _>(|bag| crate::game::recovery::has_key(link, bag));
+    assert!(!opens(&game));
+    earn_a_key(&mut game);
+    assert!(opens(&game));
+    // The key is kept, and another round gives another one.
+    earn_a_key(&mut game);
+    assert_eq!(game.held(KEY), 2);
+}
+
+/// Revolutionist Wing sells the key in front of the gate, by the shop tables of the client.
+#[test]
+#[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 archive"]
+fn wing_sells_the_key_in_front_of_the_gate() {
+    let media = pk2_sync::sync::readonly::Pk2::open_readonly(std::env::var_os("SILKROAD_MEDIA_PK2").unwrap(), "169841").unwrap();
+    WorldData::load_data_from(&media).unwrap();
+    let npcs: NpcPositionList = NpcPosition::from(&media).unwrap().into();
+    let wing = npcs.positions_of(41292).next().unwrap();
+    let gate = &WorldData::teleports()[&160];
+    let place = |region: silkroad_definitions::Region, x: f32, y: f32, z: f32| LocalPosition(region, Vector3::new(x, y, z)).to_global().0;
+    let wing = place(wing.region.into(), wing.x, wing.y, wing.z);
+    let gate = place(gate.spawn_region, gate.spawn_x.into(), gate.spawn_y.into(), gate.spawn_z.into());
+    assert!(wing.distance(gate) < 600., "{}", wing.distance(gate));
+    let mask = WorldData::npc_option_mask(41292, WorldData::character_code(41292).unwrap());
+    assert!(mask & 1 << silkroad_protocol::world::NPC_MENU_BIT_SHOP != 0);
+    let offer = WorldData::get_npc_shop_item(41292, 0, 0).unwrap();
+    assert_eq!((offer.item_id, offer.gold, offer.units), (KEY, 5_000_000, 1));
+}
+
+/// Every place that can be reached over open ground in steps of this size, until one of them is enough.
+fn wander(
+    ground: &crate::ext::Navmesh, start: silkroad_game_base::GlobalLocation, step: f32, enough: impl Fn(silkroad_game_base::GlobalLocation) -> bool,
+) -> (BTreeSet<(i32, i32)>, bool) {
+    let place = |cell| stride(start, step, cell);
+    let mut seen = BTreeSet::from([(0, 0)]);
+    let mut next = VecDeque::from([(0, 0)]);
+    while let Some((x, z)) = next.pop_front() {
+        if enough(place((x, z))) {
+            return (seen, true);
+        }
+        for (dx, dz) in [(1, 0), (0, 1), (-1, 0), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1)] {
+            let cell: (i32, i32) = (x + dx, z + dz);
+            if cell.0.abs().max(cell.1.abs()) < 400 && !seen.contains(&cell)
+                && ground.clear_segment(place((x, z)), place(cell), |_| true)
+            {
+                seen.insert(cell);
+                next.push_back(cell);
+            }
+        }
+    }
+    (seen, false)
+}
+
+fn stride(start: silkroad_game_base::GlobalLocation, step: f32, (x, z): (i32, i32)) -> silkroad_game_base::GlobalLocation {
+    silkroad_game_base::GlobalLocation(start.0 + cgmath::Vector2::new(x as f32, z as f32) * step)
+}
+
+/// By the navmesh of the client, over open ground from the chief.
+#[test]
+#[ignore = "set SILKROAD_MEDIA_PK2 and SILKROAD_DATA_PK2 to local 1.696 archives"]
+fn everybody_on_the_way_to_the_key_can_be_reached_on_foot() {
+    const STEP: f32 = 60.;
+    let open = |name| pk2_sync::sync::readonly::Pk2::open_readonly(std::env::var_os(name).unwrap(), "169841").unwrap();
+    let npcs: NpcPositionList = NpcPosition::from(&open("SILKROAD_MEDIA_PK2")).unwrap().into();
+    let ground = crate::ext::Navmesh::from(
+        silkroad_navmesh::builder::NavmeshBuilder::build_filtered(&open("SILKROAD_DATA_PK2"), |_| true).unwrap());
+    let spots = |id: u32| npcs.positions_of(id).map(|spawn| {
+        LocalPosition(spawn.region.into(), Vector3::new(spawn.x, spawn.y, spawn.z)).to_global().to_location()
+    }).collect::<Vec<_>>();
+    let start = spots(CHIEF)[0];
+    let (seen, _) = wander(&ground, start, STEP, |_| false);
+    // The wide steps miss narrow places, so everybody looks for the next one that they reached.
+    let joined = |spot: silkroad_game_base::GlobalLocation| {
+        let middle = ((spot.0 - start.0) / STEP).map(|way| way.round() as i32);
+        (-1..=1).flat_map(|x| (-1..=1).map(move |z| (x, z))).map(|(x, z)| (middle.x + x, middle.y + z))
+            .any(|cell| seen.contains(&cell) && ground.clear_segment(spot, stride(start, STEP, cell), |_| true))
+    };
+    for id in [5904, 5907, 5908, 41292, 24179, 24180, 3868, 3869, 3872, 3873].into_iter().chain(5872..=5878) {
+        assert!(spots(id).into_iter().any(|spot| wander(&ground, spot, 20., joined).1), "{id}");
     }
 }

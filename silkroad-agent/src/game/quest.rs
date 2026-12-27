@@ -124,7 +124,7 @@ mod supplier;
 
 #[path = "more_quests.rs"]
 mod more;
-pub(crate) use more::{credit_deeds, Dismantled};
+pub(crate) use more::{credit_deeds, crowd, is_quarry, Dismantled};
 
 #[path = "berserk_quests.rs"]
 mod feats;
@@ -235,6 +235,8 @@ impl StarterQuests {
             let Some(data) = WorldData::quests().find_id(definition.id) else {
                 continue;
             };
+            let keys: Vec<&'static str> = more.and_then(more::More::objectives)
+                .map_or_else(|| data.objective_keys.iter().map(|key| key.as_str()).collect(), <[_]>::to_vec);
             if more.is_some_and(|more| !more.validated(data)) {
                 tracing::warn!(quest = definition.id, "The client publishes another reward or misses an item");
                 continue;
@@ -250,7 +252,7 @@ impl StarterQuests {
             }
             if (more.is_none() && data.category != QuestCategory::Normal)
                 || data.code != definition.code
-                || data.objective_keys.len() != definition.monsters.len()
+                || keys.len() != definition.monsters.len()
             {
                 continue;
             }
@@ -277,7 +279,7 @@ impl StarterQuests {
             let objectives = definition
                 .monsters
                 .iter()
-                .zip(&data.objective_keys)
+                .zip(keys)
                 .enumerate()
                 .map(|(index, (&(monster, needed), key))| {
                     let visit = more.and_then(|more| more.visits.iter().find(|visit| visit.done & (1 << index) != 0));
@@ -451,7 +453,7 @@ impl StarterQuest {
     /// Whether the player may take the quest as far as earlier times count.
     fn open(&self, journal: &QuestJournal, today: i32) -> bool {
         self.limit().open(journal.quests.get(&self.id()), today)
-            && !self.more.is_some_and(|more| more.taken_elsewhere(journal, today))
+            && !self.more.is_some_and(|more| more.taken_elsewhere(journal, today) || !more.has_turn(journal))
     }
 
     fn terms(&self, safe_mode: bool, job: Option<QuestJobGain>) -> QuestTerms {
@@ -987,8 +989,9 @@ fn quest_inventory(
         QuestTransition::CompletePart => def.collection.as_ref()?.items.iter().enumerate()
             .map(|(index, &id)| Some((id, Some(rule.count(row?, index))))).collect::<Option<_>>()?,
         _ => match (&def.collection, rule.more) {
-            (Some(collection), _) => collection.items.iter().zip(&rule.objectives)
-                .map(|(&id, objective)| (id, Some(objective.needed))).collect(),
+            (Some(collection), more) => collection.items.iter().zip(&rule.objectives)
+                .map(|(&id, objective)| (id, Some(objective.needed)))
+                .chain(more.into_iter().flat_map(|more| more.returns).map(|&id| (id, Some(1)))).collect(),
             (None, Some(more)) if !visits.is_empty() => more.returns.iter().map(|&id| (id, Some(1))).collect(),
             _ => def.packages.iter().map(|&id| (id, Some(1))).collect(),
         },
@@ -1048,7 +1051,20 @@ fn quest_inventory(
                 let prize = prize.filter(|id| rule.more.is_some_and(|more| more.select.iter().any(|item| item.0 == *id)))?;
                 next.add_item(supplier::equipment(prize)?)?;
             }
-            if let Some((id, amount)) = def.item_reward {
+            // The player may have more of these than the quest asks for.
+            if let Some((id, mut owed)) = rule.more.and_then(more::More::price) {
+                for (slot, n) in stacks(id) {
+                    let taken = owed.min(n);
+                    if taken > 0 {
+                        next.take_from_slot(slot, taken).ok()?;
+                    }
+                    owed -= taken;
+                }
+                if owed > 0 {
+                    return None;
+                }
+            }
+            for &(id, amount) in def.item_reward.iter().chain(rule.more.map_or(&[][..], |more| more.gifts())) {
                 next.add_item(quest_item(id, amount)?)?;
             }
         }
@@ -1662,7 +1678,10 @@ pub(crate) fn select_dialogue(
                                 _ => None,
                             };
                             let line = if let Some(visit) = visit { visit.full }
-                                else if let Some(more) = rule.more { more.lines.full }
+                                else if let Some(more) = rule.more {
+                                    let paid = more.price().is_none_or(|(item, n)| more::held(&inventory, item) >= n.into());
+                                    if paid { more.lines.full } else { more.lines.progress }
+                                }
                                 else if fee == TurnInFee::GeneralTokens { 5 }
                                 else if matches!(action, QuestTransition::AcceptDelivery) { 4 }
                                 else { rule.definition.turn_in_line + 1 };
@@ -2187,7 +2206,10 @@ pub(crate) fn refresh_hunt_guidance(
                             let matches = quest.definition.collection.as_ref().filter(|c|c.items.len()==1).map_or(
                                 reference.1.ref_id == monster_ref,
                                 |collection| collection.sources.iter().any(|&(source, _)| source == reference.1.ref_id),
-                            ) || quest.more.is_some_and(|more| more.also.iter().any(|&(id, _)| id == reference.1.ref_id));
+                            ) || quest.more.is_some_and(|more| more.also.iter().any(|&(id, index)| {
+                                id == reference.1.ref_id
+                                    && quest.definition.monsters.get(usize::from(index)).is_some_and(|hunted| hunted.0 == monster_ref)
+                            }));
                             if !matches {
                                 return None;
                             }

@@ -186,6 +186,21 @@ const MORE: &[More] = &[
     },
     More {
         rule: HuntDefinition {
+            id: 91, code: "QNO_RM_MEETROC_1", race: None, previous: &[],
+            giver: 5903, turn_in: 5903, turn_in_line: 8, ready_line: 9,
+            monsters: &[(24179, 1), (24180, 1), (0, 1)], collection: Some(CollectionDefinition { items: &[24156, 24157], sources: &[(24179, 100), (24180, 100)] }),
+            packages: &[], exp: 0, sp: 0, item_reward: None,
+        },
+        talk: "QNO_RM_MEETROC_1", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Unlimited, same_day: &[], givers: &[5903], receivers: &[5903],
+        sp_exp: 0, gold: 0, also: &[], returns: &[24158],
+        visits: &[
+            Visit { npcs: &[5904], takes: &[], gives: &[24158], done: 4, speech: 5, given: 6, after: 6, full: 7, notice: None },
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
             id: 124, code: "QNO_RM_YOUNGWOMAN2_1", race: None, previous: &[],
             giver: 5908, turn_in: 5908, turn_in_line: 5, ready_line: 6,
             monsters: &[(3868, 150), (3868, 150)], collection: Some(CollectionDefinition { items: &[5917, 5918], sources: &[(3868, 100), (3868, 100)] }),
@@ -620,6 +635,48 @@ const MORE: &[More] = &[
         visits: &[
         ],
         job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 374, code: "QNO_RM_MEETROC_ECT_1", race: None, previous: &[],
+            giver: 5907, turn_in: 5907, turn_in_line: 6, ready_line: 7,
+            monsters: &[(0, 7)], collection: None,
+            packages: &[], exp: 0, sp: 0, item_reward: Some((24168, 5)),
+        },
+        talk: "QNO_RM_MEETROC_ECT_1", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 5 },
+        limit: QuestLimit::Unlimited, same_day: &[], givers: &[5907], receivers: &[5907],
+        sp_exp: 0, gold: 0, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: Some(Deed::Holding(24167)), select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 375, code: "QNO_RM_MEETROC_ECT_2", race: None, previous: &[],
+            giver: 5908, turn_in: 5908, turn_in_line: 6, ready_line: 7,
+            monsters: &[(0, 10)], collection: None,
+            packages: &[], exp: 0, sp: 0, item_reward: Some((24169, 3)),
+        },
+        talk: "QNO_RM_MEETROC_ECT_2", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 5 },
+        limit: QuestLimit::Unlimited, same_day: &[], givers: &[5908], receivers: &[5908],
+        sp_exp: 0, gold: 0, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: Some(Deed::Holding(24292)), select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 376, code: "QNO_RM_MEETROC_ECT_3", race: None, previous: &[],
+            giver: 5903, turn_in: 5903, turn_in_line: 6, ready_line: 7,
+            monsters: &[(0, 15)], collection: None,
+            packages: &[], exp: 0, sp: 0, item_reward: Some((24170, 1)),
+        },
+        talk: "QNO_RM_MEETROC_ECT_3", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 5 },
+        limit: QuestLimit::Unlimited, same_day: &[], givers: &[5903], receivers: &[5903],
+        sp_exp: 0, gold: 0, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: Some(Deed::Holding(24293)), select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -3368,6 +3425,20 @@ const MORE: &[More] = &[
     },
     More {
         rule: HuntDefinition {
+            id: 92, code: "QNO_RM_MEETROC_2", race: None, previous: &[91],
+            giver: 5903, turn_in: 5903, turn_in_line: 5, ready_line: 6,
+            monsters: &[(3868, 5), (3872, 7)], collection: Some(CollectionDefinition { items: &[24159, 24160], sources: &[(3868, 100), (3872, 100)] }),
+            packages: &[], exp: 0, sp: 0, item_reward: None,
+        },
+        talk: "QNO_RM_MEETROC_2", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Unlimited, same_day: &[], givers: &[5903], receivers: &[5903],
+        sp_exp: 0, gold: 0, also: &[(3869, 0), (3873, 1)], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
             id: 123, code: "QNO_RM_VILLAGECHIEF_2", race: None, previous: &[89],
             giver: 5903, turn_in: 5903, turn_in_line: 6, ready_line: 7,
             monsters: &[(3865, 500)], collection: None,
@@ -3672,6 +3743,20 @@ const MORE: &[More] = &[
         },
         talk: "QNO_FW_RS1_003", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
         limit: QuestLimit::Once, same_day: &[], givers: &[26758], receivers: &[26758],
+        sp_exp: 0, gold: 0, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 96, code: "QNO_RM_MEETROC_6", race: None, previous: &[92],
+            giver: 5903, turn_in: 5903, turn_in_line: 5, ready_line: 6,
+            monsters: &[(5872, 1), (5873, 1), (5874, 1), (5875, 1), (5876, 1), (5877, 1), (5878, 1)], collection: None,
+            packages: &[], exp: 0, sp: 0, item_reward: Some((24164, 1)),
+        },
+        talk: "QNO_RM_MEETROC_6", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 7 },
+        limit: QuestLimit::Unlimited, same_day: &[], givers: &[5903], receivers: &[5903],
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
@@ -5557,6 +5642,15 @@ const MORE: &[More] = &[
 /// The berserk level after these quests.
 #[rustfmt::skip]
 pub(super) const BERSERK_LEVELS: &[(u32, u8)] = &[(353, 1), (359, 2), (367, 1), (373, 2), (660, 3), (662, 4), (664, 3), (666, 4)];
-/// Offered only in a party that shares experience and items. The others hear speech 7.
+/// Items that come on top of the reward of these quests.
 #[rustfmt::skip]
-const PARTY_ONLY: &[u32] = &[540, 541, 542, 543, 544, 574, 575, 576, 577, 578, 585, 586, 587, 588, 589, 598, 599, 600, 601, 602];
+const MORE_GIFTS: &[(u32, &[(u32, u16)])] = &[(96, &[(24167, 1), (24292, 1), (24293, 1)])];
+/// The texts of all objectives, where the quest table has only some.
+#[rustfmt::skip]
+const OBJECTIVES: &[(u32, &[&str])] = &[(91, &["SN_CON_QNO_RM_MEETROC_1_01", "SN_CON_QNO_RM_MEETROC_1_02", "SN_CON_QNO_RM_MEETROC_1_03"]), (96, &["SN_CON_QNO_RM_MEETROC_6_01", "SN_CON_QNO_RM_MEETROC_6_02", "SN_CON_QNO_RM_MEETROC_6_03", "SN_CON_QNO_RM_MEETROC_6_04", "SN_CON_QNO_RM_MEETROC_6_05", "SN_CON_QNO_RM_MEETROC_6_06", "SN_CON_QNO_RM_MEETROC_6_07"])];
+/// These follow each other, and the first one opens again only after the last.
+#[rustfmt::skip]
+const ROUND: &[u32] = &[91, 92, 96];
+/// Offered only in a party that shares experience and items, and what the others hear.
+#[rustfmt::skip]
+const PARTY_ONLY: &[(u32, u8)] = &[(540, 7), (541, 7), (542, 7), (543, 7), (544, 7), (574, 7), (575, 7), (576, 7), (577, 7), (578, 7), (585, 7), (586, 7), (587, 7), (588, 7), (589, 7), (598, 7), (599, 7), (600, 7), (601, 7), (602, 7), (96, 2)];
