@@ -375,3 +375,15 @@ fn packed_forgotten_world_agrees_with_the_client_data() {
         }
     }
 }
+
+#[test]
+fn the_portals_of_the_egypt_temple_are_left_to_the_temple() {
+    let mut game = hole_game();
+    let [(player, peer)] = join(&mut game);
+    let portal = game.app.world_mut().spawn(crate::game::egypt_temple::Portal::for_test()).id();
+    game.app.world_mut().resource_mut::<EntityLookup>().add_entity(900, portal);
+    for (gate, answered) in [(900, false), (901, true)] {
+        game.send(player, GateTravel { unique_id: gate, target: GateTravelTarget::Instance(0) });
+        assert_eq!(refused(&peer).is_some(), answered, "{gate}");
+    }
+}

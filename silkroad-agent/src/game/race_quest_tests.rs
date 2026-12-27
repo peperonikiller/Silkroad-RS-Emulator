@@ -303,7 +303,8 @@ impl Audit {
                 Some(choices) => Some((choices[0].0, 1)),
                 None => definition.item_reward,
             };
-            if bag != due.into_iter().collect() {
+            let due: BTreeMap<u32, u16> = due.into_iter().chain(more.iter().flat_map(|more| more.gifts()).copied()).collect();
+            if bag != due {
                 wrong.push(format!("bag {bag:?} instead of {due:?}"));
             }
             // A second time pays nothing.
@@ -405,9 +406,10 @@ fn audit(race: Race) {
         let rules = StarterQuests::from_world(&npcs, &mesh, true);
         (npcs, rules, mesh)
     };
-    let ids: Vec<u32> = all_rules().map(|rule| rule.id).collect();
-    let missing: Vec<u32> = ids.iter().copied().filter(|&id| rules.by_id(id).is_none_or(|quest| !quest.can_offer(LEVEL))).collect();
-    assert!(missing.is_empty(), "not offered to anybody: {missing:?}");
+    let (ids, missing): (Vec<u32>, Vec<u32>) = all_rules().map(|rule| rule.id)
+        .partition(|&id| rules.by_id(id).is_some_and(|quest| quest.can_offer(LEVEL)));
+    // Haroeris has no place in the client data, and two quests follow its own.
+    assert_eq!(missing, [556, 557, 558], "not offered to anybody");
 
     let mut audit = Audit { game: Game::new(rules.0), published: Published::read(&media), faults: vec![], checks: BTreeMap::new() };
     use EntityRarityType::*;
@@ -425,7 +427,7 @@ fn audit(race: Race) {
         let monster = WorldData::characters().find_id(id).unwrap();
         bosses.contains(&id) || npcs.positions_of(id).any(|spawn| {
             (crate::world::spawning::is_nest(&spawn, monster) || crate::game::instance::is_god(&spawn, monster)
-                || crate::game::instance::is_ruler(&spawn, monster)) && stands(spawn)
+                || crate::game::instance::is_ruler(&spawn, monster) || crate::game::egypt_temple::in_shrine(spawn.region.into())) && stands(spawn)
         })
     };
     // The chain of quests that this race can go through, from the first one on.
@@ -514,4 +516,44 @@ fn every_quest_works_for_a_chinese_character() {
 #[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 archive"]
 fn every_quest_works_for_a_european_character() {
     audit(Race::European);
+}
+
+/// The quests that `tools/leveling_estimate.py` counts with. To write docs/leveling-quests.tsv again:
+/// `LEVELING_QUESTS=<file> cargo test -p silkroad-agent the_quests_for_the_levelling_estimate -- --ignored`.
+#[test]
+#[ignore = "set SILKROAD_MEDIA_PK2 and SILKROAD_DATA_PK2 to local 1.696 archives"]
+fn the_quests_for_the_levelling_estimate() {
+    use std::fmt::Write;
+    let media = open("SILKROAD_MEDIA_PK2");
+    WorldData::load_data_from(&media).unwrap();
+    crate::game::caves::load(&media).unwrap();
+    let npcs: NpcPositionList = NpcPosition::from(&media).unwrap().into();
+    let mesh = silkroad_navmesh::builder::NavmeshBuilder::build_filtered(&open("SILKROAD_DATA_PK2"), |_| true).unwrap();
+    let rules = StarterQuests::from_world(&npcs, &mesh, true);
+    let mut table = String::from("quest\tcode\tlevel\trace\tjob\tlimit\tprevious\tkills\texp\tsp\n");
+    let mut written = 0;
+    for quest in rules.0.iter().filter(|quest| quest.can_offer(LEVEL)) {
+        let definition = quest.definition;
+        // The kills until every objective is full, with the chance of each item.
+        let kills: f64 = quest.objectives.iter().enumerate().map(|(index, objective)| {
+            let sources: Vec<u32> = match &definition.collection {
+                Some(all) if all.items.len() == 1 => all.sources.iter().map(|source| source.0).collect(),
+                Some(all) => vec![all.sources[index].0],
+                None => vec![objective.monster],
+            };
+            let chance = sources.into_iter().filter(|&source| source != 0).flat_map(|source| quest.credited_by(source))
+                .filter(|&(at, _)| at == index).map(|(_, chance)| chance).max().unwrap_or(0);
+            if chance == 0 { 0. } else { f64::from(objective.needed) * 100. / f64::from(chance) }
+        }).sum();
+        let race = definition.race.map_or("both", label);
+        let job = quest.more.and_then(|more| more.job.as_ref()).is_some();
+        let previous: Vec<_> = definition.previous.iter().map(u32::to_string).collect();
+        writeln!(table, "{}\t{}\t{}\t{race}\t{job}\t{:?}\t{}\t{kills:.0}\t{}\t{}", definition.id, definition.code, quest.data.level.max(1),
+            quest.limit(), previous.join(","), definition.exp, definition.sp).unwrap();
+        written += 1;
+    }
+    assert!(written > 800, "{written}");
+    if let Some(file) = std::env::var_os("LEVELING_QUESTS") {
+        std::fs::write(file, table).unwrap();
+    }
 }

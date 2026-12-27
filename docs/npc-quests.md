@@ -26,7 +26,7 @@ Quests 424 through 539 include 24 conversations, 38 package deliveries, 8 hunts 
 
 The generator uses counts from the tracked objective if dialogue disagrees. Quest 474 uses the second quest item, the sword mentioned in the objective. The first item is armor. The local guaranteed collection policy applies here too. The main story goes on in the [Pharaoh's Tomb](systems/pharaoh-tomb.md) with quest 540, among the [further quests](#further-quests). The repeatable training missions are among the [further quests](#further-quests).
 
-Run `python tools/egypt_quests.py PATH_TO_TEXTDATA --check` to compare the generated rules to the extraction. The [skill and quest report](skill-parity.md) covers verification and remaining work.
+Run `python tools/egypt_quests.py PATH_TO_TEXTDATA --check` to compare the generated rules to the extraction. The same tool writes the 27 quests of the temple gods and the temple contest, see [Egypt temple](systems/egypt-temple.md). The [skill and quest report](skill-parity.md) covers verification and remaining work.
 
 ## Inventory expansion
 
@@ -130,18 +130,19 @@ Run the ignored `packed_quest_routes` test from the server project with `--nocap
 
 | Index status | Count | Meaning |
 | --- | ---: | --- |
-| AVAILABLE | 879 | The configured world has the required route, subject to individual eligibility |
-| REQUIRES | 0 | Has a rule, but the chain before it cannot be started. The last column has the reason |
-| NO_RULE | 369 | Catalogued without a server rule. The last column has the reason |
+| AVAILABLE | 903 | The configured world has the required route, subject to individual eligibility |
+| ROUTE | 1 | Has a rule, but a target has no place. The last column has the reason |
+| REQUIRES | 2 | Has a rule, but the chain before it cannot be started. The last column has the reason |
+| NO_RULE | 342 | Catalogued without a server rule. The last column has the reason |
 
 ## Quests that are not offered
 
-369 records have no rule. 252 of them are above level 110: JUPITER (127), AR (82), SKYTEMPLE (26), DAILY (15) and TRADE (2). The other 117 are listed below. The [index](quest-coverage.tsv) has the reason for each quest, taken from `tools/unoffered_quests.py`.
+342 records have no rule. 252 of them are above level 110: JUPITER (127), AR (82), SKYTEMPLE (26), DAILY (15) and TRADE (2). The other 90 are listed below, with the 3 that have a rule and cannot be started. The [index](quest-coverage.tsv) has the reason for each quest, taken from `tools/unoffered_quests.py`.
 
 | Quests up to level 110 | Offered | Not offered | Main reasons |
 | --- | ---: | ---: | --- |
 | Forgotten World | 93 | 5 | The talisman book, and a monster without a place |
-| Egypt | 199 | 27 | Temple shrines, points of the temple contest |
+| Egypt | 223 | 3 | Haroeris has no place, see [Egypt temple](systems/egypt-temple.md) |
 | Hwan | 28 | 0 | |
 | Roc Mountain | 18 | 19 | Capture and party objectives, unknown recipes and places |
 | Tomb of Qin-Shi | 38 | 21 | Capture and summon objectives, digging, tomb below level 4 |

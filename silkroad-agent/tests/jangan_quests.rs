@@ -1,6 +1,6 @@
 use silkroad_agent_persistence::{
     quest_day, CharacterOwner, CharacterPersistence, QuestInventorySlot, QuestJobGain, QuestLimit, QuestState, QuestTerms, QuestTransition as T, QuestWriteResult as R, SavedPoints, SavedProgression,
-    SavedStats,
+    SavedStats, TemplePoints,
 };
 #[tokio::test]
 #[ignore = "isolated local PostgreSQL progression test"]
@@ -135,6 +135,20 @@ async fn wang_pai_hunts() -> Result<(), Box<dyn std::error::Error>> {
     assert!(matches!(act(815, T::Complete, paid(50, 100)).await?, R::Saved(row) if !row.safe_mode));
     let grown: i64 = sqlx::query_scalar("SELECT exp FROM character_jobs").fetch_one(&db).await?;
     assert_eq!(grown, 100);
+    // Points for a union in the Egypt temple come once with each turn-in, not with a refused one.
+    sqlx::raw_sql("CREATE TEMP TABLE local_temple_points(server_id int, shrine_group smallint, union_id smallint,
+        points bigint, PRIMARY KEY (server_id, shrine_group, union_id))").execute(&db).await?;
+    let gained = || QuestTerms { limit: QuestLimit::Unlimited, settled: true,
+        temple: Some(TemplePoints { shrine_group: 1, union: 2, amount: 300 }), ..QuestTerms::default() };
+    for time in 1..=2 {
+        act(641, T::Accept, gained()).await?;
+        assert!(matches!(act(641, T::Complete, gained()).await?, R::Rejected));
+        act(641, kill, gained()).await?;
+        assert!(matches!(act(641, T::Complete, gained()).await?, R::Saved(_)));
+        assert!(matches!(act(641, T::Complete, gained()).await?, R::Rejected));
+        let stored: (i16, i16, i64) = sqlx::query_as("SELECT shrine_group, union_id, points FROM local_temple_points").fetch_one(&db).await?;
+        assert_eq!(stored, (1, 2, 300 * time));
+    }
     // Points gained during another transaction: repeated saves add them once.
     let stored = std::sync::Arc::default();
     for amount in [4, 4, 6] {

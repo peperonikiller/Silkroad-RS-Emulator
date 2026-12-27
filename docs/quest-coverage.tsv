@@ -283,13 +283,13 @@ id	code	level	name	status	giver	turn_in	objectives	item_reward_rows	reason
 549	QNO_SD_MA_026	109	Monster Controller Sample (4)	AVAILABLE	NPC_SD_M_AREA_LENENUNE	NPC_SD_M_AREA_LENENUNE	SN_CON_QNO_SD_MA_026_2	0	
 550	QNO_SD_MA_027	110	Monster Controller Sample (5)	AVAILABLE	NPC_SD_M_AREA_LENENUNE	NPC_SD_M_AREA_LENENUNE	SN_CON_QNO_SD_MA_027_1	0	
 551	QNO_SD_MA_028	107	The Resurrected God of Evil	AVAILABLE	NPC_SD_M_AREA_LENENUNE	NPC_SD_M_AREA_SENMUTE	SN_CON_QNO_SD_MA_028_1	0	
-552	QNO_SD_MA_029	110	War Against the Gods (1)	NO_RULE	NPC_SD_M_AREA_SENMUTE	NPC_SD_M_AREA_SENMUTE	SN_CON_QNO_SD_MA_029_1	0	Hunts a god in the shrines of the Egypt temple. No gate leads there, and Haroeris has no place in the client data
-553	QNO_SD_MA_030	110	War Against the Gods (2)	NO_RULE	NPC_SD_M_AREA_SENMUTE	NPC_SD_M_AREA_SENMUTE	SN_CON_QNO_SD_MA_030_1	0	Hunts a god in the shrines of the Egypt temple. No gate leads there, and Haroeris has no place in the client data
-554	QNO_SD_MA_031	110	War Against the Gods (3)	NO_RULE	NPC_SD_M_AREA_SENMUTE	NPC_SD_M_AREA_SENMUTE	SN_CON_QNO_SD_MA_031_1	0	Hunts a god in the shrines of the Egypt temple. No gate leads there, and Haroeris has no place in the client data
-555	QNO_SD_MA_032	110	War Against the Gods (4)	NO_RULE	NPC_SD_M_AREA_SENMUTE	NPC_SD_M_AREA_SENMUTE	SN_CON_QNO_SD_MA_032_1	0	Hunts a god in the shrines of the Egypt temple. No gate leads there, and Haroeris has no place in the client data
-556	QNO_SD_MA_033	110	War Against the Gods (5)	NO_RULE	NPC_SD_M_AREA_SENMUTE	NPC_SD_M_AREA_SENMUTE	SN_CON_QNO_SD_MA_033_1	0	Hunts a god in the shrines of the Egypt temple. No gate leads there, and Haroeris has no place in the client data
-557	QNO_SD_MA_034	110	The Unknowable God of Evil	NO_RULE	NPC_SD_M_AREA_SENMUTE	NPC_SD_M_AREA_SENMUTE	SN_CON_QNO_SD_MA_034_1	0	Hunts a god in the shrines of the Egypt temple. No gate leads there, and Haroeris has no place in the client data
-558	QNO_SD_MA_035	108	Love and Memories	NO_RULE	NPC_SD_M_AREA_MANETO	NPC_SD_M_AREA_BERENICE	SN_CON_QNO_SD_MA_035_1	0	Follows quest 557
+552	QNO_SD_MA_029	110	War Against the Gods (1)	AVAILABLE	NPC_SD_M_AREA_SENMUTE	NPC_SD_M_AREA_SENMUTE	SN_CON_QNO_SD_MA_029_1	0	
+553	QNO_SD_MA_030	110	War Against the Gods (2)	AVAILABLE	NPC_SD_M_AREA_SENMUTE	NPC_SD_M_AREA_SENMUTE	SN_CON_QNO_SD_MA_030_1	0	
+554	QNO_SD_MA_031	110	War Against the Gods (3)	AVAILABLE	NPC_SD_M_AREA_SENMUTE	NPC_SD_M_AREA_SENMUTE	SN_CON_QNO_SD_MA_031_1	0	
+555	QNO_SD_MA_032	110	War Against the Gods (4)	AVAILABLE	NPC_SD_M_AREA_SENMUTE	NPC_SD_M_AREA_SENMUTE	SN_CON_QNO_SD_MA_032_1	0	
+556	QNO_SD_MA_033	110	War Against the Gods (5)	ROUTE	NPC_SD_M_AREA_SENMUTE	NPC_SD_M_AREA_SENMUTE	SN_CON_QNO_SD_MA_033_1	0	Hunts Haroeris, which has no place in the client data. The configuration can name one
+557	QNO_SD_MA_034	110	The Unknowable God of Evil	REQUIRES	NPC_SD_M_AREA_SENMUTE	NPC_SD_M_AREA_SENMUTE	SN_CON_QNO_SD_MA_034_1	0	Follows quest 556
+558	QNO_SD_MA_035	108	Love and Memories	REQUIRES	NPC_SD_M_AREA_MANETO	NPC_SD_M_AREA_BERENICE	SN_CON_QNO_SD_MA_035_1	0	Follows quest 557
 559	QNO_SD_SU_001	100	Becoming a Deity (1)	AVAILABLE	NPC_SD_M_AREA_EYPTSOLIDER_2	NPC_SD_M_AREA_EYPTSOLIDER_2	SN_CON_QNO_SD_SU_001_1	0	
 560	QNO_SD_SU_002	100	Becoming a Deity (2)	AVAILABLE	NPC_SD_M_AREA_EYPTSOLIDER_2	NPC_SD_M_AREA_EYPTSOLIDER_2	SN_CON_QNO_SD_SU_002_1	0	
 561	QNO_SD_SU_003	101	Deity Training Warm-up (Tathen)	AVAILABLE	NPC_SD_M_AREA_EYPTSOLIDER_2	NPC_SD_M_AREA_EYPTSOLIDER_2	SN_CON_QNO_SD_SU_003_1	0	
@@ -337,26 +337,26 @@ id	code	level	name	status	giver	turn_in	objectives	item_reward_rows	reason
 603	QNO_SD_SU_045	100	Rumor about the Deities	AVAILABLE	NPC_SD_M_AREA_SENMUTE	NPC_SD_M_AREA_EYPTSOLIDER_2	SN_CON_QNO_SD_SU_045_1	0	
 605	QNO_SD_GU_002	105	The Beginning of the Temple Dispute (Hunter)	AVAILABLE	NPC_SD_M_AREA_HUNTER	NPC_SD_GUILD_AGENT2	SN_CON_QNO_SD_GU_002_1	0	
 606	QNO_SD_GU_003	105	The Beginning of the Temple Dispute (Thief)	AVAILABLE	NPC_SD_T_AREA_THIEF	NPC_SD_GUILD_AGENT	SN_CON_QNO_SD_GU_003_1	0	
-613	QNO_SD_GU_010	105	Hunting in the Middle of the Temple Dispute 1 (Hunter)	NO_RULE	NPC_SD_GUILD_AGENT2	NPC_SD_GUILD_AGENT2	SN_CON_QNO_SD_GU_010_1	0	Pays points of the temple contest between the job unions, which the server does not have
-614	QNO_SD_GU_011	105	Hunting in the Middle of the Temple Dispute 2 (Hunter)	NO_RULE	NPC_SD_GUILD_AGENT2	NPC_SD_GUILD_AGENT2	SN_CON_QNO_SD_GU_011_1	0	Pays points of the temple contest between the job unions, which the server does not have
-615	QNO_SD_GU_012	105	Proof of Strength 1 (Hunter)	NO_RULE	NPC_SD_GUILD_AGENT2	NPC_SD_GUILD_AGENT2	SN_CON_QNO_SD_GU_012_1	0	Pays points of the temple contest between the job unions, which the server does not have
-616	QNO_SD_GU_013	105	Proof of Strength 2 (Hunter)	NO_RULE	NPC_SD_GUILD_AGENT2	NPC_SD_GUILD_AGENT2	SN_CON_QNO_SD_GU_013_1	0	Pays points of the temple contest between the job unions, which the server does not have
-617	QNO_SD_GU_014	105	Bloody Fatal Combat (Hunter)	NO_RULE	NPC_SD_GUILD_AGENT2	NPC_SD_GUILD_AGENT2	SN_CON_QNO_SD_GU_014_1	0	Pays points of the temple contest between the job unions, which the server does not have
-619	QNO_SD_GU_016	105	Hunting in the Middle of the Temple Dispute 1 (Thief)	NO_RULE	NPC_SD_GUILD_AGENT	NPC_SD_GUILD_AGENT	SN_CON_QNO_SD_GU_016_1	0	Pays points of the temple contest between the job unions, which the server does not have
-620	QNO_SD_GU_017	105	Hunting in the Middle of the Temple Dispute 2 (Thief)	NO_RULE	NPC_SD_GUILD_AGENT	NPC_SD_GUILD_AGENT	SN_CON_QNO_SD_GU_017_1	0	Pays points of the temple contest between the job unions, which the server does not have
-621	QNO_SD_GU_018	105	Proof of Strength 1 (Thief)	NO_RULE	NPC_SD_GUILD_AGENT	NPC_SD_GUILD_AGENT	SN_CON_QNO_SD_GU_018_1	0	Pays points of the temple contest between the job unions, which the server does not have
-622	QNO_SD_GU_019	105	Proof of Strength 2 (Thief)	NO_RULE	NPC_SD_GUILD_AGENT	NPC_SD_GUILD_AGENT	SN_CON_QNO_SD_GU_019_1	0	Pays points of the temple contest between the job unions, which the server does not have
-623	QNO_SD_GU_020	105	Bloody Fatal Combat (Thief)	NO_RULE	NPC_SD_GUILD_AGENT	NPC_SD_GUILD_AGENT	SN_CON_QNO_SD_GU_020_1	0	Pays points of the temple contest between the job unions, which the server does not have
-631	QNO_SD_GU_028	105	Hunting in the Middle of the Temple Dispute 3 (Hunter)	NO_RULE	NPC_SD_GUILD_AGENT3	NPC_SD_GUILD_AGENT3	SN_CON_QNO_SD_GU_028_1, SN_CON_QNO_SD_GU_028_2	0	Pays points of the temple contest between the job unions, which the server does not have
-632	QNO_SD_GU_029	105	Hunting in the Middle of the Temple Dispute 4 (Hunter)	NO_RULE	NPC_SD_GUILD_AGENT3	NPC_SD_GUILD_AGENT3	SN_CON_QNO_SD_GU_029_1, SN_CON_QNO_SD_GU_029_2	0	Pays points of the temple contest between the job unions, which the server does not have
-633	QNO_SD_GU_030	105	Hunting in the Middle of the Temple Dispute 5 (Hunter)	NO_RULE	NPC_SD_GUILD_AGENT3	NPC_SD_GUILD_AGENT3	SN_CON_QNO_SD_GU_030_1, SN_CON_QNO_SD_GU_030_2	0	Pays points of the temple contest between the job unions, which the server does not have
-634	QNO_SD_GU_031	105	Hunting in the Middle of the Temple Dispute 6 (Hunter)	NO_RULE	NPC_SD_GUILD_AGENT3	NPC_SD_GUILD_AGENT3	SN_CON_QNO_SD_GU_031_1	0	Pays points of the temple contest between the job unions, which the server does not have
-635	QNO_SD_GU_032	105	Proof of Strength 3 (Hunter)	NO_RULE	NPC_SD_GUILD_AGENT3	NPC_SD_GUILD_AGENT3	SN_CON_QNO_SD_GU_032_1	0	Pays points of the temple contest between the job unions, which the server does not have
-637	QNO_SD_GU_034	105	Hunting in the Middle of the Temple Dispute 3 (Thief)	NO_RULE	NPC_SD_GUILD_AGENT3	NPC_SD_GUILD_AGENT3	SN_CON_QNO_SD_GU_034_1, SN_CON_QNO_SD_GU_034_2	0	Pays points of the temple contest between the job unions, which the server does not have
-638	QNO_SD_GU_035	105	Hunting in the Middle of the Temple Dispute 4 (Thief)	NO_RULE	NPC_SD_GUILD_AGENT3	NPC_SD_GUILD_AGENT3	SN_CON_QNO_SD_GU_035_1, SN_CON_QNO_SD_GU_035_2	0	Pays points of the temple contest between the job unions, which the server does not have
-639	QNO_SD_GU_036	105	Hunting in the Middle of the Temple Dispute 5 (Thief)	NO_RULE	NPC_SD_GUILD_AGENT3	NPC_SD_GUILD_AGENT3	SN_CON_QNO_SD_GU_036_1, SN_CON_QNO_SD_GU_036_2	0	Pays points of the temple contest between the job unions, which the server does not have
-640	QNO_SD_GU_037	105	Hunting in the Middle of the Temple Dispute 6 (Thief)	NO_RULE	NPC_SD_GUILD_AGENT3	NPC_SD_GUILD_AGENT3	SN_CON_QNO_SD_GU_037_1	0	Pays points of the temple contest between the job unions, which the server does not have
-641	QNO_SD_GU_038	105	Proof of Strength 3 (Thief)	NO_RULE	NPC_SD_GUILD_AGENT3	NPC_SD_GUILD_AGENT3	SN_CON_QNO_SD_GU_038_1	0	Pays points of the temple contest between the job unions, which the server does not have
+613	QNO_SD_GU_010	105	Hunting in the Middle of the Temple Dispute 1 (Hunter)	AVAILABLE	NPC_SD_GUILD_AGENT2	NPC_SD_GUILD_AGENT2	SN_CON_QNO_SD_GU_010_1	0	
+614	QNO_SD_GU_011	105	Hunting in the Middle of the Temple Dispute 2 (Hunter)	AVAILABLE	NPC_SD_GUILD_AGENT2	NPC_SD_GUILD_AGENT2	SN_CON_QNO_SD_GU_011_1	0	
+615	QNO_SD_GU_012	105	Proof of Strength 1 (Hunter)	AVAILABLE	NPC_SD_GUILD_AGENT2	NPC_SD_GUILD_AGENT2	SN_CON_QNO_SD_GU_012_1	0	
+616	QNO_SD_GU_013	105	Proof of Strength 2 (Hunter)	AVAILABLE	NPC_SD_GUILD_AGENT2	NPC_SD_GUILD_AGENT2	SN_CON_QNO_SD_GU_013_1	0	
+617	QNO_SD_GU_014	105	Bloody Fatal Combat (Hunter)	AVAILABLE	NPC_SD_GUILD_AGENT2	NPC_SD_GUILD_AGENT2	SN_CON_QNO_SD_GU_014_1	0	
+619	QNO_SD_GU_016	105	Hunting in the Middle of the Temple Dispute 1 (Thief)	AVAILABLE	NPC_SD_GUILD_AGENT	NPC_SD_GUILD_AGENT	SN_CON_QNO_SD_GU_016_1	0	
+620	QNO_SD_GU_017	105	Hunting in the Middle of the Temple Dispute 2 (Thief)	AVAILABLE	NPC_SD_GUILD_AGENT	NPC_SD_GUILD_AGENT	SN_CON_QNO_SD_GU_017_1	0	
+621	QNO_SD_GU_018	105	Proof of Strength 1 (Thief)	AVAILABLE	NPC_SD_GUILD_AGENT	NPC_SD_GUILD_AGENT	SN_CON_QNO_SD_GU_018_1	0	
+622	QNO_SD_GU_019	105	Proof of Strength 2 (Thief)	AVAILABLE	NPC_SD_GUILD_AGENT	NPC_SD_GUILD_AGENT	SN_CON_QNO_SD_GU_019_1	0	
+623	QNO_SD_GU_020	105	Bloody Fatal Combat (Thief)	AVAILABLE	NPC_SD_GUILD_AGENT	NPC_SD_GUILD_AGENT	SN_CON_QNO_SD_GU_020_1	0	
+631	QNO_SD_GU_028	105	Hunting in the Middle of the Temple Dispute 3 (Hunter)	AVAILABLE	NPC_SD_GUILD_AGENT3	NPC_SD_GUILD_AGENT3	SN_CON_QNO_SD_GU_028_1, SN_CON_QNO_SD_GU_028_2	0	
+632	QNO_SD_GU_029	105	Hunting in the Middle of the Temple Dispute 4 (Hunter)	AVAILABLE	NPC_SD_GUILD_AGENT3	NPC_SD_GUILD_AGENT3	SN_CON_QNO_SD_GU_029_1, SN_CON_QNO_SD_GU_029_2	0	
+633	QNO_SD_GU_030	105	Hunting in the Middle of the Temple Dispute 5 (Hunter)	AVAILABLE	NPC_SD_GUILD_AGENT3	NPC_SD_GUILD_AGENT3	SN_CON_QNO_SD_GU_030_1, SN_CON_QNO_SD_GU_030_2	0	
+634	QNO_SD_GU_031	105	Hunting in the Middle of the Temple Dispute 6 (Hunter)	AVAILABLE	NPC_SD_GUILD_AGENT3	NPC_SD_GUILD_AGENT3	SN_CON_QNO_SD_GU_031_1	0	
+635	QNO_SD_GU_032	105	Proof of Strength 3 (Hunter)	AVAILABLE	NPC_SD_GUILD_AGENT3	NPC_SD_GUILD_AGENT3	SN_CON_QNO_SD_GU_032_1	0	
+637	QNO_SD_GU_034	105	Hunting in the Middle of the Temple Dispute 3 (Thief)	AVAILABLE	NPC_SD_GUILD_AGENT3	NPC_SD_GUILD_AGENT3	SN_CON_QNO_SD_GU_034_1, SN_CON_QNO_SD_GU_034_2	0	
+638	QNO_SD_GU_035	105	Hunting in the Middle of the Temple Dispute 4 (Thief)	AVAILABLE	NPC_SD_GUILD_AGENT3	NPC_SD_GUILD_AGENT3	SN_CON_QNO_SD_GU_035_1, SN_CON_QNO_SD_GU_035_2	0	
+639	QNO_SD_GU_036	105	Hunting in the Middle of the Temple Dispute 5 (Thief)	AVAILABLE	NPC_SD_GUILD_AGENT3	NPC_SD_GUILD_AGENT3	SN_CON_QNO_SD_GU_036_1, SN_CON_QNO_SD_GU_036_2	0	
+640	QNO_SD_GU_037	105	Hunting in the Middle of the Temple Dispute 6 (Thief)	AVAILABLE	NPC_SD_GUILD_AGENT3	NPC_SD_GUILD_AGENT3	SN_CON_QNO_SD_GU_037_1	0	
+641	QNO_SD_GU_038	105	Proof of Strength 3 (Thief)	AVAILABLE	NPC_SD_GUILD_AGENT3	NPC_SD_GUILD_AGENT3	SN_CON_QNO_SD_GU_038_1	0	
 643	QNO_SD_HW_001	105	The Ancient Power of Egypt	AVAILABLE	NPC_SD_M_AREA_SENMUTE	NPC_SD_M_AREA_LENENUNE	SN_CON_QNO_SD_HW_001_1	0	
 644	QNO_SD_HW_002	105	Intermediate Insect Ostracon	AVAILABLE	NPC_SD_M_AREA_LENENUNE	NPC_SD_M_AREA_LENENUNE	SN_CON_QNO_SD_HW_002_1	0	
 645	QNO_SD_HW_003	105	Intermediate Warrior Ostracon	AVAILABLE	NPC_SD_M_AREA_LENENUNE	NPC_SD_M_AREA_LENENUNE	SN_CON_QNO_SD_HW_003_1	0	

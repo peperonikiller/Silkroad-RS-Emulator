@@ -342,6 +342,7 @@ pub(crate) fn begin_gate_travel(
     ), (Without<Recovery>, Without<ReturnPointSave>)>,
     gates: Query<(&Position, Option<&ReturnGate>, Option<&crate::comp::npc::NPC>)>,
     fortresses: super::fortress::Entrance,
+    temple: super::egypt_temple::Entrance,
     lookup: Res<EntityLookup>,
     navmesh: Res<Navmesh>,
     settings: Res<GameConfig>,
@@ -350,7 +351,7 @@ pub(crate) fn begin_gate_travel(
     mut commands: Commands,
 ) {
     for request in requests.read() {
-        if super::instance::claims_travel(&settings, &request.input) {
+        if super::instance::claims_travel(&settings, &request.input) || temple.claims(&request.input, &lookup) {
             continue;
         }
         let Ok((client, mut player, position, health, level, gold, inventory, mut visibility, target, mut goals, mut queue, keeper)) =
@@ -369,7 +370,8 @@ pub(crate) fn begin_gate_travel(
             continue;
         }
         if let GateTravelTarget::City(gate) = request.input.target {
-            if let Some(code) = fortresses.refusal(request.player, inventory, keeper, gate) {
+            let refusal = fortresses.refusal(request.player, inventory, keeper, gate);
+            if let Some(code) = refusal.or_else(|| temple.refusal(request.player, inventory, gate, &settings)) {
                 client.send(GateTravelResult::Failure { code });
                 continue;
             }

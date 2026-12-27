@@ -50,13 +50,6 @@ pub struct AttendanceGift {
     pub value: u32,
 }
 
-/// Verified in sro_client.exe v1.696 (`0x00E05450`): toggles the Attendance HUD icon (`0xA5`).
-#[derive(Clone, Copy, Debug, Serialize, Deserialize, ByteSize, Packet)]
-#[packet(opcode = 0x34E1)]
-pub struct AttendanceIconToggle {
-    pub enabled: bool,
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -81,13 +74,5 @@ mod tests {
             .write_to(&mut buf, &ctx)
             .unwrap();
         assert_eq!(&buf[..], &[3, 2, 0, 0, 0, 2, 0, 0, 0, 7, 0, 0, 0]);
-    }
-
-    #[test]
-    fn attendance_icon_toggle_serializes_single_byte() {
-        let ctx = SerdeContext::default();
-        let mut buf = BytesMut::new();
-        AttendanceIconToggle { enabled: true }.write_to(&mut buf, &ctx).unwrap();
-        assert_eq!(&buf[..], &[1u8]);
     }
 }

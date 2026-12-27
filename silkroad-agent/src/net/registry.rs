@@ -39,6 +39,7 @@ pub(crate) fn agent_packet_registry() -> PacketRegistry {
     let packets = silkroad_protocol::battle_arena::register_agent_packets(packets);
     let packets = silkroad_protocol::survival_arena::register_agent_packets(packets);
     let packets = silkroad_protocol::fortress::register_agent_packets(packets);
+    let packets = silkroad_protocol::egypt_temple::register_agent_packets(packets);
     #[cfg(feature = "riding-horses")]
     let packets = silkroad_protocol::mounts::register_agent_packets(packets);
     let packets = silkroad_protocol::stall::register_agent_packets(packets);
@@ -50,7 +51,6 @@ pub(crate) fn agent_packet_registry() -> PacketRegistry {
     packets
         .register_incoming::<silkroad_protocol::attendance::AttendanceRequest>()
         .register_outgoing::<silkroad_protocol::attendance::AttendanceResponse>()
-        .register_outgoing::<silkroad_protocol::attendance::AttendanceIconToggle>()
         .register_base_packets()
         .register_active_handshake()
         .register_auth_packets()
