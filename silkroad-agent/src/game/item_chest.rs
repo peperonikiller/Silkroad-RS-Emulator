@@ -205,47 +205,61 @@ pub(crate) fn handle_claim_request(
     });
 }
 
-/// Mark the entry as claimed and store its item in one transaction. A repeated
-/// claim finds nothing to mark and delivers nothing.
+/// Lock pending entries in list order. Take All spans pages and must fit in
+/// full. Never split a purchase or commit a claim without its inventory rows.
 async fn claim(
     pool: sqlx::PgPool,
     user_id: i32,
     character_id: u32,
     character_name: String,
     serial_id: i64,
-    bag: Inventory,
+    mut bag: Inventory,
     find: impl Fn(u32) -> Option<&'static silkroad_data::itemdata::RefItemData>,
 ) -> Result<ClaimOutcome, sqlx::Error> {
     let mut tx = pool.begin().await?;
-    let row: Option<(i32, i32, i16, Option<i64>)> = sqlx::query_as(
-        "UPDATE account_item_chest \
-         SET claimed_at = NOW(), claimed_by_character = $3 \
-         WHERE id = $1 AND user_id = $2 AND claimed_at IS NULL \
-         RETURNING item_ref_id, amount, upgrade_level, variance",
+    // Each entry needs at least one slot. Read one extra to detect overflow
+    // without locking an unbounded backlog of deliveries.
+    let capacity = bag.size().saturating_sub(usize::from(FIRST_BAG_SLOT));
+    let rows: Vec<(i64, i32, i32, i16, Option<i64>)> = sqlx::query_as(
+        "SELECT id, item_ref_id, amount, upgrade_level, variance FROM account_item_chest \
+         WHERE user_id = $1 AND claimed_at IS NULL AND ($2::bigint = 0 OR id = $2) \
+         ORDER BY id LIMIT $3 FOR UPDATE",
     )
-    .bind(serial_id)
     .bind(user_id)
-    .bind(character_name)
-    .fetch_optional(&mut *tx)
+    .bind(serial_id)
+    .bind(capacity as i64 + 1)
+    .fetch_all(&mut *tx)
     .await?;
-    let Some((item_ref_id, amount, upgrade_level, variance)) = row else {
+    if rows.is_empty() {
         return Ok(ClaimOutcome::Refused(ITEM_CHEST_ERROR_UNAVAILABLE));
-    };
-    let row = ClaimedChestRow {
-        item_ref_id: item_ref_id.max(0) as u32,
-        amount: amount.max(0) as u32,
-        upgrade_level: upgrade_level.clamp(0, i16::from(u8::MAX)) as u8,
-        variance: variance.map(|v| v as u64),
-    };
-    let stacks = match find(row.item_ref_id) {
-        Some(item_def) => plan_claim(&bag, item_def, &row),
-        None => Err(ITEM_CHEST_ERROR_UNAVAILABLE),
-    };
-    // Leaving without COMMIT puts the entry back.
-    let stacks = match stacks {
-        Ok(stacks) => stacks,
-        Err(error_code) => return Ok(ClaimOutcome::Refused(error_code)),
-    };
+    }
+    if rows.len() > capacity {
+        return Ok(ClaimOutcome::Refused(ITEM_CHEST_ERROR_INVENTORY_FULL));
+    }
+    let mut ids = Vec::with_capacity(rows.len());
+    let mut stacks = Vec::with_capacity(rows.len());
+    for (id, item_ref_id, amount, upgrade_level, variance) in rows {
+        let row = ClaimedChestRow {
+            item_ref_id: item_ref_id.max(0) as u32,
+            amount: amount.max(0) as u32,
+            upgrade_level: upgrade_level.clamp(0, i16::from(u8::MAX)) as u8,
+            variance: variance.map(|v| v as u64),
+        };
+        let Some(item_def) = find(row.item_ref_id) else {
+            return Ok(ClaimOutcome::Refused(ITEM_CHEST_ERROR_UNAVAILABLE));
+        };
+        let placed = match plan_claim(&bag, item_def, &row) {
+            Ok(placed) => placed,
+            Err(code) => return Ok(ClaimOutcome::Refused(code)),
+        };
+        for (slot, item) in placed {
+            if bag.put_item_at(slot, item).is_err() {
+                return Ok(ClaimOutcome::Refused(ITEM_CHEST_ERROR_UNAVAILABLE));
+            }
+            stacks.push((slot, item));
+        }
+        ids.push(id);
+    }
     let slots: Vec<i16> = stacks.iter().map(|(slot, _)| i16::from(slot.as_raw())).collect();
     let occupied: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM character_items WHERE character_id = $1 AND slot = ANY($2))",
@@ -255,6 +269,18 @@ async fn claim(
     .fetch_one(&mut *tx)
     .await?;
     if occupied {
+        return Ok(ClaimOutcome::Refused(ITEM_CHEST_ERROR_UNAVAILABLE));
+    }
+    let marked = sqlx::query(
+        "UPDATE account_item_chest SET claimed_at = NOW(), claimed_by_character = $3 \
+         WHERE user_id = $1 AND id = ANY($2) AND claimed_at IS NULL",
+    )
+    .bind(user_id)
+    .bind(&ids)
+    .bind(character_name)
+    .execute(&mut *tx)
+    .await?;
+    if marked.rows_affected() != ids.len() as u64 {
         return Ok(ClaimOutcome::Refused(ITEM_CHEST_ERROR_UNAVAILABLE));
     }
     let changes: Vec<_> = stacks
@@ -748,6 +774,58 @@ mod tests {
             ).fetch_one(&pool).await?;
             assert_eq!(saved, (id, quantity as i16));
         }
+        Ok(())
+    }
+
+    #[tokio::test]
+    #[ignore = "requires DATABASE_URL and Media.pk2, temporary tables only"]
+    async fn take_all_delivers_the_web_mall_batch_once_or_leaves_every_row_pending() -> Result<(), sqlx::Error> {
+        let pool = sqlx::postgres::PgPoolOptions::new().max_connections(1)
+            .connect(&std::env::var("DATABASE_URL").unwrap()).await?;
+        sqlx::raw_sql(
+            "SET search_path TO pg_temp;
+             CREATE TEMP TABLE account_item_chest (LIKE public.account_item_chest INCLUDING DEFAULTS);
+             CREATE TEMP TABLE character_items (LIKE public.character_items INCLUDING DEFAULTS);
+             CREATE UNIQUE INDEX ON character_items (character_id, slot);
+             INSERT INTO account_item_chest (id, user_id, item_ref_id, item_code, amount)
+             VALUES (1,5,35340,'ITEM_PRE_MALL_AVATAR_M_EVENT_WINTER_HAT',1),
+                    (2,6,35208,'OTHER_ACCOUNT',11), (3,5,35208,'ITEM_PRE_MALL_REVERSE_RETURN_SCROLL',11),
+                    (4,5,35208,'ALREADY_TAKEN',11);
+             UPDATE account_item_chest SET claimed_at=now(),claimed_by_character='Earlier' WHERE id=4;",
+        ).execute(&pool).await?;
+        let items = crate::world::packed_test_items();
+        let take = |size| claim(pool.clone(), 5, 11, "Fixture".into(),
+            ItemChestClaimRequest::TAKE_ALL.serial_id as i64, PlayerInventory::for_test(size).preview(),
+            |id| items.find_id(id));
+        let state = || sqlx::query_as::<_, (i64, i64)>(
+            "SELECT (SELECT count(*) FROM account_item_chest WHERE claimed_at IS NOT NULL),
+                    (SELECT count(*) FROM character_items)",
+        ).fetch_one(&pool);
+        assert!(matches!(take(18).await?, ClaimOutcome::Refused(ITEM_CHEST_ERROR_INVENTORY_FULL)));
+        assert_eq!(state().await?, (1, 0));
+        // Force the second insert to fail after both claim markers have been written.
+        sqlx::query("ALTER TABLE character_items ADD CONSTRAINT reject_slot CHECK (slot<>18)")
+            .execute(&pool).await?;
+        assert!(take(19).await.is_err());
+        assert_eq!(state().await?, (1, 0));
+        sqlx::query("ALTER TABLE character_items DROP CONSTRAINT reject_slot").execute(&pool).await?;
+        let mut inv = PlayerInventory::for_test(19);
+        let Some(ItemChestClaimResponse::Success { items }) = settle_claim(&mut inv, take(19).await?) else {
+            panic!("expected both deliveries");
+        };
+        assert_eq!(items.iter().map(|i| (i.slot, i.item.content.res_id)).collect::<Vec<_>>(),
+            [(17, 35340), (18, 35208)]);
+        assert_eq!(inv.get_item_at(inv.slot_from_raw(18).unwrap()).unwrap().stack_size(), 11);
+        assert!(matches!(take(19).await?, ClaimOutcome::Refused(ITEM_CHEST_ERROR_UNAVAILABLE)));
+        assert_eq!(state().await?, (3, 2));
+        let claimed: Vec<i64> = sqlx::query_scalar(
+            "SELECT id FROM account_item_chest WHERE claimed_by_character='Fixture' ORDER BY id"
+        ).fetch_all(&pool).await?;
+        assert_eq!(claimed, [1,3]);
+        let persisted: Vec<(i16,i32,i16)> = sqlx::query_as(
+            "SELECT slot,item_obj_id,amount FROM character_items WHERE character_id=11 ORDER BY slot"
+        ).fetch_all(&pool).await?;
+        assert_eq!(persisted, [(17,35340,1),(18,35208,11)]);
         Ok(())
     }
 
