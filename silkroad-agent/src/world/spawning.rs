@@ -16,7 +16,7 @@ use crate::game::instance;
 use crate::comp::player::Player;
 use crate::game::party::{in_range, Parties};
 use crate::game::player_activity::PlayerActivity;
-use crate::game::quest::StarterQuests;
+use crate::game::quest::{crowd, is_quarry, StarterQuests};
 use crate::game::recovery::ReturnGate;
 use crate::world::WorldData;
 use crate::world::monster_data::{is_town, nest_key, nest_rules, NestRules};
@@ -89,12 +89,15 @@ pub(crate) fn spawn_return_gates(
     }
 }
 
-/// Whether monsters appear at this place on their own.
+/// Whether monsters appear at this place on their own. Of the quest monsters only those that an
+/// offered quest hunts.
 pub(crate) fn is_nest(spawn: &silkroad_data::npc_pos::NpcPosition, monster: &RefCharacterData) -> bool {
-    matches!(
-        ObjectType::from_type_id(&monster.common.type_id),
-        Some(ObjectType::Entity(ObjectEntity::NonPlayer(ObjectNonPlayer::Monster(ObjectMonster::General))))
-    ) && monster.common.service
+    let kind = match ObjectType::from_type_id(&monster.common.type_id) {
+        Some(ObjectType::Entity(ObjectEntity::NonPlayer(ObjectNonPlayer::Monster(kind)))) => kind,
+        _ => return false,
+    };
+    (kind == ObjectMonster::General || kind == ObjectMonster::Quest && is_quarry(spawn.npc_id))
+        && monster.common.service
         && matches!(monster.rarity.kind(),
             EntityRarityType::Normal | EntityRarityType::Champion | EntityRarityType::Giant | EntityRarityType::Elite)
         && !is_town(spawn.region.into())
@@ -197,7 +200,9 @@ pub(crate) fn spawn_npcs(
             let pos = LocalPosition(spawn.region.into(), Vector3::new(spawn.x, spawn.y, spawn.z)).to_global();
             let position = Position::new(pos, Heading(0.0));
             let key = nest_key(spawn.npc_id, spawn.region, spawn.x, spawn.y, spawn.z);
-            commands.spawn((Spawner::new(&settings.spawner, character_data, nests.get(&key).copied()), position));
+            let mut spawner = Spawner::new(&settings.spawner, character_data, nests.get(&key).copied());
+            spawner.target_amount = crowd(spawn.npc_id, spawner.target_amount);
+            commands.spawn((spawner, position));
         }
     }
 }

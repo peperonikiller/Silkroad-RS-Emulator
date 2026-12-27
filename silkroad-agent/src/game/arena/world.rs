@@ -28,6 +28,7 @@ use crate::game::mounts::Rides;
 use crate::game::recovery::{player_return_point, start_teleport, Recovery, ReturnPointSave};
 use crate::game::revival::{Restore, RevivalEffect};
 use crate::game::stall::StallBanner;
+use crate::game::titles::{catalog::Deed, Achieved};
 use crate::world::monster_data::is_town;
 use bevy::ecs::query::QueryData;
 use bevy::ecs::system::SystemParam;
@@ -289,6 +290,9 @@ fn perform(
             },
             Act::Finished { member, outcome, rounds, place, quit } => {
                 let Some(current) = current.as_deref() else { continue };
+                if matches!(current.game, Game::Battle(_)) && outcome == Outcome::Win {
+                    commands.write_message(Achieved { player: member.player, deed: Deed::BattleArenaWin });
+                }
                 results.waiting.extend(entry(current.game, &member, outcome, quit, settings).map(|e| (member.player, e)));
                 if current.game.wire().is_some() && !quit {
                     let result = records::Shown { solo: current.game.is_solo(), outcome, rounds, place };

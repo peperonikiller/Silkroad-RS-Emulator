@@ -149,7 +149,7 @@ pub(crate) fn distribute_experience(
             }
             // Pool only hits with the same recipients. Two distant attackers can
             // share a roster without being eligible for each other's damage.
-            let members = parties.exp_share_members(attacker).unwrap_or(std::slice::from_ref(&attacker));
+            let members = parties.exp_pool(attacker).unwrap_or_else(|| vec![attacker]);
             let eligible: Vec<_> = members.iter().copied().filter(|&entity| {
                 receiver_query.get(entity).is_ok_and(|(_, pos, peer, _, hp, _)| {
                     peer.character.state == SpawningState::Finished && !hp.is_dead()

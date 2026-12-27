@@ -67,6 +67,7 @@ impl World {
             .init_resource::<Arena>()
             .init_resource::<records::Results>()
             .add_message::<EntityDeath>()
+            .add_message::<crate::game::titles::Achieved>()
             .add_message::<ClientDisconnectedEvent>()
             .add_message::<PlayerInputEvent<BattleArenaRequest>>()
             .add_message::<PlayerInputEvent<SurvivalRequest>>()
@@ -208,6 +209,8 @@ fn a_battle_takes_both_teams_there_and_back() {
     world.arrive(b, 29910);
     world.step(600);
     assert!(!world.opposed(a, b), "the fight ends with the match");
+    let achieved = world.app.world().resource::<Messages<crate::game::titles::Achieved>>();
+    assert_eq!(achieved.iter_current_update_messages().map(|win| win.player).collect::<Vec<_>>(), [a]);
     world.step(10);
     assert!(world.loading(a) && world.loading(b));
     for player in [a, b] {

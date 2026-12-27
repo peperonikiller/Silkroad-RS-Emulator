@@ -33,7 +33,7 @@ fn only_achievements_with_understood_conditions_count() {
     // Out: a title that ends, one for spent gold, one that is switched off and
     // one without a title.
     assert_eq!(kept, [(13, 5, 70, 1), (18, 8, 95, 2)]);
-    assert_eq!(rules[1].conditions[1], catalog::Condition { id: 45, monster: 32768, amount: 2 });
+    assert_eq!(rules[1].conditions[1], catalog::Condition { id: 45, deed: Deed::Slay(32768), amount: 2 });
 }
 
 struct Game {
@@ -59,6 +59,7 @@ impl Game {
             .init_resource::<Time>()
             .add_message::<PlayerInputEvent<TitleRequest>>()
             .add_message::<EntityDeath>()
+            .add_message::<Achieved>()
             .add_systems(Update, systems());
         drop(_guard);
         Self { app, _runtime: runtime }
@@ -117,7 +118,7 @@ impl Game {
 
     fn answer_kill(&mut self, credit: Credit) {
         let mut pending = self.app.world_mut().resource_mut::<Pending>();
-        let [Waiting { change: Change::Kill { result, .. }, .. }] = &mut pending.0[..] else { panic!() };
+        let [Waiting { change: Change::Count { result, .. }, .. }] = &mut pending.0[..] else { panic!() };
         let (send, receive) = oneshot::channel();
         send.send(Ok(credit)).unwrap();
         *result = receive;
@@ -234,6 +235,31 @@ fn a_kill_counts_only_for_an_open_achievement() {
 }
 
 #[test]
+fn trades_and_arena_wins_count_for_their_own_title() {
+    let mut game = Game::new();
+    let rules = Catalog::parse(
+        "2\tA\t0\tX\t0\t0\r\n3\tB\t0\tX\t0\t0\r\n11\tC\t3\tX\t0\t0\r\n",
+        "7\tA\t20\t0\t0\ta\tb\t0\t1\r\n10\tB\t20\t0\t0\ta\tb\t0\t1\r\n25\tC\t20\t3\t0\ta\tb\t0\t1\r\n",
+        "7\t2\r\n10\t3\r\n25\t11\r\n",
+        "14\t7\t100\t21\t1\r\n17\t10\t100\t22\t1\r\n5\t25\t200\t17\t1\r\n",
+        "",
+    );
+    game.app.insert_resource(Rules(Arc::new(rules)));
+    let (player, _peer) = game.join(1, 20, owning(&[], 0));
+    let (low, _low) = game.join(2, 19, owning(&[], 0));
+    game.app.update();
+    for (deed, condition) in [(Deed::Consignment, 14), (Deed::TargetTrade, 17), (Deed::BattleArenaWin, 5)] {
+        for player in [player, low] {
+            game.app.world_mut().write_message(Achieved { player, deed });
+        }
+        game.app.update();
+        let waiting = std::mem::take(&mut game.app.world_mut().resource_mut::<Pending>().0);
+        assert!(matches!(&waiting[..], [Waiting { player: who, change: Change::Count { condition: id, .. } }]
+            if *who == player && *id == condition));
+    }
+}
+
+#[test]
 fn a_failed_change_reads_the_titles_again() {
     let mut game = Game::new();
     let (player, _peer) = game.join(1, 70, owning(&[5], 0));
@@ -301,7 +327,7 @@ fn a_kill_that_raises_the_level_opens_the_achievement_first() {
     game.app.world_mut().entity_mut(player).insert(Leveled::new(70, 70));
     let (send, result) = oneshot::channel();
     send.send(Ok(Credit { amount: 1, gained: true })).unwrap();
-    let change = Change::Kill { achievement: 0, condition: 26, result };
+    let change = Change::Count { achievement: 0, condition: 26, result };
     game.app.world_mut().resource_mut::<Pending>().0.push(Waiting { player, change });
     game.app.update();
     assert_eq!(
@@ -366,10 +392,15 @@ fn stored_kills_give_one_title() {
 
 #[test]
 #[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 Media.pk2"]
-fn the_client_tables_tie_eight_titles_to_kills() {
+fn the_client_tables_tie_eleven_titles_to_deeds() {
     let path = std::env::var_os("SILKROAD_MEDIA_PK2").unwrap();
     let media = pk2_sync::sync::readonly::Pk2::open_readonly(path, "169841").unwrap();
-    let mut titles: Vec<_> = catalog::read(&media).unwrap().achievements.iter().map(|a| a.title).collect();
+    let rules = catalog::read(&media).unwrap().achievements;
+    for (title, deed, amount) in [(2, Deed::Consignment, 100), (3, Deed::TargetTrade, 100), (11, Deed::BattleArenaWin, 200)] {
+        let achievement = rules.iter().find(|a| a.title == title).unwrap();
+        assert!(matches!(&achievement.conditions[..], [only] if only.deed == deed && only.amount == amount));
+    }
+    let mut titles: Vec<_> = rules.iter().map(|a| a.title).collect();
     titles.sort_unstable();
-    assert_eq!(titles, [5, 6, 7, 8, 9, 10, 136, 137]);
+    assert_eq!(titles, [2, 3, 5, 6, 7, 8, 9, 10, 11, 136, 137]);
 }

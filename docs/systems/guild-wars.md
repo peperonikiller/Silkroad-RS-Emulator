@@ -78,7 +78,7 @@ A new roster removes every war from the client (`0070E790`), and `3109` asserts 
 - What the peace proposal of `7112` did on the original server. The client has no question for the other master, so the server ends the war without asking.
 - Who paid the compensation, when, and what `7113` returned.
 - The first byte of the terms. The client always writes 0 (`00C3CB96`), and any other value is refused.
-- The window for the name takes 2 to 12 characters, but this server allows guild names with up to 16. A guild with a longer name cannot be declared war on.
+- The window for the name takes 2 to 12 characters (`00C3C274`), and new guilds need such a name. A guild from before with up to 16 characters keeps its name, but nobody can declare war on it.
 
 ## Test with the official client
 

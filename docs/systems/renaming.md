@@ -37,7 +37,7 @@ Kinds: 1 character, 2 guild, 4 job alias. The menu entries are bits 34, 35 and 3
 ## Rules
 
 - The name is checked in step 2 and again in step 3. In step 3 the permit is taken and the name changed in one transaction.
-- Character names follow the rules for new characters. A name must be unique on the server, also against characters that are being deleted. Guild names follow the rules for new guilds, with at most 12 characters because the window takes no more.
+- Character names follow the rules for new characters. A name must be unique on the server, also against characters that are being deleted. Guild names follow the rules for new guilds: 2 to 12 letters, digits or underscores, a letter first.
 - A player in a party, listed for party matching or with an open invitation cannot change the character name.
 - The same is true while the character has consignment listings. The transaction checks this again. A sold listing counts until its gold is collected.
 - Only the name from the last check can be confirmed, once. The NPC must be selected and close.

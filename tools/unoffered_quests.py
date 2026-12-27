@@ -11,7 +11,6 @@ MARKET = "Opens a trade market for merchants only. The server has no merchant jo
 LAMP = "The reward is a random draw, and the client has no chances for it"
 WEEKEND = "Event quest. The client names the hour, but not the days or the rules"
 EXCHANGE = "The monster that drops the spoils stands nowhere in the client data"
-ALLIANCE = "Collects Marks of Alliance, the reward of quest 96"
 VIPER = "Follows quest 298, which asks to capture a living monster"
 
 REASONS = {
@@ -20,9 +19,6 @@ REASONS = {
     "224 398": "Belongs to a premium item, and the drop of the seeds and fruits is not in the texts",
     "39": "Must be done within 4 days, and the texts do not say if these are real days or game days",
     "40-43": "Follows quest 39",
-    "91": "Collects vouchers, but the client data names neither the number nor the monsters",
-    "92": "Follows quest 91",
-    "96": "Follows quest 92",
     "128": "Asks for a party with shared experience and items that makes crystals. The recipe is not in the texts",
     "129-130": "Follows quest 128",
     "131": "Asks to capture a living monster with bait. The server has no such objective",
@@ -40,7 +36,6 @@ REASONS = {
     "294": "The four guardian beasts have to be woken deep in the tomb, which is closed there",
     "298": "Asks to capture a living monster with a powder. The server has no such objective",
     "299-312": VIPER,
-    "374-376": ALLIANCE,
     "377-384": EXCHANGE,
     "418": "Asks to use an item in front of the Donwhang cave. The exact place is not in the texts",
     "420-423": WEEKEND,

@@ -17,7 +17,7 @@ use crate::tasks::TaskCreator;
 use bevy::ecs::schedule::ScheduleConfigs;
 use bevy::ecs::system::{ScheduleSystem, SystemParam};
 use bevy::prelude::*;
-use catalog::{Achievement, Catalog};
+use catalog::{Achievement, Catalog, Deed};
 use silkroad_game_base::SpawningState;
 use silkroad_protocol::titles::*;
 use std::sync::Arc;
@@ -29,6 +29,13 @@ use tokio::sync::oneshot::{error::TryRecvError, Receiver};
 const RETRY: Duration = Duration::from_secs(10);
 /// Local choice: selections of one player that may wait for the database.
 const WAITING_CHOICES: usize = 4;
+
+/// Something other than a kill that an achievement may count, once it is certain.
+#[derive(Message)]
+pub(crate) struct Achieved {
+    pub player: Entity,
+    pub deed: Deed,
+}
 
 #[derive(Resource)]
 struct Rules(Arc<Catalog>);
@@ -63,7 +70,7 @@ struct Loading {
 
 enum Change {
     Wear { title: u32, result: Receiver<Result<(), sqlx::Error>> },
-    Kill { achievement: usize, condition: u32, result: Receiver<Result<Credit, sqlx::Error>> },
+    Count { achievement: usize, condition: u32, result: Receiver<Result<Credit, sqlx::Error>> },
 }
 
 struct Waiting {
@@ -77,13 +84,14 @@ struct Pending(Vec<Waiting>);
 
 /// In their order, which the tests share.
 fn systems() -> ScheduleConfigs<ScheduleSystem> {
-    (load, show, settle, request, count_kills).chain()
+    (load, show, settle, request, count_deeds).chain()
 }
 
 pub(super) fn install(app: &mut App) {
     app.insert_resource(Rules(Arc::new(catalog::get().clone())))
         .init_resource::<Pending>()
         .add_message::<PlayerInputEvent<TitleRequest>>()
+        .add_message::<Achieved>()
         .add_systems(
             Update,
             systems()
@@ -158,9 +166,9 @@ fn settle(
                 Ok(Err(error)) => Err(Some(error)),
                 Err(TryRecvError::Closed) => Err(None),
             },
-            Change::Kill { achievement, condition, result } => match result.try_recv() {
+            Change::Count { achievement, condition, result } => match result.try_recv() {
                 Err(TryRecvError::Empty) => return true,
-                Ok(Ok(credit)) => Ok(Applied::Kill(*achievement, *condition, credit)),
+                Ok(Ok(credit)) => Ok(Applied::Count(*achievement, *condition, credit)),
                 Ok(Err(error)) => Err(Some(error)),
                 Err(TryRecvError::Closed) => Err(None),
             },
@@ -179,7 +187,7 @@ fn settle(
                     client.send(worn.clone());
                 }
             },
-            Ok(Applied::Kill(achievement, condition, credit)) => {
+            Ok(Applied::Count(achievement, condition, credit)) => {
                 let Some(achievement) = rules.0.achievements.get(achievement) else { return false };
                 titles.stored.progress.insert(condition, credit.amount);
                 let gained = credit.gained && titles.stored.owned.insert(achievement.title);
@@ -211,7 +219,7 @@ fn settle(
 
 enum Applied {
     Worn(u32),
-    Kill(usize, u32, Credit),
+    Count(usize, u32, Credit),
 }
 
 fn lasting(title: u32) -> OwnedTitle {
@@ -338,32 +346,33 @@ fn request(
 }
 
 /// The kill belongs to the player who struck the last blow, as for quests.
-fn count_kills(
+fn count_deeds(
     mut deaths: MessageReader<EntityDeath>,
+    mut achieved: MessageReader<Achieved>,
     monsters: Query<&GameEntity, With<Monster>>,
     players: Query<(&Player, &GameEntity, &Leveled, &Titles), Without<Recovery>>,
     rules: Res<Rules>,
     mut pending: ResMut<Pending>,
     mut database: Database,
 ) {
-    for death in deaths.read() {
-        let Some(killer) = death.killer else { continue };
-        let Ok(monster) = monsters.get(death.died.0) else { continue };
-        let Ok((player, identity, level, titles)) = players.get(killer.0) else { continue };
-        if *identity != killer.1 || *monster != death.died.1 {
-            continue;
-        }
+    let kills = deaths.read().filter_map(|death| {
+        let killer = death.killer?;
+        let same = *monsters.get(death.died.0).ok()? == death.died.1 && *players.get(killer.0).ok()?.1 == killer.1;
+        same.then_some((killer.0, Deed::Slay(death.died.1.ref_id)))
+    });
+    for (entity, deed) in kills.chain(achieved.read().map(|achieved| (achieved.player, achieved.deed))) {
+        let Ok((player, _, level, titles)) = players.get(entity) else { continue };
         for (index, achievement) in rules.0.achievements.iter().enumerate() {
             if titles.owns(achievement.title) || level.current_level() < achievement.level {
                 continue;
             }
-            for condition in achievement.conditions.iter().filter(|condition| condition.monster == monster.ref_id) {
+            for condition in achievement.conditions.iter().filter(|condition| condition.deed == deed) {
                 let queued = pending
                     .0
                     .iter()
                     .filter(|waiting| {
-                        waiting.player == killer.0
-                            && matches!(waiting.change, Change::Kill { condition: id, .. } if id == condition.id)
+                        waiting.player == entity
+                            && matches!(waiting.change, Change::Count { condition: id, .. } if id == condition.id)
                     })
                     .count() as u64;
                 let counted = titles.stored.progress.get(&condition.id).copied().unwrap_or(0);
@@ -377,8 +386,8 @@ fn count_kills(
                 let result = database.writes.enqueue(&database.tasks, player.user.id, async move {
                     store::credit(&pool, character, &rules.achievements[index], id).await
                 });
-                let change = Change::Kill { achievement: index, condition: id, result };
-                pending.0.push(Waiting { player: killer.0, change });
+                let change = Change::Count { achievement: index, condition: id, result };
+                pending.0.push(Waiting { player: entity, change });
             }
         }
     }
