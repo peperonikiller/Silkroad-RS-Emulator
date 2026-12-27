@@ -114,6 +114,26 @@ pub(crate) struct Parties {
     pub(super) other_prompts: HashSet<Entity>,
     /// Who left a party, and why, until the union party has read it.
     pub(super) left: Vec<(Entity, u8)>,
+    /// The union parties by their ID, kept by the union party.
+    pub(super) unions: HashMap<u32, UnionShare>,
+    union_turns: HashMap<u32, Entity>,
+}
+
+/// What the parties of a union share. The options are those of the setup window (00F75A87, 00F760BF).
+#[derive(PartialEq)]
+pub(super) struct UnionShare {
+    pub options: u8,
+    /// In a fixed order.
+    pub parties: Vec<u32>,
+}
+
+impl UnionShare {
+    /// "Exp Auto Share"
+    pub const EXP: u8 = 1;
+    /// "Item Auto Share"
+    pub const ITEM: u8 = 2;
+    /// "Distribute items randomly"
+    pub const RANDOM_ITEM: u8 = 8;
 }
 
 struct Party {
@@ -225,6 +245,22 @@ impl Parties {
         (party.formed() && party.settings & 1 != 0).then_some(party.members.as_slice())
     }
 
+    /// Who shares the experience of a kill: the party, or the union if its option says so.
+    pub(crate) fn exp_pool(&self, member: Entity) -> Option<Vec<Entity>> {
+        let own = self.exp_share_members(member)?;
+        let union = self.union_of(self.memberships[&member], UnionShare::EXP);
+        Some(union.map_or_else(|| own.to_vec(), |(_, union)| self.union_members(union)))
+    }
+
+    fn union_of(&self, party: u32, options: u8) -> Option<(u32, &UnionShare)> {
+        let (&id, union) = self.unions.iter().find(|(_, union)| union.parties.contains(&party))?;
+        (union.options & options != 0).then_some((id, union))
+    }
+
+    fn union_members(&self, union: &UnionShare) -> Vec<Entity> {
+        union.parties.iter().filter_map(|&party| self.roster(party)).flat_map(|(members, _)| members).copied().collect()
+    }
+
     pub(crate) fn loot_party(&self, member: Entity) -> Option<u32> {
         let id = *self.memberships.get(&member)?;
         let party = self.groups.get(&id)?;
@@ -236,6 +272,18 @@ impl Parties {
     }
 
     pub(crate) fn assign_shared_item(&mut self, id: u32, mut receive: impl FnMut(Entity) -> bool) -> Option<Entity> {
+        if let Some((union, share)) = self.union_of(id, UnionShare::ITEM | UnionShare::RANDOM_ITEM) {
+            let mut members = self.union_members(share);
+            if share.options & UnionShare::RANDOM_ITEM != 0 {
+                use rand::seq::SliceRandom;
+                members.shuffle(&mut rand::rng());
+            } else if let Some(last) = self.union_turns.get(&union).and_then(|last| members.iter().position(|e| e == last)) {
+                members.rotate_left(last + 1);
+            }
+            let recipient = members.into_iter().find(|&member| receive(member))?;
+            self.union_turns.insert(union, recipient);
+            return Some(recipient);
+        }
         let party = self.groups.get_mut(&id)?;
         let start = party.last_item_recipient.and_then(|last| party.members.iter().position(|&member| member == last))
             .map_or(0, |index| index + 1);
