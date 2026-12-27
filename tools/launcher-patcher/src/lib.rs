@@ -121,6 +121,25 @@ fn branding_preserves_game_handoff() {
     assert!(image[0x2bf420..].starts_with(b"R\0u\0s\0t\0y\0"));
 }
 
+/// Configure a fresh private installation before its first official update.
+/// Never use the coordinator executable as input to the launcher's patcher.
+pub fn prepare_private(root: &Path, host: &str, port: u16, web: &str) -> Result<()> {
+    let target = Target::parse(host, &port.to_string())?;
+    let launcher = render(fs::read(root.join(STOCK))?, web)?;
+    let game = report::Game::plan(root, Some(web))?;
+    profile::prepare_web(root, Some(&target), web)?;
+    game.write(root, false)?;
+    journal::save(&root.join("Silkroad.exe"), &launcher)?;
+    Ok(())
+}
+
+pub fn verify_private(root: &Path, host: &str) -> Result<()> {
+    let launcher = render(fs::read(root.join(STOCK))?, host)?;
+    ensure!(fs::read(root.join("Silkroad.exe"))? == launcher,
+        "The native launcher changed. Check the updated version before starting.");
+    Ok(())
+}
+
 fn patch(root: &Path, target: Option<&Target>, host: &str) -> Result<()> {
     let path = root.join("Silkroad.exe");
     let bak = root.join(STOCK);
