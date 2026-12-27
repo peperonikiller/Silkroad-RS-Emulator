@@ -105,7 +105,7 @@ pub(crate) mod quest;
 mod race_gear_tests;
 pub(crate) mod recovery;
 mod scroll;
-mod spawn;
+pub(crate) mod spawn;
 pub(crate) mod sets;
 pub(crate) mod spend_item;
 pub(crate) mod starter_gear;
