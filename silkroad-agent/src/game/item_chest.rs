@@ -769,7 +769,7 @@ mod tests {
         let offers: Vec<(i64, i32, i32)> = sqlx::query_as(
             "SELECT id, item_ref_id, amount FROM account_item_chest ORDER BY id"
         ).fetch_all(&pool).await?;
-        assert_eq!(offers.len(), 837);
+        assert_eq!(offers.len(), 839);
         for (serial, id, quantity) in offers {
             let run = || claim(pool.clone(), 5, 11, "Fixture".into(), serial,
                 PlayerInventory::for_test(49).preview(), |key| items.find_id(key));
