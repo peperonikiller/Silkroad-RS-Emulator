@@ -149,6 +149,13 @@ impl GoalTracker {
         self.switch_goal(AgentGoal::None);
     }
 
+    /// A pickup is one request. Do not cancel input queued for another target.
+    pub(crate) fn finish_pickup(&mut self, target: Entity) {
+        if matches!(&self.goal, AgentGoal::PickingUp(args) if args.target == target) {
+            self.reset();
+        }
+    }
+
     pub fn mark_notified(&mut self) {
         self.notify_reached = false;
     }

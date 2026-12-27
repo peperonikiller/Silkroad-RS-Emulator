@@ -101,6 +101,7 @@ pub(crate) fn ticket(ref_id: u32, code: &str, amount: u32) -> silkroad_game_base
         rarity: RefItemRarity::General,
         can_drop: false,
         public_drop: false,
+        can_trade: true,
         can_store: true,
         storage_unit_price: 0,
         standard_exchange_flags: false,

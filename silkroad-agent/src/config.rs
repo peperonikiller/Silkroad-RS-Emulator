@@ -75,6 +75,9 @@ pub(crate) struct GameConfig {
     /// Systems that have not passed a test with the official client yet.
     #[serde(default)]
     pub(crate) systems: SystemsConfig,
+    /// Optional local balance rules without authoritative server evidence.
+    #[serde(default)]
+    pub(crate) fellow_local_rates: bool,
     /// The fights in the dungeons. Without them every dungeon is closed.
     #[serde(default)]
     pub(crate) dungeons: crate::game::instance::DungeonConfig,
@@ -342,6 +345,9 @@ pub(crate) struct LootConfig {
     pub(crate) directory: String,
     /// Global multiplier on expected successful pool selections.
     pub(crate) rate: f64,
+    /// Opt into local variance and magic option distributions.
+    #[serde(default)]
+    pub(crate) local_drop_stats: bool,
 }
 
 impl Default for LootConfig {
@@ -349,6 +355,7 @@ impl Default for LootConfig {
         Self {
             directory: String::from("configs/loot"),
             rate: 1.0,
+            local_drop_stats: false,
         }
     }
 }
@@ -433,6 +440,21 @@ mod tests {
             .unwrap();
 
         assert_eq!(defaults.game.starter_gear.directory, "configs/starter-gear");
+    }
+
+    #[test]
+    fn local_rates_require_explicit_opt_in() {
+        let load = |extra: &str| {
+            config::Config::builder()
+                .add_source(config::File::from_str(DEFAULT_CONFIG, FileFormat::Toml))
+                .add_source(config::File::from_str(extra, FileFormat::Toml))
+                .set_override("game.data-location", "./Silkroad").unwrap()
+                .build().unwrap().get::<GameConfig>("game").unwrap()
+        };
+        let settings = load("");
+        assert!(settings.systems.fellow_pets);
+        assert!(!settings.fellow_local_rates);
+        assert!(load("[game]\nfellow-local-rates = true").fellow_local_rates);
     }
 
     #[test]

@@ -41,7 +41,7 @@ impl LootCompiler<'_> {
                     return None;
                 }
 
-                if !reference.can_drop {
+                if !reference.can_drop || !reference.allows_ground_loot() {
                     issues.push(Self::issue_at(
                         source.clone(),
                         "pool entry",
@@ -127,10 +127,6 @@ impl LootCompiler<'_> {
 
         let mut by_level: HashMap<u8, Vec<&'static RefItemData>> = HashMap::new();
         for item in self.items.iter() {
-            if !item.common.service || !item.can_drop {
-                continue;
-            }
-
             let Some(equippable) = as_supported_equipment(item) else {
                 continue;
             };
@@ -235,13 +231,19 @@ fn is_supported_stackable(item: &RefItemData) -> bool {
 }
 
 /// Returns the broad supported equipment classification of an item, if any.
-fn as_supported_equipment(item: &RefItemData) -> Option<ObjectEquippable> {
+pub(super) fn as_supported_equipment(item: &RefItemData) -> Option<ObjectEquippable> {
+    // Pickup permission alone includes bound event copies of normal and Seal gear.
+    if !item.common.service || !item.can_drop || !item.allows_ground_loot() {
+        return None;
+    }
     match ObjectType::from_type_id(&item.common.type_id) {
         Some(ObjectType::Item(ObjectItem::Equippable(equippable))) => match equippable {
             ObjectEquippable::Weapon(_)
             | ObjectEquippable::Shield(_)
-            | ObjectEquippable::Clothing(_, _)
-            | ObjectEquippable::Jewelry(_, _) => Some(equippable),
+            | ObjectEquippable::Clothing(_, _) if item.repair_cost > 0 && item.durability_range[0] > 1
+                && !silkroad_data::itemdata::is_honor_weapon(&item.common) => Some(equippable),
+            // Jewelry has no durability or repair fee.
+            ObjectEquippable::Jewelry(_, _) => Some(equippable),
             _ => None,
         },
         _ => None,

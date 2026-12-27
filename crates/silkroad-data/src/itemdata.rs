@@ -181,6 +181,8 @@ pub struct RefItemData {
     pub can_drop: bool,
     /// Can be left for other players. The pickup flag alone also allows bound items.
     pub public_drop: bool,
+    /// Media column 16. Separate from storage, resale and pickup permissions.
+    pub can_trade: bool,
     /// Personal storage permission (1.696 item column 19, high bit).
     pub can_store: bool,
     /// Gold per unit in the personal storage deposit prompt, column 30.
@@ -225,6 +227,19 @@ pub fn storage_deposit_fee(highest_level: u8, unit_price: u32, quantity: u16) ->
 }
 
 impl RefItemData {
+    /// Ground loot policy. Direct shop grants and prizes bypass this path.
+    pub fn allows_ground_loot(&self) -> bool {
+        use silkroad_definitions::TypeId;
+        // The three progression currencies are an explicit local exception.
+        if matches!(self.code(), "ITEM_ETC_LEVEL_TOKEN_01" | "ITEM_ETC_LEVEL_TOKEN_02" | "ITEM_ETC_LEVEL_TOKEN_03") {
+            return true;
+        }
+        match self.common.type_id {
+            TypeId(3, 1, _, _) => self.public_drop && self.standard_exchange_flags,
+            _ => self.can_trade,
+        }
+    }
+
     /// Several quest objects share the portable hammer type in Media 1.696.
     pub fn is_repair_hammer(&self) -> bool {
         self.common.type_id == silkroad_definitions::type_id::TypeId(3, 3, 13, 7)
@@ -457,6 +472,7 @@ impl FromStr for RefItemData {
             broken_repair_cost: elements.get(28).and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0).round() as u64,
             rarity: RefItemRarity::try_from(rarity)?,
             can_drop: can_drop == 1,
+            can_trade: elements.get(16) == Some(&"1"),
             public_drop: elements.get(20) == Some(&"3") && can_drop == 1,
             can_store: col_u8(19) & 0x80 != 0,
             storage_unit_price: elements.get(30).ok_or(ParseError::MissingColumn(30))?.parse()?,
@@ -649,6 +665,22 @@ mod test {
             row[21] = pick.into();
             assert_eq!(parse_row(row).unwrap().public_drop, allowed);
         }
+    }
+
+    #[test]
+    fn ground_loot_excludes_restricted_items_except_level_tokens() {
+        let mut row = item_row();
+        row[19] = "128".into();
+        row[21] = "1".into();
+        assert!(!parse_row(row.clone()).unwrap().allows_ground_loot());
+        for tier in 1..=3 {
+            row[2] = format!("ITEM_ETC_LEVEL_TOKEN_{tier:02}");
+            assert!(parse_row(row.clone()).unwrap().allows_ground_loot());
+        }
+        row[2] = "ITEM_ETC_LEVEL_TOKEN_04".into();
+        assert!(!parse_row(row.clone()).unwrap().allows_ground_loot());
+        row[16] = "1".into();
+        assert!(parse_row(row).unwrap().allows_ground_loot());
     }
 
     #[test]

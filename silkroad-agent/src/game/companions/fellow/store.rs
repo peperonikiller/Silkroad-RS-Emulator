@@ -4,13 +4,13 @@ use super::super::store::PetWrite;
 use super::Fellow;
 use std::collections::HashMap;
 
-type Row = (i64, i16, i32, i64, i32, i64, i64);
+type Row = (i64, i16, i32, i64, i32, i64, i64, i64, i64);
 
 pub(in crate::game::companions) async fn load(
     pool: &sqlx::PgPool, character: u32,
 ) -> Result<HashMap<i64, Fellow>, sqlx::Error> {
     let rows: Vec<Row> = sqlx::query_as(
-        "SELECT f.pet_id, f.level, f.satiety, f.stored_sp, f.sp_rest, f.auto_skills, f.full_until
+        "SELECT f.pet_id, f.level, f.satiety, f.stored_sp, f.sp_rest, f.auto_skills, f.full_until, f.rested_at, f.hunger_ns
          FROM character_fellows f JOIN character_pets p ON p.id = f.pet_id WHERE p.character_id = $1",
     )
     .bind(character as i32)
@@ -19,7 +19,7 @@ pub(in crate::game::companions) async fn load(
     // The table has a check for the range of every number.
     Ok(rows
         .into_iter()
-        .map(|(id, level, satiety, stored_sp, sp_rest, auto_skills, full_until)| {
+        .map(|(id, level, satiety, stored_sp, sp_rest, auto_skills, full_until, rested_at, hunger_ns)| {
             let fellow = Fellow {
                 level: level as u8,
                 satiety: satiety as u32,
@@ -27,7 +27,8 @@ pub(in crate::game::companions) async fn load(
                 sp_rest: sp_rest as u16,
                 auto_skills: auto_skills as u32,
                 full_until,
-                rested_at: 0,
+                rested_at,
+                since_meal: std::time::Duration::from_nanos(hunger_ns as u64),
                 worn: [0; 2],
             };
             (id, fellow)
@@ -39,11 +40,11 @@ pub(in crate::game::companions) async fn save(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>, id: i64, fellow: &Fellow,
 ) -> Result<(), sqlx::Error> {
     sqlx::query(
-        "INSERT INTO character_fellows (pet_id, level, satiety, stored_sp, sp_rest, auto_skills, full_until)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)
+        "INSERT INTO character_fellows (pet_id, level, satiety, stored_sp, sp_rest, auto_skills, full_until, rested_at, hunger_ns)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
          ON CONFLICT (pet_id) DO UPDATE SET level = EXCLUDED.level, satiety = EXCLUDED.satiety,
              stored_sp = EXCLUDED.stored_sp, sp_rest = EXCLUDED.sp_rest, auto_skills = EXCLUDED.auto_skills,
-             full_until = EXCLUDED.full_until",
+             full_until = EXCLUDED.full_until, rested_at = EXCLUDED.rested_at, hunger_ns = EXCLUDED.hunger_ns",
     )
     .bind(id)
     .bind(i16::from(fellow.level))
@@ -52,6 +53,8 @@ pub(in crate::game::companions) async fn save(
     .bind(i32::from(fellow.sp_rest))
     .bind(i64::from(fellow.auto_skills))
     .bind(fellow.full_until)
+    .bind(fellow.rested_at)
+    .bind(fellow.since_meal.as_nanos() as i64)
     .execute(&mut **tx)
     .await?;
     Ok(())

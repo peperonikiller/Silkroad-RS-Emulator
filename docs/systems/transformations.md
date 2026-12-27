@@ -59,7 +59,7 @@ The skills 7995 to 7999, 8000 to 8005, 37094 and 37095 and the socket stones 361
 | Only a general monster, up to the level of the skill | Read: texts and data |
 | One essence for each corpse. Without a free place in the bag, or while a trade window or a stall holds it, the skill is refused (`3049`) and nothing is paid | Local choice |
 | If the bag fills or a trade begins during the wind-up, the essence waits and comes as soon as there is room. Signing out loses it | Local choice |
-| The skill has no range in the data, so the range of the weapon counts, with 2 m to spare. There is no approach to a corpse | Local choice |
+| The skill has no range in the data, so use the existing attack range without a distance bonus. There is no approach to a corpse | Local choice |
 | A player in the look of a monster uses no skill (`3030`), only the ordinary attack | Read for the error text. The second family of essences promises the skills of the monster, see below |
 | Buffs that raise the damage and imbues rest during that time. What lowers it stays | The first is read (`UIIT_MSG_TRANS_MONSTER_CONFIRMATION`), the second is a local choice |
 | An attack skill that is under way when its player uses an essence is dropped, a drawn bow with `B071`. An ordinary blow lands | Local choice |
@@ -78,7 +78,7 @@ The skills 7995 to 7999, 8000 to 8005, 37094 and 37095 and the socket stones 361
 | Duplicate does not work on somebody who looks like a monster or is under Illusion | Read for monsters, local choice for Illusion: the true look would come out |
 | Copying a copy gives the look that is shown and not the one behind it | Local choice |
 | Using a skill ends both. An ordinary attack does not | The first is read (text and `skc`), the second a local choice |
-| Duplicate has no range in the data, so the range of the weapon counts, with 2 m to spare | Local choice |
+| Duplicate has no range in the data, so use the existing attack range without a distance bonus | Local choice |
 
 Name, guild, level and health of the player stay as they are. A copy shows only the model, the scale and the clothes that everybody near has in the spawn anyway.
 

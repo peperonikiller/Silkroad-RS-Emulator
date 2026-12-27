@@ -72,7 +72,7 @@ pub(crate) fn load(media: &Pk2<impl std::io::Read + std::io::Seek>) {
 fn parse(line: &str) -> Option<(u32, Growth)> {
     let line = line.trim_start_matches('\u{feff}').trim_end();
     let values: Vec<u32> = line.split('\t').map_while(|value| value.trim().parse().ok()).collect();
-    let &[_, model, strength, intelligence, strength_step, intelligence_step, health, health_step, satiety, hunger, ..] =
+    let &[1, model, strength, intelligence, strength_step, intelligence_step, health, health_step, satiety, hunger, ..] =
         values.as_slice()
     else {
         return None;
@@ -104,6 +104,15 @@ impl Growth {
 }
 
 impl Fellow {
+    pub(super) fn advance_hunger(&mut self, elapsed: Duration, cost: u32) -> bool {
+        let total = self.since_meal.saturating_add(elapsed).as_nanos();
+        let period = HUNGER_PAUSE.as_nanos();
+        self.since_meal = Duration::from_nanos((total % period) as u64);
+        let ticks = (total / period).min(u32::MAX as u128) as u32;
+        self.satiety = self.satiety.saturating_sub(cost.saturating_mul(ticks));
+        ticks > 0
+    }
+
     pub fn full_hp(&self, model: &RefCharacterData) -> u32 {
         Growth::of(model).full_hp(self.level)
     }
@@ -249,14 +258,14 @@ pub(super) fn grow(
         let row = Growth::of(pet.model);
         let mut changes = Vec::new();
         let live = &mut active.fellow;
-        live.since_meal += time.delta();
         live.since_save += time.delta();
         let mut store_now = live.unsaved && live.since_save >= SAVE_PAUSE;
-        if live.since_meal >= HUNGER_PAUSE {
-            live.since_meal = Duration::ZERO;
-            if let Some(fellow) = pet.fellow.as_mut().filter(|fellow| fellow.satiety > 0 && unix_now() >= fellow.full_until) {
-                fellow.satiety = fellow.satiety.saturating_sub(row.hunger);
-                changes.push(CompanionChange::Hunger(fellow.satiety));
+        if settings.fellow_local_rates {
+            if let Some(fellow) = pet.fellow.as_mut().filter(|p| p.satiety > 0 && unix_now() >= p.full_until) {
+                live.unsaved = true;
+                if fellow.advance_hunger(time.delta(), row.hunger) {
+                    changes.push(CompanionChange::Hunger(fellow.satiety));
+                }
             }
         }
         let storing = skills::kept_sp(pet);
