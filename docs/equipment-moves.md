@@ -2,6 +2,12 @@
 
 When a player submits a slot move, the agent checks the item entering each equipment slot. This includes the item moving back when the player drags equipped gear into an occupied bag slot. A rejected move keeps both items and produces no live inventory changes. Moves check the current wallet without changing it. A broken piece can be removed or repaired in place.
 
+## Equipment move counts
+
+For a `7034/00` move touching equipment, the agent rejects a count larger than the source stack with `InvalidTarget` before planning any automatic off-hand move. Zero still maps to one for equipment. Bag splits keep their own count rules.
+
+On a disposable character, put one Copper Bow (215) in slot 19. Request a move to slot 6 with count two, reconnect and check that the bow remains in 19. Retry with count one. Repeat with a sword (71) and shield (251) equipped and bag slot 17 free. Only the valid retry should put the shield in 17, the sword in 19 and the bow in 6. Check the gold balance after each reconnect. The excessive count is a server validation test. There is no known way to select two copies of one weapon in the 1.696 UI.
+
 ## Native evidence and server policy
 
 REA identified the same 1.696 executable as the [request review](official-request-review.md). A focused read-only Ghidra pass over `00CDE110` mapped the following inventory failure values to the local Media text keys. The full automatic analysis timed out. The focused pass recovered the relevant switch and the text references.

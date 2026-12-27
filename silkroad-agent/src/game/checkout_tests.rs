@@ -358,6 +358,16 @@ fn equipment_followups_atomic_swap_stow_and_retry() {
         let plan = |bag: &PlayerInventory| {
             let mut draft = Draft::new(bag, GoldPouch::new(1000));
             let who = Wearer::from_model(40, Race::Chinese, "CHAR_CH_MAN_TEST", None);
+            // Invalid counts must leave the shield equipped and the stow slot free.
+            for amount in [2, u16::MAX] {
+                assert!(matches!(
+                    plan_move(&mut draft.inventory, who, slot(17), slot(6), amount),
+                    Err(InventoryOperationError::InvalidTarget)
+                ));
+                assert!(draft.inventory.changes().is_empty());
+                assert!(draft.inventory.get_item_at(slot(7)).is_some());
+                assert!(draft.inventory.get_item_at(slot(18)).is_none());
+            }
             let reply = plan_move(&mut draft.inventory, who, slot(17), slot(6), 1).unwrap();
             (draft, Receipt::Trade(reply))
         };
