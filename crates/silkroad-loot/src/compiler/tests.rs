@@ -879,15 +879,29 @@ fn unknown_item_code_is_reported() {
 }
 
 #[test]
-fn shipped_high_level_seal_and_elixir_rates() {
-    let file: crate::definition::LootFileV1 =
+fn shipped_seals_replace_gear_instead_of_adding_a_second_roll() {
+    let base: crate::definition::LootFileV1 =
+        ron::from_str(include_str!("../../../../configs/loot/base.ron")).unwrap();
+    let pool = base.pools.iter().find(|p| p.name == "equipment-general").unwrap();
+    assert_eq!(pool.entries.len(), 2);
+    for (entry, weight, kind) in [(&pool.entries[0], 999, "General"), (&pool.entries[1], 1, "Seal")] {
+        assert_eq!(entry.weight, weight);
+        let crate::definition::GeneratorDef::Equipment(selector) = &entry.generator else { panic!("expected gear") };
+        assert_eq!(format!("{:?}", selector.item_rarities), format!("[{kind}]"));
+    }
+    let bands: crate::definition::LootFileV1 =
         ron::from_str(include_str!("../../../../configs/loot/level-tokens.ron")).unwrap();
-    for band in ["71-80", "81-90", "91-100", "101-110"] {
-        let profile = file.profiles.iter().find(|p| p.name == format!("rigid-lv{band}")).unwrap();
-        for (pool, chance) in [("equipment-rare-seal", 0.002), ("elixirs-reinforce", 0.0048)] {
-            let rolls: Vec<_> = profile.rolls.iter().filter(|r| r.pool == pool).collect();
-            assert_eq!(rolls.len(), 1);
-            assert_eq!((rolls[0].attempts, rolls[0].chance), (1, chance));
+    let mut count = 0;
+    for profile in bands.profiles.iter().filter(|p| p.name.starts_with("rigid-lv")) {
+        count += 1;
+        let mut gear = profile.rolls.iter().filter(|r| r.pool.starts_with("equipment-"));
+        let roll = gear.next().unwrap();
+        assert_eq!((roll.pool.as_str(), roll.attempts), ("equipment-general", 1));
+        assert!(gear.next().is_none());
+        if profile.name == "rigid-lv81-90" {
+            assert_eq!(roll.chance, 0.0053);
+            assert_eq!(profile.rolls.iter().find(|r| r.pool == "elixirs-reinforce").unwrap().chance, 0.0024);
         }
     }
+    assert_eq!(count, 12);
 }

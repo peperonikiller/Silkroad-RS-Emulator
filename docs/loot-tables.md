@@ -280,18 +280,6 @@ codes against your own client before enabling additional pools.
 
 ## Monster equipment and reinforcement balance
 
-These are local tuning choices for the shipped profiles at 1× before rarity and party modifiers.
+Every shipped level band rolls equipment once per attempt. Inside a successful slot, general and Seal entries have weights 999 and 1. This approximates the [SRO Codex gear-slot reference](https://srocodex.com/mechanics/drops). The exact iSRO 1.696 server odds are unconfirmed. Global and rarity multipliers affect the number of selections, not this split. The existing level-specific equipment and reinforcement chances and enhancement weights are retained. Deploy base.ron and level-tokens.ron together.
 
-- Seal rolls at levels 71–80 and 81–90 are 0.20% each, matching levels 56–70 and 91–110.
-- Reinforcement elixirs have twice their former chance. Levels 21–23, 24–30, 31–40, 41–43, 44–55 and 56–70
-  roll at 0.40%, 0.42%, 0.46%, 0.50%, 0.54% and 0.60% respectively. Levels 71–110 and the default
-  profile roll at 0.48%. Weapon, protector, shield and accessory share the pool equally. Levels 1–20 still have no roll.
-- Both equipment pools retain their weighted enhancement roll. At base odds 88.333% are +0 and 11.667% are +1 to +8.
-- Before spawning an equipment drop, the agent independently samples each variable white stat from 0 through 31
-  in the existing five-bit alchemy layout. New gear starts at full rolled durability.
-- The independent blue roll requests zero (75%), one (20%) or two (5%) distinct bonuses. Eligible options are
-  STR, INT, HP, MP, attack rating and parry. Item type, origin and degree constrain the available options and values
-  through the loaded alchemy catalog. If too few qualify the item receives only the eligible bonuses.
-
-Pickup uses the original rolls. Player discards, existing inventories, quest rewards and shop purchases do not reroll.
-Restart the game agent to load the new tables and code. No migration is needed.
+The optional `[game.loot]` setting `local-drop-stats = true` uses experimental uniform 0–31 white rolls and 75/20/5 percent chances of zero, one or two eligible blue options. These weights are not established by client data and default off. If enabled, rolled values are generated before spawn and retained on pickup and save. Player discards, quest rewards and purchases are not rerolled.

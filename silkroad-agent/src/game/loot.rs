@@ -14,15 +14,22 @@ use std::time::{SystemTime, UNIX_EPOCH};
 /// Agent-owned ECS resource adapting the framework-independent loot tables to
 /// Bevy systems.
 #[derive(Resource)]
-pub(crate) struct LootResource(LootTables);
+pub(crate) struct LootResource(LootTables, bool);
 
 impl LootResource {
     pub(crate) fn new(tables: LootTables) -> Self {
-        Self(tables)
+        Self(tables, false)
+    }
+
+    pub(crate) fn with_local_stats(self, enabled: bool) -> Self {
+        Self(self.0, enabled)
     }
 
     pub(crate) fn generate(&self, monster_ref_id: u32, rarity: EntityRarity) -> Vec<Item> {
         let mut items = self.0.generate(monster_ref_id, rarity, &mut SystemRandom);
+        if !self.1 {
+            return items;
+        }
         let mut rng = rand::rng();
         for item in &mut items {
             if matches!(item.type_data, ItemTypeData::Equipment { .. }) {
@@ -310,6 +317,7 @@ mod test {
         let tables = LootResource::new(
             LootTables::load_and_compile(&dir, 1.0, crate::world::packed_test_items(), monsters, gold).unwrap(),
         );
+        let tables = tables.with_local_stats(true);
         let monster = monsters
             .iter()
             .find(|m| m.level == 85 && m.common.service && tables.has_plan(m.common.ref_id))
@@ -355,7 +363,9 @@ mod test {
             }
         }
         eprintln!("elixirs, gear, seals, variance, plus, blues, double blues = {counts:?}");
-        assert!(counts.iter().all(|&n| n > 0));
+        // Zero seals in this sample is valid. The exact ratio is tested on the shipped pool.
+        assert!(counts[1] > 0 && counts[2] * 100 < counts[1], "unexpected seal share {counts:?}");
+        assert!(counts.iter().enumerate().all(|(i, &n)| i == 2 || n > 0));
         let item = sample.unwrap();
         let mut bag = Inventory::new(45);
         let (_, picked) = bag.add_pickup(item).unwrap().next().unwrap();

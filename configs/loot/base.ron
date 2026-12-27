@@ -1,4 +1,4 @@
-// Local balance overrides for elixirs and Seal rates. See docs/loot-tables.md.
+// A Seal replaces an equipment selection. See docs/loot-tables.md for the reference and its limits.
 // Base loot configuration & rarity modifiers.
 // Probabilities and +upgrade weights derived from SILKROAD_R_SHARD (_RefDropGold,
 // _RefDropOptLvlSel, _RefDropClassSel_*) and validated against iSRO v1.696 Media.pk2.
@@ -17,7 +17,7 @@
             name: "equipment-general",
             entries: [
                 (
-                    weight: 1,
+                    weight: 999,
                     generator: Equipment((
                         required_level: AroundMonster(min: -10, max: 3),
                         origins: [Chinese, European],
@@ -37,11 +37,6 @@
                         ]),
                     )),
                 ),
-            ],
-        ),
-        (
-            name: "equipment-rare-seal",
-            entries: [
                 (
                     weight: 1,
                     generator: Equipment((
@@ -133,7 +128,7 @@
                 (pool: "potions-high", attempts: 1, chance: 0.11),
                 (pool: "ammo-arrows-bolts", attempts: 1, chance: 0.10),
                 (pool: "scrolls-return", attempts: 1, chance: 0.016),
-                (pool: "elixirs-reinforce", attempts: 1, chance: 0.0048),
+                (pool: "elixirs-reinforce", attempts: 1, chance: 0.0024),
             ],
         ),
     ],
