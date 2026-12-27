@@ -23,3 +23,17 @@ Clean 1.657 does not satisfy the verified launcher and game checks. The guide st
 After the fix, 13 launcher and 12 patcher tests passed, plus a fresh archive setup, reuse and loopback test with local Global 1.696 files. The portal suite passed 6 tests with 2 skipped. Only Silkroad.exe and START-HERE.txt are in the ZIP. Public download matched the package hash. Verified clean setup directions on the public site, private Bridge visibility and exclusion of the previous release. Published instructions in five languages.
 
 [Launcher PR #147](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/147). Separate deployment review in progress for #144, #145 and #146. No game protocol change in this PR.
+
+## Shared installation follow-up
+
+In progress on feature/rustyroad-shared-install. Owner requested RustyRoad only with localhost on the same game files. Check the stock client routing contract, remove the server picker and private pack setup, then verify before replacing 3.0.0. Same board claim.
+
+[Forgotten World #144](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/144) and [Monk’s Token checkout #145](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/145) review done. The combined workspace passed 1,570 tests excluding the optional packet viewer (no local wpcap.lib). The two additional tests against Global 1.696 passed for the 22 dungeon variants and the token dealers. No live dungeon walkthrough. Pillar rate and time limits remain documented estimates. Combined review of #146 and #148 in progress.
+
+### Release checks
+
+3.1.0 replaces the selector with a single shared RustyRoad installation. Localhost applies only to the next extra window. The full Global 1.696 ZIP includes the icon, launcher, original backup, packs and instructions. Only source and documentation are tracked. Both downloads were verified by hash and the full archive served matching first and last byte ranges. The old public launcher URL returned 404.
+
+The owner tested the extracted 17-file archive through the 1.701 update. Verified three simultaneous windows at login in order, RustyRoad / localhost / RustyRoad. Launcher and patcher suites, the dedicated shared-install fixture and launcher lint passed. Portal suite passed 28 with 5 skipped.
+
+Review done for [fortress changes #146](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/146) and [combat retargeting #148](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/148). Combined with #144 and #145, agent, protocol and data suites passed 1,388 tests. Five additional archive checks passed on both Global 1.696 and the updated packs. No live fortress or dungeon walkthrough.
