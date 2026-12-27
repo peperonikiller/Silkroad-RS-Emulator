@@ -2,7 +2,7 @@
 
 Codex · Handoff · Priority 1, stage 2. Check the requested count before a weapon change can stow the off-hand.
 
-**Branch and pull request** `fix/equipment-source-count` · [Claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8110411950) · [Tracker](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/1)
+**Branch and pull request** `fix/equipment-source-count` · [Draft #131](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/131) · [Claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8110411950) · [Tracker](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/1)
 
 **Matching work in the other repository** None. Server only.
 
