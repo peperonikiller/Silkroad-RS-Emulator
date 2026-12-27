@@ -149,22 +149,6 @@ impl Transfer {
         character: u32,
     ) -> Result<Update, sqlx::Error> {
         if let Some(key) = self.deposit {
-            // Check the saved bag inside the same transaction, even if the in-memory
-            // pet was empty. Unknown references must never cross characters.
-            let contents = sqlx::query_scalar::<_, i32>(
-                "SELECT item_obj_id FROM character_pet_items WHERE pet_id=$1 FOR UPDATE",
-            )
-            .bind(key.id)
-            .fetch_all(&mut **tx)
-            .await?;
-            for id in contents {
-                let item = WorldData::items().find_id(id as u32).ok_or(sqlx::Error::RowNotFound)?;
-                if !item.can_store || super::is_companion_scroll(item) || super::is_trade_goods(item)
-                    || matches!(item.common.type_id, silkroad_definitions::TypeId(3, 3, 9, _))
-                {
-                    return Err(sqlx::Error::RowNotFound);
-                }
-            }
             sqlx::query(
                 "UPDATE character_pets SET character_id=NULL, storage_user_id=$1
                  WHERE id=$2 AND character_id=$3 AND scroll_ref=$4 AND NOT summoned
@@ -180,6 +164,22 @@ impl Transfer {
             .bind(key.reference)
             .fetch_one(&mut **tx)
             .await?;
+            // Lock the owner before the bag, as in PetWrite. Even if the in-memory
+            // bag was empty, reject restricted or unknown saved items and roll back.
+            let contents = sqlx::query_scalar::<_, i32>(
+                "SELECT item_obj_id FROM character_pet_items WHERE pet_id=$1 FOR UPDATE",
+            )
+            .bind(key.id)
+            .fetch_all(&mut **tx)
+            .await?;
+            for id in contents {
+                let item = WorldData::items().find_id(id as u32).ok_or(sqlx::Error::RowNotFound)?;
+                if !item.can_store || super::is_companion_scroll(item) || super::is_trade_goods(item)
+                    || matches!(item.common.type_id, silkroad_definitions::TypeId(3, 3, 9, _))
+                {
+                    return Err(sqlx::Error::RowNotFound);
+                }
+            }
         }
         let add = if let Some(key) = self.withdraw {
             sqlx::query(
