@@ -683,11 +683,16 @@ impl Inventory {
                     if !(1..=max).contains(&target_item.stack_size()) || !(1..=max).contains(&source_item.stack_size()) {
                         return Err(MoveError::Impossible);
                     }
+                    // In 1.696 an equipment drag swaps the complete stacks,
+                    // even when the overlap field is one and both stacks fit.
+                    if !bag_pair {
+                        self.swap_occupied(source, target, source_item, target_item);
+                        return Ok(amount);
+                    }
                     let available_on_target_stack = max - target_item.stack_size();
                     if available_on_target_stack == 0 {
                         // 1.696 00D9940E exchanges counts for a full bag target.
-                        // Keep equipped ammunition on its own validation path.
-                        if bag_pair && source_item.stack_size() < max {
+                        if source_item.stack_size() < max {
                             self.swap_occupied(source, target, source_item, target_item);
                             return Ok(amount);
                         }
@@ -1229,6 +1234,30 @@ mod test {
         assert_eq!(inv.move_item(bag(0), bag(1), 10).unwrap(), 10);
         assert!(inv.get_item_at(bag(0)).is_none());
         assert_eq!(inv.get_item_at(bag(1)).unwrap().stack_size(), 10);
+    }
+
+    #[test]
+    fn occupied_offhand_swaps_whole_stacks_in_both_directions() {
+        let stack = |amount| Item {
+            magic: [0; 11],
+            advanced: 0,
+            sockets: [-1; 3],
+            reference: &FIRST_ITEM_DATA,
+            variance: None,
+            type_data: ItemTypeData::Consumable { amount },
+        };
+        let mut inv = Inventory::new(19);
+        let hand = MainInventorySlot::from_raw(7).unwrap();
+        for count in [10, 50] {
+            inv.set_item(hand, stack(20)).unwrap();
+            inv.set_item(bag(0), stack(count)).unwrap();
+            for (from, to) in [(hand, bag(0)), (bag(0), hand)] {
+                assert_eq!(inv.move_item(from, to, 1).unwrap(), 1);
+                assert_eq!(inv.get_item_at(from).unwrap().stack_size(), count);
+                assert_eq!(inv.get_item_at(to).unwrap().stack_size(), 20);
+                assert!(matches!(inv.changes().as_slice(), [InventoryChange::Swap { .. }]));
+            }
+        }
     }
 
     #[test]
