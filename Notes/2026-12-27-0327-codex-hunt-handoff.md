@@ -17,6 +17,8 @@ Global 1.696 macro guide and minimap resources refer to native handlers. No inde
 - Website tests passed 15, skipped one unrelated F10 commerce fixture. Isolated PostgreSQL exercised actual agent SQL with restricted web grants. Checked ownership, replay, expired and absent PLUS, online start, offline start, Stop, and forged status denial. Game simulation checked one retained entity, attack request, transport closure, expiry and disconnect. Desktop and mobile fixture checks covered all seven tabs and preset changes.
 - Installed the migration, agent and portal on Rusty after isolated checks. Empty at restart. Verified server health, public assets, anonymous denial and in-world status sync. The regular scheduled restart also completed on this build. No Rust client changes or Rust client walkthrough.
 
+- Official client walkthrough on Rusty confirmed live settings, bow attacks and pickups. The owner confirmed that Stop left the character idle. The PLUS run kept the character in the world with no established game socket, and continued to attack and collect. Web Stop retired the character, recorded logout, and released the world slot. Re-entry produced a fresh session with both modes off and empty counters.
+
 ## Next
 
-Check actual combat, pickup and manual Stop with the official game. Test the offline transition, reconnect and persisted rewards with a consenting PLUS test character. Do not start hunting on someone else's character. Town routes and supplies, party control, automated quests and other separate SBot systems remain outside the current controller.
+Per-item persistence and automatic medicine use still need a controlled inventory comparison. PLUS expiry was exercised with simulated time. Town routes and supplies, party control, automated quests and other separate SBot systems remain outside the current controller.
