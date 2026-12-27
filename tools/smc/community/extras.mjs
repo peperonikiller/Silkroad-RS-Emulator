@@ -59,7 +59,12 @@ export function extras({pool,server,dir,root,agent}){
                 const temp=await mkdtemp(join(tmpdir(),"wardrobe-")),out=join(temp,"look.png");
                 try{
                     await promisify(execFile)(join(dir,"wardrobe.exe"),[join(root,"Silkroad"),out,...args],{windowsHide:true,timeout:35000});
-                    return await readFile(out);
+                    const strip=PNG.sync.read(await readFile(out));
+                    if(strip.width===240)return PNG.sync.write(strip);
+                    requireThat(strip.width===240*16 && strip.height===310,"Portrait unavailable.",503);
+                    const pose=new PNG({width:240,height:strip.height});
+                    PNG.bitblt(strip,pose,0,0,pose.width,pose.height,0,0);
+                    return PNG.sync.write(pose);
                 }finally{await rm(temp,{recursive:true,force:true})}
             });
             queue=run.catch(()=>{});

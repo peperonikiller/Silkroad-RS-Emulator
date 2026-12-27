@@ -28,7 +28,9 @@ const input=(label,name,type="text",attrs="",hint="")=>`<label>${e(label)}<input
 const pass=(name="password",current=false)=>input(current?"Current password":"Password",name,"password",current?'autocomplete="current-password" maxlength="72"':'autocomplete="new-password" minlength="8" maxlength="32" pattern="[!-~]{8,32}"',current?"":"8–32 visible letters, numbers or symbols. No spaces.");
 const emailBox=input("Email address","email","email",'autocomplete="email" maxlength="254"');
 const postBox=`<label>Message<textarea name="body" maxlength="4000" required rows="7"></textarea><small>Markdown supported · **bold**, *italics*, ## headings and - lists</small></label>`;
+$("navToggle").onclick=()=>{const toggle=$("navToggle");toggle.setAttribute("aria-expanded",toggle.getAttribute("aria-expanded")!=="true")};
 function access(page){
+    $("navToggle").setAttribute("aria-expanded","false");
     $("access").innerHTML=user?`${user.admin?btn("Admin portal","/admin"):""}${btn("Account","#account")}<button class="quiet" data-op="logout">Sign out</button>`:
         `<a href="#login" class="btn quiet">Sign in</a>${btn("Join now","#signup",true)}`;
     for(const a of document.querySelectorAll("nav a"))a.classList.toggle("current",a.hash==="#"+(["topic","new"].includes(page)?"forum":page));
@@ -124,19 +126,13 @@ async function home(){
     return `<section class="hero"><bridge-caravan aria-hidden="true"></bridge-caravan><div><div class="eyebrow"><i></i> Welcome to Rusty</div><h1><img src="/community/wordmark.png" alt="RustyRoad"></h1>
     <p>Gather your party, escort a caravan across the desert, or take your chances in Pharaoh’s Tomb.</p>
     <div class="buttons">${user?btn("My characters","#account",true):btn("Create account","#signup",true)}${btn("Visit the forum","#forum")}</div>
-    </div></section>${metrics(s)}${newsFeed(news)}
+    </div></section>${metrics(s)}
+    <section class="quick-world">${Object.entries(worldNames).map(([k,title])=>`<a href="#${k}">${emblem(k)}<strong>${title}</strong><span>↗</span></a>`).join("")}</section>${newsFeed(news)}
     <section class="columns"><article class="card"><div class="spread"><h2>Latest discussions</h2>${link("All topics ↗","#forum")}</div>${discussions(topics)}</article>
     <article class="card"><div class="spread"><h2>Top players</h2>${link("Leaderboards ↗","#rankings")}</div>${ranked(ranks)}</article></section>`;
 }
 const details=pairs=>`<div class="details">${pairs.map(([k,v])=>`<div><small>${e(k)}</small><strong>${v}</strong></div>`).join("")}</div>`;
-async function stats(){
-    const s=await api("stats");
-    const chart=(title,pairs)=>`<article class="card"><h2>${title}</h2>${pairs.map(([k,n])=>`<div class="spread"><span>${k}</span><b>${num(n)}</b></div><progress aria-label="${k}" value="${Number(n)||0}" max="${s.characters||1}"></progress>`).join("")}</article>`;
-    return heading("Server statistics","Rusty · Live status")+metrics(s)+`<div class="tiles">
-    ${chart("Character levels",[["1–29",s.starting],["30–59",s.growing],["60–89",s.advanced],["90+",s.veteran]])}
-    ${chart("Origins",[["Chinese",s.chinese],["European",s.european]])}
-    <article class="card"><h2>World details</h2>${details([["Guilds",num(s.guilds)],["Loaded regions",num(s.regions)],["XP rate",num(s.xp)+"×"],["SP rate",num(s.sp)+"×"],["Loot rate",num(s.loot)+"×"],["Logged out in 7 days",num(s.recent)]])}</article></div>`;
-}
+const stats=()=>worldPage("stats"),events=()=>worldPage("events"),uniques=()=>worldPage("uniques");
 const tabs=(choices,active,path)=>`<div class="tabs">${Object.entries(choices).map(([key,value])=>btn(value,"#"+path+"/"+key,active===key)).join("")}</div>`;
 async function rankings(kind="level"){
     if(!["level","guilds","jobs"].includes(kind))kind="level";
@@ -144,11 +140,16 @@ async function rankings(kind="level"){
         `<section class="card">${ranked(await api("ranks?kind="+kind),kind)}</section>`;
 }
 const pager=(path,p,next)=>`<div class="spread panelgap">${p?btn("← Previous",path+"/"+(p-1)):""}${next?btn("Next →",path+"/"+(p+1)):""}</div>`;
-async function forum(board="all",page=0){
+async function forum(board="all",page=0,filters=""){
     if(!Object.hasOwn(boards,board)||(!user?.admin&&board==="staff"))board="all";page=Number(page)||0;
-    const rows=await api("topics?board="+board+"&page="+page);
+    const params=new URLSearchParams(filters);
+    const query=new URLSearchParams({board,page,sort:params.get("sort")||"",search:params.get("search")||""});
+    if(params.has("saved")&&user)query.set("saved",savedTopics().join(","));
+    const rows=await api("topics?"+query);
+    const url=p=>"#forum/"+board+"/"+p+(filters?"/"+params.toString():"");
     return heading(board==="bugs"?"Bug reports":"Community forum","RustyRoad",(!user?.publisher&&board==="news"?"":btn(user?(board==="bugs"?"Report a bug":"New topic"):"Sign in to post",user||board==="bugs"?"#new/"+(board==="all"?"general":board):"#login",true)))+
-        moderationBar()+tabs({all:"All topics",...Object.fromEntries(Object.entries(boards).filter(([k])=>k!=="staff"||user?.admin))},board,"forum")+`<div class="card">${discussions(rows.slice(0,20))}</div>`+pager("#forum/"+board,page,rows.length>20);
+        moderationBar()+tabs({all:"All topics",...Object.fromEntries(Object.entries(boards).filter(([k])=>k!=="staff"||user?.admin))},board,"forum")+forumFilter(params)+`<div class="card">${discussions(rows.slice(0,20))}</div>
+        <div class="spread panelgap">${page?btn("← Previous",url(page-1)):""}${rows.length>20?btn("Next →",url(page+1)):""}</div>`;
 }
 function editor(board="general"){
     return heading(board==="news"?"Publish news":board==="bugs"?"Report a bug":"New topic","Community forum",link("← Forum","#forum"))+`<section class="card compact">${form("thread",
@@ -200,9 +201,10 @@ function modTools(v,kind){
 async function topic(id,page=0,review=false){
     page=Number(page)||0;
     const t=await api("topic?id="+Number(id)+"&page="+page+(review?"&review=1":""));
-    const content=(v,kind)=>`<div class="spread">${signature(v)}<small>${when(v.created)}${v.edited_at?" · "+e(message("Edited by staff {0}",when(v.edited_at))):""}</small></div>
-        <div class="prose">${v.html}</div>${review?"":modTools(v,kind)}`;
-    return `<section class="compact">${link("← "+boards[t.board],"#forum/"+t.board)}${moderationBar()}<article class="card panelgap"><h1 class="post">${e(t.title)}${bugBadge(t)}</h1>
+    const content=(v,kind)=>byAuthor(v,kind,!!user&&!review&&!t.locked)+(review?"":modTools(v,kind));
+    const saved=user&&savedTopics().includes(Number(id));
+    return `<section class="thread"><div class="spread">${link("← "+boards[t.board],"#forum/"+t.board)}
+        ${user&&!review?`<button class="outline" id="saveTopic" data-id="${Number(id)}" aria-pressed="${saved}">${saved?"Unsave topic":"Save topic"}</button>`:""}</div>${moderationBar()}<article class="card panelgap"><h1 class="post">${e(t.title)}${bugBadge(t)}</h1>
         ${content(t,"topic")}${review?"":bugControl(t)}
         ${t.replies.slice(0,20).map(r=>`<div class="comment">${content(r,"reply")}</div>`).join("")}
         ${pager((review?"#review/":"#topic/")+t.id,page,t.replies.length>20)}
@@ -227,23 +229,23 @@ function slots(c,ids){
         return item?`<span title="${e(item.name)} +${num(item.plus)}"><img src="/community/item?id=${item.id}" alt="${e(item.name)}">${item.plus?'<b>+'+num(item.plus)+'</b>':''}</span>`:'<span></span>'}).join("");
 }
 main.addEventListener("error",ev=>{
-    if(ev.target.matches(".idle")){ev.target.hidden=true;ev.target.nextElementSibling.hidden=false}
+    if(ev.target.matches(".still")){ev.target.hidden=true;ev.target.nextElementSibling.hidden=false}
 },true);
 function character(c){
     return `<article class="card character"><div class="spread"><h2>${e(c.name)}</h2><div class="buttons"><span class="badge">Lv. ${num(c.level)}</span>${btn("Botting","#botting/"+c.id,true)}</div></div>
     <p>${e(c.race)} · ${guild(c)||"No guild"}${c.job_level?" · Job Lv. "+num(c.job_level):""}</p>
     <div class="stage"><div class="equipment">${slots(c,[0,2,1,3,4,5])}</div>
-      <div class="figure"><img class="idle" alt="Equipped character" src="/community/look?id=${c.id}"><img class="backup" hidden alt="Portrait" src="/community/portrait?id=${c.model}"></div>
+      <div class="figure"><img loading="lazy" class="still" alt="Equipped character" src="/community/look?id=${c.id}"><img class="backup" hidden alt="Portrait" src="/community/portrait?id=${c.model}"></div>
       <div class="equipment">${slots(c,[6,7,9,10,11,12])}</div></div>
     ${details([["Gold",num(c.gold)],["Skill points",num(c.sp)],["HP",num(c.current_hp)],["MP",num(c.current_mp)],["Strength",num(c.strength)],["Intelligence",num(c.intelligence)],["Stat points",num(c.stat_points)],["Experience",num(c.exp)],["Bag slots used",num(c.slots)],["Pets",num(c.pets)]])}
     <details><summary>Equipped gear (${c.gear?.length||0})</summary>${(c.gear||[]).map(v=>`<div class="line"><img width="32" height="32" loading="lazy" src="/community/item?id=${v.id}" alt="">${e(v.name)} ${v.plus?"+"+num(v.plus):""}</div>`).join("")||"Nothing equipped."}</details>
-    <div class="panelgap">${form("profile",hidden("id",c.id)+`<label>Leaderboard motto<input name="motto" value="${e(c.motto)}" maxlength="100" placeholder="Optional public message"></label>
+    <details class="panelgap"><summary>Public profile</summary>${form("profile",hidden("id",c.id)+`<label>Leaderboard motto<input name="motto" value="${e(c.motto)}" maxlength="100" placeholder="Optional public message"></label>
     <label><input name="listed" type="checkbox" ${c.listed?"checked":""}>Show on leaderboards</label>
-`,"Save profile")}</div></article>`;
+`,"Save profile")}</details></article>`;
 }
 async function account(){
     const chars=await api("characters");
-    return heading("My characters","Account · "+user.username,btn("Manage account","#security"))+
+    return heading("My characters","Account · "+user.username,`<div class="buttons">${btn("Saved topics","#forum/all/0/saved=1")}${btn("Manage account","#security")}</div>`)+preferences()+
         (mail&&!user.verified?`<div class="card spread"><span>Confirm your email to enable recovery.</span><button data-op="resend">Send confirmation</button></div>`:"")+
         (chars.length?`<p>Your highest-level listed character represents you on the forum. Select a guild name to view its members or manage its icons.</p><div class="roster">${chars.map(character).join("")}</div>`:
         `<div class="card"><h2>Your first character</h2><p>Sign in to Rusty with <strong>${e(user.username)}</strong> and create a character. Come back here after saving to manage its profile.</p>${btn("Refresh characters","#account")}</div>`);
@@ -271,16 +273,16 @@ async function sender(){
 }
 async function render(){
     const n=++sequence;
-    let [page,a,b]=(location.hash.slice(1)||"home").split("/");
+    let [page,a,b,filters]=(location.hash.slice(1)||"home").split("/");
     try{
         ({user,mail,local}=await api("me"));
         if(!user&&["moderation","review","history","account","botting","security","new","silk","mall","notices","sender","verify","player","guild"].includes(page))page="login";
         if(user&&["login","signup","link"].includes(page))page="account";
-        access(page);localize($("access"));
-        const handlers={botting:id=>roadBot.view(Number(id),{api,e,num,btn,translate}),moderation,review:(id,page)=>topic(id,page,true),history:activity,mall,silk,notices,downloads,player:profilePage,guild:guildPage,home,stats,rankings,forum,new:editor,topic,account,security,sender};
-        const view=Object.hasOwn(handlers,page)?await handlers[page](a,b):["login","signup","link","forgot","reset","verify"].includes(page)?auth(page,a):await home();
+        appearance();access(page);localize($("access"));
+        const handlers={botting:id=>roadBot.view(Number(id),{api,e,num,btn,translate}),moderation,review:(id,page)=>topic(id,page,true),history:activity,mall,silk,notices,downloads,player:profilePage,guild:guildPage,home,stats,events,uniques,rankings,forum,new:editor,topic,account,security,sender};
+        const view=Object.hasOwn(handlers,page)?await handlers[page](a,b,filters):["login","signup","link","forgot","reset","verify"].includes(page)?auth(page,a):await home();
         if(n!==sequence)return;
-        main.innerHTML=view;if(page==="botting")roadBot.mount(main);if(page==="player")main.querySelector("h1")?.setAttribute("translate","no");localize(main);badges();window.scrollTo(0,0);document.title=(main.querySelector("h1")?.textContent||"RustyRoad")+" · Rusty";
+        main.innerHTML=view;if(page==="botting")roadBot.mount(main);if(page==="player")main.querySelector("h1")?.setAttribute("translate","no");localize(main);badges();mountCommunity();window.scrollTo(0,0);document.title=(main.querySelector("h1")?.textContent||"RustyRoad")+" · Rusty";
     }catch(err){
         if(n!==sequence)return;
         main.innerHTML=`<section class="card"><h2>Couldn’t open this page</h2><p>${e(err.message)}</p>${link("Return home","#home")}</section>`;localize(main);
@@ -376,7 +378,7 @@ document.addEventListener("click",async ev=>{
     }catch(err){toast(err.message)}finally{b.disabled=false}
 });
 setInterval(async()=>{
-    const current=$("metrics");if(document.hidden||!current)return;
+    const current=$("metrics");if(document.hidden||$("world")||!current)return;
     try{current.outerHTML=metrics(await api("stats"))}catch{current.outerHTML=metrics({online:false})}
     localize($("metrics"));
 },30000);

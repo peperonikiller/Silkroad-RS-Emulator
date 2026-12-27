@@ -4,7 +4,7 @@ body{margin:0;background:#060605;color:#f5f6f6;font:15px/1.5 "Segoe UI",sans-ser
 .wrap{width:min(1110px,94%);margin:auto}
 .row,.brand,.buttons,li{display:flex;align-items:center;justify-content:space-between;gap:12px}
 header{border-bottom:1px solid var(--line);background:#101b28;margin-bottom:25px}
-header .row{height:72px}
+header .row{min-height:72px;height:auto;flex-wrap:wrap;padding-block:6px}header a.brand{color:inherit;text-decoration:none}header a.secondary{font-weight:600;white-space:nowrap}
 .brand svg,.brand strong,small,b{color:var(--gold)}
 .brand strong{font:600 23px Georgia,serif}
 .brand span{border-left:1px solid #435264;padding-left:14px}

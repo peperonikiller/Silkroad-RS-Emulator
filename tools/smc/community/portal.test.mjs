@@ -79,6 +79,9 @@ test("disposable portal account, password reset, forum moderation and character 
         await assert.rejects(game.write("thread",u,{...draft,board}),{status:403});
     }
     const staff=await game.write("thread",admin,{...draft,board:"staff"});
+    assert.deepEqual(await game.read("topics",u,query({saved:String(staff.id)})),[]);
+    assert.ok((await game.read("topics",admin,query({board:"staff",saved:String(staff.id),search:"server NEWS",sort:"popular"}))).some(t=>t.id===staff.id));
+    assert.deepEqual(await game.read("topics",admin,query({board:"staff",saved:"",sort:"unanswered"})),[]);
     await assert.rejects(game.read("topic",u,query(staff)),{status:404});
     await assert.rejects(game.read("topics",null,query({board:"staff"})),{status:404});
     await assert.rejects(game.write("reply",u,{...staff,body:"Hello"}),{status:409});

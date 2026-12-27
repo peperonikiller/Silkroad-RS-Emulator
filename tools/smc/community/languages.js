@@ -4,6 +4,68 @@
 const roadLanguage=(()=>{
     const keys=["en","tr","de","es","ar"],choice=document.getElementById("language");
     const words=new Map(`Home|Ana sayfa|Startseite|Inicio|الرئيسية
+Events|Etkinlikler|Events|Eventos|الفعاليات
+Uniques|Özel canavarlar|Uniques|Únicos|الوحوش الفريدة
+Unique tracker|Özel canavar takibi|Unique-Tracker|Rastreador de únicos|متتبع الوحوش الفريدة
+☰ Menu|☰ Menü|☰ Menü|☰ Menú|☰ القائمة
+↻ Refresh|↻ Yenile|↻ Aktualisieren|↻ Actualizar|↻ تحديث
+Hunters & Thieves|Avcılar ve Hırsızlar|Jäger & Diebe|Cazadores y ladrones|الصيادون واللصوص
+Hunters|Avcılar|Jäger|Cazadores|الصيادون
+Thieves|Hırsızlar|Diebe|Ladrones|اللصوص
+account|hesap|Konto|cuenta|حساب
+accounts|hesap|Konten|cuentas|حسابات
+Average job level|Ortalama meslek seviyesi|Ø Berufsstufe|Nivel medio de oficio|متوسط مستوى المهنة
+Top job level|En yüksek meslek seviyesi|Höchste Berufsstufe|Nivel máximo de oficio|أعلى مستوى للمهنة
+Average level|Ortalama seviye|Ø Stufe|Nivel medio|متوسط المستوى
+Highest level|En yüksek seviye|Höchste Stufe|Nivel máximo|أعلى مستوى
+Guild members|Lonca üyeleri|Gildenmitglieder|Miembros de gremio|أعضاء النقابات
+Uniques alive|Yaşayan özel canavarlar|Lebende Uniques|Únicos vivos|الوحوش الفريدة الحية
+Normal quests|Normal görevler|Normale Quests|Misiones normales|المهام العادية
+Find a Unique|Özel canavar ara|Unique suchen|Buscar único|البحث عن وحش فريد
+All Uniques|Tüm özel canavarlar|Alle Uniques|Todos los únicos|كل الوحوش الفريدة
+Alive|Hayatta|Lebendig|Vivo|حي
+Respawning|Yeniden doğuyor|Wiederkehr|Reapareciendo|يعاود الظهور
+Respawn in|Yeniden doğma süresi|Wiederkehr in|Reaparece en|الظهور بعد
+Last kill|Son öldüren|Letzter Sieg|Última baja|آخر من هزمه
+No record yet|Henüz kayıt yok|Noch kein Eintrag|Sin registros|لا يوجد سجل بعد
+No matching Uniques.|Eşleşen canavar yok.|Keine Treffer.|Sin coincidencias.|لا توجد نتائج.
+Due now|Şimdi|Jetzt|Ahora|الآن
+Active events|Aktif etkinlikler|Aktive Events|Eventos activos|الفعاليات الجارية
+Upcoming events|Yaklaşan etkinlikler|Kommende Events|Próximos eventos|الفعاليات القادمة
+Event schedule|Etkinlik takvimi|Eventkalender|Calendario|جدول الفعاليات
+Balloon Carnival|Balon Karnavalı|Ballonkarneval|Carnaval de globos|كرنفال البالونات
+Balloon giveaway|Balon dağıtımı|Ballonausgabe|Reparto de globos|توزيع البالونات
+Open now|Şimdi açık|Jetzt geöffnet|Abierto|مفتوح الآن
+Season|Sezon|Saison|Temporada|الموسم
+Daily attempts|Günlük deneme|Versuche pro Tag|Intentos diarios|المحاولات اليومية
+Rainbow points|Gökkuşağı puanları|Regenbogenpunkte|Puntos arcoíris|نقاط قوس قزح
+Server time|Sunucu saati|Serverzeit|Hora del servidor|توقيت الخادم
+Claims per hour|Saatlik kota|Ausgaben pro Stunde|Entregas por hora|عدد مرات الاستلام في الساعة
+Rubber drop|Kauçuk şansı|Gummichance|Probabilidad de caucho|فرصة سقوط المطاط
+Level gap|Seviye farkı|Stufenabstand|Diferencia de nivel|فرق المستوى
+Pump chances & prizes|Şişirme şansı ve ödüller|Chancen & Preise|Probabilidades y premios|فرص النفخ والجوائز
+Visit Carnival Manager Jooa in Jangan. Summon a balloon in town with your pet dismissed. Pump to advance, or choose Tack to take the current prize. A burst ends the attempt.|Jangan'da Jooa'yı ziyaret et. Evcil hayvanı geri çağırıp şehirde balonu aç. İlerlemek için Pump, ödülü almak için Tack seç. Patlarsa deneme biter.|Besuche Jooa in Jangan. Schicke dein Tier weg und rufe in der Stadt einen Ballon. Pump erhöht die Stufe, Tack holt den Preis. Platzt er, endet der Versuch.|Visita a Jooa en Jangan. Guarda la mascota e invoca el globo en la ciudad. Usa Pump para subir de nivel o Tack para cobrar el premio. Si estalla, termina el intento.|زر جوا في جانغان. اسحب حيوانك واستدع بالونًا في المدينة. اختر Pump للترقية أو Tack لاستلام الجائزة. تنتهي المحاولة إذا انفجر.
+During the last ten minutes of each active hour, claim two random balloons once from Jooa. The stock resets hourly.|Her etkin saatin son on dakikasında Jooa'dan bir defa iki rastgele balon al. Stok saat başı yenilenir.|In den letzten zehn Minuten jeder aktiven Stunde gibt Jooa einmal zwei zufällige Ballons aus. Der Vorrat wird stündlich erneuert.|En los últimos diez minutos de cada hora activa, pide una vez dos globos aleatorios a Jooa. Las existencias se renuevan cada hora.|في آخر عشر دقائق من كل ساعة نشطة، استلم بالونين عشوائيين من جوا مرة واحدة. يتجدد المخزون كل ساعة.
+Pick up Rubber Pieces by hand from monsters within the level gap. Jooa trades every ten pieces for one Unicorn balloon.|Seviye aralığındaki canavarlardan kauçuk parçalarını elle topla. Jooa her on parçaya bir Unicorn balonu verir.|Sammle Gummiteile von Monstern im Stufenbereich von Hand auf. Jooa tauscht je zehn Teile gegen einen Einhornballon.|Recoge a mano las piezas de caucho de monstruos dentro del rango de nivel. Jooa cambia cada diez por un globo de unicornio.|اجمع قطع المطاط يدويًا من الوحوش ضمن فرق المستوى. تستبدل جوا كل عشر قطع ببالون يونيكورن.
+Each attempt counts toward the daily limit, including bursts. Level 6 settles automatically.|Patlamalar dahil her deneme günlük sınıra sayılır. Seviye 6 otomatik tamamlanır.|Auch geplatzte Ballons zählen zum Tageslimit. Stufe 6 endet automatisch.|Cada intento cuenta para el límite diario, aunque estalle. El nivel 6 se cobra automáticamente.|كل محاولة تحسب ضمن الحد اليومي حتى لو انفجر البالون. تحصل على الجائزة تلقائيًا في المستوى السادس.
+Display preferences|Görünüm tercihleri|Anzeigeoptionen|Preferencias de pantalla|تفضيلات العرض
+Compact discussions|Kompakt tartışmalar|Kompakte Themen|Debates compactos|مناقشات مضغوطة
+Reduce motion|Hareketi azalt|Bewegung reduzieren|Reducir movimiento|تقليل الحركة
+Larger text|Büyük metin|Größere Schrift|Texto grande|نص أكبر
+Saved topics|Kayıtlı konular|Gespeicherte Themen|Temas guardados|المواضيع المحفوظة
+Save topic|Konuyu kaydet|Thema speichern|Guardar tema|حفظ الموضوع
+Unsave topic|Kaydı kaldır|Thema entfernen|Dejar de guardar|إلغاء الحفظ
+Saved only|Yalnız kayıtlılar|Nur gespeicherte|Solo guardados|المحفوظة فقط
+Newest first|En yeniler|Neueste zuerst|Más recientes|الأحدث أولاً
+Last activity|Son etkinlik|Letzte Aktivität|Última actividad|آخر نشاط
+Most replies|En çok yanıt|Meiste Antworten|Más respuestas|الأكثر ردودًا
+Unanswered|Yanıtsız|Unbeantwortet|Sin respuesta|بلا ردود
+Search titles, posts or authors|Başlık, gönderi veya yazar ara|Titel, Beiträge oder Autoren suchen|Buscar títulos, mensajes o autores|ابحث في العناوين أو المنشورات أو الكتّاب
+Quote|Alıntıla|Zitieren|Citar|اقتباس
+View profile|Profili gör|Profil ansehen|Ver perfil|عرض الملف
+Public profile|Herkese açık profil|Öffentliches Profil|Perfil público|الملف العام
+Reset|Sıfırla|Zurücksetzen|Restablecer|إعادة ضبط
+Saved for this account on this browser.|Bu hesap için bu tarayıcıda kaydedilir.|Für dieses Konto in diesem Browser gespeichert.|Se guarda para esta cuenta en este navegador.|يتم الحفظ لهذا الحساب في هذا المتصفح.
 Botting|Bot yönetimi|Botsteuerung|Automatización|الصيد التلقائي
 CHARACTER CONTROLS|KARAKTER KONTROLLERİ|CHARAKTERSTEUERUNG|CONTROLES DEL PERSONAJE|التحكم بالشخصية
 ▷ Start hunt|▷ Avı başlat|▷ Jagd starten|▷ Iniciar caza|▷ بدء الصيد

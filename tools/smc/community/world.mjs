@@ -11,6 +11,18 @@ export function world(pool,server,observe,agent) {
         const value=build().catch(e=>{cached.delete(key);throw e});
         cached.set(key,{value,until:Date.now()+15000});return value;
     }
+    // Bounded, anonymous samples since this portal process started.
+    const samples=[];
+    function sample(status){
+        const minute=Math.floor(status?.checked/60000);
+        if(!Number.isFinite(minute)||Date.now()-status.checked>30000)return;
+        const rpc=status.rpc;
+        const online=status.agent&&status.gateway&&status.database&&rpc?.healthy&&rpc.accepting;
+        const point={time:minute*60000,count:online?rpc.sessions:null};
+        if(samples.at(-1)?.time===point.time)samples.pop();
+        samples.push(point);
+        while(samples.length>60)samples.shift();
+    }
     async function stats(){
         const now=await observe().catch(()=>null);
         const rpc=now?.rpc,online=!!(now?.agent && now.gateway && now.database && rpc?.healthy && rpc.accepting && Date.now()-now.checked<30000);
@@ -22,12 +34,14 @@ export function world(pool,server,observe,agent) {
                count(*) FILTER (WHERE level BETWEEN 30 AND 59)::int growing,
                count(*) FILTER (WHERE level BETWEEN 60 AND 89)::int advanced,
                count(*) FILTER (WHERE level>=90)::int veteran,
+               coalesce(round(avg(level),1),0)::float8 average, max(level)::int highest,
+               (SELECT count(*)::int FROM local_guild_member m JOIN local_guild g ON g.id=m.guild_id WHERE g.server_id=$1) members,
                (SELECT count(*)::int FROM local_guild WHERE server_id=$1) guilds
                FROM characters WHERE server_id=$1 AND deletion_end IS NULL`,[server]);
             return row
         }).catch(()=>({}));
         const w=rpc?.world||{};
-        return {...counts,online,players:online?rpc.sessions:null,cap:w.max_level,regions:w.loaded_regions,xp:w.exp_rate,sp:w.sp_rate,loot:w.loot_rate};
+        return {...counts,online,players:online?rpc.sessions:null,cap:w.max_level,regions:w.loaded_regions,xp:w.exp_rate,sp:w.sp_rate,loot:w.loot_rate,quests:w.quests?.normal?.available};
     }
     // Named characters are the public identity. Never return an account ID, email or login.
     const member = `LEFT JOIN local_guild_member m ON m.character_id=c.id
@@ -61,14 +75,21 @@ export function world(pool,server,observe,agent) {
            ORDER BY ${order} LIMIT 1) author ON TRUE`;
     const identity=`author.*,coalesce(author.name, 'Traveler '||left(account.handle,8),'Former traveler') AS author`;
     const bugStatus="CASE WHEN t.board='bugs' THEN coalesce(t.bug_status,'Open') END AS bug_status";
-    async function topics(board,offset,admin=false){
+    async function topics(board,offset,admin=false,query=new URLSearchParams()){
+        const search=(query.get("search")||"").trim().slice(0,80);
+        const sort=query.get("sort");
+        const ids=(query.get("saved")||"").split(",").slice(0,80).map(Number).filter(n=>Number.isSafeInteger(n)&&n>0&&n<=2147483647);
+        const ordering=sort==="popular"?"replies DESC":sort==="new"?"t.created DESC":"CASE WHEN t.board='news' THEN t.created ELSE t.bumped END DESC";
         requireThat(boards.includes(board)||board==="all"||board==="news"||board==="staff"&&admin,"Board unavailable.",404);
         return all(`SELECT t.id,t.title,t.board,t.created,t.pinned,t.bumped,t.locked,${bugStatus},${identity},
           CASE WHEN t.board='news' THEN left(t.body,400) END excerpt,
           (SELECT count(*) FROM road_replies r WHERE r.topic_id=t.id AND NOT r.hidden)::int replies
           FROM road_topics t ${byline("t")} WHERE NOT t.hidden AND
           (t.board=$2 OR ($2='all' AND t.board NOT IN ('staff','news')))
-          ORDER BY t.pinned DESC,CASE WHEN t.board='news' THEN t.created ELSE t.bumped END DESC,t.id DESC LIMIT 21 OFFSET $3`,[server,board,offset]);
+          AND ($4='' OR strpos(lower(t.title||' '||t.body||' '||coalesce(author.name,'')),lower($4))>0)
+          AND ($5::int[] IS NULL OR t.id=ANY($5))
+          AND (NOT $6 OR (NOT t.locked AND NOT EXISTS(SELECT 1 FROM road_replies r WHERE r.topic_id=t.id AND NOT r.hidden)))
+          ORDER BY t.pinned DESC,${ordering},t.id DESC LIMIT 21 OFFSET $3`,[server,board,offset,search,query.has("saved")?ids:null,sort==="unanswered"]);
     }
     async function read(path,u,query){
         const offset=Number(query.get("page")||0)*20;
@@ -77,9 +98,19 @@ export function world(pool,server,observe,agent) {
         if(path==="launcher")return (await topics("news",0)).slice(0,3).map(({title,id,excerpt})=>({title,id,excerpt}));
         if(path==="home")return {stats:await stats(),ranks:(await ranks("level")).slice(0,5),topics:(await topics("all",0)).slice(0,4),news:(await topics("news",0)).slice(0,3)};
         if(path==="stats")return stats();
+        if(path==="world"){
+            const s=await stats();
+            const report=s.online?await cache("report",async()=>{
+                const [code,data]=await agent.call("world-report",{});
+                if(code!==200||!Array.isArray(data?.uniques))throw Error("Unavailable");
+                return data;
+            }).catch(()=>null):null;
+            const now=Date.now();
+            return {stats:s,now,samples,report:report&&Math.abs(now-report.sampled)<30000?report:null};
+        }
         if(path==="ranks")return ranks(query.get("kind")||"level");
         if(path==="moderation")return library(pool,u,query,offset);
-        if(path==="topics")return topics(query.get("board")||"all",offset,!!u?.admin);
+        if(path==="topics")return topics(query.get("board")||"all",offset,!!u?.admin,query);
         if(path==="topic"){
             const n=id(Number(query.get("id")));
             const review=query.get("review")==="1";
@@ -195,5 +226,5 @@ export function world(pool,server,observe,agent) {
         if(path==="moderate")return moderate(pool,server,u,b);
         requireThat(false,"Not found.",404);
     }
-    return {read,write};
+    return {read,write,sample};
 }

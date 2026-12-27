@@ -186,9 +186,13 @@ export async function site({agent,settings,root,dir,observe,reply,jsonBody,mailA
         }
         return users.handle(path,b,u,req,res,secure);
     }
-    const assets=new Map([["/","index.html"],["/community/banner.png","banner.png"],["/community/wordmark.png","wordmark.png"],["/community/crest.png","crest.png"],["/community/site.css","site.css"],["/community/languages.js","languages.js"],["/community/site.js","site.js"],["/community/botting.js","botting.js"],["/community/botting.css","botting.css"],["/community/caravan.js","caravan.js"],["/community/valley.svg","valley.svg"]]);
+    const assets=new Map([["/","index.html"],["/community/banner.png","banner.png"],["/community/wordmark.png","wordmark.png"],["/community/crest.png","crest.png"],["/community/site.css","site.css"],["/community/languages.js","languages.js"],["/community/site.js","site.js"],["/community/world-ui.js","world-ui.js"],["/community/world.css","world.css"],["/community/botting.js","botting.js"],["/community/botting.css","botting.css"],["/community/caravan.js","caravan.js"],["/community/valley.svg","valley.svg"]]);
     const stopPurge=schedulePurge(pool);
-    return {host,history,close:()=>{stopPurge();return pool.end()},current:users.current,logout:users.logout,
+    const sample=()=>observe().then(game.sample).catch(()=>{});
+    const clock=setInterval(sample,60000);
+    clock.unref();
+    sample();
+    return {host,history,close:()=>{clearInterval(clock);stopPurge();return pool.end()},current:users.current,logout:users.logout,
         async handle(req,res,secure){
             const [path,qs]=req.url.split("?");
             // A short, fixed path fits the official client shortcut. Never forward input.
