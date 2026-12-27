@@ -233,11 +233,15 @@ pub mod codes {
         pub const FULL: u16 = 0x1c25;
         pub const LEVEL: u16 = 0x1c2c;
         pub const RIDING: u16 = 0x1c30;
+        /// "Dimensions Holes can only be used in a party."
+        pub const HOLE_NEEDS_PARTY: u16 = 0x1c33;
         /// "Only party leader has this option."
         pub const NOT_LEADER: u16 = 0x1c34;
         /// "You already belong to another instance dungeon and cannot enter."
         pub const ELSEWHERE: u16 = 0x1c35;
         pub const DEAD: u16 = 0x1c36;
+        /// "Can be used within town only."
+        pub const NOT_IN_TOWN: u16 = 0x1c37;
         /// "You cannot re-enter a dungeon. If you have Entry Remaining count left, ..."
         pub const NO_ENTRY_LEFT: u16 = 0x1c3c;
         /// "... you must enable EXP Share and Auto Item Share."
@@ -246,6 +250,27 @@ pub mod codes {
         pub const PARTY_NOT_ALLOWED: u16 = 0x1c42;
         /// "It is a completed dungeon."
         pub const OVER: u16 = 0x1c45;
+    }
+
+    /// B04C for a Dimension Hole (00CDE110).
+    pub mod hole {
+        pub const INVALID_ITEM: u16 = 0x1803;
+        pub const BUSY: u16 = 0x181e;
+        /// "Can be used within town only."
+        pub const NOT_IN_TOWN: u16 = 0x184b;
+        /// "Only party leader has this option."
+        pub const NOT_LEADER: u16 = 0x184f;
+        /// The required level is not reached.
+        pub const LEVEL: u16 = 0x1851;
+        /// "Unable to create instance dungeon now. Try later."
+        pub const UNAVAILABLE: u16 = 0x1852;
+        /// "Still have time to reuse the item."
+        pub const TOO_EARLY: u16 = 0x185b;
+        pub const DEAD: u16 = 0x1889;
+        /// "Do not meet requirement."
+        pub const UNFIT: u16 = 0xb406;
+        /// "Dimensions Holes can only be used in a party."
+        pub const NO_PARTY: u16 = 0xc006;
     }
 
     /// Category 27 (B588).
