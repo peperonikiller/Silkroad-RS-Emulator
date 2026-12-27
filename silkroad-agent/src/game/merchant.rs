@@ -253,6 +253,19 @@ pub(super) fn buyback(
     })
 }
 
+/// Resolve the selected dealer before accepting a token purchase. Normalize
+/// before the companion, guild and academy checks so they see a regular buy.
+pub(super) fn checkout_request(shop: u32, request: InventoryOperationRequest) -> Result<InventoryOperationRequest, Error> {
+    let InventoryOperationRequest::BuyWithTokens { tab, slot, amount, npc_unique_id } = request else {
+        return Ok(request);
+    };
+    let offer = WorldData::get_npc_shop_item(shop, tab, slot).ok_or(Error::InvalidTarget)?;
+    if offer.tokens.is_empty() {
+        return Err(Error::InvalidTarget);
+    }
+    Ok(InventoryOperationRequest::BuyItem { tab, slot, amount, npc_unique_id })
+}
+
 pub(super) fn trade(
     draft: &mut checkout::Draft,
     shop: u32,
@@ -827,6 +840,32 @@ pub(super) mod tests {
     fn bag(inventory: &mut Inventory, raw: u8, item: Item) {
         let slot = inventory.slot_from_raw(raw).unwrap();
         inventory.set_item(slot, item).unwrap();
+    }
+
+    #[test]
+    #[ignore = "set SILKROAD_MEDIA_PK2 to a local Media.pk2"]
+    fn token_dealer_checkout_uses_the_catalog_price() {
+        let media = pk2_sync::sync::readonly::Pk2::open_readonly(
+            std::env::var_os("SILKROAD_MEDIA_PK2").unwrap(), "169841",
+        ).unwrap();
+        WorldData::load_data_from(&media).unwrap();
+        let buy = |tab| InventoryOperationRequest::BuyWithTokens { tab, slot: 0, amount: 1, npc_unique_id: 9 };
+        assert!(matches!(checkout_request(2003, buy(0)), Err(Error::InvalidTarget)));
+        assert!(matches!(checkout_request(38654, buy(255)), Err(Error::InvalidTarget)));
+        for (shop, tab, product, price) in [
+            (38654, 6, 25834, 3), (38654, 9, 39008, 6), (38659, 6, 26041, 3),
+            (38655, 9, 38990, 3), (38660, 9, 38990, 3),
+        ] {
+            let request = checkout_request(shop, buy(tab)).unwrap();
+            let mut inv = PlayerInventory::for_test(19);
+            bag(&mut inv, 17, stack(38989, 10, None));
+            let mut draft = checkout::Draft::new(&inv, GoldPouch::new(12345));
+            trade(&mut draft, shop, request, None).unwrap();
+            let item = |slot| draft.inventory.get_item_at(draft.inventory.slot_from_raw(slot).unwrap()).unwrap();
+            assert_eq!(item(17).stack_size(), 10 - price);
+            assert_eq!(item(18).reference.ref_id(), product);
+            assert_eq!(draft.gold.amount(), 12345);
+        }
     }
 
     #[test]
