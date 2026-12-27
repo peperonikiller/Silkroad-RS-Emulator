@@ -125,6 +125,7 @@ pub(crate) fn fake_gold_item(ref_id: u32) -> silkroad_data::itemdata::RefItemDat
         rarity: RefItemRarity::General,
         can_drop: true,
         public_drop: false,
+        can_trade: true,
         can_store: false,
         storage_unit_price: 0,
         standard_exchange_flags: false,
@@ -360,6 +361,9 @@ mod test {
                     assert!(item.variance.is_none() && item.magic_options().is_empty());
                     continue;
                 }
+                assert!(item.reference.public_drop && item.reference.standard_exchange_flags);
+                assert!(!crate::game::alchemy::stones::bonuses(item.magic_options()).repair_invalid);
+                assert!(item.repairable() || matches!(item.reference.common.type_id, TypeId(3, 1, 5 | 12, _)));
                 counts[1] += 1;
                 counts[2] += usize::from(matches!(
                     item.reference.rarity,

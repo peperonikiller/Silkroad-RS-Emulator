@@ -44,6 +44,16 @@ pub(crate) fn create_drops(
     mut cmd: Commands,
 ) {
     for spawn in reader.read() {
+        // Shared backstop for monster, event, quest and GM ground spawns.
+        // Non-storable quest objectives and caravan cargo have dedicated
+        // pickup rules. Neither can be transferred through account storage.
+        let objective = !spawn.item.reference.can_store
+            && (spawn.quest_id.is_some() && super::quest::is_quest_item(&spawn.item)
+                || super::events::is_carnival_rubber(&spawn.item)
+                || super::companions::is_trade_goods(spawn.item.reference));
+        if !objective && !spawn.item.reference.allows_ground_loot() {
+            continue;
+        }
         let pos = random_position_around(&navmesh, spawn.origin.position(), spawn.fallback_y, 2.0);
         let drop_id = id_gen.request_id().expect("Should be able to generate an id");
         let rotation = rand::rng().random_range(0..360) as f32;
