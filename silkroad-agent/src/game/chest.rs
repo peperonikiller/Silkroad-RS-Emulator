@@ -406,7 +406,7 @@ impl AccountChest {
         (0..self.capacity).find(|slot| !self.items.contains_key(slot))
     }
 
-    fn can_stack(a: &Item, b: &Item) -> bool {
+    pub(in crate::game) fn can_stack(a: &Item, b: &Item) -> bool {
         a.same_stack_kind(b)
             && a.reference.max_stack_size > 1
             && matches!(a.type_data, ItemTypeData::Consumable { .. })
@@ -631,9 +631,11 @@ impl AccountChest {
     }
 
     fn check_storage_item(item: &Item) -> Result<(), InventoryOperationError> {
-        // The account chest is open to other characters. A pet belongs to one.
+        // The sealed runes share the quest family but explicitly allow storage.
+        // Never let a reward exception override the 1.696 storage permission.
+        let sealed_rune = matches!(item.reference.common.ref_id, 35141 | 36249 | 40583);
         if !item.reference.can_store
-            || crate::game::quest::is_quest_item(item)
+            || (crate::game::quest::is_quest_item(item) && !sealed_rune)
             || crate::game::companions::is_used_scroll(item)
             // They exist only in a transport.
             || crate::game::companions::is_trade_goods(item.reference)
@@ -1154,8 +1156,11 @@ mod tests {
         chest.items.insert(4, equip_item(equipment_def(15)));
         let mut blocked = consumable_def(10, 50).clone();
         blocked.can_store = false;
-        let quest = make_item_def(11, TypeId(3, 3, 9, 0), 50, 0);
-        for definition in [Box::leak(Box::new(blocked)) as &RefItemData, quest] {
+        for definition in [
+            Box::leak(Box::new(blocked)) as &RefItemData,
+            make_item_def(11, TypeId(3, 3, 9, 0), 50, 0),
+            make_item_def(12, TypeId(3, 3, 9, 1), 50, 0),
+        ] {
             inv.put_item_at(bag, stack_item(definition, 8)).unwrap();
             let _ = inv.changes();
             for result in [
