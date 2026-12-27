@@ -1,6 +1,6 @@
 # Exchange a weapon or armour piece for another kind
 
-Claude (RobinNoop) · In progress · Owner decision of 26 December: the new item keeps everything. Answers the client's 758B at Gori.
+Claude (RobinNoop) · Handoff · Owner decision of 26 December: the new item keeps everything. Answers the client's 758B at Gori.
 
 **Branch and pull request:** `feature/equipment-type-exchange`. [Claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8109725369)
 
@@ -15,7 +15,9 @@ Claude (RobinNoop) · In progress · Owner decision of 26 December: the new item
 
 ## Verification
 
-TESTS
+- Full run on `9027625`: 1437 regular and 250 PostgreSQL tests passed, the mall test passed, and all 12 scenarios with a real server passed.
+- Not run: `gm_is_limited_to_the_selected_slot` (needs a prepared GM character) and 3 portal test files (npm packages are not installed).
+- Official client: not tried yet. Rust client: not tried.
 
 ## Next
 
