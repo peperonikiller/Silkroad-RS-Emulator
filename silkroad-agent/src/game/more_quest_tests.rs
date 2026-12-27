@@ -8,6 +8,7 @@ use crate::game::companions::tests::{item, place};
 use crate::game::companions::PetKeeper;
 use crate::game::jobs::{dress_for_test, Career};
 use silkroad_agent_persistence::{advance_quest, QuestNext};
+use silkroad_definitions::rarity::{EntityRarity, EntityRarityType};
 use silkroad_definitions::type_id::TypeId;
 use silkroad_protocol::community::{AddFriend, FriendCommand, MentorPageRequest};
 use std::collections::BTreeSet;
@@ -15,6 +16,9 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 #[path = "berserk_quest_tests.rs"]
 mod berserk;
+
+#[path = "race_quest_tests.rs"]
+mod race;
 
 const LEVEL: u8 = 110;
 const GOLD: u64 = 1_000_000;
@@ -69,6 +73,15 @@ fn stand_in_quest(definition: &'static HuntDefinition) -> StarterQuest {
     }
 }
 
+fn model(race: Race, woman: bool) -> u32 {
+    match (race, woman) {
+        (Race::Chinese, false) => 1907,
+        (Race::Chinese, true) => 1920,
+        (_, false) => 14717,
+        (_, true) => 14730,
+    }
+}
+
 /// What is stored of the player.
 #[derive(Default)]
 struct Stored {
@@ -85,6 +98,10 @@ struct Game {
     today: i32,
     next_id: u32,
     npcs: BTreeMap<u32, Entity>,
+    level: u8,
+    woman: bool,
+    /// What the next monsters are, in turn.
+    rarities: Vec<EntityRarity>,
     _runtime: Arc<tokio::runtime::Runtime>,
 }
 
@@ -131,7 +148,8 @@ impl Game {
         let player = app.world_mut().spawn_empty().id();
         drop(_guard);
         let mut game = Self {
-            app, player, stored: Stored::default(), today: quest_day(), next_id: 10, npcs: BTreeMap::new(), _runtime: runtime,
+            app, player, stored: Stored::default(), today: quest_day(), next_id: 10, npcs: BTreeMap::new(),
+            level: LEVEL, woman: false, rarities: vec![EntityRarityType::Normal.into()], _runtime: runtime,
         };
         game.join(1, Race::Chinese);
         game
@@ -159,12 +177,12 @@ impl Game {
         bag.take_final_slots();
         let journal = QuestJournal { quests: self.stored.rows.clone(), ..QuestJournal::default() };
         self.next_id += 1;
-        let actor = GameEntity { unique_id: self.next_id, ref_id: if race == Race::Chinese { 1907 } else { 14717 } };
+        let actor = GameEntity { unique_id: self.next_id, ref_id: model(race, self.woman) };
         let (client, _peer) = skrillax_server::Connection::detached();
         // Without a peer nobody reads the packets, and nothing needs to.
         self.player = self.app.world_mut().spawn((
             (player, actor, Client(client), place(1000.0), Health::new(100)),
-            (Leveled::new(LEVEL, LEVEL), Experienced::new(0, 0), SP::new(0), GoldPouch::new(self.stored.gold)),
+            (Leveled::new(self.level, self.level), Experienced::new(0, 0), SP::new(0), GoldPouch::new(self.stored.gold)),
             (bag, journal, QuestSession::default(), crate::game::hwan::BerserkLevel(self.stored.level)),
         )).id();
     }
@@ -341,7 +359,7 @@ impl Game {
     fn kill(&mut self, monster: u32) {
         self.next_id += 1;
         let object = GameEntity { unique_id: self.next_id, ref_id: monster };
-        let rarity = silkroad_definitions::rarity::EntityRarityType::Normal.into();
+        let rarity = self.rarities[self.next_id as usize % self.rarities.len()];
         let target = self.app.world_mut().spawn((Monster { target: None, rarity }, object, place(1000.0))).id();
         let killer = EntityReference(self.player, *self.app.world().get::<GameEntity>(self.player).unwrap());
         self.app.world_mut().resource_mut::<Messages<SpawnDrop>>().clear();

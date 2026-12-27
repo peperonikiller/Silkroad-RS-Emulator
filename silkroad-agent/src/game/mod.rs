@@ -101,6 +101,8 @@ mod pace_tests;
 mod pulses;
 pub(crate) mod player_activity;
 pub(crate) mod quest;
+#[cfg(test)]
+mod race_gear_tests;
 pub(crate) mod recovery;
 mod scroll;
 mod spawn;

@@ -1,0 +1,904 @@
+quest	code	level	race	job	limit	previous	kills	boss_kills	exp	sp
+220	QSP_CH_EXINVENTORY_1	5	Chinese	false	Once		10	0	0	0
+221	QSP_WC_EXINVENTORY_2	30	Chinese	false	Once	220	20	0	0	0
+252	QSP_EU_EXINVENTORY_1	5	European	false	Once		10	0	0	0
+253	QSP_CA_EXINVENTORY_2	30	European	false	Once	252	20	0	0	0
+1128	QNO_N_CH_001	1	Chinese	false	Once		1	0	71	3
+1129	QNO_N_CH_002	2	Chinese	false	Once		7	0	367	3
+1130	QNO_N_CH_003	4	Chinese	false	Once		13	0	1156	3
+1131	QNO_N_CH_004	6	Chinese	false	Once		28	0	3526	5
+1132	QNO_N_CH_005	8	Chinese	false	Once		22	0	3737	4
+1133	QNO_N_CH_006	8	Chinese	false	Once		22	0	3737	4
+1134	QNO_N_CH_007	9	Chinese	false	Once		0	0	0	2
+1135	QNO_N_CH_008	2	Chinese	false	Once		7	0	183	0
+1136	QNO_N_CH_009	4	Chinese	false	Once		13	0	579	0
+1137	QNO_N_CH_010	6	Chinese	false	Once		14	0	1763	0
+1138	QNO_N_CH_011	8	Chinese	false	Once		11	0	1868	0
+1139	QNO_N_CH_012	8	Chinese	false	Once		11	0	1868	0
+1140	QNO_N_CH_013	2	Chinese	false	Once	1135	0	0	61	0
+1141	QNO_N_CH_014	4	Chinese	false	Once	1136	0	0	193	0
+1142	QNO_N_CH_015	6	Chinese	false	Once	1137	0	0	588	0
+1143	QNO_N_CH_016	8	Chinese	false	Once	1138	0	0	623	0
+1144	QNO_N_CH_017	8	Chinese	false	Once	1139	0	0	623	0
+1146	QNO_N_CH_019	10	Chinese	false	Once		15	0	5640	5
+1147	QNO_N_CH_020	10	Chinese	false	Once	1146	0	0	0	3
+1148	QNO_N_CH_021	10	Chinese	false	Once	1147	0	0	0	3
+1149	QNO_N_CH_022	11	Chinese	false	Once		40	0	17222	22
+1150	QNO_N_CH_023	13	Chinese	false	Once		103	0	26181	33
+1151	QNO_N_CH_024	14	Chinese	false	Once		0	0	0	5
+1152	QNO_N_CH_025	10	Chinese	false	Once		30	0	2820	0
+1153	QNO_N_CH_026	11	Chinese	false	Once		40	0	8611	0
+1154	QNO_N_CH_027	13	Chinese	false	Once		50	0	13090	0
+1155	QNO_N_CH_028	10	Chinese	false	Once	1152	0	0	940	0
+1156	QNO_N_CH_029	11	Chinese	false	Once	1153	0	0	2870	0
+1157	QNO_N_CH_030	13	Chinese	false	Once	1154	0	0	4364	0
+1159	QNO_N_CH_032	15	Chinese	false	Once		129	0	37705	49
+1160	QNO_N_CH_033	17	Chinese	false	Once		138	0	52153	68
+1161	QNO_N_CH_034	18	Chinese	false	Once		0	0	0	6
+1162	QNO_N_CH_035	15	Chinese	false	Once		129	0	18852	0
+1163	QNO_N_CH_036	17	Chinese	false	Once		70	0	26076	0
+1164	QNO_N_CH_037	15	Chinese	false	Once	1162	0	0	6284	0
+1165	QNO_N_CH_038	17	Chinese	false	Once	1163	0	0	8692	0
+1167	QNO_N_WC_001	19	Chinese	false	Once		147	0	70765	91
+1168	QNO_N_WC_002	21	Chinese	false	Once		171	0	100040	188
+1169	QNO_N_WC_003	22	Chinese	false	Once		0	0	0	11
+1170	QNO_N_WC_004	19	Chinese	false	Once		73	0	35383	0
+1171	QNO_N_WC_005	21	Chinese	false	Once		40	0	23013	0
+1172	QNO_N_WC_006	22	Chinese	false	Once		45	0	27007	0
+1173	QNO_N_WC_007	19	Chinese	false	Once	1170	0	0	11795	0
+1174	QNO_N_WC_008	21	Chinese	false	Once	1171	0	0	7671	0
+1175	QNO_N_WC_009	22	Chinese	false	Once	1172	0	0	9002	0
+1177	QNO_N_WC_011	23	Chinese	false	Once		210	0	138585	244
+1178	QNO_N_WC_012	25	Chinese	false	Once		260	0	193053	294
+1179	QNO_N_WC_013	27	Chinese	false	Once		320	0	267398	343
+1180	QNO_N_WC_014	28	Chinese	false	Once		0	0	0	17
+1181	QNO_N_WC_015	23	Chinese	false	Once		50	0	31787	0
+1182	QNO_N_WC_016	24	Chinese	false	Once		55	0	37506	0
+1183	QNO_N_WC_017	25	Chinese	false	Once		60	0	44342	0
+1184	QNO_N_WC_018	26	Chinese	false	Once		70	0	52184	0
+1185	QNO_N_WC_019	27	Chinese	false	Once		80	0	61512	0
+1186	QNO_N_WC_020	27	Chinese	false	Once		80	0	72188	0
+1187	QNO_N_WC_021	23	Chinese	false	Once	1181	0	0	10596	0
+1188	QNO_N_WC_022	23	Chinese	false	Once	1182	0	0	12502	0
+1189	QNO_N_WC_023	25	Chinese	false	Once	1183	0	0	14781	0
+1190	QNO_N_WC_024	26	Chinese	false	Once	1184	0	0	17395	0
+1191	QNO_N_WC_025	27	Chinese	false	Once	1185	0	0	20504	0
+1192	QNO_N_WC_026	27	Chinese	false	Once	1186	0	0	24063	0
+1194	QNO_N_WC_028	29	Chinese	false	Once		254	0	234250	294
+1195	QNO_N_WC_029	30	Chinese	false	Once		136	0	131003	100
+1196	QNO_N_WC_030	30	Chinese	false	Once		0	0	0	17
+1197	QNO_N_WC_031	29	Chinese	false	Once		90	0	84375	0
+1198	QNO_N_WC_032	30	Chinese	false	Once		40	0	32751	0
+1199	QNO_N_WC_033	30	Chinese	false	Once		65	0	32751	0
+1200	QNO_N_WC_034	30	Chinese	false	Once		65	0	32751	0
+1201	QNO_N_WC_035	29	Chinese	false	Once	1197	0	0	28125	0
+1202	QNO_N_WC_036	30	Chinese	false	Once	1198	0	0	10917	0
+1203	QNO_N_WC_037	30	Chinese	false	Once	1199	0	0	10917	0
+1204	QNO_N_WC_038	30	Chinese	false	Once	1200	0	0	10917	0
+1206	QNO_N_WC_040	61	both	false	Once		476	0	3437006	715
+1207	QNO_N_WC_041	63	both	false	Once		560	0	4294065	908
+1208	QNO_N_WC_042	65	both	false	Once		662	0	5376623	1293
+1209	QNO_N_WC_043	67	both	false	Once		770	0	6641309	1375
+1210	QNO_N_WC_044	69	both	false	Once		389	0	3540336	756
+1211	QNO_N_WC_045	69	both	false	Once		389	0	3540336	756
+1212	QNO_N_WC_046	61	both	false	Once		75	0	533653	0
+1213	QNO_N_WC_047	62	both	false	Once		160	0	1184850	0
+1214	QNO_N_WC_048	63	both	false	Once		90	0	661682	0
+1215	QNO_N_WC_049	64	both	false	Once		190	0	1485350	0
+1216	QNO_N_WC_050	65	both	false	Once		100	0	831868	0
+1217	QNO_N_WC_051	66	both	false	Once		220	0	1856443	0
+1218	QNO_N_WC_052	67	both	false	Once		120	0	1032186	0
+1219	QNO_N_WC_053	68	both	false	Once		260	0	2288469	0
+1220	QNO_N_WC_054	69	both	false	Once		90	0	843245	0
+1221	QNO_N_WC_055	70	both	false	Once		100	0	926923	0
+1222	QNO_N_WC_056	69	both	false	Once		90	0	843245	0
+1223	QNO_N_WC_057	70	both	false	Once		100	0	926923	0
+1224	QNO_N_WC_058	61	both	false	Once	1212	0	0	711538	0
+1225	QNO_N_WC_059	62	both	false	Once	1213	0	0	1579800	0
+1226	QNO_N_WC_060	63	both	false	Once	1214	0	0	882243	0
+1227	QNO_N_WC_061	64	both	false	Once	1215	0	0	1980467	0
+1228	QNO_N_WC_062	65	both	false	Once	1216	0	0	1109158	0
+1229	QNO_N_WC_063	66	both	false	Once	1217	0	0	2475258	0
+1230	QNO_N_WC_064	67	both	false	Once	1218	0	0	1376248	0
+1231	QNO_N_WC_065	68	both	false	Once	1219	0	0	3051292	0
+1232	QNO_N_WC_066	69	both	false	Once	1220	0	0	1124326	0
+1233	QNO_N_WC_067	70	both	false	Once	1221	0	0	1235898	0
+1234	QNO_N_WC_068	69	both	false	Once	1222	0	0	1124326	0
+1235	QNO_N_WC_069	70	both	false	Once	1223	0	0	1235898	0
+1237	QNO_N_EU_001	1	European	false	Once		1	0	71	3
+1238	QNO_N_EU_002	2	European	false	Once		3	0	113	2
+1239	QNO_N_EU_003	3	European	false	Once		10	0	705	2
+1240	QNO_N_EU_004	5	European	false	Once		19	0	2059	4
+1241	QNO_N_EU_005	7	European	false	Once		8	0	2172	2
+1242	QNO_N_EU_006	7	European	false	Once	1241	0	0	0	2
+1243	QNO_N_EU_007	7	European	false	Once	1242	0	0	0	2
+1244	QNO_N_EU_008	7	European	false	Once		0	0	0	2
+1245	QNO_N_EU_009	2	European	false	Once		4	0	56	0
+1246	QNO_N_EU_010	3	European	false	Once		1	0	353	0
+1247	QNO_N_EU_011	5	European	false	Once		10	0	1030	0
+1248	QNO_N_EU_012	7	European	false	Once		8	0	1086	0
+1249	QNO_N_EU_013	2	European	false	Once	1245	0	0	19	0
+1250	QNO_N_EU_014	3	European	false	Once	1246	0	0	117	0
+1251	QNO_N_EU_015	5	European	false	Once	1247	0	0	344	0
+1252	QNO_N_EU_016	7	European	false	Once	1248	0	0	362	0
+1254	QNO_N_EU_018	8	European	false	Once		46	0	7473	8
+1255	QNO_N_EU_019	10	European	false	Once		67	0	13279	8
+1256	QNO_N_EU_020	11	European	false	Once		42	0	9583	18
+1257	QNO_N_EU_021	13	European	false	Once		103	0	26181	36
+1258	QNO_N_EU_022	14	European	false	Once		0	0	0	4
+1259	QNO_N_EU_023	8	European	false	Once		23	0	3736	0
+1260	QNO_N_EU_024	10	European	false	Once		33	0	6639	0
+1261	QNO_N_EU_025	11	European	false	Once		21	0	4792	0
+1262	QNO_N_EU_026	13	European	false	Once		51	0	13090	0
+1263	QNO_N_EU_027	8	European	false	Once	1259	0	0	1245	0
+1264	QNO_N_EU_028	10	European	false	Once	1260	0	0	2213	0
+1265	QNO_N_EU_029	11	European	false	Once	1261	0	0	1597	0
+1266	QNO_N_EU_030	13	European	false	Once	1262	0	0	4364	0
+1268	QNO_N_EU_032	15	European	false	Once		64	0	37705	50
+1269	QNO_N_EU_033	17	European	false	Once		69	0	52153	71
+1270	QNO_N_EU_034	19	European	false	Once		73	0	70765	92
+1271	QNO_N_EU_035	20	European	false	Once		0	0	0	4
+1272	QNO_N_EU_036	15	European	false	Once		64	0	18852	0
+1273	QNO_N_EU_037	17	European	false	Once		69	0	26076	0
+1274	QNO_N_EU_038	19	European	false	Once		74	0	35383	0
+1275	QNO_N_EU_039	15	European	false	Once	1272	0	0	6284	0
+1276	QNO_N_EU_040	17	European	false	Once	1273	0	0	8692	0
+1277	QNO_N_EU_041	19	European	false	Once	1274	0	0	11795	0
+1279	QNO_N_EU_043	21	European	false	Once		126	0	73033	138
+1280	QNO_N_EU_044	22	European	false	Once		144	0	90580	166
+1281	QNO_N_EU_045	24	European	false	Once		234	0	163696	265
+1282	QNO_N_EU_046	25	European	false	Once		0	0	0	11
+1283	QNO_N_EU_047	21	European	false	Once		63	0	36517	0
+1284	QNO_N_EU_048	22	European	false	Once		72	0	45291	0
+1285	QNO_N_EU_049	24	European	false	Once		117	0	81848	0
+1286	QNO_N_EU_050	21	European	false	Once	1283	0	0	12172	0
+1287	QNO_N_EU_051	22	European	false	Once	1284	0	0	15097	0
+1288	QNO_N_EU_052	24	European	false	Once	1285	0	0	27283	0
+1290	QNO_N_EU_054	26	European	false	Once		107	0	165881	237
+1291	QNO_N_EU_055	26	European	false	Once		0	0	0	17
+1292	QNO_N_EU_056	26	European	false	Once		68	0	52184	0
+1293	QNO_N_EU_057	27	European	false	Once		38	0	30756	0
+1294	QNO_N_EU_058	26	European	false	Once	1292	0	0	17395	0
+1295	QNO_N_EU_059	27	European	false	Once	1293	0	0	10252	0
+1297	QNO_N_EU_061	27	European	false	Once		245	0	205887	259
+1298	QNO_N_EU_062	29	European	false	Once		390	0	365253	397
+1299	QNO_N_EU_063	30	European	false	Once		0	0	0	17
+1300	QNO_N_EU_064	30	European	false	Once		38	0	30756	0
+1301	QNO_N_EU_065	28	European	false	Once		84	0	72188	0
+1302	QNO_N_EU_066	29	European	false	Once		93	0	84375	0
+1303	QNO_N_EU_067	30	European	false	Once		102	0	98252	0
+1304	QNO_N_EU_068	28	European	false	Once	1300	0	0	10252	0
+1305	QNO_N_EU_069	28	European	false	Once	1301	0	0	24063	0
+1306	QNO_N_EU_070	29	European	false	Once	1302	0	0	28125	0
+1307	QNO_N_EU_071	30	European	false	Once	1303	0	0	32751	0
+1309	QNO_N_CA_001_A	31	European	false	Once		462	0	478847	698
+1310	QNO_N_CA_001_B	33	European	false	Once		541	0	617136	800
+1311	QNO_N_CA_002	34	European	false	Once		0	0	0	21
+1312	QNO_N_CA_003	35	European	false	Once		438	0	581476	691
+1313	QNO_N_CA_004	36	European	false	Once		281	0	446619	250
+1314	QNO_N_CA_005	36	European	false	Once		0	0	0	49
+1315	QNO_N_CA_006	31	European	false	Once		111	0	112027	0
+1316	QNO_N_CA_007	32	European	false	Once		120	0	127397	0
+1317	QNO_N_CA_008	33	European	false	Once		130	0	144519	0
+1318	QNO_N_CA_009	34	European	false	Once		140	0	164049	0
+1319	QNO_N_CA_010	35	European	false	Once		220	0	290739	0
+1320	QNO_N_CA_011	36	European	false	Once		67	0	104960	0
+1321	QNO_N_CA_012	37	European	false	Once		73	0	118350	0
+1322	QNO_N_CA_013	31	European	false	Once	1315	0	0	37342	0
+1323	QNO_N_CA_014	32	European	false	Once	1316	0	0	42466	0
+1324	QNO_N_CA_015	33	European	false	Once	1317	0	0	48173	0
+1325	QNO_N_CA_016	34	European	false	Once	1318	0	0	54683	0
+1326	QNO_N_CA_017	35	European	false	Once	1319	0	0	96913	0
+1327	QNO_N_CA_018	36	European	false	Once	1320	0	0	34987	0
+1328	QNO_N_CA_019	37	European	false	Once	1321	0	0	39450	0
+1330	QNO_N_CA_021	37	European	false	Once		459	0	770136	1045
+1331	QNO_N_CA_022	39	European	false	Once		693	0	1273358	1160
+1332	QNO_N_CA_023	41	European	false	Once		0	0	0	58
+1333	QNO_N_CA_024	37	European	false	Once		73	0	118350	0
+1334	QNO_N_CA_025	37	European	false	Once		156	0	266718	0
+1335	QNO_N_CA_026	39	European	false	Once		164	0	299958	0
+1336	QNO_N_CA_027	40	European	false	Once		179	0	336720	0
+1337	QNO_N_CA_028	37	European	false	Once	1333	0	0	39450	0
+1338	QNO_N_CA_029	38	European	false	Once	1334	0	0	88906	0
+1339	QNO_N_CA_030	39	European	false	Once	1335	0	0	99986	0
+1340	QNO_N_CA_031	40	European	false	Once	1336	0	0	112240	0
+1342	QNO_N_KT_001	31	Chinese	false	Once		460	0	478847	600
+1343	QNO_N_KT_002	33	Chinese	false	Once		271	0	308568	388
+1344	QNO_N_KT_003	33	Chinese	false	Once		271	0	308568	388
+1345	QNO_N_KT_004	34	Chinese	false	Once		0	0	0	35
+1346	QNO_N_KT_005	31	Chinese	false	Once		110	0	112027	0
+1347	QNO_N_KT_006	31	Chinese	false	Once		120	0	127397	0
+1348	QNO_N_KT_007	33	Chinese	false	Once		65	0	72260	0
+1349	QNO_N_KT_008	33	Chinese	false	Once		70	0	82025	0
+1350	QNO_N_KT_009	33	Chinese	false	Once		135	0	154285	0
+1351	QNO_N_KT_010	31	Chinese	false	Once	1346	0	0	37342	0
+1352	QNO_N_KT_011	31	Chinese	false	Once	1347	0	0	42466	0
+1353	QNO_N_KT_012	33	Chinese	false	Once	1348	0	0	24087	0
+1354	QNO_N_KT_013	33	Chinese	false	Once	1349	0	0	27342	0
+1355	QNO_N_KT_014	33	Chinese	false	Once	1350	0	0	51429	0
+1357	QNO_N_KT_016	35	Chinese	false	Once		288	0	395698	395
+1358	QNO_N_KT_017	35	Chinese	false	Once		288	0	395698	395
+1359	QNO_N_KT_018	37	Chinese	false	Once		606	0	1006835	897
+1360	QNO_N_KT_019	39	Chinese	false	Once		693	0	1273358	995
+1361	QNO_N_KT_020	41	Chinese	false	Once		806	0	1608933	1123
+1362	QNO_N_KT_021	41	Chinese	false	Once		0	0	0	49
+1363	QNO_N_KT_022	35	Chinese	false	Once		75	0	92890	0
+1364	QNO_N_KT_023	36	Chinese	false	Once		65	0	104960	0
+1365	QNO_N_KT_024	35	Chinese	false	Once		140	0	197849	0
+1366	QNO_N_KT_025	37	Chinese	false	Once		145	0	236700	0
+1367	QNO_N_KT_026	38	Chinese	false	Once		155	0	266718	0
+1368	QNO_N_KT_027	39	Chinese	false	Once		165	0	299958	0
+1369	QNO_N_KT_028	40	Chinese	false	Once		180	0	336720	0
+1370	QNO_N_KT_029	41	Chinese	false	Once		400	0	804467	0
+1371	QNO_N_KT_030	35	Chinese	false	Once	1363	0	0	30963	0
+1372	QNO_N_KT_031	36	Chinese	false	Once	1364	0	0	34987	0
+1373	QNO_N_KT_032	35	Chinese	false	Once	1365	0	0	65950	0
+1374	QNO_N_KT_033	37	Chinese	false	Once	1366	0	0	78900	0
+1375	QNO_N_KT_034	38	Chinese	false	Once	1367	0	0	88906	0
+1376	QNO_N_KT_035	39	Chinese	false	Once	1368	0	0	99986	0
+1377	QNO_N_KT_036	40	Chinese	false	Once	1369	0	0	112240	0
+1378	QNO_N_KT_037	41	Chinese	false	Once	1370	0	0	268156	0
+1380	QNO_N_KT_039	42	both	false	Once		227	0	481133	377
+1381	QNO_N_KT_040	44	both	false	Once		515	0	1156526	830
+1382	QNO_N_KT_041	45	both	false	Once		290	0	691700	435
+1383	QNO_N_KT_042	46	both	false	Once		0	0	0	60
+1384	QNO_N_KT_043	42	both	false	Once		110	0	240566	0
+1385	QNO_N_KT_044	44	both	false	Once		120	0	271607	0
+1386	QNO_N_KT_045	45	both	false	Once		130	0	306657	0
+1387	QNO_N_KT_046	45	both	false	Once		145	0	345850	0
+1388	QNO_N_KT_047	42	both	false	Once	1384	0	0	160377	0
+1389	QNO_N_KT_048	44	both	false	Once	1385	0	0	181071	0
+1390	QNO_N_KT_049	45	both	false	Once	1386	0	0	204438	0
+1391	QNO_N_KT_050	45	both	false	Once	1387	0	0	230566	0
+1393	QNO_N_KT_052	47	both	false	Once		659	0	1661199	998
+1394	QNO_N_KT_053	49	both	false	Once		772	0	2108656	1086
+1395	QNO_N_KT_054	50	both	false	Once		0	0	0	110
+1396	QNO_N_KT_055	47	both	false	Once		160	0	390312	0
+1397	QNO_N_KT_056	48	both	false	Once		170	0	440288	0
+1398	QNO_N_KT_057	49	both	false	Once		185	0	496379	0
+1399	QNO_N_KT_058	50	both	false	Once		200	0	557949	0
+1400	QNO_N_KT_059	47	both	false	Once	1396	0	0	260208	0
+1401	QNO_N_KT_060	48	both	false	Once	1397	0	0	293525	0
+1402	QNO_N_KT_061	49	both	false	Once	1398	0	0	330919	0
+1403	QNO_N_KT_062	50	both	false	Once	1399	0	0	371966	0
+1405	QNO_N_KT_064	61	both	false	Once		200	0	2846151	392
+1406	QNO_N_KT_065	62	both	false	Once		235	0	3528972	412
+1407	QNO_N_KT_066	64	both	false	Once		279	0	4436630	691
+1408	QNO_N_KT_067	66	both	false	Once		326	0	5504990	721
+1409	QNO_N_KT_068	69	both	false	Once		519	0	14161345	1632
+1410	QNO_N_KT_069	61	both	false	Once		100	0	1423076	0
+1411	QNO_N_KT_070	62	both	false	Once		115	0	1764486	0
+1412	QNO_N_KT_071	65	both	false	Once		140	0	2218315	0
+1413	QNO_N_KT_072	66	both	false	Once		160	0	2752495	0
+1414	QNO_N_KT_073	66	both	false	Once		260	0	7080672	0
+1415	QNO_N_KT_074	61	both	false	Once	1410	0	0	1423076	0
+1416	QNO_N_KT_075	62	both	false	Once	1411	0	0	1764486	0
+1417	QNO_N_KT_076	65	both	false	Once	1412	0	0	2218315	0
+1418	QNO_N_KT_077	66	both	false	Once	1413	0	0	2752495	0
+1419	QNO_N_KT_078	69	both	false	Once	1414	0	0	7080672	0
+1421	QNO_N_KT_080	51	both	false	Once		407	0	1616587	636
+1422	QNO_N_KT_081	52	both	false	Once		420	0	1869346	679
+1423	QNO_N_KT_082	54	both	false	Once		638	0	3022136	988
+1424	QNO_N_KT_083	56	both	false	Once		540	0	2727464	830
+1425	QNO_N_KT_084	56	both	false	Once		0	0	0	154
+1426	QNO_N_KT_085	51	both	false	Once		190	0	808294	0
+1427	QNO_N_KT_086	52	both	false	Once		210	0	934673	0
+1428	QNO_N_KT_087	54	both	false	Once		320	0	1511068	0
+1429	QNO_N_KT_088	56	both	false	Once		270	0	1363731	0
+1430	QNO_N_KT_089	51	both	false	Once	1426	0	0	663493	0
+1431	QNO_N_KT_090	52	both	false	Once	1427	0	0	789872	0
+1432	QNO_N_KT_091	54	both	false	Once	1428	0	0	1511068	0
+1433	QNO_N_KT_092	56	both	false	Once	1429	0	0	1121220	0
+1435	QNO_N_KT_094	57	both	false	Once		588	0	3107842	830
+1436	QNO_N_KT_095	59	both	false	Once		657	0	4934058	610
+1437	QNO_N_KT_096	60	both	false	Once		0	0	0	178
+1438	QNO_N_KT_097	60	both	false	Once		0	0	0	178
+1439	QNO_N_KT_098	57	both	false	Once		94	0	485023	0
+1440	QNO_N_KT_099	58	both	false	Once		200	0	1068898	0
+1441	QNO_N_KT_100	59	both	false	Once		160	0	881837	0
+1442	QNO_N_KT_101	60	both	false	Once		170	0	968435	0
+1443	QNO_N_KT_102	57	both	false	Once	1439	0	0	485023	0
+1444	QNO_N_KT_103	58	both	false	Once	1440	0	0	1068898	0
+1445	QNO_N_KT_104	59	both	false	Once	1441	0	0	1175783	0
+1446	QNO_N_KT_105	60	both	false	Once	1442	0	0	1291246	0
+222	QSP_KT_EXINVENTORY_3	60	both	false	Once	221,253	30	0	0	0
+223	QSP_RM_EXINVENTORY_4	90	both	false	Once	222	50	0	0	0
+424	QNO_SD_NO_001	100	both	false	Once		0	0	4669234	600
+425	QNO_SD_NO_002	100	both	false	Once	424	50	0	9338467	1100
+426	QNO_SD_NO_003	100	both	false	Once		200	0	28015403	1600
+427	QNO_SD_NO_004	101	both	false	Once		0	0	4809311	700
+428	QNO_SD_NO_005	101	both	false	Once		0	0	4809311	700
+429	QNO_SD_NO_006	101	both	false	Once		0	0	4809311	700
+430	QNO_SD_NO_007	101	both	false	Once		0	0	4809311	700
+431	QNO_SD_NO_008	101	both	false	Once	427	80	0	9618622	1200
+432	QNO_SD_NO_009	101	both	false	Once	431	0	0	4809311	700
+433	QNO_SD_NO_010	101	both	false	Once	428	50	0	9618622	1200
+434	QNO_SD_NO_011	101	both	false	Once	433	0	0	4809311	700
+435	QNO_SD_NO_012	101	both	false	Once	429	0	0	4809311	700
+436	QNO_SD_NO_013	101	both	false	Once		0	0	4809311	700
+437	QNO_SD_NO_014	101	both	false	Once		100	0	9618622	1200
+438	QNO_SD_NO_015	102	both	false	Once		0	0	4953590	800
+439	QNO_SD_NO_016	102	both	false	Once		0	0	4953590	800
+440	QNO_SD_NO_017	102	both	false	Once	438	80	0	9907180	1300
+441	QNO_SD_NO_018	102	both	false	Once	439	80	0	9907180	1300
+442	QNO_SD_NO_019	102	both	false	Once	440	0	0	4953590	800
+443	QNO_SD_NO_020	102	both	false	Once	441	0	0	4953590	800
+444	QNO_SD_NO_021	102	both	false	Once		0	0	4953590	800
+445	QNO_SD_NO_022	102	both	false	Once	444	100	0	9907180	1300
+446	QNO_SD_NO_023	102	both	false	Once	445	0	0	4953590	800
+447	QNO_SD_NO_024	103	both	false	Once		100	0	10204396	1400
+448	QNO_SD_NO_025	103	both	false	Once		50	0	10204396	1400
+449	QNO_SD_NO_026	103	both	false	Once		100	0	10204396	1400
+450	QNO_SD_NO_027	103	both	false	Once		50	0	10204396	1400
+451	QNO_SD_NO_028	104	both	false	Once		0	0	5255264	1000
+452	QNO_SD_NO_029	104	both	false	Once	451	70	0	10510528	1500
+453	QNO_SD_NO_030	104	both	false	Once	452	0	0	5255264	1000
+454	QNO_SD_NO_031	104	both	false	Once		50	0	10510528	1500
+455	QNO_SD_NO_032	104	both	false	Once		50	0	10510528	1500
+456	QNO_SD_NO_033	104	both	false	Once		0	0	5255264	1000
+457	QNO_SD_NO_034	104	both	false	Once	456	100	0	10510528	1500
+458	QNO_SD_NO_035	104	both	false	Once	457	0	0	5255264	1000
+459	QNO_SD_NO_036	105	both	false	Once		30	0	10825843	1600
+460	QNO_SD_NO_038	105	both	false	Once		0	0	5412921	1100
+461	QNO_SD_NO_039	105	both	false	Once		0	0	5412921	1100
+462	QNO_SD_NO_040	105	both	false	Once		60	0	10825843	1600
+463	QNO_SD_NO_041	106	both	false	Once		30	0	11150619	1700
+464	QNO_SD_NO_042	106	both	false	Once		0	0	5575309	1200
+465	QNO_SD_NO_043	106	both	false	Once		0	0	5575309	1200
+466	QNO_SD_NO_044	106	both	false	Once		0	0	5575309	1200
+467	QNO_SD_NO_045	106	both	false	Once	466	100	0	11150619	1700
+468	QNO_SD_NO_046	106	both	false	Once	467	0	0	5575309	1200
+469	QNO_SD_NO_047	108	both	false	Once		50	0	11829691	1900
+470	QNO_SD_NO_048	108	both	false	Once	463	50	0	11829691	1900
+471	QNO_SD_NO_049	108	both	false	Once		100	0	11829691	1900
+472	QNO_SD_NO_050	108	both	false	Once		60	0	11829691	1900
+473	QNO_SD_NO_051	109	both	false	Once		1	0	12184582	2000
+474	QNO_SD_NO_052	109	both	false	Once		100	0	12184582	2000
+475	QNO_SD_NO_053	110	both	false	Once		1	0	12550119	2100
+476	QNO_SD_NO_054	110	both	false	Once		100	0	12550119	2100
+477	QNO_SD_NO_055	110	both	false	Once		10	0	12550119	2100
+478	QNO_SD_RE_001	100	both	false	Once		50	0	9338467	1100
+479	QNO_SD_RE_002	101	both	false	Once	478	0	0	4809311	700
+480	QNO_SD_RE_003	101	both	false	Once	479	50	0	9618622	1200
+481	QNO_SD_RE_004	101	both	false	Once	480	100	0	9618622	1200
+482	QNO_SD_RE_005	102	both	false	Once		0	0	4953590	800
+483	QNO_SD_RE_006	102	both	false	Once	482	50	0	9907180	1300
+484	QNO_SD_RE_007	102	both	false	Once	483	0	0	4953590	800
+485	QNO_SD_RE_008	104	both	false	Once	484	0	0	5255264	1000
+486	QNO_SD_RE_009	104	both	false	Once	485	80	0	10510528	1500
+487	QNO_SD_RE_010	104	both	false	Once	486	0	0	5255264	1000
+488	QNO_SD_RE_011	106	both	false	Once	487	0	0	5575309	1200
+489	QNO_SD_RE_012	106	both	false	Once	488	100	0	11150619	1700
+490	QNO_SD_RE_013	106	both	false	Once	489	0	0	5575309	1200
+491	QNO_SD_RE_014	107	both	false	Once		0	0	5742568	1300
+492	QNO_SD_RE_015	107	both	false	Once	491	0	0	5742568	1300
+493	QNO_SD_RE_016	107	both	false	Once	492	70	0	11485137	1800
+494	QNO_SD_RE_017	107	both	false	Once	493	0	0	5742568	1300
+495	QNO_SD_RE_018	107	both	false	Once	491	0	0	5742568	1300
+496	QNO_SD_RE_019	107	both	false	Once	495	100	0	11485137	1800
+497	QNO_SD_RE_020	107	both	false	Once	496	0	0	5742568	1300
+498	QNO_SD_RE_021	107	both	false	Once	491	0	0	5742568	1300
+499	QNO_SD_RE_022	107	both	false	Once	498	50	0	11485137	1800
+500	QNO_SD_RE_023	107	both	false	Once	499	0	0	5742568	1300
+501	QNO_SD_RE_024	107	both	false	Once	491	0	0	5742568	1300
+502	QNO_SD_RE_025	107	both	false	Once	501	100	0	11485137	1800
+503	QNO_SD_RE_026	107	both	false	Once	502	0	0	5742568	1300
+504	QNO_SD_RE_027	107	both	false	Once	491	0	0	5742568	1300
+505	QNO_SD_RE_028	107	both	false	Once	504	0	0	5742568	1300
+506	QNO_SD_RE_029	107	both	false	Once	494,497,500,503,505	100	0	11485137	1800
+507	QNO_SD_RE_030	107	both	false	Once	506	0	0	5742568	1300
+508	QNO_SD_RE_031	107	both	false	Once	506	0	0	5742568	1300
+509	QNO_SD_RE_032	108	both	false	Once	490	0	0	5914845	1400
+510	QNO_SD_RE_033	108	both	false	Once	509	100	0	11829691	1900
+511	QNO_SD_RE_034	108	both	false	Once	510	0	0	5914845	1400
+512	QNO_SD_RE_035	109	both	false	Once		80	0	12184582	2000
+513	QNO_SD_RE_036	109	both	false	Once		5	0	12184582	2000
+514	QNO_SD_RE_037	110	both	false	Once		0	0	6275059	1600
+515	QNO_SD_RE_038	110	both	false	Once	514	0	0	6275059	1600
+516	QNO_SD_RE_039	110	both	false	Once	515	30	0	12550119	2100
+517	QNO_SD_RE_040	110	both	false	Once	516	0	0	6275059	1600
+518	QNO_SD_RE_041	110	both	false	Once	517	0	0	6275059	1600
+519	QNO_SD_RE_042	110	both	false	Once	518	100	0	12550119	2100
+520	QNO_SD_RE_043	110	both	false	Once	519	0	0	6275059	1600
+521	QNO_SD_RE_044	110	both	false	Once	511	0	0	6275059	1600
+522	QNO_SD_RE_045	110	both	false	Once	521	100	0	12550119	2100
+523	QNO_SD_RE_046	110	both	false	Once	522	0	0	6275059	1600
+524	QNO_SD_MA_001	100	both	false	Once		50	0	18676935	2100
+525	QNO_SD_MA_002	100	both	false	Once	524	50	0	18676935	2100
+526	QNO_SD_MA_003	100	both	false	Once	525	0	0	9338467	1100
+527	QNO_SD_MA_004	100	both	false	Once	526	100	0	18676935	2100
+528	QNO_SD_MA_005	101	both	false	Once	527	0	0	9618622	1200
+529	QNO_SD_MA_006	101	both	false	Once	528	0	0	9618622	1200
+530	QNO_SD_MA_007	101	both	false	Once	529	1	0	19237244	2200
+531	QNO_SD_MA_008	101	both	false	Once	530	0	0	9618622	1200
+532	QNO_SD_MA_009	101	both	false	Once	531	0	0	9618622	1200
+533	QNO_SD_MA_010	101	both	false	Once	532	0	0	9618622	1200
+534	QNO_SD_MA_011	101	both	false	Once	533	0	0	9618622	1200
+535	QNO_SD_MA_012	102	both	false	Once	534	100	0	19814361	2300
+536	QNO_SD_MA_013	104	both	false	Once	535	150	0	63063169	3500
+537	QNO_SD_MA_014	105	both	false	Once	536	150	0	64955062	3600
+538	QNO_SD_MA_015	103	both	false	Once	537	0	0	10204396	1400
+539	QNO_SD_MA_016	105	both	false	Once	538	0	1	64955062	3600
+1052	QNO_LV_WEAPON_EU_1	1	European	false	Once		0	0	0	0
+1053	QNO_LV_WEAPON_EU_2	8	European	false	Once		0	0	0	0
+1054	QNO_LV_WEAPON_EU_3	16	European	false	Once		0	0	0	0
+1055	QNO_LV_WEAPON_EU_4	24	European	false	Once		0	0	0	0
+1056	QNO_LV_WEAPON_EU_5	32	European	false	Once		0	0	0	0
+1057	QNO_LV_WEAPON_EU_6	42	European	false	Once		0	0	0	0
+1058	QNO_LV_WEAPON_EU_7	52	European	false	Once		0	0	0	0
+1059	QNO_LV_WEAPON_EU_8	64	European	false	Once		0	0	0	0
+1060	QNO_LV_SHIELD_EU_1	1	European	false	Once		0	0	0	0
+1061	QNO_LV_SHIELD_EU_2	8	European	false	Once		0	0	0	0
+1062	QNO_LV_SHIELD_EU_3	16	European	false	Once		0	0	0	0
+1063	QNO_LV_SHIELD_EU_4	24	European	false	Once		0	0	0	0
+1064	QNO_LV_SHIELD_EU_5	32	European	false	Once		0	0	0	0
+1065	QNO_LV_SHIELD_EU_6	42	European	false	Once		0	0	0	0
+1066	QNO_LV_SHIELD_EU_7	52	European	false	Once		0	0	0	0
+1067	QNO_LV_SHIELD_EU_8	64	European	false	Once		0	0	0	0
+1068	QNO_LV_DEFENSE_EU_1	1	European	false	Once		0	0	0	0
+1069	QNO_LV_DEFENSE_EU_2	8	European	false	Once		0	0	0	0
+1070	QNO_LV_DEFENSE_EU_3	16	European	false	Once		0	0	0	0
+1071	QNO_LV_DEFENSE_EU_4	24	European	false	Once		0	0	0	0
+1072	QNO_LV_DEFENSE_EU_5	32	European	false	Once		0	0	0	0
+1073	QNO_LV_DEFENSE_EU_6	42	European	false	Once		0	0	0	0
+1074	QNO_LV_DEFENSE_EU_7	52	European	false	Once		0	0	0	0
+1075	QNO_LV_DEFENSE_EU_8	64	European	false	Once		0	0	0	0
+1076	QNO_LV_ACCESSORY_EU_1	1	European	false	Once		0	0	0	0
+1077	QNO_LV_ACCESSORY_EU_2	8	European	false	Once		0	0	0	0
+1078	QNO_LV_ACCESSORY_EU_3	16	European	false	Once		0	0	0	0
+1079	QNO_LV_ACCESSORY_EU_4	24	European	false	Once		0	0	0	0
+1080	QNO_LV_ACCESSORY_EU_5	32	European	false	Once		0	0	0	0
+1081	QNO_LV_ACCESSORY_EU_6	42	European	false	Once		0	0	0	0
+1082	QNO_LV_ACCESSORY_EU_7	52	European	false	Once		0	0	0	0
+1083	QNO_LV_ACCESSORY_EU_8	64	European	false	Once		0	0	0	0
+1084	QNO_LV_WEAPON_CH_1	1	Chinese	false	Once		0	0	0	0
+1085	QNO_LV_WEAPON_CH_2	8	Chinese	false	Once		0	0	0	0
+1086	QNO_LV_WEAPON_CH_3	16	Chinese	false	Once		0	0	0	0
+1087	QNO_LV_WEAPON_CH_4	24	Chinese	false	Once		0	0	0	0
+1088	QNO_LV_WEAPON_CH_5	32	Chinese	false	Once		0	0	0	0
+1089	QNO_LV_WEAPON_CH_6	42	Chinese	false	Once		0	0	0	0
+1090	QNO_LV_WEAPON_CH_7	52	Chinese	false	Once		0	0	0	0
+1091	QNO_LV_WEAPON_CH_8	64	Chinese	false	Once		0	0	0	0
+1092	QNO_LV_SHIELD_CH_1	1	Chinese	false	Once		0	0	0	0
+1093	QNO_LV_SHIELD_CH_2	8	Chinese	false	Once		0	0	0	0
+1094	QNO_LV_SHIELD_CH_3	16	Chinese	false	Once		0	0	0	0
+1095	QNO_LV_SHIELD_CH_4	24	Chinese	false	Once		0	0	0	0
+1096	QNO_LV_SHIELD_CH_5	32	Chinese	false	Once		0	0	0	0
+1097	QNO_LV_SHIELD_CH_6	42	Chinese	false	Once		0	0	0	0
+1098	QNO_LV_SHIELD_CH_7	52	Chinese	false	Once		0	0	0	0
+1099	QNO_LV_SHIELD_CH_8	64	Chinese	false	Once		0	0	0	0
+1100	QNO_LV_DEFENSE_CH_1	1	Chinese	false	Once		0	0	0	0
+1101	QNO_LV_DEFENSE_CH_2	8	Chinese	false	Once		0	0	0	0
+1102	QNO_LV_DEFENSE_CH_3	16	Chinese	false	Once		0	0	0	0
+1103	QNO_LV_DEFENSE_CH_4	24	Chinese	false	Once		0	0	0	0
+1104	QNO_LV_DEFENSE_CH_5	32	Chinese	false	Once		0	0	0	0
+1105	QNO_LV_DEFENSE_CH_6	42	Chinese	false	Once		0	0	0	0
+1106	QNO_LV_DEFENSE_CH_7	52	Chinese	false	Once		0	0	0	0
+1107	QNO_LV_DEFENSE_CH_8	64	Chinese	false	Once		0	0	0	0
+1108	QNO_LV_ACCESSORY_CH_1	1	Chinese	false	Once		0	0	0	0
+1109	QNO_LV_ACCESSORY_CH_2	8	Chinese	false	Once		0	0	0	0
+1110	QNO_LV_ACCESSORY_CH_3	16	Chinese	false	Once		0	0	0	0
+1111	QNO_LV_ACCESSORY_CH_4	24	Chinese	false	Once		0	0	0	0
+1112	QNO_LV_ACCESSORY_CH_5	32	Chinese	false	Once		0	0	0	0
+1113	QNO_LV_ACCESSORY_CH_6	42	Chinese	false	Once		0	0	0	0
+1114	QNO_LV_ACCESSORY_CH_7	52	Chinese	false	Once		0	0	0	0
+1115	QNO_LV_ACCESSORY_CH_8	64	Chinese	false	Once		0	0	0	0
+38	QNO_KT_SOLDIER_EA2_1	61	both	false	Times(3)		500	0	5975100	0
+44	QNO_KT_SOLDIER_WE1_1	74	both	false	Times(3)		500	0	8156000	0
+45	QNO_KT_POTION_2	77	both	false	Times(3)		100	0	8731000	0
+46	QNO_KT_HORSE_1	79	both	false	Times(3)		250	0	9231000	0
+89	QNO_RM_VILLAGECHIEF_1	70	both	false	Once		250	0	14375300	0
+90	QNO_RM_YOUNGWOMAN1_1	72	both	false	Times(3)		500	0	7516000	0
+91	QNO_RM_MEETROC_1	90	both	false	Unlimited		2	0	0	0
+124	QNO_RM_YOUNGWOMAN2_1	78	both	false	Times(3)		300	0	9330000	0
+125	QNO_RM_SLAVE2_1	75	both	false	Times(3)		250	0	8156000	0
+127	QNO_RM_FLYSHIP2_1	80	both	false	Once		100	0	18537600	0
+132	QNO_RM_SLAVE1_2	85	both	false	Times(3)		500	0	3945000	0
+136	QNO_RM_OLDWOMAN_1	89	both	false	Once		0	0	2634000	0
+254	QNO_TQ_SAMPLEARMOR_1	81	both	false	Times(3)		80	0	2970000	0
+255	QNO_TQ_HIREDSOLDIER_1	81	both	false	Times(5)		300	0	2520000	0
+260	QNO_TQ_FINDFRIEND_1	84	both	false	Once		0	0	2583500	0
+264	QNO_TQ_FINDTHIEF_1	85	both	false	Once		0	0	2594000	0
+266	QNO_TQ_MAGICPOWDER_1	86	both	false	Times(3)		100	0	3135000	0
+267	QNO_TQ_GREATBOW_1	86	both	false	Once		25	0	8332400	0
+268	QNO_TQ_MAGICPOWDER_2	87	both	false	Times(3)		125	0	3745000	0
+269	QNO_TQ_MAGICPOWDER_3	88	both	false	Times(3)		120	0	4145000	0
+270	QNO_TQ_SPEAR_1	88	both	false	Times(5)		60	0	2726000	0
+271	QNO_TQ_SPEAR_2	89	both	false	Times(5)		40	0	3250000	0
+272	QNO_TQ_SPEAR_3	90	both	false	Times(5)		25	0	3974100	0
+273	QNO_TQ_STONEBOARD_1	90	both	false	Once		0	0	2883000	0
+278	QNO_TQ_BESTMEDIC_1	90	both	false	Times(3)		100	0	3300000	0
+279	QNO_TQ_BESTMEDIC_2	91	both	false	Times(3)		125	0	5133400	0
+280	QNO_TQ_PRESENT_1	91	both	false	Times(7)		25	0	5133400	0
+281	QNO_TQ_BESTMEDIC_3	92	both	false	Times(3)		120	0	5533400	0
+282	QNO_TQ_PRESENT_2	93	both	false	Times(7)		20	0	5333400	0
+283	QNO_TQ_PIETY_1	94	both	false	Once		120	0	11200200	0
+284	QNO_TQ_ORNAMENT_1	94	both	false	Once		50	0	8200100	0
+288	QNO_TQ_OLDMAN_1	95	both	false	Times(5)		60	0	4266700	0
+289	QNO_TQ_WINDMONSTER_1	96	both	false	Times(7)		100	0	5403400	0
+290	QNO_TQ_JEALOUSY_1	97	both	false	Times(5)		300	0	3966700	0
+291	QNO_TQ_GENERALORDER_1	98	both	false	Once		0	0	4016100	0
+295	QNO_TQ_BAEKRYOUNG_1	98	both	false	Once		0	0	4016100	0
+346	QNO_CH_HWAN_1_1	95	Chinese	false	Once		0	0	0	0
+360	QNO_EU_HWAN_1_1	95	European	false	Once		0	0	0	0
+374	QNO_RM_MEETROC_ECT_1	90	both	false	Unlimited		0	0	0	0
+375	QNO_RM_MEETROC_ECT_2	90	both	false	Unlimited		0	0	0	0
+376	QNO_RM_MEETROC_ECT_3	90	both	false	Unlimited		0	0	0	0
+413	QEV_ALL_BASIC2_1	2	both	false	Once		0	0	0	0
+414	QEV_ALL_BASIC2_2	10	both	false	Once		0	0	0	0
+416	QEV_ALL_BASIC2_4	30	both	false	Once		0	0	0	0
+417	QEV_ALL_BASIC2_5	40	both	false	Once		0	0	0	0
+419	QEV_ALL_BASIC2_7	60	both	false	Once		0	0	0	0
+540	QNO_SD_MA_017	105	both	false	Once	539	0	1	64955062	3600
+559	QNO_SD_SU_001	100	both	false	Unlimited		300	0	2801540	250
+603	QNO_SD_SU_045	100	both	false	Once		0	0	466923	150
+605	QNO_SD_GU_002	105	both	true	Once		0	0	5412921	1100
+606	QNO_SD_GU_003	105	both	true	Once		0	0	5412921	1100
+718	QNO_FW_RB1_002	35	both	false	Once		0	0	1100	0
+727	QNO_FW_RB1_011	51	both	false	Once		100	0	9620	0
+732	QNO_FW_RB1_016	61	both	false	Once		500	0	50800	0
+739	QNO_FW_RB2_001	70	both	false	Daily		350	0	291600	0
+740	QNO_FW_RB2_002	70	both	false	Daily		100	0	250000	0
+741	QNO_FW_RB2_003	36	both	false	Daily		140	0	131000	0
+742	QNO_FW_RB2_004	36	both	false	Daily		40	0	37600	0
+743	QNO_FW_RB2_005	36	both	false	Daily		45	0	42300	0
+744	QNO_FW_RB2_006	51	both	false	Daily		40	0	91000	0
+745	QNO_FW_RB2_007	52	both	false	Daily		30	0	68300	0
+746	QNO_FW_RB2_008	63	both	false	Daily		30	0	25000	0
+747	QNO_FW_RB2_009	63	both	false	Daily		40	0	33300	0
+748	QNO_FW_RB2_010	63	both	false	Daily		0	2	42000	0
+749	QNO_FW_RB2_011	63	both	false	Daily		0	2	42000	0
+750	QNO_FW_RB2_012	36	both	false	Daily		35	0	113000	0
+751	QNO_FW_RB2_013	36	both	false	Daily		40	0	37600	0
+752	QNO_FW_RB2_014	39	both	false	Daily		40	0	37600	0
+753	QNO_FW_RB2_015	51	both	false	Daily		20	0	273000	0
+754	QNO_FW_RB2_016	52	both	false	Daily		10	0	68300	0
+755	QNO_FW_RB2_017	51	both	false	Daily		40	0	91000	0
+756	QNO_FW_RB2_018	61	both	false	Daily		30	0	37500	0
+758	QNO_FW_BA1_002	71	both	false	Once		0	0	2600	0
+765	QNO_FW_BA1_009	83	both	false	Once		120	0	205000	0
+769	QNO_FW_BA1_013	83	both	false	Once		0	1	37840200	0
+770	QNO_FW_BA2_001	90	both	false	Daily		0	250	2082000	0
+771	QNO_FW_BA2_002	90	both	false	Daily		120	0	1998000	0
+772	QNO_FW_BA2_003	71	both	false	Daily		25	0	479000	0
+773	QNO_FW_BA2_004	71	both	false	Daily		25	0	479000	0
+774	QNO_FW_BA2_005	72	both	false	Daily		30	0	575000	0
+775	QNO_FW_BA2_006	72	both	false	Daily		26	0	498000	0
+776	QNO_FW_BA2_007	82	both	false	Daily		25	0	208000	0
+777	QNO_FW_BA2_008	83	both	false	Daily		40	0	333000	0
+778	QNO_FW_BA2_009	83	both	false	Daily		30	0	250000	0
+779	QNO_FW_BA2_010	83	both	false	Daily		30	0	250000	0
+780	QNO_FW_BA2_011	71	both	false	Daily		10	0	540000	0
+781	QNO_FW_BA2_012	73	both	false	Daily		30	0	575000	0
+782	QNO_FW_BA2_013	73	both	false	Daily		15	0	575000	0
+783	QNO_FW_BA2_014	82	both	false	Daily		25	0	208000	0
+785	QNO_FW_GS1_002	91	both	false	Once		0	0	157700	0
+789	QNO_FW_GS2_001	100	both	false	Daily		0	200	5150000	0
+790	QNO_FW_GS2_002	91	both	false	Daily		35	0	901000	0
+791	QNO_FW_GS2_003	91	both	false	Daily		35	0	901000	0
+792	QNO_FW_GS2_004	92	both	false	Daily		30	0	772000	0
+793	QNO_FW_GS2_005	92	both	false	Daily		14	0	360000	0
+794	QNO_FW_GS2_006	92	both	false	Daily		30	0	772000	0
+795	QNO_FW_GS2_007	93	both	false	Daily		20	0	515000	0
+796	QNO_FW_GS2_008	93	both	false	Daily		20	0	515000	0
+797	QNO_FW_GS2_009	91	both	false	Daily		35	0	901000	0
+798	QNO_FW_GS2_010	92	both	false	Daily		30	0	901000	0
+800	QNO_FW_RS1_002	101	both	false	Once		0	0	212000	100
+804	QNO_FW_RS1_006	103	both	false	Once		0	1	63671500	1000
+805	QNO_FW_RS2_001	110	both	false	Daily		200	0	5260000	100
+807	QNO_FW_RS2_003	103	both	false	Daily		0	1	1316770	100
+808	QNO_FW_RS2_004	103	both	false	Daily		0	1	1316770	100
+809	QNO_FW_RS2_005	101	both	false	Daily		35	0	921000	100
+810	QNO_FW_RS2_006	102	both	false	Daily		14	0	368000	100
+811	QNO_FW_RS2_007	102	both	false	Daily		30	0	790000	100
+812	QNO_FW_RS2_008	102	both	false	Daily		10	0	790000	100
+813	QNO_FW_RS2_009	103	both	false	Daily		1	0	526000	100
+814	QNO_FW_RS2_010	103	both	false	Daily		10	0	526000	100
+815	QNO_TRADE_HUNTER_A_001	1	Chinese	true	Unlimited		20	0	0	0
+816	QNO_TRADE_HUNTER_A_002	10	Chinese	true	Unlimited		50	0	0	0
+817	QNO_TRADE_HUNTER_A_003	20	Chinese	true	Unlimited		100	0	0	0
+818	QNO_TRADE_HUNTER_A_004	30	Chinese	true	Unlimited		100	0	0	0
+819	QNO_TRADE_HUNTER_A_005	40	Chinese	true	Unlimited		150	0	0	0
+820	QNO_TRADE_HUNTER_A_006	50	Chinese	true	Unlimited		200	0	0	0
+821	QNO_TRADE_HUNTER_A_007	60	both	true	Unlimited		300	0	0	0
+822	QNO_TRADE_HUNTER_A_008	70	both	true	Unlimited		300	0	0	0
+823	QNO_TRADE_HUNTER_A_009	80	both	true	Unlimited		350	0	0	0
+824	QNO_TRADE_HUNTER_A_010	90	both	true	Unlimited		500	0	0	0
+825	QNO_TRADE_HUNTER_A_011	100	both	true	Unlimited		500	0	0	0
+827	QNO_TRADE_HUNTER_A_013	1	European	true	Unlimited		20	0	0	0
+828	QNO_TRADE_HUNTER_A_014	10	European	true	Unlimited		50	0	0	0
+829	QNO_TRADE_HUNTER_A_015	20	European	true	Unlimited		100	0	0	0
+830	QNO_TRADE_HUNTER_A_016	30	European	true	Unlimited		100	0	0	0
+831	QNO_TRADE_HUNTER_A_017	40	European	true	Unlimited		150	0	0	0
+832	QNO_TRADE_HUNTER_A_018	50	European	true	Unlimited		200	0	0	0
+833	QNO_TRADE_HUNTER_B_001	10	Chinese	true	Once		0	0	0	0
+834	QNO_TRADE_HUNTER_B_002	15	Chinese	true	Once		0	0	0	0
+835	QNO_TRADE_HUNTER_B_003	20	Chinese	true	Once		0	0	0	0
+836	QNO_TRADE_HUNTER_B_004	25	Chinese	true	Once		0	0	0	0
+837	QNO_TRADE_HUNTER_B_005	30	Chinese	true	Once		0	0	0	0
+838	QNO_TRADE_HUNTER_B_006	35	Chinese	true	Once		0	0	0	0
+839	QNO_TRADE_HUNTER_B_007	40	Chinese	true	Once		0	0	0	0
+840	QNO_TRADE_HUNTER_B_008	45	Chinese	true	Once		0	0	0	0
+841	QNO_TRADE_HUNTER_B_009	50	Chinese	true	Once		0	0	0	0
+842	QNO_TRADE_HUNTER_B_010	55	Chinese	true	Once		0	0	0	0
+843	QNO_TRADE_HUNTER_B_011	60	both	true	Once		0	0	0	0
+844	QNO_TRADE_HUNTER_B_012	65	both	true	Once		0	0	0	0
+845	QNO_TRADE_HUNTER_B_013	70	both	true	Once		0	0	0	0
+846	QNO_TRADE_HUNTER_B_014	75	both	true	Once		0	0	0	0
+847	QNO_TRADE_HUNTER_B_015	80	both	true	Once		0	0	0	0
+848	QNO_TRADE_HUNTER_B_016	85	both	true	Once		0	0	0	0
+849	QNO_TRADE_HUNTER_B_017	90	both	true	Once		0	0	0	0
+850	QNO_TRADE_HUNTER_B_018	95	both	true	Once		0	0	0	0
+851	QNO_TRADE_HUNTER_B_019	100	both	true	Once		0	0	0	0
+852	QNO_TRADE_HUNTER_B_020	105	both	true	Once		0	0	0	0
+853	QNO_TRADE_HUNTER_B_021	110	both	true	Once		0	0	0	0
+855	QNO_TRADE_HUNTER_B_023	10	European	true	Once		0	0	0	0
+856	QNO_TRADE_HUNTER_B_024	15	European	true	Once		0	0	0	0
+857	QNO_TRADE_HUNTER_B_025	20	European	true	Once		0	0	0	0
+858	QNO_TRADE_HUNTER_B_026	25	European	true	Once		0	0	0	0
+859	QNO_TRADE_HUNTER_B_027	30	European	true	Once		0	0	0	0
+860	QNO_TRADE_HUNTER_B_028	35	European	true	Once		0	0	0	0
+861	QNO_TRADE_HUNTER_B_029	40	European	true	Once		0	0	0	0
+862	QNO_TRADE_HUNTER_B_030	45	European	true	Once		0	0	0	0
+863	QNO_TRADE_HUNTER_B_031	50	European	true	Once		0	0	0	0
+864	QNO_TRADE_HUNTER_B_032	55	European	true	Once		0	0	0	0
+865	QNO_TRADE_THIEF_A_001	1	Chinese	true	Unlimited		20	0	0	0
+866	QNO_TRADE_THIEF_A_002	10	Chinese	true	Unlimited		50	0	0	0
+867	QNO_TRADE_THIEF_A_003	20	Chinese	true	Unlimited		100	0	0	0
+868	QNO_TRADE_THIEF_A_004	30	Chinese	true	Unlimited		100	0	0	0
+869	QNO_TRADE_THIEF_A_005	40	Chinese	true	Unlimited		150	0	0	0
+870	QNO_TRADE_THIEF_A_006	50	Chinese	true	Unlimited		200	0	0	0
+871	QNO_TRADE_THIEF_A_007	60	both	true	Unlimited		300	0	0	0
+872	QNO_TRADE_THIEF_A_008	70	both	true	Unlimited		300	0	0	0
+873	QNO_TRADE_THIEF_A_009	80	both	true	Unlimited		350	0	0	0
+874	QNO_TRADE_THIEF_A_010	90	both	true	Unlimited		500	0	0	0
+875	QNO_TRADE_THIEF_A_011	100	both	true	Unlimited		500	0	0	0
+877	QNO_TRADE_THIEF_A_013	1	European	true	Unlimited		20	0	0	0
+878	QNO_TRADE_THIEF_A_014	10	European	true	Unlimited		50	0	0	0
+879	QNO_TRADE_THIEF_A_015	20	European	true	Unlimited		100	0	0	0
+880	QNO_TRADE_THIEF_A_016	30	European	true	Unlimited		100	0	0	0
+881	QNO_TRADE_THIEF_A_017	40	European	true	Unlimited		150	0	0	0
+882	QNO_TRADE_THIEF_A_018	50	European	true	Unlimited		200	0	0	0
+883	QNO_TRADE_THIEF_B_001	10	Chinese	true	Once		0	0	0	0
+884	QNO_TRADE_THIEF_B_002	15	Chinese	true	Once		0	0	0	0
+885	QNO_TRADE_THIEF_B_003	20	Chinese	true	Once		0	0	0	0
+886	QNO_TRADE_THIEF_B_004	25	Chinese	true	Once		0	0	0	0
+887	QNO_TRADE_THIEF_B_005	30	Chinese	true	Once		0	0	0	0
+888	QNO_TRADE_THIEF_B_006	35	Chinese	true	Once		0	0	0	0
+889	QNO_TRADE_THIEF_B_007	40	Chinese	true	Once		0	0	0	0
+890	QNO_TRADE_THIEF_B_008	45	Chinese	true	Once		0	0	0	0
+891	QNO_TRADE_THIEF_B_009	50	Chinese	true	Once		0	0	0	0
+892	QNO_TRADE_THIEF_B_010	55	Chinese	true	Once		0	0	0	0
+893	QNO_TRADE_THIEF_B_011	60	both	true	Once		0	0	0	0
+894	QNO_TRADE_THIEF_B_012	65	both	true	Once		0	0	0	0
+895	QNO_TRADE_THIEF_B_013	70	both	true	Once		0	0	0	0
+896	QNO_TRADE_THIEF_B_014	75	both	true	Once		0	0	0	0
+897	QNO_TRADE_THIEF_B_015	80	both	true	Once		0	0	0	0
+898	QNO_TRADE_THIEF_B_016	85	both	true	Once		0	0	0	0
+899	QNO_TRADE_THIEF_B_017	90	both	true	Once		0	0	0	0
+900	QNO_TRADE_THIEF_B_018	95	both	true	Once		0	0	0	0
+901	QNO_TRADE_THIEF_B_019	100	both	true	Once		0	0	0	0
+902	QNO_TRADE_THIEF_B_020	105	both	true	Once		0	0	0	0
+903	QNO_TRADE_THIEF_B_021	110	both	true	Once		0	0	0	0
+905	QNO_TRADE_THIEF_B_023	10	European	true	Once		0	0	0	0
+906	QNO_TRADE_THIEF_B_024	15	European	true	Once		0	0	0	0
+907	QNO_TRADE_THIEF_B_025	20	European	true	Once		0	0	0	0
+908	QNO_TRADE_THIEF_B_026	25	European	true	Once		0	0	0	0
+909	QNO_TRADE_THIEF_B_027	30	European	true	Once		0	0	0	0
+910	QNO_TRADE_THIEF_B_028	35	European	true	Once		0	0	0	0
+911	QNO_TRADE_THIEF_B_029	40	European	true	Once		0	0	0	0
+912	QNO_TRADE_THIEF_B_030	45	European	true	Once		0	0	0	0
+913	QNO_TRADE_THIEF_B_031	50	European	true	Once		0	0	0	0
+914	QNO_TRADE_THIEF_B_032	55	European	true	Once		0	0	0	0
+1528	QSP_DAILY_01	41	both	false	Daily		25	0	0	213
+1529	QSP_DAILY_02	51	both	false	Daily		30	0	0	290
+1530	QSP_DAILY_03	61	both	false	Daily		50	0	0	310
+1531	QSP_DAILY_04	71	both	false	Daily		50	0	0	608
+1532	QSP_DAILY_05	81	both	false	Daily		100	0	0	916
+1533	QSP_DAILY_06	91	both	false	Daily		125	0	0	1489
+1661	QSP_DAILY_01_CH	41	both	false	Daily		25	0	0	213
+1662	QSP_DAILY_01_WC	41	both	false	Daily		25	0	0	213
+1663	QSP_DAILY_01_EU	41	both	false	Daily		25	0	0	213
+1664	QSP_DAILY_01_CA	41	both	false	Daily		25	0	0	213
+1665	QSP_DAILY_02_CH	51	both	false	Daily		30	0	0	290
+1666	QSP_DAILY_02_WC	51	both	false	Daily		30	0	0	290
+1667	QSP_DAILY_02_EU	51	both	false	Daily		30	0	0	290
+1668	QSP_DAILY_02_CA	51	both	false	Daily		30	0	0	290
+1669	QSP_DAILY_03_CH	61	both	false	Daily		50	0	0	310
+1670	QSP_DAILY_03_WC	61	both	false	Daily		50	0	0	310
+1671	QSP_DAILY_03_EU	61	both	false	Daily		50	0	0	310
+1672	QSP_DAILY_03_CA	61	both	false	Daily		50	0	0	310
+1673	QSP_DAILY_04_CH	71	both	false	Daily		50	0	0	608
+1674	QSP_DAILY_04_WC	71	both	false	Daily		50	0	0	608
+1675	QSP_DAILY_04_EU	71	both	false	Daily		50	0	0	608
+1676	QSP_DAILY_04_CA	71	both	false	Daily		50	0	0	608
+1677	QSP_DAILY_05_CH	81	both	false	Daily		100	0	0	916
+1678	QSP_DAILY_05_WC	81	both	false	Daily		100	0	0	916
+1679	QSP_DAILY_05_EU	81	both	false	Daily		100	0	0	916
+1680	QSP_DAILY_05_CA	81	both	false	Daily		100	0	0	916
+1681	QSP_DAILY_06_CH	91	both	false	Daily		125	0	0	1489
+1682	QSP_DAILY_06_WC	91	both	false	Daily		125	0	0	1489
+1683	QSP_DAILY_06_EU	91	both	false	Daily		125	0	0	1489
+1684	QSP_DAILY_06_CA	91	both	false	Daily		125	0	0	1489
+92	QNO_RM_MEETROC_2	90	both	false	Unlimited	91	12	0	0	0
+123	QNO_RM_VILLAGECHIEF_2	73	both	false	Once	89	500	0	16742600	0
+126	QNO_RM_SLAVE1_1	83	both	false	Times(3)	125	500	0	11532400	0
+133	QNO_RM_SLAVE1_3	85	both	false	Once	132	0	0	2693000	0
+135	QNO_RM_YOUNGWOMAN1_2	87	both	false	Times(3)	90	500	0	7845000	0
+256	QNO_TQ_SAMPLEARMOR_2	82	both	false	Times(3)	254	100	0	3545000	0
+258	QNO_TQ_HIREDSOLDIER_2	83	both	false	Times(5)	255	400	0	3030000	0
+261	QNO_TQ_FINDFRIEND_2	84	both	false	Once	260	50	0	7932400	0
+274	QNO_TQ_STONEBOARD_2	90	both	false	Once	273	4	0	7060600	0
+285	QNO_TQ_ORNAMENT_2	94	both	false	Once	284	0	0	4000100	0
+292	QNO_TQ_GENERALORDER_2	98	both	false	Once	291	100	0	5533400	0
+296	QNO_TQ_BAEKRYOUNG_2	98	both	false	Once	295	0	0	4016100	0
+347	QNO_CH_HWAN_1_2	95	Chinese	false	Once	346	0	0	0	0
+361	QNO_EU_HWAN_1_2	95	European	false	Once	360	0	0	0	0
+541	QNO_SD_MA_018	106	both	false	Once	540	0	1	66903714	3700
+560	QNO_SD_SU_002	100	both	false	Unlimited	559	300	0	2801540	250
+719	QNO_FW_RB1_003	35	both	false	Once	718	0	0	1100	0
+728	QNO_FW_RB1_012	51	both	false	Once	727	0	0	8420	0
+733	QNO_FW_RB1_017	61	both	false	Once	732	180	0	19800	0
+759	QNO_FW_BA1_003	71	both	false	Once	758	20	0	163700	0
+766	QNO_FW_BA1_010	83	both	false	Once	765	100	0	150000	0
+786	QNO_FW_GS1_003	91	both	false	Once	785	20	0	1261600	0
+801	QNO_FW_RS1_003	101	both	false	Once	800	50	0	270700	500
+96	QNO_RM_MEETROC_6	90	both	false	Unlimited	92	7	0	0	0
+134	QNO_RM_SLAVE1_4	85	both	false	Once	133	0	0	2609000	0
+257	QNO_TQ_SAMPLEARMOR_3	83	both	false	Times(3)	256	100	0	3995000	0
+259	QNO_TQ_HIREDSOLDIER_3	84	both	false	Times(5)	258	500	0	3645000	0
+262	QNO_TQ_FINDFRIEND_3	85	both	false	Once	261	0	0	2583800	0
+275	QNO_TQ_STONEBOARD_3	90	both	false	Once	274	0	0	2601000	0
+293	QNO_TQ_GENERALORDER_3	99	both	false	Once	292	400	0	5863400	0
+297	QNO_TQ_BAEKRYOUNG_3	98	both	false	Once	296	0	0	4016100	0
+348	QNO_CH_HWAN_1_3	95	Chinese	false	Once	347	1	0	0	0
+362	QNO_EU_HWAN_1_3	95	European	false	Once	361	1	0	0	0
+542	QNO_SD_MA_019	107	both	false	Once	541	0	1	68910826	3800
+561	QNO_SD_SU_003	101	both	false	Unlimited	560	500	0	4809311	400
+562	QNO_SD_SU_004	101	both	false	Unlimited	560	500	0	4809311	400
+563	QNO_SD_SU_005	101	both	false	Unlimited	560	500	0	4809311	400
+564	QNO_SD_SU_006	101	both	false	Unlimited	560	800	0	7694897	450
+565	QNO_SD_SU_007	102	both	false	Unlimited	560	500	0	4953590	500
+566	QNO_SD_SU_008	102	both	false	Unlimited	560	500	0	4953590	500
+567	QNO_SD_SU_009	102	both	false	Unlimited	560	500	0	4953590	500
+568	QNO_SD_SU_010	102	both	false	Unlimited	560	800	0	7925744	550
+569	QNO_SD_SU_011	103	both	false	Unlimited	560	800	0	8163517	650
+570	QNO_SD_SU_012	103	both	false	Unlimited	560	800	0	8163517	650
+571	QNO_SD_SU_013	104	both	false	Unlimited	560	800	0	8408422	750
+572	QNO_SD_SU_014	104	both	false	Unlimited	560	800	0	8408422	750
+573	QNO_SD_SU_015	104	both	false	Unlimited	560	800	0	8408422	750
+574	QNO_SD_SU_016	105	both	false	Unlimited	560	0	10	3247753	750
+575	QNO_SD_SU_017	106	both	false	Unlimited	560	0	10	3345185	850
+576	QNO_SD_SU_018	107	both	false	Unlimited	560	0	10	3445541	950
+577	QNO_SD_SU_019	108	both	false	Unlimited	560	0	10	3548907	1050
+578	QNO_SD_SU_020	109	both	false	Unlimited	560	0	10	3655374	1150
+579	QNO_SD_SU_021	105	both	false	Unlimited	560	800	0	8660675	850
+580	QNO_SD_SU_022	105	both	false	Unlimited	560	800	0	8660675	850
+581	QNO_SD_SU_023	106	both	false	Unlimited	560	1000	0	8920495	950
+582	QNO_SD_SU_024	107	both	false	Unlimited	560	1000	0	9188110	1050
+583	QNO_SD_SU_025	107	both	false	Unlimited	560	1000	0	9188110	1050
+584	QNO_SD_SU_026	107	both	false	Unlimited	560	1000	0	9188110	1050
+585	QNO_SD_SU_027	108	both	false	Unlimited	560	0	10	3548907	1050
+586	QNO_SD_SU_028	109	both	false	Unlimited	560	0	10	3655374	1150
+587	QNO_SD_SU_029	110	both	false	Unlimited	560	0	10	3765035	1250
+588	QNO_SD_SU_030	110	both	false	Unlimited	560	0	10	3765035	1250
+589	QNO_SD_SU_031	110	both	false	Unlimited	560	0	10	3765035	1250
+590	QNO_SD_SU_032	108	both	false	Unlimited	560	1000	0	9463753	1150
+591	QNO_SD_SU_033	108	both	false	Unlimited	560	1000	0	9463753	1150
+592	QNO_SD_SU_034	109	both	false	Unlimited	560	1000	0	9747665	1250
+593	QNO_SD_SU_035	109	both	false	Unlimited	560	1000	0	9747665	1250
+594	QNO_SD_SU_036	106	both	false	Unlimited	560	1000	0	8920495	950
+595	QNO_SD_SU_037	109	both	false	Unlimited	560	1000	0	9747665	1250
+596	QNO_SD_SU_038	110	both	false	Unlimited	560	1000	0	10040095	1350
+597	QNO_SD_SU_039	106	both	false	Unlimited	560	1000	0	8920495	950
+598	QNO_SD_SU_040	110	both	false	Unlimited	560	0	10	3765035	1250
+599	QNO_SD_SU_041	110	both	false	Unlimited	560	0	10	3765035	1250
+600	QNO_SD_SU_042	110	both	false	Unlimited	560	0	10	3765035	1250
+601	QNO_SD_SU_043	110	both	false	Unlimited	560	0	10	3765035	1250
+602	QNO_SD_SU_044	110	both	false	Unlimited	560	0	10	3765035	1250
+720	QNO_FW_RB1_004	35	both	false	Once	719	60	0	27600	0
+729	QNO_FW_RB1_013	51	both	false	Once	728	100	0	27500	0
+734	QNO_FW_RB1_018	62	both	false	Once	733	120	0	17500	0
+760	QNO_FW_BA1_004	71	both	false	Once	759	0	0	2600	0
+767	QNO_FW_BA1_011	83	both	false	Once	766	10	0	125000	0
+787	QNO_FW_GS1_004	92	both	false	Once	786	20	0	1261600	0
+802	QNO_FW_RS1_004	102	both	false	Once	801	50	0	270700	500
+263	QNO_TQ_FINDFRIEND_4	85	both	false	Once	262	500	0	8002400	0
+349	QNO_CH_HWAN_1_3_1	95	Chinese	false	Once	348	1	0	0	0
+363	QNO_EU_HWAN_1_3_1	95	European	false	Once	362	1	0	0	0
+543	QNO_SD_MA_020	108	both	false	Once	542	0	1	70978148	3900
+721	QNO_FW_RB1_005	35	both	false	Once	720	0	0	1100	0
+730	QNO_FW_RB1_014	52	both	false	Once	729	100	0	19200	0
+735	QNO_FW_RB1_019	61	both	false	Once	734	160	0	12250	0
+761	QNO_FW_BA1_005	72	both	false	Once	760	20	0	130900	0
+768	QNO_FW_BA1_012	83	both	false	Once	767	0	2	292500	0
+788	QNO_FW_GS1_005	100	both	false	Once	787	100	0	47788160	0
+803	QNO_FW_RS1_005	102	both	false	Once	802	50	0	270700	500
+350	QNO_CH_HWAN_1_4	95	Chinese	false	Once	349	0	0	0	0
+364	QNO_EU_HWAN_1_4	95	European	false	Once	363	0	0	0	0
+544	QNO_SD_MA_021	109	both	false	Once	543	0	1	73107492	4000
+722	QNO_FW_RB1_006	37	both	false	Once	721	80	0	9200	0
+731	QNO_FW_RB1_015	53	both	false	Once	730	100	0	19200	0
+736	QNO_FW_RB1_020	63	both	false	Once	735	120	0	12250	0
+762	QNO_FW_BA1_006	72	both	false	Once	761	20	0	99000	0
+351	QNO_CH_HWAN_1_4_1	95	Chinese	false	Once	350	0	0	0	0
+365	QNO_EU_HWAN_1_4_1	95	European	false	Once	364	0	0	0	0
+545	QNO_SD_MA_022	106	both	false	Once	544	0	0	11150619	1700
+723	QNO_FW_RB1_007	35	both	false	Once	722	0	0	1100	0
+737	QNO_FW_RB1_021	63	both	false	Once	736	0	16	30800	0
+763	QNO_FW_BA1_007	71	both	false	Once	762	0	0	2600	0
+352	QNO_CH_HWAN_1_5	95	Chinese	false	Once	351	1	0	0	0
+366	QNO_EU_HWAN_1_5	95	European	false	Once	365	1	0	0	0
+546	QNO_SD_MA_023	107	both	false	Once	545	100	0	22970275	2800
+724	QNO_FW_RB1_008	39	both	false	Once	723	20	0	9200	0
+738	QNO_FW_RB1_022	63	both	false	Once	737	0	1	61600	0
+764	QNO_FW_BA1_008	73	both	false	Once	763	0	2	327300	0
+353	QNO_CH_HWAN_1_6	95	Chinese	false	Once	352	0	0	0	0
+367	QNO_EU_HWAN_1_6	95	European	false	Once	366	0	0	0	0
+547	QNO_SD_MA_024	108	both	false	Once	546	150	0	70978148	3900
+725	QNO_FW_RB1_009	35	both	false	Once	724	0	0	1100	0
+354	QNO_CH_HWAN_2_1	100	Chinese	false	Once	353	0	0	0	0
+368	QNO_EU_HWAN_2_1	100	European	false	Once	367	0	0	0	0
+548	QNO_SD_MA_025	108	both	false	Once	547	150	0	70978148	3900
+726	QNO_FW_RB1_010	39	both	false	Once	725	150	0	3200	0
+355	QNO_CH_HWAN_2_2	100	Chinese	false	Once	354	0	0	0	0
+369	QNO_EU_HWAN_2_2	100	European	false	Once	368	0	0	0	0
+549	QNO_SD_MA_026	109	both	false	Once	548	100	0	24369164	3000
+356	QNO_CH_HWAN_2_3	100	Chinese	false	Once	355	0	0	0	0
+370	QNO_EU_HWAN_2_3	100	European	false	Once	369	0	0	0	0
+550	QNO_SD_MA_027	110	both	false	Once	549	100	0	25100238	3100
+357	QNO_CH_HWAN_2_4	100	Chinese	false	Once	356	0	0	0	0
+371	QNO_EU_HWAN_2_4	100	European	false	Once	370	0	0	0	0
+551	QNO_SD_MA_028	107	both	false	Once	550	0	0	11485137	1800
+358	QNO_CH_HWAN_2_5	100	Chinese	false	Once	357	1	0	0	0
+372	QNO_EU_HWAN_2_5	100	European	false	Once	371	1	0	0	0
+359	QNO_CH_HWAN_2_6	100	Chinese	false	Once	358	0	0	0	0
+373	QNO_EU_HWAN_2_6	100	European	false	Once	372	0	0	0	0
+659	QNO_SD_HW_017	105	Chinese	false	Once	359	0	0	5412921	1100
+663	QNO_SD_HW_021	105	European	false	Once	373	0	0	5412921	1100
+643	QNO_SD_HW_001	105	both	false	Once	659,663	0	0	5412921	1100
+644	QNO_SD_HW_002	105	both	false	Once	643	100	0	10825843	1600
+645	QNO_SD_HW_003	105	both	false	Once	644	100	0	10825843	1600
+646	QNO_SD_HW_004	105	both	false	Once	645	100	0	10825843	1600
+647	QNO_SD_HW_005	105	both	false	Once	646	100	0	10825843	1600
+648	QNO_SD_HW_006	105	both	false	Once	647	100	0	10825843	1600
+649	QNO_SD_HW_007	105	both	false	Once	648	100	0	10825843	1600
+650	QNO_SD_HW_008	105	both	false	Once	649	0	50	54129218	3100
+660	QNO_SD_HW_018	105	Chinese	false	Once	650	0	0	5412921	1100
+664	QNO_SD_HW_022	105	European	false	Once	650	0	0	5412921	1100
+661	QNO_SD_HW_019	110	Chinese	false	Once	660	0	0	5412921	1100
+665	QNO_SD_HW_023	110	European	false	Once	664	0	0	5412921	1100
+651	QNO_SD_HW_009	110	both	false	Once	661,665	0	0	6275059	1600
+652	QNO_SD_HW_010	110	both	false	Once	651	100	0	12550119	2100
+653	QNO_SD_HW_011	110	both	false	Once	652	100	0	12550119	2100
+654	QNO_SD_HW_012	110	both	false	Once	653	100	0	12550119	2100
+655	QNO_SD_HW_013	110	both	false	Once	654	100	0	12550119	2100
+656	QNO_SD_HW_014	110	both	false	Once	655	100	0	12550119	2100
+657	QNO_SD_HW_015	110	both	false	Once	656	100	0	12550119	2100
+658	QNO_SD_HW_016	110	both	false	Once	657	0	50	62750595	3600
+662	QNO_SD_HW_020	110	Chinese	false	Once	658	0	0	5412921	1100
+666	QNO_SD_HW_024	110	European	false	Once	658	0	0	5412921	1100
+552	QNO_SD_MA_029	110	both	false	Once	551	0	1	75300714	4100
+553	QNO_SD_MA_030	110	both	false	Once	552	0	1	75300714	4100
+554	QNO_SD_MA_031	110	both	false	Once	553	0	1	75300714	4100
+555	QNO_SD_MA_032	110	both	false	Once	554	0	1	75300714	4100
+613	QNO_SD_GU_010	105	both	true	Unlimited		100	0	1082584	700
+614	QNO_SD_GU_011	105	both	true	Unlimited		100	0	1082584	700
+615	QNO_SD_GU_012	105	both	true	Unlimited		50	0	1082584	700
+616	QNO_SD_GU_013	105	both	true	Unlimited		100	0	1082584	700
+617	QNO_SD_GU_014	105	both	true	Unlimited		0	0	1082584	700
+619	QNO_SD_GU_016	105	both	true	Unlimited		100	0	1082584	700
+620	QNO_SD_GU_017	105	both	true	Unlimited		100	0	1082584	700
+621	QNO_SD_GU_018	105	both	true	Unlimited		50	0	1082584	700
+622	QNO_SD_GU_019	105	both	true	Unlimited		100	0	1082584	700
+623	QNO_SD_GU_020	105	both	true	Unlimited		0	0	1082584	700
+631	QNO_SD_GU_028	105	both	true	Unlimited		200	0	3247753	750
+632	QNO_SD_GU_029	105	both	true	Unlimited		200	0	3247753	750
+633	QNO_SD_GU_030	105	both	true	Unlimited		200	0	3247753	750
+634	QNO_SD_GU_031	105	both	true	Unlimited		100	0	1082584	700
+635	QNO_SD_GU_032	105	both	true	Unlimited		250	0	5412921	800
+637	QNO_SD_GU_034	105	both	true	Unlimited		200	0	3247753	750
+638	QNO_SD_GU_035	105	both	true	Unlimited		200	0	3247753	750
+639	QNO_SD_GU_036	105	both	true	Unlimited		200	0	3247753	750
+640	QNO_SD_GU_037	105	both	true	Unlimited		100	0	1082584	700
+641	QNO_SD_GU_038	105	both	true	Unlimited		250	0	5412921	800

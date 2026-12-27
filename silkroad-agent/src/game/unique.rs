@@ -359,8 +359,15 @@ pub(crate) fn setup_unique_timers(mut commands: Commands, config: Res<GameConfig
     commands.insert_resource(UniqueTimers::new(&config, &navmesh));
 }
 
+/// The bosses that have a place to appear at.
+#[cfg(test)]
+pub(crate) fn placed_for_test(navmesh: &Navmesh) -> std::collections::BTreeSet<u32> {
+    let config = GameConfig { unique_spawns_enabled: true, ..Default::default() };
+    UniqueTimers::new(&config, navmesh).0.iter().map(|unique| unique.reference).collect()
+}
+
 /// Uniques, and the bosses with a rarity of their own: the generals of the tomb and Apis.
-fn has_timer(rarity: EntityRarityType) -> bool {
+pub(crate) fn has_timer(rarity: EntityRarityType) -> bool {
     matches!(rarity, EntityRarityType::Unique | EntityRarityType::Unique2)
 }
 

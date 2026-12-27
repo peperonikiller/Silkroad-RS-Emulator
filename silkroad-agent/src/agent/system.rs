@@ -1487,3 +1487,7 @@ fn owned_drops_are_reserved_for_the_killer_and_shared_gold_for_the_party() {
 #[cfg(test)]
 #[path = "skill_damage_tests.rs"]
 mod skill_damage_tests;
+
+#[cfg(test)]
+#[path = "leveling_tests.rs"]
+mod leveling_tests;
