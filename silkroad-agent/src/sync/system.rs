@@ -327,7 +327,19 @@ pub(crate) fn collect_movement_starts(
     collector: Res<SynchronizationCollector>,
     navmesh: Res<crate::ext::Navmesh>,
     mut query: Query<(Entity, &GameEntity, &Position, &Moving), Or<(Added<Moving>, Changed<Moving>)>>,
+    pushes: Query<(Entity, &GameEntity, &crate::agent::state::Pushback, &Health), Changed<crate::agent::state::Pushback>>,
 ) {
+    use crate::agent::state::Pushback;
+    for (entity, id, push, hp) in &pushes {
+        if hp.is_dead() { continue; }
+        // Use the existing destination packet so viewers see the whole push
+        // before the final correction. The monster's own speed stays intact.
+        collector.send_update(Update::update_all(entity, silkroad_protocol::movement::ChangeSpeed {
+            entity: id.unique_id, walk_speed: Pushback::SPEED, running_speed: Pushback::SPEED,
+        }));
+        let movement = MovementUpdate::StartMove(push.start.to_local(), push.end.to_local());
+        collector.send_update(Update::update_all(entity, create_movement_packet(id, movement)));
+    }
     for (entity, game_entity, pos, moving) in query.iter_mut() {
         #[cfg(feature = "riding-horses")]
         let game_entity = &rides.actor(entity, *game_entity);

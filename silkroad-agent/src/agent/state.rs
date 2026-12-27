@@ -230,6 +230,20 @@ impl PerformingSkill {
     }
 }
 
+/// A monster is being pushed along a checked segment, independently of its AI goal.
+#[derive(Component)]
+#[component(storage = "SparseSet")]
+pub(crate) struct Pushback {
+    pub start: GlobalPosition,
+    pub end: GlobalPosition,
+    pub since: std::time::Duration,
+}
+
+impl Pushback {
+    // Local animation timing. Power Shot covers 50 field units in 250 ms.
+    pub const SPEED: f32 = 200.;
+}
+
 #[derive(Component)]
 #[component(storage = "SparseSet")]
 pub struct Moving {
@@ -467,10 +481,15 @@ pub(crate) fn run_transitions(
         Option<&Sitting>,
         Option<&PerformingAction>,
         Option<&PickingUp>,
+        Has<Pushback>,
     )>,
 ) {
     query.par_iter_mut().for_each(
-        |(entity, mut state_queue, dead, idle, skill, moving, sitting, action, pickup)| {
+        |(entity, mut state_queue, dead, idle, skill, moving, sitting, action, pickup, pushed)| {
+            if pushed {
+                // Retain the goal, but don't let a queued pursuit undo the push.
+                state_queue.next_states.retain(|next| matches!(next.target, AgentState::Dead));
+            }
             commands.command_scope(|mut commands| {
                 let current_state = match (dead, idle, skill, moving, sitting, action, pickup) {
                     (Some(dead), _, _, _, _, _, _) => dead.as_state(),
