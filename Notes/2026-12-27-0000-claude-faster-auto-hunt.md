@@ -23,6 +23,7 @@ Claude · Handoff · Assigned by the owner, server share built and tested, a try
 - `game/pace_tests.rs`: 6 of 6 pass, two of them with the packed game data. They cover the length of the hold and its bounds, refusals, a full bag, a drop taken by somebody else, and two clients that ask for ten drops in every frame. Each drop is picked up once.
 - 373 tests on agents, pickups, drops, loot, events, jobs, instances, companions, quests, parties and the full schedule ran together: 351 passed. 18 of the others need a database that was not available. Three quest tests expect that no game data is loaded in the same process and pass without the rest. The last was a bound in the new pace test, corrected since.
 - `cargo check --locked --all-targets` passes.
+- Full run with a database on main `a7efb4d`: 1482 regular and 268 database tests, the mall test and all 12 scenarios of the script client passed. Not run: `gm_is_limited_to_the_selected_slot` and three portal test files.
 
 The measurements, the settings and the waits inside the official macro are in [docs/automation.md](../docs/automation.md).
 
@@ -30,7 +31,6 @@ Official client: not tried. The macro timers were read from the executable only.
 
 ## Next
 
-- Run the suite with a database. The specialty sack and quest pickups save to it.
 - In the official client, hunt with pickup on, next to several drops of items and gold. Check the pose, the bag and gold after a reconnect, and that the character neither slides nor gets stuck. Do it once with a full bag and once with a drop of another player.
 - If the pose is cut off, raise `pickup-delay-ms`. European characters were not checked. Only the two Chinese clips carry a pickup name in `Data.pk2`.
 - Quest drops and specialty boxes hold the bag until they are saved. A save that takes longer than the hold now answers the next pickup with Busy, or CannotBePicked for a second quest drop, a little sooner than before.
