@@ -416,7 +416,9 @@ pub(crate) fn handle_inventory_input(
             | InventoryOperationRequest::BuyCargo { .. }
             | InventoryOperationRequest::SellCargo { .. }
             | InventoryOperationRequest::WithdrawPetItem { .. }
-            | InventoryOperationRequest::DepositPetItem { .. } => {},
+            | InventoryOperationRequest::DepositPetItem { .. }
+            | InventoryOperationRequest::EquipFellow { .. }
+            | InventoryOperationRequest::UnequipFellow { .. } => {},
         }
     }
 }

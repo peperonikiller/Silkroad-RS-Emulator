@@ -38,7 +38,7 @@ use std::time::Duration;
 const PICKUP_RANGE: f32 = 500.0;
 /// Local choices for how a pet walks.
 const REACH: f32 = 15.0;
-const FOLLOW_FROM: f32 = 50.0;
+pub(super) const FOLLOW_FROM: f32 = 50.0;
 const FOLLOW_TO: f32 = 20.0;
 const RETARGET: f32 = 30.0;
 pub(super) const LOST: f32 = 700.0;
@@ -86,6 +86,7 @@ pub(super) struct Active {
     pub fight: Fight,
     pub body: Body,
     pub raid: Raid,
+    pub fellow: super::fellow::Live,
 }
 
 #[derive(Resource, Default)]
@@ -157,6 +158,9 @@ impl Companions {
         &self, owner: Entity, uid: u32, boarding: Option<&Position>,
     ) -> Option<(GameEntity, GameEntity, Agent, u32, &HashSet<Entity>)> {
         let cart = self.shown_active(owner, uid)?;
+        if cart.kind == Kind::Fellow {
+            return cart.saddled(boarding);
+        }
         if cart.kind != Kind::Transport || cart.wrecked() || cart.farewell || cart.hidden
             || cart.side.is_none() || cart.speed.running_speed <= 0.0
             || boarding.is_some_and(|pos| !(apart(&cart.position, pos) <= FOLLOW_FROM) || cart.body.rooted())
@@ -164,6 +168,10 @@ impl Companions {
             return None;
         }
         Some((cart.owner, cart.object, cart.speed, cart.raid.hp, &cart.viewers))
+    }
+
+    pub(crate) fn is_fellow(&self, owner: Entity, uid: u32) -> bool {
+        self.0.get(&(owner, Kind::Fellow)).is_some_and(|active| active.object.unique_id == uid)
     }
 
     /// The transport that a player leads, if it can still carry something.
@@ -216,6 +224,17 @@ impl Companions {
         self.0.iter_mut().filter(move |((_, active), _)| *active == kind)
     }
 
+    /// Pets with states and health of their own.
+    pub(super) fn fighters(&mut self) -> impl Iterator<Item = (&(Entity, Kind), &mut Active)> {
+        self.0.iter_mut().filter(|((_, active), _)| active.fights())
+    }
+
+    /// The pet that fights for this player. There is only one at a time.
+    pub(super) fn fighter(&mut self, owner: Entity) -> Option<&mut Active> {
+        let kind = if self.0.contains_key(&(owner, Kind::Fellow)) { Kind::Fellow } else { Kind::Attack };
+        self.get_mut(owner, kind)
+    }
+
     pub(super) fn position(&self, owner: Entity, uid: u32) -> Option<Position> {
         self.known(owner).find(|active| active.object.unique_id == uid).map(|active| active.position)
     }
@@ -254,6 +273,7 @@ impl Companions {
             body: Body::default(),
             // Local choice: a transport starts healthy each time it is called.
             raid: Raid::new(pet),
+            fellow: super::fellow::Live::new(pet),
         };
         self.0.insert((owner, pet.kind), active);
         true
@@ -411,7 +431,11 @@ pub(super) fn advance(
         let owner_position = *owner.position;
         // Movement while linked is already simulated once by the rider.
         #[cfg(feature = "riding-horses")]
-        if active.kind == Kind::Transport && rides.as_ref().is_some_and(|r| r.has_vehicle(entity, active.object.unique_id)) {
+        {
+            active.fellow.ridden = rides.as_ref().is_some_and(|r| r.has_vehicle(entity, active.object.unique_id));
+        }
+        #[cfg(feature = "riding-horses")]
+        if matches!(active.kind, Kind::Transport | Kind::Fellow) && rides.as_ref().is_some_and(|r| r.has_vehicle(entity, active.object.unique_id)) {
             active.position = owner_position;
             active.destination = None;
             continue;

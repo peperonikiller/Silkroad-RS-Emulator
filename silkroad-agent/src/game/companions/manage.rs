@@ -36,7 +36,7 @@ pub(super) fn pet_requests(
         if transport && rides.has_vehicle(player, uid) {
             continue;
         }
-        let Ok(owner) = owners.get_mut(player) else { continue };
+        let Ok(mut owner) = owners.get_mut(player) else { continue };
         let pet = companions
             .shown_to_owner(player, uid)
             .and_then(|id| owner.keeper.as_ref()?.get(id))
@@ -61,6 +61,13 @@ pub(super) fn pet_requests(
             owner.client.send(PetReleaseResponse::Success);
         } else {
             owner.client.send(DismissPetResult::Success);
+            let id = companions.shown_to_owner(player, uid);
+            if let Some(pet) = id.and_then(|id| owner.keeper.as_deref_mut()?.get_mut(id)) {
+                if let Some(fellow) = &mut pet.fellow {
+                    fellow.rested_at = unix_now() + super::fellow::REST;
+                    store::save(&mut writes, &tasks, &pool, owner.player, pet);
+                }
+            }
         }
         companions.dismiss(player, uid);
     }
@@ -90,7 +97,7 @@ pub(super) fn pet_requests(
         let shown = companions.shown_to_owner(event.player, uid);
         let pet = owner.keeper.as_deref_mut().filter(|keeper| !keeper.locked);
         let pet = pet.zip(shown).and_then(|(keeper, id)| keeper.get_mut(id));
-        let Some(pet) = pet.filter(|pet| matches!((pet.kind, kind), (Kind::Pickup, PICKUP_SETTINGS) | (Kind::Attack, COMMAND_SETTINGS))) else {
+        let Some(pet) = pet.filter(|pet| matches!((pet.kind, kind), (Kind::Pickup, PICKUP_SETTINGS) | (Kind::Attack | Kind::Fellow, COMMAND_SETTINGS))) else {
             owner.client.send(PetSettingsResponse::Failure { reason: INVALID_ITEM });
             continue;
         };

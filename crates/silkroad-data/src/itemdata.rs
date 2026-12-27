@@ -24,7 +24,7 @@ pub enum RefItemRarity {
     Legend = 8,
 }
 
-#[derive(TryFromPrimitive, Copy, Clone)]
+#[derive(TryFromPrimitive, Copy, Clone, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub enum RefBiologicalType {
     Female = 0,
@@ -99,6 +99,8 @@ pub struct ItemCombatStats {
     pub max_magic_options: u8,   // col 158
     /// Avatar dresses only: an attachment can be worn with it. Column 159.
     pub allows_attachment: bool,
+    /// Walking and running speed of a fellow's saddle, columns 46 and 47.
+    pub ride_speed: [u16; 2],
 }
 
 impl ItemCombatStats {
@@ -115,6 +117,8 @@ impl ItemCombatStats {
 
 /// Kind of the first two requirements of a scroll that names a lowest and a highest level.
 const LEVEL_SPAN: &str = "1025";
+/// The same for the level of a fellow pet.
+const FELLOW_LEVEL_SPAN: &str = "1026";
 
 /// Equipment checks in 1.696 read four (kind, minimum) pairs. Character
 /// level is mandatory, while a single matching combat mastery suffices.
@@ -341,7 +345,8 @@ impl FromStr for RefItemData {
             EquipmentRequirements {
                 level: required_level,
                 up_to: match (elements.get(32), elements.get(34), elements.get(35)) {
-                    (Some(&LEVEL_SPAN), Some(&LEVEL_SPAN), Some(highest)) => NonZeroU8::new(highest.parse()?),
+                    (Some(&LEVEL_SPAN), Some(&LEVEL_SPAN), Some(highest))
+                    | (Some(&FELLOW_LEVEL_SPAN), Some(&FELLOW_LEVEL_SPAN), Some(highest)) => NonZeroU8::new(highest.parse()?),
                     _ => None,
                 },
                 ..Default::default()
@@ -423,6 +428,11 @@ impl FromStr for RefItemData {
             max_sockets: col_u8(156),
             max_magic_options: col_u8(158),
             allows_attachment: col_u8(159) == 1,
+            ride_speed: if common.type_id == silkroad_definitions::TypeId(3, 5, 3, 0) {
+                [46, 47].map(|i| elements.get(i).and_then(|v| v.parse().ok()).unwrap_or(0))
+            } else {
+                [0; 2]
+            },
         };
 
         let type_id = common.type_id;
@@ -454,7 +464,7 @@ impl FromStr for RefItemData {
                 .get(119)
                 // Pet, riding and transport scrolls name their companion model and recipe scrolls their recipe here instead.
                 .filter(|value| {
-                    ["SKILL_", "COS_P_", "COS_C_", "CART_COS_", "MK_RC_"].iter().any(|prefix| value.starts_with(prefix))
+                    ["SKILL_", "P2SKILL_", "COS_P_", "COS_PET2_", "COS_C_", "CART_COS_", "MK_RC_"].iter().any(|prefix| value.starts_with(prefix))
                 })
                 .map(|value| (*value).to_owned()),
             extra_params: [126, 128, 130, 132].map(|i| {
@@ -471,8 +481,15 @@ impl FromStr for RefItemData {
                 _ => None,
             },
             processing: match type_id {
-                silkroad_definitions::TypeId(3, 3, 11, 3 | 4) => Some(Box::new(
+                // An evolution potion names the scroll of each line in the first three.
+                silkroad_definitions::TypeId(3, 3, 11, 3 | 4) | silkroad_definitions::TypeId(3, 3, 16, 5) => Some(Box::new(
                     [119, 121, 123, 125, 127].map(|i| {
+                        elements.get(i).filter(|v| v.starts_with("ITEM_")).copied().unwrap_or_default().to_owned()
+                    }),
+                )),
+                // The scroll of a fellow pet names the pet first, then five pieces of gear.
+                silkroad_definitions::TypeId(3, 2, 1, 3) => Some(Box::new(
+                    [121, 123, 125, 127, 129].map(|i| {
                         elements.get(i).filter(|v| v.starts_with("ITEM_")).copied().unwrap_or_default().to_owned()
                     }),
                 )),

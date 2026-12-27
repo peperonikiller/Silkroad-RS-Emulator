@@ -471,6 +471,12 @@ impl ProgressItem<'_, '_> {
     }
 }
 
+/// What a save of this player would write as skill points now.
+#[cfg(test)]
+pub(crate) fn points_to_save(world: &mut World, player: Entity) -> SavedPoints {
+    world.query::<Option<Progress>>().get(world, player).unwrap().expect("progress").snapshot().sp
+}
+
 fn execute_db_update(
     components: &PersistedComponents,
     writes: &mut ProgressionWrites,

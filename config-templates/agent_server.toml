@@ -21,6 +21,9 @@ data-location = "./Silkroad"
 # shutdown-grace = 30
 # shutdown-save-timeout = 60
 
+# Experimental hunger ticks, wear and guaranteed conversions (unverified).
+# fellow-local-rates = false
+
 # Loot table definitions are loaded from [game.loot].directory (default:
 # "configs/loot"); see docs/loot-tables.md for the full schema.
 # [game.loot]
@@ -139,6 +142,7 @@ data-location = "./Silkroad"
 # job-progress = false
 # job-robbery = false
 # pet-extras = false
+# fellow-pets = false
 # avatar-options = false
 # stall-network = false
 # titles = false

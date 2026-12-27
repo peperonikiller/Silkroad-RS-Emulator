@@ -243,10 +243,10 @@ fn wrong_uses_of_a_kit_cost_nothing() {
     game.send(stranger, kit(uid));
     assert!(seen(&other).contains(&Seen::Used(Err(INVALID_ITEM))), "the pet of somebody else");
     assert!(game.app.world().resource::<Pending>().0.is_empty());
-    // A kit for fellow pets belongs to nobody. Only cures need the switch.
+    // A kit for fellow pets is refused for any other pet. Only cures need the switch.
     let bag = game.app.world().get::<PlayerInventory>(owner).unwrap();
     let fellow = uses(23, KIT, &uid.to_le_bytes());
-    assert!(claims_item_use(bag, &kit(uid), true) && !claims_item_use(bag, &fellow, true));
+    assert!(claims_item_use(bag, &kit(uid), true) && claims_item_use(bag, &fellow, true));
     let pill = uses(22, PILL, &uid.to_le_bytes());
     assert!(claims_item_use(bag, &kit(uid), false) && claims_item_use(bag, &pill, true));
     assert!(!claims_item_use(bag, &pill, false));

@@ -74,6 +74,9 @@ pub(crate) struct GameConfig {
     /// Systems that have not passed a test with the official client yet.
     #[serde(default)]
     pub(crate) systems: SystemsConfig,
+    /// Optional local balance rules without authoritative server evidence.
+    #[serde(default)]
+    pub(crate) fellow_local_rates: bool,
     /// The fights in the dungeons. Without them every dungeon is closed.
     #[serde(default)]
     pub(crate) dungeons: crate::game::instance::DungeonConfig,
@@ -126,6 +129,8 @@ pub(crate) struct SystemsConfig {
     pub(crate) job_progress: bool,
     pub(crate) job_robbery: bool,
     pub(crate) pet_extras: bool,
+    /// Has no effect without `companions`.
+    pub(crate) fellow_pets: bool,
     pub(crate) avatar_options: bool,
     pub(crate) stall_network: bool,
     pub(crate) titles: bool,
@@ -165,6 +170,7 @@ impl SystemsConfig {
             job_progress: on,
             job_robbery: on,
             pet_extras: on,
+            fellow_pets: on,
             avatar_options: on,
             stall_network: on,
             titles: on,
@@ -358,6 +364,21 @@ mod tests {
             .unwrap();
 
         assert_eq!(defaults.game.starter_gear.directory, "configs/starter-gear");
+    }
+
+    #[test]
+    fn local_rates_require_explicit_opt_in() {
+        let load = |extra: &str| {
+            config::Config::builder()
+                .add_source(config::File::from_str(DEFAULT_CONFIG, FileFormat::Toml))
+                .add_source(config::File::from_str(extra, FileFormat::Toml))
+                .set_override("game.data-location", "./Silkroad").unwrap()
+                .build().unwrap().get::<GameConfig>("game").unwrap()
+        };
+        let settings = load("");
+        assert!(settings.systems.fellow_pets);
+        assert!(!settings.fellow_local_rates);
+        assert!(load("[game]\nfellow-local-rates = true").fellow_local_rates);
     }
 
     #[test]

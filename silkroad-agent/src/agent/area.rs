@@ -1,7 +1,7 @@
 use cgmath::{InnerSpace, Vector2};
 use silkroad_data::skilldata::SkillParam;
 
-pub(super) struct Area {
+pub(crate) struct Area {
     shape: u8,
     radius: f32,
     pub limit: usize,

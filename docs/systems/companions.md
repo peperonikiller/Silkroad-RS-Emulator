@@ -4,7 +4,7 @@ Switch: `companions` under `[game.systems]`, on by default. Migrations: `2026122
 
 Health, death, food, HP kits and revival of attack pets belong to `companions`. A second switch, `pet_extras`, adds the states that a monster's hit can leave on a pet, the cures for them, and kits for transports. It has no effect without `companions`.
 
-A player can summon and dismiss a pickup pet, name it, use its bag, send it to collect drops and extend its time. A player in a job outfit can lead a transport and trade goods with it. That part also needs the `jobs` switch. Attack pets fight monsters, earn experience, eat, take damage and can be revived. Fellow pets are not built. Riding horses are described in [riding-horses.md](../riding-horses.md).
+A player can summon and dismiss a pickup pet, name it, use its bag, send it to collect drops and extend its time. A player in a job outfit can lead a transport and trade goods with it. That part also needs the `jobs` switch. Attack pets fight monsters, earn experience, eat, take damage and can be revived. Fellow pets have [their own page](fellow-pets.md). Riding horses are described in [riding-horses.md](../riding-horses.md).
 
 ## With the switch off
 
@@ -212,7 +212,7 @@ Paying a route premium between them would allow immediate resale at a profit.
 - Experience and hunger wait while another change of the pet is being stored.
 - A starving pet does not fight. The client blocks this too.
 - Local combat rule. After a fed attack pet hits a monster, an ordinary direct swing aimed at the owner can hit that pet instead while both remain engaged and in range. Damage uses the pet model. Area attacks, PvP and a disengaged pet do not redirect the hit. This does not give the pet an independent monster threat list.
-- Food 7553 restores 10 percentage points below 99% satiety. Pet HP potions 2143 and 2144 heal up to the maximum. A supply and its pet change commit together. Fellow supplies (`Param5` is 1) stay refused.
+- Food 7553 restores 10 percentage points below 99% satiety. Pet HP potions 2143 and 2144 heal up to the maximum. A supply and its pet change commit together. Supplies with `Param5` 1 are for [fellow pets](fellow-pets.md).
 - A legacy null HP value loads at full health. Zero HP persists through reconnects and blocks summoning. Use revival item 7552 or 10387 on the dead attack scroll with no other attack pet out. Local rules restore full HP, keep XP and hunger and leave the pet dismissed. Summon it again to continue.
 - The health of an attack pet is one value, `character_pets.hp`. Every wound is queued for the database in the frame that dealt it. While a supply is on its way nothing can hurt the pet. So a logout or a lost session in any moment leaves the right health.
 - Every cause of death takes the same way: the pet leaves the world at once and its scroll shows it as dead.
@@ -253,7 +253,6 @@ With `pet_extras` on, these are added:
 
 | ID | What is missing |
 | --- | --- |
-| 7421, 7425, 7427, 7547 | These belong to fellow pets. See below |
 | 725A | Empty request. The pet window sends it to dismiss a companion of kind 5 (00AC7FB8). No system here creates such a companion, so it is never sent |
 | 70C7 | NPC u32, then u8 3. Button 1 of the companion status window (`IFCOSStatus`) sends it (00AD8670, 00AD7DA0). B0C7 is 1 and a u8 that the client ignores, or 2 and a u16 (00DD4B60). The client has texts for an NPC that heals, cures or buys a transport, but nothing ties one of them to this request. So neither the service nor its price is known |
 | 70C0 | NPC u32. B0C0 is 1, or 2 and a u16. REA finds no caller of the sender 00893BD0, so it is never sent |
@@ -263,22 +262,6 @@ With `pet_extras` on, these are added:
 ### 715F
 
 Not a pet request. It uses an item that a running package lends, see [energy of life](energy-of-life.md).
-
-### Fellow pets
-
-**What they are (kind 9).** A fellow is a pet that fights with skills of its own and wears equipment. That it can be ridden is inferred from its saddle items. Its scrolls are of type 3.2.1.3, the models are `COS_PET2_...` with type 1.2.3.9, in three lines: aggressive, defensive and buffs. The first message is read now (00742620): the common start, HP u32, second value u32, experience u64, level u8, satiety u32, a u16, a u32, learned skills as 30 bits (u32), settings u32, name, bag size, bag count and items, owner u32, a u8 and the scroll slot u8. Three things are missing. The meaning of the u16, the u32 and the last u8 is not known. The client also expects fourteen combat values for the pet in 30CA (007430B0), and the rules that make them from level, item set and skills exist only on the original server. The same is true for the cost and effect of each skill. A fellow without them would show wrong values, so its scrolls are refused and its requests stay unhandled.
-
-The layouts, all read in the client:
-
-| ID | Layout | Reply | What is missing |
-| --- | --- | --- | --- |
-| 7421 | Pet u32, skill u32, on u8 (00E56D40). Switches the automatic use of a skill | B421 (00DD69B0): 1, pet u32, skill u32, on u8. Or 2, u16. The client stops if the pet is not a fellow | Effects, cost and targets of the skills |
-| 7425 | Pet u32, a u32, item slot u8, place of the skill u8 (00E5D5B0). Removes a skill with an item and gold | B425 (00DD6930): 1, or else u16 | The meaning of the second u32, and the gold |
-| 7427 kind 1 | Pet u32, 1, slot u8, slot u8, choice u8 (00E5BC10). Evolution | B427 (00DD62C0): kind u8, step u8. Step 2 for kind 1: u32, gold u64, slot u8, slot u8, model u32, u32. Step 3: u16 | Gold, chances and which model results |
-| 7427 kind 2 | Pet u32, 2, three slots u8 (00E5EFA0). Level transfer between two scrolls | Step 2 for kind 2: u32, gold u64, level u8, three slots u8 | Gold and how much of the level is lost |
-| 7547 | NPC u32, the pet u32 of the window, item place u32 (00884D20). Repairs fellow equipment | B547 (00DDA240): 2 and a u16. Success reads nothing | Equipment slots of a fellow and their record |
-
-The equipment slots 8 to 13 of a fellow can give six more skills beside its own six. Their order in the 30 skill bits was read, their effects were not.
 
 An expired scroll with an empty bag cannot be thrown away. It takes a slot until its time is extended.
 

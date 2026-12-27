@@ -503,11 +503,14 @@ pub enum SkillParam {
     },
     MaxLinks,
     // temp name
+    /// When a fellow pet uses the skill by itself: a kind of condition, its
+    /// value (a percentage or the tag of a state), about whom (0 the pet, 1 its
+    /// master, 2 the target) and a chance.
     PetBuff {
         attribute: String,
-        unknown: u8,
-        unknown_2: u8,
-        unknown_3: u8,
+        value: u32,
+        whom: u8,
+        chance: u8,
     },
     Impotent {
         duration: u32,
@@ -1113,9 +1116,9 @@ fn parse_param(params: &[u32]) -> Option<(&[u32], SkillParam)> {
                 remaining,
                 SkillParam::PetBuff {
                     attribute: var,
-                    unknown: param_data[1] as u8,
-                    unknown_2: param_data[2] as u8,
-                    unknown_3: param_data[3] as u8,
+                    value: param_data[1],
+                    whom: param_data[2] as u8,
+                    chance: param_data[3] as u8,
                 },
             ))
         },
