@@ -53,7 +53,7 @@ A used pickup or attack pet scroll can be sold only with companions enabled, the
 
 An ordinary free sale takes a normal place in the five-item history. Buyback (`7168`) costs zero and still requires a free slot. Neither operation changes gold. The one-gold adjustment for repair restrictions applies only to positive prices. Transport cargo keeps its separate price checks.
 
-Eligible pet sales use the same per-unit resale field as other items. In the local 1.696 test, the Grey Wolf Summon Scroll (7488) paid 350,000 gold after dismissal. The White Wolf (10123) and Rabbit (10366) each paid zero. None appeared in buyback.
+Eligible pet sales use the same per-unit resale field as other items. In the local 1.696 test, the Grey Wolf Summon Scroll (7488) paid 350,000 gold after dismissal. The White Wolf (10123) and Rabbit (10366) each paid zero before the local resale floor below. None appeared in buyback.
 
 At Balbardo, compare a Lacerta Bronze Staff (10960), bound HP potions (24610), ordinary HP potions (5) and a paid potion (7). Check the quoted price, wallet, stack, sale history and restored item. Try an unused rabbit scroll (10366) and a quest item (10128). Both must remain in the bag without changing the wallet or history. Try two used, dismissed rabbits, one empty and one carrying an item. Only the empty rabbit should disappear. Reconnect and verify the saved items and pet records.
 
@@ -74,6 +74,12 @@ The agent keeps the last five sales per player for the login session, oldest fir
 The restore dialog at `00B49F40` starts with the u64 at item offset `A8`. The item reader `0072D940` fills it from column 31, the NPC resale value. Both the sale and buyback dialogs in 1.696 quote one gold for sellable equipment marked “Repair invalid” (`MATTR_NOT_REPARABLE`). The agent applies this price after checking sale eligibility and records the proceeds for buyback. The Honor repair option (`MATTR_REPAIR`) is covered below. Other adjustments at `00D1E3F0` still need live comparison.
 
 At Balbardo, compare two +2 Sagittarius Long Swords (10775) with variance zero and seven durability. Give one option 65 with value 1. Starting with 9,832 gold, sell the restricted sword and check for 9,833. Buy it back and check for 9,832. Repeat with the ordinary sword for 10,259 and then 9,832. Reconnect and check both swords, their upgrades, options and wear. Run the opt-in `repair_invalid_sale_and_buyback` test with the local 1.696 Media archive.
+
+### Non-droppable items
+
+Rusty pays one gold per unit when a sellable item has a zero quote and its definition prevents public drops or ground loot. This includes character-bound equipment and account-bound Silk items, regardless of personal storage permission. Keep positive quotes and all existing restrictions, including the NPC sale flag, quest exclusions and supported item types. Where buyback is available it costs the amount actually credited for the stack. Neither operation changes binding.
+
+For an official client check, sell two Reverse Return Scrolls (3795) from a stack of five at a regular merchant. Expect three left and two more gold. Buy back the sale with a free slot and expect five scrolls total and the starting balance after reconnecting. Check the wallet separately from the dialogs, which can still quote zero from the local Media archive.
 
 ### Honor weapon resale
 
