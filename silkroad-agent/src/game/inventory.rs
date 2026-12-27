@@ -585,8 +585,8 @@ pub(crate) fn handle_repair_input(
 enum ItemUseEffect {
     Recovery(ObjectConsumableRecovery),
     Speed { skill_id: u32, duration_ms: u32, bonus_percent: u32 },
-    /// Lets the user see hidden players for a while.
-    Detection(&'static silkroad_data::skilldata::RefSkillData),
+    /// Detection, mall combat scrolls and max HP/MP potions.
+    TimedSkill(&'static silkroad_data::skilldata::RefSkillData),
     Return(Position),
     ReverseReturn(Position),
     SkillPoints,
@@ -662,6 +662,34 @@ fn answered_word(request: &ItemUseRequest, used: [u8; 4]) -> [u8; 4] {
 const BATTLE_NOSTRUM: u32 = 39746;
 const NOSTRUM_TYPE: [u8; 4] = [0x30, 0x0c, 1, 13];
 
+// Only consume a paid buff when all of its effects can be applied. Do not
+// replace another paid effect on the same stat, including a combined scroll.
+fn mall_buff(
+    skill: &'static silkroad_data::skilldata::RefSkillData,
+    status: &ActiveStatusEffects,
+) -> Result<ItemUseEffect, u16> {
+    if !skill.id.starts_with("SKILL_MALL_")
+        || !matches!(skill.params.as_slice(), [SkillParam::ItemBuff, SkillParam::Duration(1..), _, ..])
+    {
+        return Err(INVALID_ITEM);
+    }
+    for param in &skill.params[2..] {
+        let conflict = match param {
+            SkillParam::IncreaseDamage { phys: 1.., mag: 1.. } =>
+                status.buffs.iter().any(|b| b.mods.phy_atk_pct > 0.0 || b.mods.mag_atk_pct > 0.0),
+            SkillParam::AbsorbDamage { level: 15, percent: 1.. } =>
+                status.buffs.iter().any(|b| b.mods.absorb_physical_pct > 0.0 || b.mods.absorb_magical_pct > 0.0),
+            SkillParam::IncreaseHP { absolute: 1.., percent: 0 } =>
+                status.buffs.iter().any(|b| b.bonus_hp > 0),
+            SkillParam::IncreaseMP { absolute: 1.., percent: 0 } =>
+                status.buffs.iter().any(|b| b.bonus_mp > 0),
+            _ => return Err(INVALID_ITEM),
+        };
+        if conflict { return Err(NOT_NOW); }
+    }
+    Ok(ItemUseEffect::TimedSkill(skill))
+}
+
 fn take_usable_item(
     inventory: &mut Inventory,
     request: &ItemUseRequest,
@@ -697,12 +725,18 @@ fn take_usable_item(
             ObjectConsumable::ItemMall(ObjectConsumableItemMall::Buff) => {
                 let skill_code = item.reference.linked_skill.as_deref().ok_or(INVALID_ITEM)?;
                 let skill = WorldData::skills().find_code(skill_code).ok_or(INVALID_ITEM)?;
+                if matches!(skill.ref_id, 3109..=3122 | 32880..=32887) {
+                    if !request.extra.is_empty() || request.kind() != item.reference.common.type_id.to_packed_le_bytes() {
+                        return Err(INVALID_ITEM);
+                    }
+                    return take(inventory, slot, mall_buff(skill, status)?);
+                }
                 if matches!(SightEffect::of(skill), Some(SightEffect::Detect(_))) {
                     // The client allows this one in the Survival Arena only, which is not open.
                     if skill.id.contains("SURVIVAL") || status.detects_better(skill) {
                         return Err(INVALID_ITEM);
                     }
-                    return take(inventory, slot, ItemUseEffect::Detection(skill));
+                    return take(inventory, slot, ItemUseEffect::TimedSkill(skill));
                 }
                 let [SkillParam::ItemBuff, SkillParam::Duration(duration_ms), SkillParam::IncreaseSpeed(bonus_percent)] =
                     skill.params.as_slice()
@@ -839,7 +873,7 @@ pub(crate) fn handle_item_use_input(
             &mut Player,
             (Has<ReturnPointSave>,Option<&PendingReturnScroll>,Option<&super::companions::PetKeeper>,
                 Option<&super::free_pvp::FreePvp>, Has<super::arena::Contestant>, Has<super::jobs::Career>,
-                Option<&super::macro_settings::MacroSession>),
+                Option<&super::macro_settings::MacroSession>, Option<&AccountChest>),
             &mut PlayerInventory,
             (&mut Health, &mut Mana, &mut ActiveStatusEffects, Option<&crate::comp::player::StatPoints>,
                 &mut super::potion::PotionRecovery),
@@ -880,7 +914,7 @@ pub(crate) fn handle_item_use_input(
             game_entity,
             level,
             mut player,
-            (pending_return_point,pending,keeper,pvp,contestant,career,macros),
+            (pending_return_point,pending,keeper,pvp,contestant,career,macros,chest),
             mut inventory,
             (mut health, mut mana, mut status, points, mut potions),
             agent,
@@ -996,6 +1030,19 @@ pub(crate) fn handle_item_use_input(
             client.send(ItemUseResponse::Failure { error_code: INVALID_ITEM });
             continue;
         };
+        if let Some(expansion) = checkout::Expansion::for_code(reference.code()) {
+            if health.is_dead() || channeling || status.is_action_blocked()
+                || player.character.state != silkroad_game_base::SpawningState::Finished
+            {
+                client.send(ItemUseResponse::Failure { error_code: INVALID_ITEM });
+                continue;
+            }
+            match expansion.plan(&inventory, *gold, chest, &event.input, level.current_level(), (family, ms)) {
+                Ok((draft, receipt)) => store.submit(event.player, &player, &mut inventory, draft, receipt, client),
+                Err(error_code) => client.send(ItemUseResponse::Failure { error_code }),
+            }
+            continue;
+        }
         if reference.common.type_id.to_packed_le_bytes() == BERSERK_REFILL_TYPE || event.input.kind() == BERSERK_REFILL_TYPE {
             if health.is_dead() || channeling || status.is_action_blocked() || status.is_berserk()
                 || player.character.state != silkroad_game_base::SpawningState::Finished
@@ -1152,7 +1199,7 @@ pub(crate) fn handle_item_use_input(
                     (event.player, game_entity.unique_id), (skill, monster), &mut status, &tokens, &collector, &mut cmd,
                 );
             },
-            ItemUseEffect::Detection(skill) => {
+            ItemUseEffect::TimedSkill(skill) => {
                 let token = match tokens.next() {
                     0 => tokens.next(),
                     token => token,
@@ -1607,6 +1654,41 @@ mod item_use_tests {
     use silkroad_data::itemdata::{RefBiologicalType, RefItemData, RefItemRarity};
     use silkroad_game_base::{BagSlot, ChangeTracked};
     use std::time::Duration;
+
+    #[test]
+    #[ignore = "requires SILKROAD_MEDIA_PK2"]
+    fn mall_combat_items_packed() {
+        let items = crate::world::packed_test_items();
+        let skills = crate::world::packed_test_skills();
+        let mut count = 0;
+        for item in items.iter().filter(|r| {
+            let suffix = r.code().strip_prefix("ITEM_PRE_MALL_").or_else(|| r.code().strip_prefix("ITEM_MALL_"));
+            suffix.is_some_and(|s| s.starts_with("DAMAGE_") ||
+                matches!(s, "HP_INC_1000_POTION" | "HP_INC_2000_POTION" | "MP_INC_1000_POTION" | "MP_INC_2000_POTION"))
+        }) {
+            // The pack also contains two _A event copies outside the storefront.
+            if item.code().ends_with("_SCROLL_A") { continue; }
+            let skill = skills.find_code(item.linked_skill.as_deref().unwrap()).unwrap();
+            if !matches!(skill.ref_id, 3109 | 3110 | 32880..=32887) { continue; }
+            let mut status = ActiveStatusEffects::default();
+            assert!(mall_buff(skill, &status).is_ok(), "{}", item.code());
+            let buff = super::super::status::build_skill_buff(skill, 1, 0, 0);
+            assert_eq!(buff.remaining_ms, 1_800_000);
+            let pct = if item.code().contains("_20P") { 20.0 } else { 10.0 };
+            let flat = if item.code().contains("_1000_") { 1000 } else { 2000 };
+            if item.code().contains("HP_INC") { assert_eq!(buff.bonus_hp, flat); }
+            if item.code().contains("MP_INC") { assert_eq!(buff.bonus_mp, flat); }
+            if item.code().contains("DAMAGE_INC") { assert_eq!(buff.mods.phy_atk_pct, pct); }
+            if item.code().contains("ABS_") { assert_eq!(buff.mods.absorb_magical_pct, pct); }
+            status.add_or_replace_buff(buff);
+            assert!(mall_buff(skill, &status).is_err());
+            assert!(status.tick_buffs(1_799_999).is_empty());
+            assert_eq!(status.tick_buffs(1).len(), 1);
+            assert!(mall_buff(skill, &status).is_ok());
+            count += 1;
+        }
+        assert_eq!(count, 20);
+    }
 
     fn use_request(slot: MainInventorySlot, type_id: [u8; 4]) -> ItemUseRequest {
         ItemUseRequest { slot: slot.as_raw() | 0x80, type_id, extra: Vec::new() }

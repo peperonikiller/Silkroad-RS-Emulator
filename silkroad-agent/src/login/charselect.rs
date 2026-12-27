@@ -394,7 +394,7 @@ pub(crate) fn handle_character_join_received(
             cmd.entity(entity).remove::<CharacterJoining>();
             continue;
         };
-        let Some(inventory) = PlayerInventory::from_loaded(&loaded.items, crate::game::quest::inventory_size(&loaded.quests)) else {
+        let Some(inventory) = PlayerInventory::from_loaded(&loaded.items, crate::game::quest::unlocked_capacity(&loaded.quests, loaded.mall_bag_expanded)) else {
             warn!(
                 character_id = loaded.id,
                 "Character inventory contains unknown item data"

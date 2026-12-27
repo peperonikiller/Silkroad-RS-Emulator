@@ -938,6 +938,23 @@ fn every_quest_of_the_client_data_leads_to_its_reward() {
             _ => false,
         });
         assert!(listed, "{id}");
+        if matches!(id, 1084 | 1108) {
+            // Ye-Ryeong's weapon choice and four-piece accessory bundle.
+            game.talk_about(offer.vendors[0], id);
+            game.choose(FIRST_CHOICE);
+            game.choose(FIRST_CHOICE);
+            assert_eq!(game.open_writes(), 1);
+            assert!(matches!(game.answer(false), QuestWriteResult::Saved(_)));
+            let items = game.stored.bag.clone();
+            assert_eq!(items.len(), if id == 1084 { 1 } else { 4 });
+            assert!(game.player::<QuestSession, _>(|s| matches!(
+                s.dialogue.as_ref().map(|d| &d.page), Some(DialoguePage::Message))));
+            game.choose(FIRST_CHOICE);
+            assert!(game.page().is_none());
+            game.choose(FIRST_CHOICE);
+            assert_eq!(game.open_writes(), 0);
+            assert_eq!(game.stored.bag, items);
+        }
     }
 }
 
