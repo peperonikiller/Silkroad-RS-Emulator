@@ -451,7 +451,8 @@ impl FromStr for RefItemData {
             max_sockets: col_u8(156),
             max_magic_options: col_u8(158),
             allows_attachment: col_u8(159) == 1,
-            ride_speed: if common.type_id == silkroad_definitions::TypeId(3, 5, 3, 0) {
+            // The client only rides on a saddle of the Item Mall (00742070).
+            ride_speed: if common.type_id == silkroad_definitions::TypeId(3, 5, 3, 0) && elements.get(7) == Some(&"1") {
                 [46, 47].map(|i| elements.get(i).and_then(|v| v.parse().ok()).unwrap_or(0))
             } else {
                 [0; 2]

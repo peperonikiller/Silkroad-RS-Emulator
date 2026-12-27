@@ -72,7 +72,8 @@ pub(crate) fn load(media: &Pk2<impl std::io::Read + std::io::Seek>) {
 fn parse(line: &str) -> Option<(u32, Growth)> {
     let line = line.trim_start_matches('\u{feff}').trim_end();
     let values: Vec<u32> = line.split('\t').map_while(|value| value.trim().parse().ok()).collect();
-    let &[1, model, strength, intelligence, strength_step, intelligence_step, health, health_step, satiety, hunger, ..] =
+    // The first column only counts the rows.
+    let &[_, model, strength, intelligence, strength_step, intelligence_step, health, health_step, satiety, hunger, ..] =
         values.as_slice()
     else {
         return None;
@@ -315,7 +316,7 @@ pub(super) fn plain_full_hp(level: u8) -> u32 {
 
 #[test]
 fn rows_and_health_follow_the_client() {
-    let line = "1\t38716\t20\t20\t4\t1\t360\t8\t36000\t300\t70";
+    let line = "8\t38716\t20\t20\t4\t1\t360\t8\t36000\t300\t70";
     let (model, bear) = parse(line).unwrap();
     assert_eq!((model, bear.points(1), bear.points(11)), (38716, (20, 20), (60, 30)));
     assert_eq!((bear.full_hp(1), bear.full_hp(2)), (360, 448));
