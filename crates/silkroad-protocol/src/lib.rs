@@ -25,6 +25,7 @@ pub mod exchange;
 pub mod avatar_options;
 pub mod crafting;
 pub mod dungeon;
+pub mod egypt_temple;
 pub mod fortress;
 pub mod free_pvp;
 pub mod withdrawal;

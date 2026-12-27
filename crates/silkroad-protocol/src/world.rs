@@ -281,6 +281,8 @@ pub const NPC_MENU_BIT_REPAIR: u8 = 4;
 pub const GATE_MENU_BIT_RETURN_POINT: u8 = 7;
 pub const GATE_MENU_BIT_TRAVEL: u8 = 8;
 pub const NPC_MENU_BIT_WITHDRAW_SKILL: u8 = 10;
+/// Entries of the menu in `TargetEntityResult::with_gate_rows` (00DC79B7).
+pub const GATE_MENU_BIT_ROWS: u8 = 0x1a;
 pub const NPC_MENU_BIT_GACHA: u8 = 15;
 pub const NPC_MENU_BIT_GACHA_GUIDE: u8 = 16;
 pub const NPC_MENU_BIT_AVATAR_MAGIC: u8 = 30;
@@ -308,8 +310,29 @@ pub struct TargetSuccessData {
     gate_crowd: Option<(u16, u16)>,
     /// For each way of the `TOMB_GATE_BUILDING` the entries that are left. The client adds both numbers.
     tomb_entries: Option<Vec<(u8, u8)>>,
+    /// The players inside and the most that fit, for the way to Seth (00DC6C9C).
+    gate_places: Option<(u8, u8)>,
+    /// One line each, behind a menu with `GATE_MENU_BIT_ROWS`. Any of them sends 705A with `Instance(0)`.
+    gate_rows: Option<Vec<GateRow>>,
     /// Players have just the menu. Transports also have a health prefix.
     interaction_menu: Option<u64>,
+}
+
+/// Reader 00D1BC30.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ByteSize)]
+pub enum GateRow {
+    /// "Move to the last location."
+    #[silkroad(value = 0)]
+    LastPlace,
+    /// The key of a text.
+    #[silkroad(value = 1)]
+    Text(String),
+    #[silkroad(value = 2)]
+    Place { region: u16, position: [i32; 3] },
+}
+
+fn has_gate_rows(menu: u64) -> bool {
+    menu & 1 << GATE_MENU_BIT_ROWS != 0
 }
 
 impl TargetSuccessData {
@@ -392,6 +415,10 @@ impl TargetSuccessData {
     pub fn tomb_entries(&self) -> Option<&[(u8, u8)]> {
         self.tomb_entries.as_deref()
     }
+
+    pub fn gate_rows(&self) -> Option<&[GateRow]> {
+        self.gate_rows.as_deref()
+    }
 }
 
 fn check_tomb_entries(length: usize) -> Result<(), SerializationError> {
@@ -416,7 +443,9 @@ impl ByteSize for TargetSuccessData {
             + self.standard_npc_menu.as_ref().map(ByteSize::byte_size).unwrap_or(0)
             + self.gate_crowd.map_or(0, |_| 4)
             + self.tomb_entries.as_ref().map_or(0, |entries| 1 + 2 * entries.len())
+            + self.gate_places.map_or(0, |_| 2)
             + self.gate_menu.map_or(0, |(_, tax)| if tax.is_some() { 10 } else { 8 })
+            + self.gate_rows.as_ref().map_or(0, |rows| 1 + rows.iter().map(ByteSize::byte_size).sum::<usize>())
             + self.interaction_menu.as_ref().map(ByteSize::byte_size).unwrap_or(0)
     }
 }
@@ -491,9 +520,35 @@ impl Serialize for TargetSuccessData {
                     traders.write_to(writer, ctx)?;
                     thieves.write_to(writer, ctx)?;
                 }
+                let places_expected = ref_id == Some(crate::egypt_temple::SETH_GATE_BUILDING);
+                if self.gate_places.is_some() != places_expected {
+                    return Err(SerializationError::ConditionalPresenceMismatch {
+                        field: "gate_places",
+                        condition: places_expected,
+                        present: self.gate_places.is_some(),
+                    });
+                }
+                if let Some((inside, most)) = self.gate_places {
+                    inside.write_to(writer, ctx)?;
+                    most.write_to(writer, ctx)?;
+                }
+                let rows = self.gate_rows.as_deref().unwrap_or_default();
+                if self.gate_rows.is_some() != has_gate_rows(menu) || rows.len() > usize::from(u8::MAX) {
+                    return Err(SerializationError::ConditionalPresenceMismatch {
+                        field: "gate_rows",
+                        condition: has_gate_rows(menu),
+                        present: self.gate_rows.is_some(),
+                    });
+                }
                 menu.write_to(writer, ctx)?;
                 if let Some(tax) = tax {
                     tax.write_to(writer, ctx)?;
+                }
+                if has_gate_rows(menu) {
+                    (rows.len() as u8).write_to(writer, ctx)?;
+                    for row in rows {
+                        row.write_to(writer, ctx)?;
+                    }
                 }
             },
             WireEntityKind::Player | WireEntityKind::Other => self
@@ -543,6 +598,8 @@ impl Deserialize for TargetSuccessData {
             gate_menu: None,
             gate_crowd: None,
             tomb_entries: None,
+            gate_places: None,
+            gate_rows: None,
             interaction_menu: None,
         };
         match kind {
@@ -564,9 +621,16 @@ impl Deserialize for TargetSuccessData {
                     }
                     result.tomb_entries = Some(entries);
                 }
+                if record.ref_id == crate::egypt_temple::SETH_GATE_BUILDING {
+                    result.gate_places = Some((u8::read_from(reader, ctx)?, u8::read_from(reader, ctx)?));
+                }
                 let menu = u64::read_from(reader, ctx)?;
                 let tax = if has_tax { Some(u16::read_from(reader, ctx)?) } else { None };
                 result.gate_menu = Some((menu, tax));
+                if has_gate_rows(menu) {
+                    let count = u8::read_from(reader, ctx)?;
+                    result.gate_rows = Some((0..count).map(|_| GateRow::read_from(reader, ctx)).collect::<Result<_, _>>()?);
+                }
             },
             WireEntityKind::Player | WireEntityKind::Other => {
                 result.interaction_menu = Some(u64::read_from(reader, ctx)?);
@@ -611,6 +675,8 @@ impl TargetEntityResult {
             gate_menu: None,
             gate_crowd: None,
             tomb_entries: None,
+            gate_places: None,
+            gate_rows: None,
             interaction_menu: Some(0),
         })
     }
@@ -631,6 +697,8 @@ impl TargetEntityResult {
             gate_menu: None,
             gate_crowd: None,
             tomb_entries: None,
+            gate_places: None,
+            gate_rows: None,
             interaction_menu: None,
         })
     }
@@ -648,6 +716,8 @@ impl TargetEntityResult {
             gate_menu: None,
             gate_crowd: None,
             tomb_entries: None,
+            gate_places: None,
+            gate_rows: None,
             interaction_menu: None,
         })
     }
@@ -674,6 +744,8 @@ impl TargetEntityResult {
             gate_menu: None,
             gate_crowd: None,
             tomb_entries: None,
+            gate_places: None,
+            gate_rows: None,
             interaction_menu: None,
         })
     }
@@ -702,6 +774,22 @@ impl TargetEntityResult {
         self
     }
 
+    pub fn with_gate_places(mut self, inside: u8, most: u8) -> Self {
+        if let Self::Success(data) = &mut self {
+            data.gate_places = Some((inside, most));
+        }
+        self
+    }
+
+    /// The lines of the gate to the Forgotten World.
+    pub fn with_gate_rows(mut self, rows: Vec<GateRow>) -> Self {
+        if let Self::Success(TargetSuccessData { gate_menu: Some((menu, _)), gate_rows, .. }) = &mut self {
+            *menu |= 1 << GATE_MENU_BIT_ROWS;
+            *gate_rows = Some(rows);
+        }
+        self
+    }
+
     pub fn success_teleport_gate(unique_id: u32, menu: u64, tax: Option<u16>) -> Self {
         Self::Success(TargetSuccessData {
             unique_id,
@@ -712,6 +800,8 @@ impl TargetEntityResult {
             gate_menu: Some((menu, tax)),
             gate_crowd: None,
             tomb_entries: None,
+            gate_places: None,
+            gate_rows: None,
             interaction_menu: None,
         })
     }
@@ -1059,6 +1149,18 @@ pub enum GameNotification {
     UniqueSpawned { ref_id: u32 },
     #[silkroad(value = 0xc06)]
     UniqueKilled { ref_id: u32, player: String },
+    /// "[%s] entering has only %d minutes left." (00DA1797) 0 is Anubis with Isis, 1 Haroeris with
+    /// Seth and 2 Selkis with Neith.
+    #[silkroad(value = 0xc17)]
+    ShrineOpensIn { shrines: u8, minutes: u8 },
+    /// "%s is able to enter [%s]." (00DA0E7C)
+    #[silkroad(value = 0xc18)]
+    ShrineOpen {
+        shrines: u8,
+        entrants: crate::egypt_temple::TempleUnion,
+        #[silkroad(when = "shrines < 2")]
+        times: Option<crate::egypt_temple::TempleTimes>,
+    },
     /// "After %d minute, instance dungeon will vanish." (00D9E880)
     #[silkroad(value = 0xc1a)]
     DungeonCloses { minutes: u8 },
@@ -1315,6 +1417,9 @@ pub enum CharacterPointsUpdate {
     StatPoints(u16),
     #[silkroad(value = 4)]
     Berserk { amount: u8, source: u32 },
+    /// "[%d]of AP points gained." (00DDB3B2)
+    #[silkroad(value = 0x10)]
+    TemplePoints { amount: u32 },
 }
 
 #[derive(Serialize, ByteSize, Deserialize, Copy, Clone, Packet, Debug)]
@@ -1906,6 +2011,8 @@ mod tests {
             gate_menu: None,
             gate_crowd: None,
             tomb_entries: None,
+            gate_places: None,
+            gate_rows: None,
             interaction_menu: None,
         };
         let mut bytes = BytesMut::new();
@@ -1964,6 +2071,8 @@ mod tests {
             gate_menu: None,
             gate_crowd: None,
             tomb_entries: None,
+            gate_places: None,
+            gate_rows: None,
             interaction_menu: None,
         };
         let mut bytes = BytesMut::new();
@@ -2193,6 +2302,44 @@ mod tests {
     }
 
     #[test]
+    fn a_gate_can_have_lines_behind_its_menu() {
+        let context = context_with(42, WireEntityKind::TeleportGate { has_tax: false });
+        let rows = vec![GateRow::Text("AB".into()), GateRow::LastPlace, GateRow::Place { region: 0x6162, position: [1, -1, 2] }];
+        let result = TargetEntityResult::success_teleport_gate(42, 1, None).with_gate_rows(rows.clone());
+        let mut bytes = BytesMut::new();
+        result.write_to(&mut bytes, &context).unwrap();
+        let lines = [3, 1, 2, 0, b'A', b'B', 0, 2, 0x62, 0x61, 1, 0, 0, 0, 255, 255, 255, 255, 2, 0, 0, 0];
+        assert_eq!(bytes.as_ref(), [&[1, 42, 0, 0, 0, 1, 0, 0, 4, 0, 0, 0, 0][..], &lines].concat());
+        assert_eq!(result.byte_size(), bytes.len());
+        let mut rest = &bytes[..];
+        let TargetEntityResult::Success(gate) = TargetEntityResult::read_from(&mut rest, &context).unwrap() else {
+            panic!("a gate answers with a success");
+        };
+        assert!(rest.is_empty());
+        assert_eq!((gate.gate_rows(), gate.gate_menu()), (Some(&rows[..]), Some((0x0400_0001, None))));
+        // The client reads the lines because of the menu bit alone.
+        let bare = TargetEntityResult::success_teleport_gate(42, 1 << GATE_MENU_BIT_ROWS, None);
+        assert!(bare.write_to(&mut BytesMut::new(), &context).is_err());
+    }
+
+    #[test]
+    fn the_way_to_seth_counts_the_players_inside() {
+        use crate::egypt_temple::SETH_GATE_BUILDING;
+        let kind = WireEntityKind::TeleportGate { has_tax: false };
+        let context = SerdeContext::default();
+        WireEntityCatalog::install(&context).record_spawn(42, SETH_GATE_BUILDING, kind);
+        let gate = TargetEntityResult::success_teleport_gate(42, 1, None).with_gate_rows(vec![GateRow::LastPlace]);
+        assert!(gate.write_to(&mut BytesMut::new(), &context).is_err(), "the client always reads both numbers");
+        let gate = gate.with_gate_places(3, 32);
+        let mut bytes = BytesMut::new();
+        gate.write_to(&mut bytes, &context).unwrap();
+        assert_eq!(bytes.as_ref(), [1, 42, 0, 0, 0, 3, 32, 1, 0, 0, 4, 0, 0, 0, 0, 1, 0]);
+        assert_eq!(gate.byte_size(), bytes.len());
+        let mut rest = &bytes[..];
+        assert!(TargetEntityResult::read_from(&mut rest, &context).is_ok() && rest.is_empty());
+    }
+
+    #[test]
     fn unknown_ids_fail_before_serialization_guesses_a_layout() {
         let context = SerdeContext::default();
         WireEntityCatalog::install(&context);
@@ -2211,6 +2358,8 @@ mod tests {
             gate_menu: None,
             gate_crowd: None,
             tomb_entries: None,
+            gate_places: None,
+            gate_rows: None,
             interaction_menu: None,
         };
         let mut bytes = BytesMut::new();
