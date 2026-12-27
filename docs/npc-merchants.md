@@ -47,7 +47,7 @@ Run the merchant and buy_item tests, including the optional disposable database 
 
 ### Zero-gold sales and protected items
 
-For a bag sale (`7034/09`), Media column 17 must allow NPC sales and column 31 must contain a valid price. Zero is a valid price. Column 16 controls player exchange independently. A bound item can therefore be sold to a merchant without enabling player exchange. The agent refuses quest items at every price. Pet food and equipment follow the ordinary item rules.
+For a bag sale (`7034/09`), Media columns 17 and 31 normally supply permission and price. As a local exception, the server accepts quest items and non-tradeable gear and consumables even without an NPC quote. They pay one gold per unit if the quote is missing or zero. Positive prices retain existing equipment adjustments. This changes no player exchange, storage or quest flags. A sale removes the item from the bag, so the player may need to buy it back before logging out or collect it again to finish a quest.
 
 A used pickup or attack pet scroll can be sold only with companions enabled, the pet dismissed and its bag empty. The agent verifies ownership, scroll and model, checks for pending changes and checks the saved bag again in the transaction that removes the pet and scroll. The sale is final. The agent sends the normal slot removal (`B034/0F`) after commit. The 1.696 client adds an icon to buyback even for a sale reply with index zero. Unused scrolls, transports, unreadable pets and pets waiting to resume stay protected.
 
@@ -55,7 +55,7 @@ An ordinary free sale takes a normal place in the five-item history. Buyback (`7
 
 Eligible pet sales use the same per-unit resale field as other items. In the local 1.696 test, the Grey Wolf Summon Scroll (7488) paid 350,000 gold after dismissal. The White Wolf (10123) and Rabbit (10366) each paid zero before the local resale floor below. None appeared in buyback.
 
-At Balbardo, compare a Lacerta Bronze Staff (10960), bound HP potions (24610), ordinary HP potions (5) and a paid potion (7). Check the quoted price, wallet, stack, sale history and restored item. Try an unused rabbit scroll (10366) and a quest item (10128). Both must remain in the bag without changing the wallet or history. Try two used, dismissed rabbits, one empty and one carrying an item. Only the empty rabbit should disappear. Reconnect and verify the saved items and pet records.
+At Balbardo, compare a Lacerta Bronze Staff (10960), bound HP potions (24610), ordinary HP potions (5) and a paid potion (7). Check the quoted price, wallet, stack, sale history and restored item. An unused rabbit scroll (10366) must stay in the bag. Try quest item 10128 at 400 gold, Weapon List (2200), Unicorn Balloon (38362) and Sealed Reinforcement Rune (35141) at one gold each. Buy back each sale and check the wallet and item ID. Run `bound_and_quest_sales_restore_the_exact_item_and_gold` against local Media and disposable PostgreSQL. The 1.696 UI may refuse to submit a sale when the NPC flag is clear. Try two used, dismissed rabbits, one empty and one carrying an item. Only the empty rabbit should disappear. Reconnect and verify the saved items and pet records.
 
 ### Saving purchases, sales, buyback and NPC repairs
 
@@ -77,7 +77,7 @@ At Balbardo, compare two +2 Sagittarius Long Swords (10775) with variance zero a
 
 ### Non-droppable items
 
-Rusty pays one gold per unit when a sellable item has a zero quote and its definition prevents public drops or ground loot. This includes character-bound equipment and account-bound Silk items, regardless of personal storage permission. Keep positive quotes and all existing restrictions, including the NPC sale flag, quest exclusions and supported item types. Where buyback is available it costs the amount actually credited for the stack. Neither operation changes binding.
+Rusty pays one gold per unit when a sellable item has a zero quote and its definition prevents public drops or ground loot. This includes character-bound equipment and account-bound Silk items, regardless of personal storage permission. The bound and quest exceptions above apply to backpack sales. Cargo and used pet scrolls still have their own checks. Where buyback is available it costs the amount actually credited for the stack. Neither operation changes binding.
 
 For an official client check, sell two Reverse Return Scrolls (3795) from a stack of five at a regular merchant. Expect three left and two more gold. Buy back the sale with a free slot and expect five scrolls total and the starting balance after reconnecting. Check the wallet separately from the dialogs, which can still quote zero from the local Media archive.
 

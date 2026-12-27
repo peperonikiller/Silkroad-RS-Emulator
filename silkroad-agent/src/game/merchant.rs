@@ -198,7 +198,7 @@ fn sell(inventory: &mut Inventory, gold: &mut GoldPouch, raw_slot: u8, amount: u
         return Err(Error::InvalidTarget);
     }
     if !item.reference.common.service
-        || crate::game::quest::is_quest_item(item)
+        || crate::game::companions::is_trade_goods(item.reference)
         || !matches!(
             item.type_data,
             ItemTypeData::Consumable { .. } | ItemTypeData::Equipment { .. }
@@ -206,10 +206,16 @@ fn sell(inventory: &mut Inventory, gold: &mut GoldPouch, raw_slot: u8, amount: u
     {
         return Err(Error::Indisposable);
     }
-    let mut price = item.reference.npc_sell_price.ok_or(Error::Indisposable)?;
-    // Rusty pays at least one gold per unit when the item cannot be dropped
-    // for another player. This never overrides the NPC sale permission.
-    if price == 0 && (!item.reference.public_drop || !item.reference.allows_ground_loot()) {
+    // Local NPC-only policy. A missing quote for bound gear, consumables
+    // or quest items grants the disposal floor, never the purchase price.
+    let quest = crate::game::quest::is_quest_item(item);
+    let bound = !item.reference.can_trade;
+    let mut price = match item.reference.npc_sell_price {
+        Some(price) => price,
+        None if quest || bound => 1,
+        None => return Err(Error::Indisposable),
+    };
+    if price == 0 && (quest || !item.reference.public_drop || !item.reference.allows_ground_loot()) {
         price = 1;
     }
     // Both 1.696 dialogs quote one gold for specific repair restrictions.
@@ -516,7 +522,8 @@ pub(super) mod tests {
         for (price, trade, public, expected) in [
             (Some(0), false, false, Some(1)),
             (Some(80), false, false, Some(80)),
-            (None, false, false, None),
+            (None, false, false, Some(1)),
+            (None, true, true, None),
             (Some(0), true, false, Some(1)),
             (Some(0), false, true, Some(1)),
             (Some(0), true, true, Some(0)),
@@ -563,11 +570,44 @@ pub(super) mod tests {
         Ok(())
     }
 
+    #[tokio::test]
+    #[ignore = "requires local Media.pk2 and SILKROAD_TEST_DATABASE_URL, temporary tables only"]
+    async fn bound_and_quest_sales_restore_the_exact_item_and_gold() -> Result<(), sqlx::Error> {
+        let pool = checkout::merchant_test_pool().await?;
+        let items = crate::world::packed_test_items();
+        sqlx::query("INSERT INTO characters VALUES (1,5,NULL,0)").execute(&pool).await?;
+        for (id, price) in [
+            (38362, 1_i64), (35141, 1), (36249, 1), (40583, 1),
+            (2200, 1), (10292, 1), (10128, 400), (23441, 1),
+        ] {
+            let mut inv = PlayerInventory::for_test(19);
+            let reference = items.find_id(id).unwrap();
+            let slot = inv.slot_from_raw(17).unwrap();
+            inv.put_item_at(slot, Item { reference, ..stack(id, 1, None) }).unwrap();
+            crate::comp::inventory::save_inventory(&pool, 1, &inv.changes(), None).await?;
+            let mut draft = checkout::Draft::new(&inv, GoldPouch::new(0));
+            let request = InventoryOperationRequest::SellItem { slot: 17, amount: 1, npc_unique_id: 42 };
+            trade(&mut draft, 2003, request, None).unwrap();
+            assert!(trade(&mut draft, 2003, request, None).is_err());
+            checkout::persist_test_draft(&pool, &inv, &mut draft).await?;
+            let saved = "SELECT gold, (SELECT count(*) FROM character_items) FROM characters WHERE id=1";
+            assert_eq!(sqlx::query_as::<_, (i64, i64)>(saved).fetch_one(&pool).await?, (price, 0));
+            let mut restore = checkout::Draft::new(&draft.inventory, draft.gold);
+            buyback(&mut restore.inventory, &mut restore.gold, 0).unwrap();
+            assert!(buyback(&mut restore.inventory, &mut restore.gold, 0).is_err());
+            checkout::persist_test_draft(&pool, &draft.inventory, &mut restore).await?;
+            assert_eq!(sqlx::query_as::<_, (i64, i64)>(saved).fetch_one(&pool).await?, (0, 1));
+            let restored: i32 = sqlx::query_scalar("DELETE FROM character_items RETURNING item_obj_id")
+                .fetch_one(&pool).await?;
+            assert_eq!(restored, id as i32);
+        }
+        Ok(())
+    }
+
     #[test]
-    fn quest_items_and_unverified_scrolls_reject_sale_before_recording_buyback() {
+    fn unverified_scrolls_reject_sale_before_recording_buyback() {
         use silkroad_definitions::TypeId;
         for (kind, variance) in [
-            (TypeId(3, 3, 9, 0), None), (TypeId(3, 3, 9, 1), None),
             (TypeId(3, 2, 1, 1), None), (TypeId(3, 2, 1, 2), None),
             (TypeId(3, 2, 1, 3), None), (TypeId(3, 2, 1, 4), None),
             (TypeId(3, 2, 1, 2), Some(42)),
