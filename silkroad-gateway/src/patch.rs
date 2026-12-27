@@ -1,4 +1,4 @@
-//! Official launcher A100. One immutable, cumulative release for all supported old versions.
+//! Official launcher A100. Validated release chain, oldest first when installing.
 use crate::config::PatchConfig;
 use silkroad_gateway_protocol::PatchFile;
 use std::io::Read;
@@ -16,7 +16,12 @@ pub(crate) enum PatchInformation {
     Outdated,
 }
 
-pub(crate) struct Patcher(Option<(PatchConfig, Option<Vec<PatchFile>>)>);
+struct Release {
+    version: u32,
+    files: Vec<PatchFile>,
+}
+
+pub(crate) struct Patcher(Option<(PatchConfig, Vec<Release>)>);
 
 fn valid_path(path: &str) -> bool {
     let mut parts = path.split('/');
@@ -38,7 +43,7 @@ fn valid_path(path: &str) -> bool {
         )
 }
 
-fn release(config: &PatchConfig) -> Option<Vec<PatchFile>> {
+fn release(config: &PatchConfig) -> Option<Vec<Release>> {
     let base = reqwest::Url::parse(&config.remote_url).ok()?;
     if base.scheme() != "https"
         || base.host_str().is_none()
@@ -52,11 +57,42 @@ fn release(config: &PatchConfig) -> Option<Vec<PatchFile>> {
     {
         return None;
     }
-    let dir = Path::new(&config.dir).join(config.expected_client_version.to_string());
-    let index = fs::read_to_string(dir.join("index.txt")).ok()?;
+    // A large cumulative list can disconnect the official launcher. An optional
+    // first line "base N" declares a delta. Validate every hop before serving any.
+    let mut chain = Vec::new();
+    let mut version = config.expected_client_version;
+    loop {
+        if chain.len() >= 8 {
+            return None;
+        }
+        let dir = Path::new(&config.dir).join(version.to_string());
+        let index = fs::read_to_string(dir.join("index.txt")).ok()?;
+        let mut lines = index.lines().peekable();
+        let previous = if let Some(raw) = lines.peek()?.strip_prefix("base ") {
+            let number = raw.parse::<u32>().ok()?;
+            if !(config.minimum_client_version..version).contains(&number) {
+                return None;
+            }
+            lines.next();
+            Some(number)
+        } else {
+            None
+        };
+        let files = read_files(&dir, lines)?;
+        chain.push(Release { version, files });
+        match previous {
+            Some(n) if n > config.minimum_client_version => version = n,
+            _ => break,
+        }
+    }
+    chain.reverse();
+    Some(chain)
+}
+
+fn read_files<'a>(dir: &Path, lines: impl Iterator<Item = &'a str>) -> Option<Vec<PatchFile>> {
     let mut unique = HashSet::new();
     let mut files = Vec::new();
-    for (i, line) in index.lines().enumerate() {
+    for (i, line) in lines.enumerate() {
         let (size, path) = line.split_once(' ')?;
         let size: u32 = size.parse().ok()?;
         if i >= 512
@@ -79,7 +115,11 @@ fn release(config: &PatchConfig) -> Option<Vec<PatchFile>> {
         // stem (media), not their physical filename (Media.pk2).
         let (archive, subdir) = folder.split_once('/').unwrap_or((folder, ""));
         let stem = archive.strip_suffix(".pk2")?;
-        let logical = if subdir.is_empty() { stem.into() } else { format!("{stem}/{subdir}") };
+        let logical = if subdir.is_empty() {
+            stem.into()
+        } else {
+            format!("{stem}/{subdir}")
+        };
         files.push(PatchFile::new(
             i as u32 + 1,
             name.into(),
@@ -93,8 +133,8 @@ fn release(config: &PatchConfig) -> Option<Vec<PatchFile>> {
 
 impl Patcher {
     pub(crate) fn new(config: PatchConfig) -> Self {
-        let files = release(&config);
-        if files.is_none() {
+        let files = release(&config).unwrap_or_default();
+        if files.is_empty() {
             warn!("No valid launcher release. Only matching versions will be accepted.");
         }
         Self(Some((config, files)))
@@ -119,12 +159,12 @@ impl Patcher {
             return PatchInformation::UpToDate;
         }
         if module == "SR_Client" && (config.minimum_client_version..current).contains(&version) {
-            if let Some(files) = files {
+            if let Some(next) = files.iter().find(|step| step.version > version) {
                 return PatchInformation::RequiresUpdate {
-                    files: files.clone(),
-                    target_version: current,
+                    files: next.files.clone(),
+                    target_version: next.version,
                     origin: config.remote_url[8..].split('/').next().unwrap().into(),
-                    host: format!("{}/{current}", config.remote_url),
+                    host: format!("{}/{}", config.remote_url, next.version),
                 };
             }
         }
@@ -158,8 +198,14 @@ mod tests {
         else {
             panic!()
         };
-        assert!(matches!(patcher.for_peer("192.0.2.1".parse().unwrap(), "SR_Client", 696), PatchInformation::UpToDate));
-        assert!(matches!(patcher.for_peer("127.0.0.1".parse().unwrap(), "SR_Client", 696), PatchInformation::RequiresUpdate { .. }));
+        assert!(matches!(
+            patcher.for_peer("192.0.2.1".parse().unwrap(), "SR_Client", 696),
+            PatchInformation::UpToDate
+        ));
+        assert!(matches!(
+            patcher.for_peer("127.0.0.1".parse().unwrap(), "SR_Client", 696),
+            PatchInformation::RequiresUpdate { .. }
+        ));
         assert_eq!(host, "https://example.org/community/patch/697");
         assert_eq!(files[0].file_path, r"media\ui");
         assert_eq!(files[0].filename, "news.txt");
@@ -174,6 +220,40 @@ mod tests {
                 PatchInformation::Outdated
             ));
         }
+        // The client checks again after each installed update.
+        let next = dir.join("698");
+        fs::create_dir_all(next.join("media.pk2/ui")).unwrap();
+        fs::write(next.join("media.pk2/ui/gate.txt"), payload).unwrap();
+        cfg.expected_client_version = 698;
+        let manifest = next.join("index.txt");
+        for base in ["694", "698", "699", "oops"] {
+            fs::write(&manifest, format!("base {base}\n21 media.pk2/ui/gate.txt\n")).unwrap();
+            assert!(release(&cfg).is_none());
+        }
+        fs::write(&manifest, "base 697\n21 media.pk2/ui/gate.txt\n").unwrap();
+        let steps = Patcher::new(cfg.clone());
+        for (from, to, name) in [(695, 697, "news.txt"), (696, 697, "news.txt"), (697, 698, "gate.txt")] {
+            let PatchInformation::RequiresUpdate {
+                target_version,
+                files,
+                host,
+                ..
+            } = steps.get_patch_information("SR_Client", from)
+            else {
+                panic!("missing step for {from}");
+            };
+            assert_eq!(target_version, to);
+            assert_eq!(host, format!("https://example.org/community/patch/{to}"));
+            assert_eq!(files.len(), 1);
+            assert_eq!(files[0].filename, name);
+        }
+        assert!(matches!(
+            steps.get_patch_information("SR_Client", 698),
+            PatchInformation::UpToDate
+        ));
+        fs::remove_file(root.join("index.txt")).unwrap();
+        assert!(release(&cfg).is_none());
+        fs::write(root.join("index.txt"), "21 media.pk2/ui/news.txt\n").unwrap();
         cfg.remote_url = "http://example.org/community/patch".into();
         assert!(release(&cfg).is_none());
         for path in [
