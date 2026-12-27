@@ -31,7 +31,21 @@ pub(super) struct Config {
 const SCROLL: u32 = 61;
 const ARROW: u32 = 62;
 const HORSE: u32 = 2137;
-const REVERSE: [u32; 2] = [3795, 24423];
+// Explicit 1.696 travel supplies in consumption order. Quest and special-destination
+// scrolls can have the same type. Prefer event stock before purchased scrolls.
+const REVERSE: &[u32] = &[24423, 33763, 41178, 41612, 3795, 42963, 35208];
+// One-second high-speed, five- and fifteen-second accelerated, then ordinary
+// thirty-second returns. The packed test checks cast times and destinations.
+const TOWN: &[u32] = &[24422, 41611, 3769, 35207, 24640, 2199, 2198, 19226, 39008, SCROLL];
+
+fn scroll_kind(id: u32) -> Option<&'static str> {
+    match id {
+        SCROLL | 19226 | 39008 => Some("town"),
+        _ if TOWN.contains(&id) => Some("fast"),
+        _ if REVERSE.contains(&id) => Some("reverse"),
+        _ => None,
+    }
+}
 impl Config {
     pub fn valid(&self) -> bool {
         !self.enabled
@@ -47,6 +61,18 @@ impl Config {
                 && matches!(self.route.as_str(), "walk" | "horse" | "reverse")
                 && (self.route != "horse" || self.horses > 0)
                 && self.goals()[..4].iter().any(|p| p.1 > 0))
+    }
+    fn needed(&self, bag: &PlayerInventory) -> Option<(u32, u32)> {
+        self.goals().into_iter().find_map(|(id, want)| {
+            // A zero shopping target still leaves one way back to town.
+            let want = if id == SCROLL && want == 0 && consume(bag, TOWN).is_none() {
+                1
+            } else {
+                want
+            };
+            let need = u32::from(want).saturating_sub(count(bag, id));
+            (need > 0).then_some((id, need))
+        })
     }
     fn goals(&self) -> [(u32, u16); 6] {
         [
@@ -72,7 +98,7 @@ fn eligible(item: &silkroad_game_base::Item) -> Result<u64, &'static str> {
     use silkroad_definitions::TypeId;
     let r = item.reference;
     let id = r.common.ref_id;
-    if matches!(id, SCROLL | HORSE) || REVERSE.contains(&id) {
+    if id == HORSE || scroll_kind(id).is_some() {
         return Err("Travel supply");
     }
     if !r.public_drop
@@ -110,6 +136,7 @@ pub(super) fn inventory(bag: &PlayerInventory) -> Vec<serde_json::Value> {
             let quote = eligible(item);
             json!({"slot":u8::from(slot),"id":item.reference.common.ref_id,"code":item.reference.common.id,
             "plus":item.type_data.upgrade_level().unwrap_or_default(),"count":item.stack_size(),
+            "scroll":scroll_kind(item.reference.common.ref_id),
             "potion":protection::kind(item),"unit":quote.ok(),"reason":quote.err()})
         })
         .collect()
@@ -182,15 +209,20 @@ fn count(bag: &PlayerInventory, id: u32) -> u32 {
         .map(|(_, i)| u32::from(i.stack_size()))
         .sum()
 }
-fn consume(bag: &PlayerInventory, ids: &[u32], reverse: bool) -> Option<ItemUseRequest> {
-    let (slot, item) = bag
-        .items()
-        .find(|(s, i)| matches!(s, MainInventorySlot::Bag(_)) && ids.contains(&i.reference.common.ref_id))?;
+fn consume(bag: &PlayerInventory, ids: &[u32]) -> Option<ItemUseRequest> {
+    let (slot, item) = ids.iter().find_map(|&id| {
+        bag.items().find(|(slot, item)| {
+            matches!(slot, MainInventorySlot::Bag(_))
+                && item.reference.common.ref_id == id
+                && item.reference.common.service
+                && item.stack_size() > 0
+        })
+    })?;
     let slot = u8::from(slot);
     Some(ItemUseRequest {
         slot,
         type_id: item.reference.common.type_id.to_packed_le_bytes(),
-        extra: if reverse {
+        extra: if REVERSE.contains(&item.reference.common.ref_id) {
             ReverseTarget::Recall.encode(slot)
         } else {
             vec![]
@@ -439,10 +471,10 @@ pub(crate) fn drive(
                     if moving {
                         return Ok(Some("Waiting to return"));
                     }
-                    if cfg.route == "reverse" && consume(bag, &REVERSE, true).is_none() {
+                    if cfg.route == "reverse" && consume(bag, REVERSE).is_none() {
                         return Err("Missing reverse return scroll");
                     }
-                    let item = consume(bag, &[SCROLL], false).ok_or("Missing return scroll")?;
+                    let item = consume(bag, TOWN).ok_or("Missing town return scroll")?;
                     req.uses.write(PlayerInputEvent::new(e, item));
                     trip.go(Stage::WaitTown, now);
                     Ok(Some("Returning to town"))
@@ -478,14 +510,7 @@ pub(crate) fn drive(
                 },
                 Stage::Shop => {
                     let sale = AutoSale::next(plan, bag, run.seq);
-                    let needed = cfg
-                        .goals()
-                        .into_iter()
-                        .filter(|_| sale.is_none())
-                        .find_map(|(id, want)| {
-                            let need = u32::from(want).saturating_sub(count(bag, id));
-                            (need > 0).then_some((id, need))
-                        });
+                    let needed = if sale.is_some() { None } else { cfg.needed(bag) };
                     if sale.is_none() && needed.is_none() && trip.repaired {
                         close(&mut trip, &mut req);
                         trip.go(Stage::Depart, now);
@@ -579,12 +604,12 @@ pub(crate) fn drive(
                                 trip.go(Stage::Back, now);
                                 return Ok(Some("Recall outside circle. Walking to training"));
                             }
-                            let item = consume(bag, &REVERSE, true).ok_or("Missing reverse scroll")?;
+                            let item = consume(bag, REVERSE).ok_or("Missing reverse scroll")?;
                             req.uses.write(PlayerInputEvent::new(e, item));
                             trip.go(Stage::WaitReverse, now);
                         },
                         "horse" => {
-                            let item = consume(bag, &[HORSE], false).ok_or("Missing red horse")?;
+                            let item = consume(bag, &[HORSE]).ok_or("Missing red horse")?;
                             req.uses.write(PlayerInputEvent::new(e, item));
                             trip.go(Stage::Mount, now);
                         },
@@ -748,6 +773,71 @@ mod tests {
             bag.apply_quest_inventory(inv);
             bag
         };
+        // Use the real item references and stack quantities, without touching a live bag.
+        use silkroad_definitions::TypeId;
+        let travel_bag = |entries: &[(u32, u16)]| {
+            let mut inv = Inventory::new(32);
+            for (offset, &(id, qty)) in entries.iter().enumerate() {
+                inv.set_item(
+                    slot(17 + offset as u8),
+                    stack(WorldData::items().find_id(id).unwrap(), qty),
+                )
+                .unwrap();
+            }
+            let mut bag = PlayerInventory::for_test(32);
+            bag.apply_quest_inventory(inv);
+            bag
+        };
+        let premium = travel_bag(&[(35207, 10), (35208, 12)]);
+        let rows = inventory(&premium);
+        assert!(rows.iter().any(|i| i["scroll"] == "reverse" && i["count"] == 12));
+        assert!(rows.iter().any(|i| i["scroll"] == "fast" && i["count"] == 10));
+        assert!(rows.iter().all(|i| i["reason"] == "Travel supply"));
+        let town_use = consume(&premium, TOWN).unwrap();
+        assert_eq!(town_use.slot, 17);
+        assert!(town_use.extra.is_empty());
+        let mut previous = 0;
+        for &id in TOWN {
+            let reference = WorldData::items().find_id(id).unwrap();
+            assert!(
+                reference.common.id.contains("RETURN_SCROLL_HIGH_SPEED")
+                    || reference.common.id.contains("SCROLL_RETURN")
+            );
+            assert!(reference.params[0] >= previous);
+            previous = reference.params[0];
+            assert!(matches!(reference.common.type_id, TypeId(3, 3, 3, 1)));
+            let bag = travel_bag(&[(id, 1)]);
+            assert!(consume(&bag, REVERSE).is_none());
+            assert_eq!(consume(&bag, TOWN).unwrap().slot, 17);
+        }
+        for &id in REVERSE {
+            let reference = WorldData::items().find_id(id).unwrap();
+            assert!(reference.common.id.contains("REVERSE_RETURN_SCROLL"));
+            assert!(matches!(reference.common.type_id, TypeId(3, 3, 3, 3)));
+            let bag = travel_bag(&[(id, 1)]);
+            assert!(consume(&bag, TOWN).is_none());
+            let request = consume(&bag, REVERSE).unwrap();
+            assert_eq!(request.slot, 17);
+            assert_eq!(request.type_id, reference.common.type_id.to_packed_le_bytes());
+            assert!(matches!(
+                ReverseTarget::parse(&request.extra, request.slot),
+                Some(ReverseTarget::Recall)
+            ));
+        }
+        let mixed = travel_bag(&[(35207, 10), (35208, 12), (61, 1), (24423, 1)]);
+        assert_eq!(consume(&mixed, TOWN).unwrap().slot, 17);
+        assert_eq!(consume(&mixed, REVERSE).unwrap().slot, 20);
+        assert!(consume(&travel_bag(&[(9230, 1)]), REVERSE).is_none());
+        assert!(consume(&travel_bag(&[(2128, 1)]), TOWN).is_none());
+        let ordinary_first = travel_bag(&[(61, 1), (2198, 1), (35207, 1)]);
+        assert_eq!(consume(&ordinary_first, TOWN).unwrap().slot, 19);
+        assert_eq!(supply.needed(&travel_bag(&[(5, 10), (35208, 12)])), Some((SCROLL, 1)));
+        assert_eq!(supply.needed(&travel_bag(&[(5, 10), (35207, 1)])), None);
+        let bulk = Config {
+            returns: 4,
+            ..default()
+        };
+        assert_eq!(bulk.needed(&travel_bag(&[(61, 1), (35207, 1)])), Some((SCROLL, 3)));
         let make_bag = |n| with_item(5, n);
         assert!(supply.low(&make_bag(1)));
         assert!(!supply.low(&make_bag(2)));
@@ -821,6 +911,7 @@ mod tests {
         };
         let pharmacy = add(2005);
         let smith = add(2003);
+        let grocery = add(2008);
         let tick = |app: &mut App| {
             app.world_mut()
                 .resource_mut::<Time>()
@@ -895,5 +986,65 @@ mod tests {
         tick(&mut app);
         let r = app.world().get::<Run>(owner).unwrap();
         assert!(r.plan.is_some() && r.trip.is_none(), "{}", r.state);
+
+        // Use the last premium fast return, buy a spare from the town trader,
+        // repair, then reverse to the recorded position and resume the hunt.
+        let now = app.world().resource::<Time>().elapsed();
+        {
+            let mut run = app.world_mut().get_mut::<Run>(owner).unwrap();
+            run.plan.as_mut().unwrap().supply.route = "reverse".into();
+            run.trip = Some(Trip::new(now, field));
+        }
+        app.world_mut()
+            .entity_mut(owner)
+            .remove::<(Target, OpenShop)>()
+            .insert(travel_bag(&[(5, 10), (35207, 1), (35208, 12)]));
+        tick(&mut app);
+        assert_eq!(emitted!(ItemUseRequest).slot, 18);
+        app.world_mut().get_mut::<Player>(owner).unwrap().reverse.recall(field);
+        app.world_mut().entity_mut(owner).insert((
+            town,
+            travel_bag(&[(5, 10), (35208, 12)]),
+            Target::for_test(grocery),
+            OpenShop(grocery),
+        ));
+        tick(&mut app);
+        tick(&mut app);
+        assert!(matches!(
+            emitted!(InventoryOperation).data,
+            InventoryOperationRequest::BuyItem {
+                amount: 1,
+                npc_unique_id: 2008,
+                ..
+            }
+        ));
+        app.world_mut()
+            .entity_mut(owner)
+            .insert(travel_bag(&[(5, 10), (35208, 12), (61, 1)]));
+        tick(&mut app);
+        tick(&mut app);
+        app.world_mut()
+            .entity_mut(owner)
+            .insert((Target::for_test(smith), OpenShop(smith)));
+        tick(&mut app);
+        assert_eq!(emitted!(ItemRepairRequest).repair_type, 0x82);
+        tick(&mut app);
+        tick(&mut app);
+        tick(&mut app);
+        let back = emitted!(ItemUseRequest);
+        assert_eq!(back.slot, 18);
+        assert!(matches!(
+            ReverseTarget::parse(&back.extra, back.slot),
+            Some(ReverseTarget::Recall)
+        ));
+        app.world_mut().entity_mut(owner).insert(field);
+        tick(&mut app);
+        tick(&mut app);
+        let r = app.world().get::<Run>(owner).unwrap();
+        assert!(
+            r.plan.is_some() && r.trip.is_none() && r.state == "Resupplied",
+            "{}",
+            r.state
+        );
     }
 }

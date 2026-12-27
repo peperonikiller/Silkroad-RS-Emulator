@@ -29,7 +29,7 @@ In Skills, add learned attacks to the rotation or choose the saved game list. Th
 
 ## Protection
 
-Enable the HP or MP slot, choose a matching regular or leveling potion in your bag, move the slider and save. A slot uses only its chosen item when the bar falls **below** the percentage. Only the web slots selected for this hunt are reserved against automatic merchant sales. Use a stop limit lower than the corresponding slider. The server checks cooldowns and prioritizes manual item use. You can run out of potions. No other item is substituted.
+Enable the HP or MP slot, choose a matching regular, leveling, Silk or Premium Silk recovery potion in your bag, move the slider and save. A slot uses only its chosen item when the bar falls **below** the percentage. Only the web slots selected for this hunt are reserved against automatic merchant sales. Use a stop limit lower than the corresponding slider. The server checks cooldowns and prioritizes manual item use. You can run out of potions. Each Silk bag is labeled separately from regular potions. Only the selected item ID is used, with no substitution or automatic Silk purchases.
 
 Turn off in-game Auto-Potion when using web slots online. If left enabled, the game controls potion use online to avoid double dosing. Web slots work independently during PLUS offline hunts. They do not change the saved in-game macro.
 
@@ -47,11 +47,11 @@ Sales happen only during an enabled online supply trip, at the blacksmith before
 
 ## Online supply loop
 
-Use Loop to set desired **bag totals** for each potion size, arrows, return scrolls and red horses. Zero skips an item. Select Abnormal State Potions by their 1.696 shop names. Normal Universal Pills are absent from the standard town catalogs.
+Use Loop to set desired **bag totals** for each potion size, arrows, return scrolls and red horses. Zero skips an item except for the emergency town scroll below. Select Abnormal State Potions by their 1.696 shop names. Normal Universal Pills are absent from the standard town catalogs.
 
-Enable the loop and save before starting an online hunt. A confirmation covers the cost of authorized shopping, repair and travel during that session. Keep a standard Return Scroll in your bag. When a selected potion or arrow count falls to 10% or less, the agent initiates a trip. It sends ordinary game actions and waits for town loading, goes to the shops, buys the missing quantities with gold and requests Repair All at the blacksmith. Stock and usable stack sizes vary by shop. Each completed purchase stands even if a later step fails.
+Enable the loop and save before starting an online hunt. A confirmation covers the cost of authorized shopping, repair and travel during that session. Carry a town return before leaving the field. The fastest usable town return goes first, including Silk and Premium Silk. Quest and special-destination items are excluded. If no town returns remain, the loop buys one standard scroll in town even when the target is zero. A higher target still restocks that many standard scrolls. When a selected potion or arrow count falls to 10% or less, the agent initiates a trip. It sends ordinary game actions and waits for town loading, goes to the shops, buys the missing quantities with gold and requests Repair All at the blacksmith. Stock and usable stack sizes vary by shop. Each completed purchase stands even if a later step fails.
 
-Choose walking, a red horse or a Reverse Return Scroll. Reverse travel uses its own scroll only if the last recall is inside the circle. Otherwise the return leg uses walking. The character returns to the original center to resume hunting. Leave the game connected. Manual movement, interrupted travel, blocked routes, unavailable items or failed transactions can stop the hunt. The loop uses the outdoor navmesh, with a ten-minute timeout. It does not cross dungeons, ferries or teleport gates. Disable Loop before choosing Hunt offline.
+Choose walking, a red horse or a Reverse Return Scroll. Reverse travel recognizes ordinary Silk, Premium Silk, mileage and event scrolls. It uses a separate scroll only if the last recall is inside the circle. Otherwise the return leg uses walking. The character returns to the original center to resume hunting. Leave the game connected. Manual movement, interrupted travel, blocked routes, unavailable items or failed transactions can stop the hunt. The loop uses the outdoor navmesh, with a ten-minute timeout. It does not cross dungeons, ferries or teleport gates. Disable Loop before choosing Hunt offline.
 
 ## Stall
 

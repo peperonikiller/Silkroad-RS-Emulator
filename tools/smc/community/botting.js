@@ -86,7 +86,7 @@ const roadBot=(()=>{
             '</fieldset><small class="btWide">Uncheck a category to skip it, even on the allow list. These filters apply to you and your pickup pet while the hunt runs. Alchemy materials and elixirs are separate.</small>'+
             select("loot","Pickup rule",{all:"My drops",off:"Leave everything",allow:"Only listed items",except:"Skip listed items"})+
             '<small>Pickup uses your hunting radius.</small>'+ids("items","Item IDs for the selected rule","Comma-separated IDs")+toggle("fullStop","Stop when the bag is full"))}
-        ${pane(4,"Protection","Choose potions from your bag and set when to use each one. The web slots take effect on your next hunt.",
+        ${pane(4,"Protection","Choose potions from your bag. Silk and Premium Silk bags are labeled separately. Only the selected items are used on your next hunt.",
             '<h3 class="btWide">Auto-Potion</h3>'+dose("hp")+dose("mp")+
             '<small class="btWide" id="btPotionStatus"></small>'+
             toggle("offlinePotions","Use native potion rules offline when both web slots are off")+
@@ -109,14 +109,15 @@ const roadBot=(()=>{
             '<div class="btWide btControls"><button data-do="stall" disabled>Open stall</button><button class="outline" data-do="close" disabled>Close stall</button></div>')}
         ${pane(8,"Town supply loop","Online hunts only. When a selected potion or arrow stock reaches 10% or less, use a Return Scroll, visit merchants and repair all gear at the blacksmith.",
             '<label class="btCheck btWide"><input type="checkbox" data-supply="enabled" '+(s.supply.enabled?"checked":"")+'>Enable automatic shopping and repairs with character gold</label>'+
-            '<small class="btWide">Set desired bag totals. Zero skips that item. Only ordinary gold sales qualify. Merchant availability depends on your return town.</small>'+
+            '<small class="btWide">Set desired bag totals. Zero skips restocking except for one town scroll if empty. Only ordinary gold sales qualify. Merchant availability depends on your return town.</small>'+
             supplySelect("hp","HP recovery potion",{5:"Small",6:"Medium",7:"Large",8:"X-Large"})+supplyQty("hpQty","HP potions",2000)+
             supplySelect("mp","MP recovery potion",{12:"Small",13:"Medium",14:"Large",15:"X-Large"})+supplyQty("mpQty","MP potions",2000)+
             supplySelect("pill","Abnormal State Potion",{40652:"Lower",40653:"Medium",40654:"Higher"})+supplyQty("pillQty","Abnormal State Potions",1000)+
-            supplyQty("arrows","Arrows",10000)+supplyQty("returns","Return scrolls",100)+
+            supplyQty("arrows","Arrows",10000)+supplyQty("returns","Standard Return Scrolls",100)+
             supplySelect("route","Return to training",{walk:"Walk",horse:"Ride a red horse",reverse:"Use reverse return scroll"})+
             supplyQty("horses","Red horses for riding",10)+
-            '<small class="btWide">Carry a standard Return Scroll before hunting. Reverse travel consumes a separate scroll from your bag. The loop stops if a route, required supply or merchant is unavailable.</small>')}
+            '<small class="btWide" id="btTravel"></small>'+
+            '<small class="btWide">The fastest town scroll goes first, including Silk. With none left, the loop buys at least one standard scroll in town. Reverse uses a separate scroll to return to a recall point inside the training area. Otherwise you walk back.</small>')}
         ${pane(9,"Inventory","Select an item type to sell all eligible stacks at the blacksmith on future town loops. This applies to new pickups too. Save settings, enable Loop and start a new online hunt.",
             '<div class="btWide"><h3>Sale rules</h3><div id="btRules" class="btControls"></div><p id="btEstimate"></p>'+
             '<div class="btScroll" id="btStock"></div><small>Equipped, rare, enhanced, bound and quest items are protected. Selected supplies are reserved. Saving rules never sells anything immediately.</small></div>')}
@@ -463,11 +464,16 @@ const roadBot=(()=>{
             for(const row of all("[data-dose]")){
                 const bar=row.dataset.dose, picker=row.querySelector("select"),enabled=row.querySelector("input").checked;
                 const items=new Map();
-                for(const item of s?.bag||[])if(item.potion===bar)items.set(item.id,(items.get(item.id)||0)+item.count);
+                for(const item of s?.bag||[])if(item.potion===bar){
+                    const code=item.code||"";
+                    const source=code.startsWith("ITEM_PRE_MALL_")?"Premium Silk":code.startsWith("ITEM_MALL_")?"Silk":"";
+                    const label=itemName(s,item.id,code)+(source?" · "+source:"");
+                    items.set(item.id,{label,qty:(items.get(item.id)?.qty||0)+item.count});
+                }
                 row.querySelector("output").textContent=row.querySelector("[type=range]").value+"%";
                 row.classList.toggle("btOn",enabled);
                 const id=Number(picker.dataset.selected??picker.value);
-                const opts=[...items].map(([k,qty])=>[k,itemName(s,k)+" · "+num(qty)+" left"]);
+                const opts=[...items].map(([k,{label,qty}])=>[k,label+" · "+num(qty)+" left"]);
                 const stamp=JSON.stringify([id,opts,!!s]);
                 if(picker.dataset.selected===undefined&&(picker.dataset.stamp===stamp||document.activeElement===picker))continue;
                 picker.dataset.stamp=stamp;delete picker.dataset.selected;
@@ -511,6 +517,10 @@ const roadBot=(()=>{
             const fingerprint=JSON.stringify([rows,ids,[...keep],current.saleNames,s?.names,busy,stale]);
             if(fingerprint===bagStamp)return;
             bagStamp=fingerprint;
+            const scrolls=kind=>rows.reduce((total,row)=>total+(row.scroll===kind?row.count:0),0);
+            q("#btTravel").textContent=rows?
+                `In your bag · Standard ${scrolls("town")} · High-speed ${scrolls("fast")} · Reverse ${scrolls("reverse")}`:
+                "Enter the world to see your scrolls.";
             const name=id=>itemName(s,id,current.saleNames?.[id]||rows?.find(row=>row.id===id)?.code);
             const locked=busy||stale?"disabled":"";
             q("#btRules").innerHTML=ids.length?ids.map(id=>`<button class="outline" type="button" data-forget="${id}" ${locked}>Remove ${e(name(id))} · #${id} ×</button>`).join(""):"No items selected.";
@@ -621,7 +631,7 @@ const roadBot=(()=>{
                 try{stall=order();if(!stall)return}catch(e){note(e.message);return}
             }
             if(op==="reset")return reset();
-            if(op==="start"&&original.supply.enabled&&!confirm("Start with automatic resupply? This spends real character gold for requested supplies and repairs and consumes travel items."+(original.sellIds?.length?"\n\nSell all eligible stacks of these items at the blacksmith on every trip?\n"+original.sellIds.map(id=>(current.saleNames?.[id]||itemName(current.status,id))+" (#"+id+")").join(", "):"")))return;
+            if(op==="start"&&original.supply.enabled&&!confirm("Start with automatic resupply? This spends real character gold for requested supplies and repairs. Travel uses the fastest town scroll first, including Silk, and restocks one standard scroll if empty."+(original.sellIds?.length?"\n\nSell all eligible stacks of these items at the blacksmith on every trip?\n"+original.sellIds.map(id=>(current.saleNames?.[id]||itemName(current.status,id))+" (#"+id+")").join(", "):"")))return;
             if(op==="offline"&&!window.confirm("Disconnect "+data.name+" and keep hunting? The character can die and lose XP. Hunting ends on Stop, session timeout or PLUS expiry."))return;
             busy=true;epoch++;render();
             try{

@@ -26,8 +26,21 @@ impl Slot {
     }
 }
 
-// Match only the ordinary and leveling HP/MP families. Mixed, premium,
-// event and quest objects can share the same broad recovery type.
+// Only the 1.696 mall recovery bags join ordinary and leveling potions.
+fn silk_bag(code: &str, bar: &str) -> bool {
+    let Some(rest) = code
+        .strip_prefix("ITEM_PRE_MALL_")
+        .or_else(|| code.strip_prefix("ITEM_MALL_"))
+    else {
+        return false;
+    };
+    matches!(
+        rest.strip_prefix(bar),
+        Some("_SUPERSET_2_BAG" | "_SUPERSET_3_BAG" | "_SUPERSET_4_BAG" | "_SUPERSET_5_BAG")
+    )
+}
+
+// Check both the recovery type and family. Event and quest items can share the type.
 pub(super) fn kind(item: &Item) -> Option<&'static str> {
     use silkroad_definitions::TypeId;
     let r = item.reference;
@@ -37,12 +50,16 @@ pub(super) fn kind(item: &Item) -> Option<&'static str> {
     let code = r.common.id.as_str();
     match r.common.type_id {
         TypeId(3, 3, 1, 1)
-            if code.starts_with("ITEM_ETC_HP_POTION_") || code.starts_with("ITEM_ETC_LEVEL_HP_POTION_") =>
+            if code.starts_with("ITEM_ETC_HP_POTION_")
+                || code.starts_with("ITEM_ETC_LEVEL_HP_POTION_")
+                || silk_bag(code, "HP") =>
         {
             Some("hp")
         },
         TypeId(3, 3, 1, 2)
-            if code.starts_with("ITEM_ETC_MP_POTION_") || code.starts_with("ITEM_ETC_LEVEL_MP_POTION_") =>
+            if code.starts_with("ITEM_ETC_MP_POTION_")
+                || code.starts_with("ITEM_ETC_LEVEL_MP_POTION_")
+                || silk_bag(code, "MP") =>
         {
             Some("mp")
         },
@@ -134,7 +151,32 @@ pub(super) fn check_packed_slots(field: Position) {
         inv.set_item(slot(raw), stack(WorldData::items().find_id(id).unwrap(), 2))
             .unwrap();
     }
+    for (raw, id, qty) in [(20, 35228, 939), (21, 35240, 603), (22, 5912, 499), (23, 5913, 501)] {
+        inv.set_item(slot(raw), stack(WorldData::items().find_id(id).unwrap(), qty))
+            .unwrap();
+    }
+    for (id, bar) in [
+        (5912, "hp"),
+        (5913, "mp"),
+        (35225, "hp"),
+        (35226, "hp"),
+        (35227, "hp"),
+        (35228, "hp"),
+        (35237, "mp"),
+        (35238, "mp"),
+        (35239, "mp"),
+        (35240, "mp"),
+    ] {
+        assert_eq!(kind(&stack(WorldData::items().find_id(id).unwrap(), 1)), Some(bar));
+    }
+    assert!(!silk_bag("ITEM_EVENT_HP_SUPERSET_5_BAG", "HP"));
+    assert!(!silk_bag("ITEM_MALL_HP_SUPERSET_5_BAG", "MP"));
+    assert!(!silk_bag("ITEM_PRE_MALL_HP_INC_430_POTION", "HP"));
     bag.apply_quest_inventory(inv);
+    let rows = supply::inventory(&bag);
+    assert!(rows
+        .iter()
+        .any(|r| r["id"] == 35228 && r["potion"] == "hp" && r["count"] == 939));
     let mut run = Run::new(field);
     let mut p = Player::for_test("Dose");
     p.character.state = SpawningState::Finished;
@@ -164,6 +206,19 @@ pub(super) fn check_packed_slots(field: Position) {
     assert_eq!(select(&run, &mac, &p, 70, 40, false), None);
     assert_eq!(select(&run, &mac, &p, 69, 39, false), Some(18));
     assert_eq!(select(&run, &mac, &p, 70, 39, false), Some(19));
+    for (hp, mp, hp_slot, mp_slot) in [(35228, 35240, 20, 21), (5912, 5913, 22, 23)] {
+        run.plan.as_mut().unwrap().hp_potion.item = hp;
+        run.plan.as_mut().unwrap().mp_potion.item = mp;
+        assert_eq!(select(&run, &mac, &p, 69, 60, false), Some(hp_slot));
+        assert_eq!(select(&run, &mac, &p, 95, 39, false), Some(mp_slot));
+        run.plan.as_mut().unwrap().offline = true;
+        assert_eq!(select(&run, &mac, &p, 69, 39, true), Some(hp_slot));
+        run.plan.as_mut().unwrap().offline = false;
+    }
+    run.plan.as_mut().unwrap().hp_potion.item = 35225;
+    assert_eq!(select(&run, &mac, &p, 69, 90, false), None);
+    run.plan.as_mut().unwrap().hp_potion.item = 5;
+    run.plan.as_mut().unwrap().mp_potion.item = 12;
     mac.enabled = MACRO_POTION;
     assert_eq!(select(&run, &mac, &p, 50, 20, false), None);
     run.plan.as_mut().unwrap().offline = true;
