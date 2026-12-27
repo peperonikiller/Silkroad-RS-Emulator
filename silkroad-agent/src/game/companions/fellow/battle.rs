@@ -334,7 +334,7 @@ pub(super) fn fight(
             active.fellow.order = None;
         }
         active.fellow.used(skill, now, pet, master.client, uid);
-        if tools.settings.systems.fellow_local_rates && gear::wear(uid, pet, true, Some(master.client)) {
+        if tools.settings.fellow_local_rates && gear::wear(uid, pet, true, Some(master.client)) {
             pets::save(&mut tools.writes, &tools.tasks, &tools.pool, master.player, pet);
         }
     }

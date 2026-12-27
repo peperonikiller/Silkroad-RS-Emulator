@@ -51,7 +51,7 @@ Addresses are in the 1.696 client.
 
 The normal path uses the packed cooldown and next-skill delay, skill satiety costs, growth rows and level caps. The one-second AI poll is an implementation interval. Combat formulas still use the existing player model where server formulas are unknown. The 30-second rest deadline survives reconnects.
 
-The optional `[game.systems]` setting `fellow-local-rates = true` enables the estimated passive drain, gear wear and guaranteed evolution and transfer rules below. These are off by default. Disabled conversions return a failure before consuming any item. The passive clock counts active time only, retains partial ticks on dismissal and pauses during satiety protection.
+The optional `[game]` setting `fellow-local-rates = true` enables the estimated passive drain, gear wear and guaranteed evolution and transfer rules below. These are off by default. Disabled conversions return a failure before consuming any item. The passive clock counts active time only, retains partial ticks on dismissal and pauses during satiety protection.
 
 ## Local choices
 

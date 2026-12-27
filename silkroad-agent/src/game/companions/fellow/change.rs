@@ -108,7 +108,7 @@ pub(super) fn grow_or_move(
 ) {
     for event in requests.read() {
         let Ok(mut owner) = owners.get_mut(event.player) else { continue };
-        if !settings.systems.fellow_local_rates {
+        if !settings.fellow_local_rates {
             owner.client.send(match event.input.action {
                 FellowGrowthAction::Evolve { .. } => no_evolution(WRONG_STATE),
                 FellowGrowthAction::TransferLevel { .. } => no_transfer(WRONG_STATE),

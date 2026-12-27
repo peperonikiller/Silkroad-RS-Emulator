@@ -660,7 +660,7 @@ fn a_level_moves_from_one_resting_pet_to_another() {
     game.send(owner, request(19, 17, 18));
     assert!(matches!(answers(&peer)[..], [Got::Growth(FellowGrowthResponse::Transfer { result: TransferResult::Failed { .. } })]));
     assert_eq!((game.amount(owner, 19), game.waiting()), (2, 0));
-    game.app.world_mut().resource_mut::<GameConfig>().systems.fellow_local_rates = true;
+    game.app.world_mut().resource_mut::<GameConfig>().fellow_local_rates = true;
     for (request, wanted) in [
         (request(19, 18, 17), LEVEL_NOT_HIGHER), (request(19, 17, 17), LEVEL_NOT_HIGHER),
         (request(17, 17, 18), WRONG_STATE), (request(19, 17, 30), WRONG_STATE),
@@ -767,7 +767,7 @@ fn an_evolution_potion_turns_an_attack_pet_into_a_fellow_pet() {
         let ask = |scroll_slot: u8, choice: u8| FellowGrowthRequest {
             origin: 0, action: FellowGrowthAction::Evolve { item_slot: 18, scroll_slot, choice },
         };
-        game.app.world_mut().resource_mut::<GameConfig>().systems.fellow_local_rates = true;
+        game.app.world_mut().resource_mut::<GameConfig>().fellow_local_rates = true;
         game.send(owner, ask(17, 3));
         game.send(owner, ask(18, choice));
         assert_eq!((answers(&peer).len(), game.waiting()), (2, 0));

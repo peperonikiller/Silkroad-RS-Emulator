@@ -260,7 +260,7 @@ pub(super) fn grow(
         let live = &mut active.fellow;
         live.since_save += time.delta();
         let mut store_now = live.unsaved && live.since_save >= SAVE_PAUSE;
-        if settings.systems.fellow_local_rates {
+        if settings.fellow_local_rates {
             if let Some(fellow) = pet.fellow.as_mut().filter(|p| p.satiety > 0 && unix_now() >= p.full_until) {
                 live.unsaved = true;
                 if fellow.advance_hunger(time.delta(), row.hunger) {
