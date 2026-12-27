@@ -92,7 +92,7 @@ function seasonalEvents(r,now){
         return `<article class="card ${winter?"wide":""}"><div class="eyebrow">${row.active?"Active":"Upcoming"} · ${row.active?"Ends":"Starts"} in <time data-end="${end}">${clock(end-now)}</time></div>
         <h2>${e(row.name)}</h2><p>Collect ${target}. Exchange at Event So-Ok with one open inventory slot. ${row.key==="lucky"?"Unspent boxes expire when the event ends.":""}</p>
         <p>${date(row.start)} – ${date(row.end)} · ${pct(row.chance/100)} drop chance ${row.gap?"· Level gap ±"+num(row.gap):""}</p>
-        ${winter?`<p>The shared goal is 10,000 Snowflakes per server character each round. Trade at So-Ok to unlock +${num(s.percent)}% EXP and skill EXP for ${num(s.minutes)} minutes. After five Knight clears, the Princess joins the Knights immediately. Boss level ${num(s.level)}. Each boss winner earns a cleaning credit. Bring a Dirty Lamp to So-Ok and choose “Hand the lamp” for a Genie’s Lamp.</p>
+        ${winter?`<p>The shared goal is ${num(s.goalPerCharacter ?? 1_000)} Snowflakes per character on the server each round. Trade at So-Ok to unlock +${num(s.percent)}% EXP and skill EXP for ${num(s.minutes)} minutes. After five Knight clears, the Princess joins the Knights immediately. Boss level ${num(s.level)}. Each boss winner earns a cleaning credit. Bring a Dirty Lamp to So-Ok and choose “Hand the lamp” for a Genie’s Lamp.</p>
         ${row.active?`<progress max="${s.goal||1}" value="${Math.min(s.goal,s.flakes)}"></progress> ${num(s.flakes)} / ${num(s.goal)} flakes · ${num(s.clears)} clears · ${num(s.bosses)} bosses remaining
         ${s.until>now?`<p>Boost ends in <time data-end="${s.until}">${clock(s.until-now)}</time></p>`:""}`:""}`:""}</article>`
     }).join("")+"</div>";

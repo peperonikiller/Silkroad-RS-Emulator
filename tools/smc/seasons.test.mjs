@@ -48,9 +48,13 @@ test("Public event cards respect disabled events and show the active gauge",()=>
        {e:String,num:String,pct:String,clock:String,stamp:String,locale:"en"});
     assert.equal(render({},0),"");
     assert.equal(render({seasonal:{events:[]}},0),"");
-    const cards=render({seasonal:{events:[{key:"winter",active:true,name:"Freezing Winter",start:50,end:220}],goal:110,flakes:30,level:140,until:200}},100);
+    const cards=render({seasonal:{events:[{key:"winter",active:true,name:"Freezing Winter",start:50,end:220}],goalPerCharacter:1000,goal:3000,flakes:30,level:140,until:200}},100);
     assert.match(cards,/Freezing Winter/);
-    assert.match(cards,/30 \/ 110/);
+    assert.match(cards,/1000 Snowflakes per character/);
+    assert.match(cards,/30 \/ 3000/);
+    const upcoming=render({seasonal:{events:[{key:"winter",active:false,name:"Freezing Winter",start:150,end:220}],goalPerCharacter:1234}},100);
+    assert.match(upcoming,/1234 Snowflakes per character/);
+    assert.doesNotMatch(upcoming,/<progress/);
     assert.doesNotMatch(cards,/Lucky Box/);
 });
 

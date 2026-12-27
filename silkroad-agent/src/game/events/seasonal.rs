@@ -23,7 +23,7 @@ const SNOW: u32 = 28122;
 const BOSS_DROPS: [u32; 5] = [10129, 41444, 41445, 41446, 43789];
 const KINDS: [&str; 3] = ["winter", "lucky", "letters"];
 const TITLES: [&str; 3] = ["Freezing Winter", "Lucky Boxes", "Event Letters"];
-const GOAL_PER_CHARACTER: u64 = 10_000;
+const GOAL_PER_CHARACTER: u64 = 1_000;
 const DIRTY: u32 = 41436;
 const CLEAN: u32 = 41440;
 const MENU: [&str; 4] = [
@@ -311,7 +311,7 @@ impl Seasonal {
         (row.enabled && row.end>chrono::Utc::now().timestamp_millis()).then(||json!({"name":TITLES[i],"key":k,"start":row.start,"end":row.end,"active":self.live&(1<<i)!=0,"chance":row.chance,"gap":row.gap}))
     }).collect();
         json!({"revision":self.plan.revision,"error":self.error,"events":rows,"active":KINDS.iter().enumerate().filter_map(|(i,k)|(self.live&(1<<i)!=0).then_some(*k)).chain(carnival_active.then_some("carnival")).collect::<Vec<_>>(),
-        "level":self.plan.winter.level,"flakes":p.flakes,"goal":p.goal,"until":p.until,"clears":p.clears,"bosses":p.remaining.count_ones(),"percent":self.plan.winter.percent,"minutes":self.plan.winter.minutes,"boxes":self.plan.boxes,"word":self.plan.word})
+        "goalPerCharacter":GOAL_PER_CHARACTER,"level":self.plan.winter.level,"flakes":p.flakes,"goal":p.goal,"until":p.until,"clears":p.clears,"bosses":p.remaining.count_ones(),"percent":self.plan.winter.percent,"minutes":self.plan.winter.minutes,"boxes":self.plan.boxes,"word":self.plan.word})
     }
     fn reload(&mut self, dir: &std::path::Path) -> Result<(), String> {
         let path = dir.join("seasonal.json");
@@ -945,13 +945,16 @@ mod tests {
         contribute(&mut cmd, 1);
         contribute(&mut cmd, 0);
         app.world_mut().flush();
-        let mut p = app.world().resource::<Seasonal>().progress.clone();
+        let seasonal = app.world().resource::<Seasonal>();
+        assert_eq!(seasonal.report(false)["goalPerCharacter"], 1_000);
+        let mut p = seasonal.progress.clone();
         assert_eq!(p.flakes, 10);
         let w = Plan::default().winter;
         assert!(!p.advance(&w, 1));
         for i in 1..=5 {
             p.goal = 20 * GOAL_PER_CHARACTER;
-            p.flakes = 199990;
+            assert_eq!(p.goal, 20_000);
+            p.flakes = p.goal - 10;
             assert!(!p.advance(&w, 99));
             p.flakes += 10;
             assert!(p.advance(&w, 100));
@@ -997,7 +1000,7 @@ mod tests {
             INSERT INTO characters VALUES(1,NULL),(1,NULL),(2,NULL),(1,now()-interval '1 day'),(1,now()+interval '1 day');
             CREATE TEMP TABLE character_event_claims(character_id integer,event text,period timestamp,uses integer,PRIMARY KEY(character_id,event));")
             .execute(&pool).await.unwrap();
-        assert_eq!(character_goal(pool.clone(), 1).await.unwrap(), 30000);
+        assert_eq!(character_goal(pool.clone(), 1).await.unwrap(), 3_000);
         assert_eq!(character_goal(pool.clone(), 3).await.unwrap(), 0);
         let mut p = Progress::default();
         p.credits.insert(42, 1);
