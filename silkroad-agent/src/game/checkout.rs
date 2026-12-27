@@ -760,13 +760,25 @@ pub(crate) fn finish(
                     }
                 }
                 if let Some(client) = client {
+                    // 1.696 B118 looks up the registered card before it clears
+                    // the machine's close lock. Send the committed roll while
+                    // the client still has the card. Gori's exchange stays last.
+                    let after_inventory = match receipt {
+                        Receipt::MagicPop(reply @ crate::game::magic_pop::Reply::Play(_)) => {
+                            reply.send(client, true);
+                            None
+                        }
+                        other => Some(other),
+                    };
                     for packet in draft.debits {
                         client.send(packet);
                     }
                     for amount in draft.amounts {
                         client.send(amount);
                     }
-                    receipt.send(client);
+                    if let Some(receipt) = after_inventory {
+                        receipt.send(client);
+                    }
                 }
             } else if let Some(client) = client {
                 receipt.reject(client);
