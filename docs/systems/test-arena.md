@@ -74,9 +74,14 @@ No quest gives 5 or 6, but `hwanleveldata.txt` has names for six ranks.
 - About 20 crystals, as the text says, and a chance of 10 % for each search.
 - A trap brings the Normal Spirit in 30 %, a Flutter Spirit in 40 % and nothing in 30 % of all cases. The caught monster leaves without a reward.
 - A Trap of Eradication kills a surgeon and takes 5 % of the captain's health.
-- The bell stays until the end of the quest. It can ring once a minute, and the ghost leaves after 10 minutes.
+- The bell stays until the end of the quest. It can ring once a minute, also after a new login. It wakes no second ghost while the first one lives or its fragment lies on the ground. The ghost leaves after 10 minutes. Because the bell never runs out, the ghost gives what the quest needs and no experience, loot or berserk points.
+- While nobody in the berserk mode can hurt the ghost of a ritual, it also loses all states and curses. A burn or poison from the berserk mode does not go on working after it.
+- A monster whose spirit is caught counts as dead at once. A hit that is still on its way pays nothing, and a second trap gets nothing.
+- Whoever has survived a test waits in the arena until the database has the success. Nobody is told "failed" after that, or while the last blow is still being stored.
 - Monsters always drop what a quest needs, for the player who killed them. This is the local rule for all quests.
-- Without a text of their own, refusals only close the page. The log has the reason.
+- The first tests and rituals have a text for the job outfit, and the second rituals have one for the transport. For every other reason the server sends the refusal of an instance dungeon (`B05A`, see [caves](caves.md#why-a-building-refuses)): `1C0B` busy, `1C30` riding, `1C36` dead. The receiver `00DC86D0` shows the text of the code and closes the window of a gate if one is open. It does not ask whether the player used a gate (**read**).
+- The traps 23334, 23339 and 23454 have the type of an ordinary trap (3, 3, 13, 1) and not that of a quest item. The server treats them as quest items. The flags in `itemdata.txt` already keep them out of trades, stalls, both storages, shops and off the ground. The bag of a pet has no such flag, so the server refuses it.
+- The reuse times are those of `itemdata.txt`: 60 seconds for 23334, 10 seconds for 23339, 23454 and the crystals.
 
 ## Inferred
 
@@ -94,15 +99,16 @@ No quest gives 5 or 6, but `hwanleveldata.txt` has names for six ranks.
 
 ## The switch
 
-Without `test-arena` the quests 346, 354, 360 and 368 cannot be taken, and so nothing after them. Levels that a character already has remain. A quest that was already taken stays in the book and can be given up.
+Without `test-arena` none of the quests 346 to 373 can be taken, and so 659 to 666 stay locked. Levels that a character already has remain. A quest that was already taken stays in the book. It can be given up, which takes its items back. The way into the arena answers "Unable to create instance dungeon now" and hands out nothing. A quest that needs no arena can still be finished.
 
 ## Test with the official client
 
 1. Chinese character, level 95 or more. Take 346 from General Sonhyeon in Jangan and go in. The captain stands in the middle, two archers come after a minute.
 2. Die. After 15 seconds the character stands alive in front of the general. Go in again and defeat the captain, or survive for 10 minutes.
-3. Go in with a job outfit. The general refuses with a text.
+3. Go in with a job outfit. The general refuses with a text. Go in with a trade transport: the refusal of a gate appears.
 4. Take 349, use the bell in the wrong place and then at the described one. The ghost comes.
-5. Take 351 and set a trap next to a Bone General.
+   Use the bell again while the ghost stands there: nothing comes. Kill it: no experience and no loot, only the fragment.
+5. Take 351 and set a trap next to a Bone General. The trap does not go into the bag of a pet.
 6. Take 352. Hit the ghost without and with the berserk mode.
 7. Finish 353. The name of the rank and the berserk look change. A second player nearby sees the new look too. Reconnect: it stays.
 8. Repeat the beginning of the chain with a European character and quest 360 in Constantinople.
