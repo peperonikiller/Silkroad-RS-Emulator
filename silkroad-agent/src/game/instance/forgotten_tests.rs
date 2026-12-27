@@ -167,21 +167,23 @@ fn a_copy_of_many_regions_can_be_crossed_on_foot() {
     game.app.init_resource::<Clicks>();
     let [(player, _peer)] = join(&mut game);
     let wreck = HOLES.iter().find(|hole| hole.entrance().position().region().id() == 29427).unwrap();
-    let mut heads_for = |from: Position, region: u16| {
+    let mut goes_to = |from: Position, region: u16, x: i32, z: i32| {
         game.change(player, |player| {
             let number = std::num::NonZeroU32::new(7).unwrap();
             let inside = from.inside(Copied::new(number, town().position()));
             player.insert((inside, GoalTracker::default()));
         });
-        let kind = MovementTarget::targetlocation(region, 1800u16, -780i16, 1500u16);
+        let kind = MovementTarget::targetlocation(region, x, -780, z);
         // Alone, because the other systems send everybody home whose copy does not exist.
         let world = game.app.world_mut();
-        world.insert_resource(Navmesh::flat_for_test(region.into()));
+        let there = silkroad_game_base::LocalLocation(region.into(), cgmath::Vector2::new(x as f32, z as f32)).to_global();
+        world.insert_resource(Navmesh::flat_for_test(there.region()));
         world.resource_mut::<Clicks>().clear();
         world.write_message(PlayerInputEvent::new(player, PlayerMovementRequest { kind }));
         world.run_system_once(crate::agent::system::movement_input).unwrap();
         world.get::<GoalTracker>(player).unwrap().has_goal()
     };
+    let mut heads_for = |from: Position, region: u16| goes_to(from, region, 1800, 1500);
     // West, east and south of the entrance lies the ship, a town does not.
     assert!([29427, 29426, 29428, 29171].iter().all(|&region| heads_for(wreck.entrance(), region)));
     assert!(!heads_for(wreck.entrance(), 25000));
@@ -192,6 +194,11 @@ fn a_copy_of_many_regions_can_be_crossed_on_foot() {
     assert!(heads_for(arrival, 29632) && !heads_for(arrival, 31423));
     // A battlefield has one region.
     assert!(!heads_for(data::entrance(), data::entrance().position().region().id() + 1));
+    // The client names the region it stands in, also for a place behind its border.
+    assert!(goes_to(wreck.entrance(), 29427, -30, 963) && goes_to(wreck.entrance(), 29427, 1950, 963));
+    let field = data::entrance();
+    let region = field.position().region().id();
+    assert!(goes_to(field, region, 30, 963) && !goes_to(field, region, -30, 963) && !goes_to(field, region, 30, 1950));
 }
 
 #[test]

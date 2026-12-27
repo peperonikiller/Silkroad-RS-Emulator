@@ -110,21 +110,29 @@ pub(crate) fn movement_input(
         }
         match event.input.kind {
             MovementTarget::TargetLocation { region, x, y, z } => {
-                if settings.disabled_regions.contains(&region) {
-                    continue;
-                }
                 let local_position = position.position().to_local();
-                // Around the map of a copy there is nothing.
-                if position.copy_number() != 0 && !crate::game::instance::one_map(local_position.0, region.into()) {
+                let mut target_loc = LocalLocation(region.into(), Vector2::new(x as f32, z as f32));
+                if !target_loc.0.is_dungeon() {
+                    // The client may count from the region next to the one it means.
+                    target_loc = target_loc.to_global().to_local();
+                }
+                if settings.disabled_regions.contains(&target_loc.0.id()) {
+                    debug!(identifier = ?client.id(), region, x, z, "Movement refused: the region is switched off");
                     continue;
                 }
-                let target_loc = LocalLocation(region.into(), Vector2::new(x as f32, z as f32));
+                // Around the map of a copy there is nothing.
+                if position.copy_number() != 0 && !crate::game::instance::one_map(local_position.0, target_loc.0) {
+                    debug!(identifier = ?client.id(), region, x, z, "Movement refused: not in this copy");
+                    continue;
+                }
                 // Only a gate leads into a dungeon or out of it.
                 let dungeon = target_loc.0.is_dungeon();
                 if (dungeon || local_position.0.is_dungeon()) && local_position.0 != target_loc.0 {
+                    debug!(identifier = ?client.id(), region, x, z, "Movement refused: only a gate leads there");
                     continue;
                 }
                 if navmesh.leaves_navmesh(position.location(), target_loc.to_global()) {
+                    debug!(identifier = ?client.id(), region, x, y, z, "Movement refused: no map there, from {}", local_position);
                     continue;
                 }
                 let client_y = y as f32;
@@ -1370,6 +1378,9 @@ pub(crate) fn movement(
             blocked = true;
         }
         if finished || blocked {
+            if blocked && is_player {
+                debug!(?entity, "A player was stopped at {} on the way to {}", pos.position().to_local(), next_location.to_local().0.id());
+            }
             transitions.write(StateTransitionEvent {
                 entity,
                 from: AgentState::Moving(movement.parameter),
