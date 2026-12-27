@@ -2,6 +2,10 @@
 
 Roadmap priority 4. The agent handles the six request families below. Local verification covers the 1.696 executable and Media tables, unit and transaction tests, and a disposable PostgreSQL server with a packet client. The official Y window submitted reinforcement and stone requests in a live playtest. A second pass is needed to confirm the corrected result timing. The Rust client uses the shared inventory decoder. Its alchemy interface is a later step.
 
+## Official Disjoint and Dismantle
+
+The 1.701 Y window sends the selected targets only. For example, processing two Straw in a single stack sent 7155 method 1 with one slot. Confirming a Copper Sword sent 7157 with just the sword slot. The server charges Void Rondos for the material quantity or Destroyer Rondos for the equipment degree, scanning bag slots in ascending order. It checks the costs and space for all rewards before committing. Explicit Rondo requests still use the selected stack. Advanced dismantling still needs an explicit advanced Rondo.
+
 ## Native paths
 
 REA identified the local executable. The focused Ghidra 12.2 analysis used the x86 build with SHA-256 `52118aaf075877851483d400b6b2905943e47b97b971d85b6cf59c3032c32d34`. Locations are virtual addresses in that build. All numbers in the table are hexadecimal. Slot values already include the 17 equipment positions.

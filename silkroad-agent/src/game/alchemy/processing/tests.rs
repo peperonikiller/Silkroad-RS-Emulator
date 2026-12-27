@@ -234,3 +234,52 @@ fn destroyer_selects_classic_and_advanced_outputs_by_grade() {
     process_with(&mut inv, &[30, 31], data, &mut rand::rng()).unwrap();
     assert_eq!([10, 11, 12, 15].map(|id| count(&inv, id)), [1, 1, 3, 0]);
 }
+
+#[test]
+fn official_disjoint_charges_only_void_rondos_across_bag_stacks() {
+    let data = catalog();
+    let mut inv = Inventory::new(59);
+    place(&mut inv, data, 17, 9, 4);
+    place(&mut inv, data, 18, 8, 1);
+    place(&mut inv, data, 51, 8, 3);
+    place(&mut inv, data, 53, 7, 2);
+    let mut selected = super::super::inputs(&inv, &[53]).unwrap();
+    let out = automatic_rondo(&mut inv, &mut selected, data).unwrap();
+    assert_eq!(out.len(), 5);
+    assert_eq!(selected.iter().map(|(slot, _)| u8::from(*slot)).collect::<Vec<_>>(), [53, 18, 51]);
+    assert_eq!([1, 2, 3, 4, 7, 8, 9].map(|id| count(&inv, id)), [12, 4, 2, 2, 0, 2, 4]);
+}
+
+#[test]
+fn official_dismantle_consumes_one_destroyer_and_only_the_selected_sword() {
+    let data = catalog();
+    let mut inv = Inventory::new(59);
+    place(&mut inv, data, 49, 9, 1);
+    place(&mut inv, data, 50, 14, 1);
+    place(&mut inv, data, 51, 8, 2);
+    place(&mut inv, data, 52, 14, 1);
+    let mut selected = super::super::inputs(&inv, &[50]).unwrap();
+    automatic_rondo(&mut inv, &mut selected, data).unwrap();
+    assert_eq!([1, 2, 3, 4, 8, 9, 14].map(|id| count(&inv, id)), [1, 1, 1, 1, 2, 0, 1]);
+    assert!(super::super::inputs(&inv, &[50]).is_err());
+}
+
+#[test]
+fn automatic_rondo_rejects_missing_supplies_and_full_bags_without_charges() {
+    let data = catalog();
+    let mut inv = Inventory::new(20);
+    place(&mut inv, data, 17, 7, 2);
+    place(&mut inv, data, 18, 8, 1);
+    place(&mut inv, data, 19, 14, 1);
+    for raw in [17, 19] {
+        let mut selected = super::super::inputs(&inv, &[raw]).unwrap();
+        assert_eq!(automatic_rondo(&mut inv, &mut selected, data), Err(Invalid));
+        assert!(inv.changes().is_empty());
+    }
+    assert!(super::super::inputs(&inv, &[17, 17]).is_err());
+    place(&mut inv, data, 18, 8, 2);
+    let mut selected = super::super::inputs(&inv, &[17]).unwrap();
+    assert_eq!(automatic_rondo(&mut inv, &mut selected, data), Err(Full));
+    assert!(inv.changes().is_empty());
+    assert_eq!([7, 8, 14].map(|id| count(&inv, id)), [2, 2, 1]);
+}
