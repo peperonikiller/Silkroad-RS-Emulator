@@ -339,7 +339,7 @@ impl Game {
     fn kill(&mut self, monster: u32) {
         self.next_id += 1;
         let object = GameEntity { unique_id: self.next_id, ref_id: monster };
-        let rarity = EntityRarityType::Normal.into();
+        let rarity = silkroad_definitions::rarity::EntityRarityType::Normal.into();
         let target = self.app.world_mut().spawn((Monster { target: None, rarity }, object, place(1000.0))).id();
         let killer = EntityReference(self.player, *self.app.world().get::<GameEntity>(self.player).unwrap());
         self.app.world_mut().resource_mut::<Messages<SpawnDrop>>().clear();
