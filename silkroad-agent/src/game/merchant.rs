@@ -199,6 +199,7 @@ fn sell(inventory: &mut Inventory, gold: &mut GoldPouch, raw_slot: u8, amount: u
     }
     if !item.reference.common.service
         || crate::game::quest::is_quest_item(item)
+        || crate::game::companions::is_trade_goods(item.reference)
         || !matches!(
             item.type_data,
             ItemTypeData::Consumable { .. } | ItemTypeData::Equipment { .. }
@@ -250,6 +251,19 @@ pub(super) fn buyback(
     Ok(InventoryOperationResponseData::Buyback {
         destination: slot.into(), index, amount: item.stack_size(),
     })
+}
+
+/// Resolve the selected dealer before accepting a token purchase. Normalize
+/// before the companion, guild and academy checks so they see a regular buy.
+pub(super) fn checkout_request(shop: u32, request: InventoryOperationRequest) -> Result<InventoryOperationRequest, Error> {
+    let InventoryOperationRequest::BuyWithTokens { tab, slot, amount, npc_unique_id } = request else {
+        return Ok(request);
+    };
+    let offer = WorldData::get_npc_shop_item(shop, tab, slot).ok_or(Error::InvalidTarget)?;
+    if offer.tokens.is_empty() {
+        return Err(Error::InvalidTarget);
+    }
+    Ok(InventoryOperationRequest::BuyItem { tab, slot, amount, npc_unique_id })
 }
 
 pub(super) fn trade(
@@ -563,6 +577,46 @@ pub(super) mod tests {
         Ok(())
     }
 
+    #[tokio::test]
+    #[ignore = "requires local Media.pk2 and SILKROAD_TEST_DATABASE_URL, temporary tables only"]
+    async fn bound_and_quest_sales_restore_the_exact_item_and_gold() -> Result<(), sqlx::Error> {
+        let pool = checkout::merchant_test_pool().await?;
+        let items = crate::world::packed_test_items();
+        sqlx::query("INSERT INTO characters VALUES (1,5,NULL,0)").execute(&pool).await?;
+        for id in [38362, 35141, 36249, 40583, 2200, 10292, 10128, 23441, 24610] {
+            let mut inv = PlayerInventory::for_test(19);
+            let reference = items.find_id(id).unwrap();
+            let slot = inv.slot_from_raw(17).unwrap();
+            inv.put_item_at(slot, Item { reference, ..stack(id, 1, None) }).unwrap();
+            crate::comp::inventory::save_inventory(&pool, 1, &inv.changes(), None).await?;
+            let mut draft = checkout::Draft::new(&inv, GoldPouch::new(0));
+            let request = InventoryOperationRequest::SellItem { slot: 17, amount: 1, npc_unique_id: 42 };
+            let saved = "SELECT gold, (SELECT count(*) FROM character_items) FROM characters WHERE id=1";
+            if id != 24610 {
+                assert!(matches!(trade(&mut draft, 2003, request, None), Err(Error::Indisposable)));
+                assert!(draft.inventory.changes().is_empty() && draft.inventory.sold.is_empty());
+                assert_eq!(draft.gold.amount(), 0);
+                assert_eq!(sqlx::query_as::<_, (i64, i64)>(saved).fetch_one(&pool).await?, (0, 1));
+                sqlx::query("DELETE FROM character_items").execute(&pool).await?;
+                continue;
+            }
+            // A permitted, bound starter potion still uses the existing one-gold floor.
+            trade(&mut draft, 2003, request, None).unwrap();
+            assert!(trade(&mut draft, 2003, request, None).is_err());
+            checkout::persist_test_draft(&pool, &inv, &mut draft).await?;
+            assert_eq!(sqlx::query_as::<_, (i64, i64)>(saved).fetch_one(&pool).await?, (1, 0));
+            let mut restore = checkout::Draft::new(&draft.inventory, draft.gold);
+            buyback(&mut restore.inventory, &mut restore.gold, 0).unwrap();
+            assert!(buyback(&mut restore.inventory, &mut restore.gold, 0).is_err());
+            checkout::persist_test_draft(&pool, &draft.inventory, &mut restore).await?;
+            assert_eq!(sqlx::query_as::<_, (i64, i64)>(saved).fetch_one(&pool).await?, (0, 1));
+            let restored: i32 = sqlx::query_scalar("DELETE FROM character_items RETURNING item_obj_id")
+                .fetch_one(&pool).await?;
+            assert_eq!(restored, id as i32);
+        }
+        Ok(())
+    }
+
     #[test]
     fn quest_items_and_unverified_scrolls_reject_sale_before_recording_buyback() {
         use silkroad_definitions::TypeId;
@@ -786,6 +840,32 @@ pub(super) mod tests {
     fn bag(inventory: &mut Inventory, raw: u8, item: Item) {
         let slot = inventory.slot_from_raw(raw).unwrap();
         inventory.set_item(slot, item).unwrap();
+    }
+
+    #[test]
+    #[ignore = "set SILKROAD_MEDIA_PK2 to a local Media.pk2"]
+    fn token_dealer_checkout_uses_the_catalog_price() {
+        let media = pk2_sync::sync::readonly::Pk2::open_readonly(
+            std::env::var_os("SILKROAD_MEDIA_PK2").unwrap(), "169841",
+        ).unwrap();
+        WorldData::load_data_from(&media).unwrap();
+        let buy = |tab| InventoryOperationRequest::BuyWithTokens { tab, slot: 0, amount: 1, npc_unique_id: 9 };
+        assert!(matches!(checkout_request(2003, buy(0)), Err(Error::InvalidTarget)));
+        assert!(matches!(checkout_request(38654, buy(255)), Err(Error::InvalidTarget)));
+        for (shop, tab, product, price) in [
+            (38654, 6, 25834, 3), (38654, 9, 39008, 6), (38659, 6, 26041, 3),
+            (38655, 9, 38990, 3), (38660, 9, 38990, 3),
+        ] {
+            let request = checkout_request(shop, buy(tab)).unwrap();
+            let mut inv = PlayerInventory::for_test(19);
+            bag(&mut inv, 17, stack(38989, 10, None));
+            let mut draft = checkout::Draft::new(&inv, GoldPouch::new(12345));
+            trade(&mut draft, shop, request, None).unwrap();
+            let item = |slot| draft.inventory.get_item_at(draft.inventory.slot_from_raw(slot).unwrap()).unwrap();
+            assert_eq!(item(17).stack_size(), 10 - price);
+            assert_eq!(item(18).reference.ref_id(), product);
+            assert_eq!(draft.gold.amount(), 12345);
+        }
     }
 
     #[test]

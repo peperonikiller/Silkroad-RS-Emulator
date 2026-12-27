@@ -1,5 +1,7 @@
 #![windows_subsystem = "windows"]
 mod instances;
+mod startup;
+use startup::acquire_startup;
 mod journal;
 #[path = "../../launcher-patcher/src/shop_tls.rs"]
 mod shop_tls;
@@ -10,14 +12,14 @@ use std::{
     ffi::OsStr,
     os::windows::{
         ffi::OsStrExt,
-        io::{FromRawHandle, OwnedHandle},
+        io::OwnedHandle,
     },
     path::{Path, PathBuf},
     ptr::null_mut,
 };
 use windows_sys::Win32::{
-    Foundation::{GetLastError, ERROR_ALREADY_EXISTS, HWND, LPARAM, WPARAM},
-    System::{LibraryLoader::GetModuleHandleW, Threading::CreateMutexW},
+    Foundation::{HWND, LPARAM, WPARAM},
+    System::LibraryLoader::GetModuleHandleW,
     UI::{Input::KeyboardAndMouse::EnableWindow, Shell::ShellExecuteW, WindowsAndMessaging::*},
 };
 
@@ -27,52 +29,6 @@ static RESULT: std::sync::Mutex<Option<(i32, Result<Launch, String>)>> =
     std::sync::Mutex::new(None);
 thread_local! {
     static HANDOFF: std::cell::RefCell<Vec<OwnedHandle>> = const { std::cell::RefCell::new(Vec::new()) };
-}
-
-// Only the short handshake uses the game's global names. A launcher sitting
-// at server selection must never hold another folder's startup handles.
-fn acquire_startup(names: &[&str], wait: std::time::Duration) -> anyhow::Result<Vec<OwnedHandle>> {
-    let until = std::time::Instant::now() + wait;
-    loop {
-        let mut handles = Vec::new();
-        for name in names {
-            let wide_name = wide(name);
-            let raw = unsafe { CreateMutexW(std::ptr::null(), 0, wide_name.as_ptr()) };
-            let status = unsafe { GetLastError() };
-            if raw.is_null() {
-                anyhow::bail!("Windows could not start the game launcher session ({status}).");
-            }
-            handles.push(unsafe { OwnedHandle::from_raw_handle(raw) });
-            if status == ERROR_ALREADY_EXISTS {
-                break;
-            }
-            if handles.len() == names.len() {
-                return Ok(handles);
-            }
-        }
-        drop(handles);
-        anyhow::ensure!(
-            std::time::Instant::now() < until,
-            "Another game is still starting. Wait for its login screen and press Play again."
-        );
-        std::thread::sleep(std::time::Duration::from_millis(200));
-    }
-}
-#[test]
-fn overlapping_play_waits_for_handoff_and_releases_locks() {
-    use std::time::Duration;
-    let a = format!("rr-test-a-{}", std::process::id());
-    let b = format!("rr-test-b-{}", std::process::id());
-    let names = [a.as_str(), b.as_str()];
-    let first = acquire_startup(&names, Duration::ZERO).unwrap();
-    assert!(acquire_startup(&names, Duration::ZERO).is_err());
-    let handoff = std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(80));
-        drop(first);
-    });
-    let second = acquire_startup(&names, Duration::from_secs(2)).unwrap();
-    handoff.join().unwrap();
-    assert_eq!(second.len(), 2);
 }
 
 fn wide(s: impl AsRef<OsStr>) -> Vec<u16> {
@@ -358,3 +314,6 @@ fn both_windows_ship_and_the_test_profile_uses_the_private_port() {
         DestroyWindow(main);
     }
 }
+
+#[cfg(test)]
+mod sessions;

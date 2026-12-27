@@ -296,7 +296,7 @@ pub(crate) fn handle_join(
         let jobs = settings.systems.jobs;
         let receiver = progression.enqueue_join(&task_creator, owner.user_id, async move {
             let character = character_persistence.world_join(owner, &name).await?;
-            let chest = match load_account_chest(&pool, owner.user_id).await {
+            let mut chest = match load_account_chest(&pool, owner.user_id).await {
                 Ok(chest) => chest,
                 Err(error) => {
                     warn!(user_id = owner.user_id, %error, "Failed to load account chest; using empty default");
@@ -304,6 +304,10 @@ pub(crate) fn handle_join(
                 },
             };
             let blocks = if use_blocks { BlockList::load(&pool, character.id).await.map_err(CharacterReadError::from)? } else { BlockList::default() };
+            if companions {
+                crate::game::companions::storage::load_states(&pool, owner.user_id, &mut chest)
+                    .await.map_err(CharacterReadError::from)?;
+            }
             // Without its pets a player can join, but every used scroll stays locked.
             let pets = if companions {
                 crate::game::companions::load(&pool, character.id)

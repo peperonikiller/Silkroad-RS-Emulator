@@ -1,55 +1,30 @@
-RustyRoad Launcher 2.0.0   |   Global client for Windows x64
+RustyRoad 3.1.0  |  Windows x64  |  Global 1.696
 
-1. Close the game. Extract RustyRoad Launcher.exe beside Silkroad.exe,
-   sro_client.exe and Media.pk2 in a writable game folder.
-2. Choose RustyRoad, Local server or Custom server. Use only trusted servers.
-3. For first setup or to upgrade, choose Patch or restore official launcher.
-   Check the server, port and HTTPS website, then Apply patch. This changes
-   the official EXEs, invalidating their signatures, and edits Media.pk2
-   and the launcher icon. Keep all automatic backups in place.
-4. Open Silkroad.exe to download updates before using Play. The patched
-   client uses HTTPS for F10 with the current game account. Confirm the
-   character before spending Silk. No website code is needed.
-5. To start games directly, return to RustyRoad Launcher and choose Play.
-   Play skips official updates. Repeat for additional windows. Your last
-   Play target is saved separately for each installation.
+FULL CLIENT ZIP
+Extract all files into a new writable NTFS folder. Keep the original backup
+and all five PK2 files together. No installer or separate patcher is needed.
+Open Silkroad.exe, let RustyRoad update and press Start.
 
-Regular servers use port 15779. Local test bridge uses 127.0.0.1:15778
-and requires a gateway with local-test-port = 15778. Only use this option
-for a dedicated local test. For a different local website set its host in
-setup. Use separate installs when the sites or content differ.
+LAUNCHER-ONLY ZIP
+1. For a new installation, start with a clean install of
+   SilkroadOnlineGlobal_Official_v1_657.exe. Run the original Silkroad.exe
+   to update to Global 1.696. If that build is unavailable, use the full
+   RustyRoad client ZIP instead. Other builds are not supported.
+2. Close every launcher and game. Enable file name extensions in Explorer.
+   Rename the updated original Silkroad.exe to RustyRoad-StockLauncher.bak.
+   Already have this backup? Keep it and save your current launcher under
+   another name instead. Never overwrite the original backup.
+3. Extract the launcher ZIP next to sro_client.exe and Media.pk2.
+   Use a dedicated RustyRoad installation. This updates the game files in
+   that folder. Keep a separate original if you want to play elsewhere.
+4. Open Silkroad.exe. Let updates finish and press Start.
 
-To undo a direct server change, close all games and use Restore connection.
-Use Restore inside the patch dialog to undo setup, including EXE edits.
-Neither removes official content updates. Keep the journal files for recovery.
+MULTIPLE WINDOWS
+Use Start another client on the strip. Check Localhost (next only) before
+clicking to point just that window at your local RustyRoad server. The next
+window returns to RustyRoad. All windows share one set of game archives
+and graphics settings. Each extra window uses a small game executable.
+Close all games before updating. Open Silkroad.exe again to show the strip.
 
-Two game folders
-Put this launcher in each game folder. Open both launchers together. Each
-window shows its folder in the title and remembers its own server. Choose
-Local server in one and RustyRoad or Custom server in the other. Press Play
-in each. If both are starting together, the second waits briefly for the first.
-Use this setup for different game content. Changing the address does not
-install a server's custom files or updates.
-
-One game folder
-Open the launcher again after the first game reaches login. Choose a server.
-The same server shares the original packs. For a different address or port,
-Rusty reuses a suitable server folder or asks before making a private
-Media.pk2 in RustyRoad-Server2, RustyRoad-Server3 and so on. Other packs
-share disk space. Use this only when the servers use matching game files.
-Allow about 1 GB per extra server used at the same time. After updating
-the game, close the games and rename the affected RustyRoad-Server folders
-so Rusty can rebuild them on the next use.
-
-More game windows
-Open Rusty Multi-client again for each additional game. There is no
-two-window cap. The launcher chooses a free profile across all folders
-and reuses it after the game closes. Use a writable NTFS folder. Rusty
-may ask to create another profile even if you already had a second one.
-Patched profiles have a short fingerprint in their filename so your old
-profiles stay intact after patching or restoring. These 20 MB local copies
-use separate window identifiers and lack a valid publisher signature.
-Play leaves the primary EXE intact. Leave Windows security protections enabled.
-Changed profiles are refused. Available resources and server login rules
-still apply. Close all games before removing extra profiles or restoring
-settings.
+The launcher and modified game files are unsigned. Windows may request
+administrator approval. Check the ZIP hash against the Downloads page.

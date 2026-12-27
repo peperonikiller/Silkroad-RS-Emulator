@@ -135,7 +135,7 @@ pub(crate) fn handle_list_request(
                     let ref_id = item_ref_id.max(0) as u32;
                     let item = match source_type as u32 {
                         ITEM_CHEST_SOURCE_WEB_MALL => ItemChestEntryItem::WebMall {
-                            name: format_history_item_name(&item_code),
+                            name: chest_item_name(&item_code),
                         },
                         ITEM_CHEST_SOURCE_WEB_GACHA => ItemChestEntryItem::WebGacha { item_ref_id: ref_id },
                         _ => ItemChestEntryItem::Event { item_ref_id: ref_id },
@@ -343,7 +343,7 @@ pub(crate) fn handle_history_request(
                 .take(ITEMS_PER_PAGE)
                 .map(|(item_code, amount, claimed_by, source_type, claimed_at)| {
                     ItemChestHistoryEntry {
-                        item_name: format_history_item_name(&item_code),
+                        item_name: chest_item_name(&item_code),
                         amount: amount.clamp(1, i32::from(u8::MAX)) as u8,
                         character_name: claimed_by.unwrap_or_default(),
                         source_type: match source_type as u32 {
@@ -525,7 +525,11 @@ fn collect_empty_bag_slots(inventory: &Inventory, needed: usize) -> Vec<MainInve
     slots
 }
 
-fn format_history_item_name(item_code: &str) -> String {
+fn chest_item_name(item_code: &str) -> String {
+    if let Some(name) = crate::mall::catalog::item_name(item_code) {
+        return name.to_owned();
+    }
+    // Keep the original labels if the server couldn't load the pack.
     match item_code {
         "ITEM_ETC_HP_POTION_02" => "HP Recovery Potion (Small)".to_string(),
         "ITEM_ETC_MP_POTION_02" => "MP Recovery Potion (Small)".to_string(),
@@ -534,7 +538,10 @@ fn format_history_item_name(item_code: &str) -> String {
         "ITEM_MALL_REVERSE_RETURN_SCROLL" => "Reverse Return Scroll".to_string(),
         "ITEM_MALL_REPAIR_HAMMER" => "Repair Hammer".to_string(),
         "ITEM_MALL_SKILLPOINT_SCROLL" => "Skill Point Scroll".to_string(),
-        other => other.to_string(),
+        other => ["ITEM_PRE_MALL_", "ITEM_MALL_", "ITEM_"]
+            .iter()
+            .find_map(|prefix| other.strip_prefix(prefix).filter(|s| !s.is_empty()))
+            .map_or_else(|| other.to_owned(), |suffix| suffix.replace('_', " ")),
     }
 }
 
@@ -545,6 +552,13 @@ mod tests {
     use silkroad_data::itemdata::{RefBiologicalType, RefItemData, RefItemRarity};
     use silkroad_definitions::TypeId;
     use std::time::Duration;
+
+    #[test]
+    fn chest_keeps_legacy_labels_and_handles_unlisted_items() {
+        assert_eq!(chest_item_name("ITEM_ETC_HP_POTION_02"), "HP Recovery Potion (Small)");
+        assert_eq!(chest_item_name("ITEM_PRE_MALL_TEST_GIFT"), "TEST GIFT");
+        assert_eq!(chest_item_name("Special delivery"), "Special delivery");
+    }
 
     fn consumable_def(ref_id: u32, max_stack_size: u16) -> &'static RefItemData {
         let def = RefItemData {

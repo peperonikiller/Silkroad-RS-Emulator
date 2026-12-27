@@ -21,6 +21,7 @@ pub(super) use summons::Summons;
 #[cfg(feature = "riding-horses")]
 pub(super) use show::replicate as replicate_companions;
 mod store;
+pub(crate) mod storage;
 #[cfg(test)]
 mod cargo_tests;
 #[cfg(test)]

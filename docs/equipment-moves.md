@@ -2,6 +2,12 @@
 
 When a player submits a slot move, the agent checks the item entering each equipment slot. This includes the item moving back when the player drags equipped gear into an occupied bag slot. A rejected move keeps both items and produces no live inventory changes. Moves check the current wallet without changing it. A broken piece can be removed or repaired in place.
 
+## Equipment move counts
+
+For a `7034/00` move touching equipment, the agent rejects a count larger than the source stack with `InvalidTarget` before planning any automatic off-hand move. Zero still maps to one for equipment. Bag splits keep their own count rules.
+
+On a disposable character, put one Copper Bow (215) in slot 19. Request a move to slot 6 with count two, reconnect and check that the bow remains in 19. Retry with count one. Repeat with a sword (71) and shield (251) equipped and bag slot 17 free. Only the valid retry should put the shield in 17, the sword in 19 and the bow in 6. Check the gold balance after each reconnect. The excessive count is a server validation test. There is no known way to select two copies of one weapon in the 1.696 UI.
+
 ## Native evidence and server policy
 
 REA identified the same 1.696 executable as the [request review](official-request-review.md). A focused read-only Ghidra pass over `00CDE110` mapped the following inventory failure values to the local Media text keys. The full automatic analysis timed out. The focused pass recovered the relevant switch and the text references.
@@ -52,6 +58,12 @@ REA located the inventory slot assertions near `014A5BC8`. In the read-only 1.69
 Our server uses this list to put an incompatible shield or ammunition stack in the first free backpack position after a weapon change. It keeps compatible off-hands equipped. Directly equipping an incompatible off-hand still fails with `180E`. No space for the displaced item means `1807` and no changes. This is a server policy. The native packet layout alone does not establish the official server's choice of slot or which drag gestures the live client permits.
 
 Whole moves, swaps and capped merges run on a draft. The database transaction checks ownership, wallet and every affected slot, including empty destinations. Only a successful commit updates the live inventory and sends the receipt. Run the `equipment_followups` tests with the 1.696 agent and protocol packages enabled together, `--include-ignored`, local Media and a disposable `SILKROAD_TEST_DATABASE_URL`. They cover both races, complete ammo stacks, explicit refusal, full bags, stale slots, rollback and retry.
+
+### Swapping and unloading ammunition
+
+With a Copper Bow equipped, drag 20 arrows from slot 7 onto ten in bag slot 18. Official iSRO 1.696 displays ten equipped and 20 in the bag. Moving the bag stack back restores 20 equipped and ten in the bag. The local server now saves both complete stacks in one swap, even for overlap count one. The previous merge left 19 equipped and 11 in the bag after the first drag.
+
+Run `offhand_swap_checks_the_return_stack_but_allows_unloading` with local Media and a disposable database. With no bow, start with 20 arrows (62, variance zero) in slot 7, five (variance 27) in 17 and ten (unset variance) in 18. Moves from 7 to either occupied slot must fail with `180E` because the returning arrows require a bow. Moving to an empty bag slot still unloads all 20. Equip the bow and check the swap above, including the saved quantities after reconnecting.
 
 ### Weapons, shields and the last shot
 

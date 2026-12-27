@@ -260,7 +260,9 @@ pub(crate) fn build_skill_buff(skill: &RefSkillData, token: u32, max_hp: u32, ma
             SkillParam::AbsorbDamage { percent, .. } => {
                 mods.snow_shield_absorb_pct = mods.snow_shield_absorb_pct.max(f32::from(percent));
             },
-            SkillParam::Extension { ref tag, ref values } if tag == "hst3" && super::devil::spirit_skill(skill) => {
+            SkillParam::Extension { ref tag, ref values } if tag == "hst3"
+                && (super::devil::spirit_skill(skill) || super::fortress::ranks::is_rank(skill.ref_id)) =>
+            {
                 mods.speed_pct += values.first().copied().unwrap_or_default() as f32;
             },
             SkillParam::IncreaseSpeed(pct) => {

@@ -324,6 +324,146 @@ async fn storage_pool() -> Result<sqlx::PgPool, sqlx::Error> {
 
 #[tokio::test]
 #[ignore = "requires SILKROAD_MEDIA_PK2 and disposable SILKROAD_TEST_DATABASE_URL"]
+async fn dismissed_pet_storage_changes_owner_with_scroll_and_bag() -> Result<(), sqlx::Error> {
+    use crate::game::companions;
+    use crate::world::WorldData;
+    use silkroad_definitions::TypeId;
+
+    let media = pk2_sync::sync::readonly::Pk2::open_readonly(
+        std::env::var_os("SILKROAD_MEDIA_PK2").unwrap(), "169841",
+    ).unwrap();
+    WorldData::load_data_from(&media).unwrap();
+    let model = WorldData::characters().iter()
+        .find(|m| m.common.type_id == TypeId(1, 2, 3, 4) && m.pickup_range.is_some()).unwrap();
+    let reference = WorldData::items().iter().find(|r| r.common.type_id == TypeId(3, 2, 1, 2)).unwrap();
+    let item = Item {
+        reference,
+        variance: Some(4444),
+        type_data: ItemTypeData::Equipment { upgrade_level: 0, durability: None },
+        ..weapon(60)
+    };
+    let pool = storage_pool().await?;
+    sqlx::raw_sql(
+        "CREATE TEMP TABLE character_pets (LIKE public.character_pets INCLUDING ALL);
+         CREATE TEMP TABLE character_pet_items (LIKE public.character_pet_items INCLUDING ALL);
+         CREATE TEMP TABLE character_fellows (LIKE public.character_fellows INCLUDING ALL);
+         INSERT INTO characters VALUES(12,7,100000,NULL),(13,8,100000,NULL);
+         INSERT INTO character_pet_items(pet_id,slot,item_obj_id,amount) VALUES(4444,0,4,3);"
+    ).execute(&pool).await?;
+    sqlx::query("INSERT INTO character_pets(id,character_id,scroll_ref,model_ref,name,expires_at,summoned)
+                 VALUES(4444,11,$1,$2,'Rex',2000000000,true)")
+        .bind(reference.common.ref_id as i32).bind(model.common.ref_id as i32).execute(&pool).await?;
+    sqlx::query("INSERT INTO character_items VALUES(11,17,$1,0,4444,1,NULL)")
+        .bind(reference.common.ref_id as i32).execute(&pool).await?;
+    let mut bag = PlayerInventory::for_test(30);
+    let slot = bag.slot_from_raw(17).unwrap();
+    bag.set_item(slot, item).unwrap();
+    let wallet = GoldPouch::new(100000);
+    let mut chest = AccountChest::from_loaded(&load_account_chest(&pool, 7).await?);
+    let (mut draft, _) = Draft::storage_items(&bag, wallet, &chest, DEPOSIT, 72).unwrap();
+    let plan = Commit::prepare(7, 11, &bag, &mut draft).unwrap();
+    assert!(matches!(plan.write(&pool).await, Err(sqlx::Error::RowNotFound)));
+    assert!(load_account_chest(&pool, 7).await?.items.is_empty());
+    sqlx::query("UPDATE character_pets SET summoned=false").execute(&pool).await?;
+    sqlx::query("UPDATE character_pet_items SET item_obj_id=24610").execute(&pool).await?;
+    assert!(matches!(plan.write(&pool).await, Err(sqlx::Error::RowNotFound)));
+    assert!(load_account_chest(&pool, 7).await?.items.is_empty());
+    sqlx::query("UPDATE character_pet_items SET item_obj_id=4").execute(&pool).await?;
+    let mut sender = PetKeeper::from_stored(companions::load(&pool, 11).await?);
+    assert!(sender.resting_scroll(&item).is_some());
+    let Outcome::Pets(update) = plan.write(&pool).await? else { panic!("deposit failed") };
+    update.apply(&mut sender, &mut chest);
+    assert!(sender.resting_scroll(&item).is_none());
+    assert!(matches!(plan.write(&pool).await?, Outcome::Reload));
+    let mut loaded = load_account_chest(&pool, 7).await?;
+    pet_storage::load_states(&pool, 7, &mut loaded).await?;
+    assert!(loaded.items[0].pet_state.is_some());
+    let mut chest = AccountChest::from_loaded(&loaded);
+    let empty = PlayerInventory::for_test(30);
+    let take = WithdrawItem { inventory_slot: 17, chest_slot: 2, npc_unique_id: 1 };
+    let (mut draft, _) = Draft::storage_items(&empty, wallet, &chest, take, 72).unwrap();
+    let foreign = Commit::prepare(7, 13, &empty, &mut draft).unwrap();
+    assert!(matches!(foreign.write(&pool).await?, Outcome::Reload));
+    let (mut draft, _) = Draft::storage_items(&empty, wallet, &chest, take, 72).unwrap();
+    let plan = Commit::prepare(7, 12, &empty, &mut draft).unwrap();
+    let mut recipient = PetKeeper::from_stored(companions::load(&pool, 12).await?);
+    let Outcome::Pets(update) = plan.write(&pool).await? else { panic!("withdrawal failed") };
+    update.apply(&mut recipient, &mut chest);
+    assert!(recipient.resting_scroll(&item).is_some());
+    assert!(matches!(plan.write(&pool).await?, Outcome::Reload));
+    assert!(load_account_chest(&pool, 7).await?.items.is_empty());
+    let restored = PetKeeper::from_stored(companions::load(&pool, 12).await?);
+    assert!(restored.resting_scroll(&item).is_some());
+    let row: (String, i16) = sqlx::query_as(
+        "SELECT p.name, b.amount FROM character_pets p JOIN character_pet_items b ON b.pet_id=p.id
+         JOIN character_items i ON i.variance=p.id AND i.character_id=p.character_id
+         WHERE p.character_id=12 AND p.storage_user_id IS NULL AND b.item_obj_id=4"
+    ).fetch_one(&pool).await?;
+    assert_eq!(row, ("Rex".into(), 3));
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires SILKROAD_MEDIA_PK2 and disposable SILKROAD_TEST_DATABASE_URL"]
+async fn bound_account_storage_reloads_rewards_without_opening_guild_storage() -> Result<(), sqlx::Error> {
+    let pool = storage_pool().await?;
+    let items = crate::world::packed_test_items();
+    let wallet = GoldPouch::new(100000);
+    let mut room = AccountChest::default();
+    room.accept_slots(vec![ChestSlotDbOp::Upsert { slot: 2, item: weapon(60) }]);
+    let guild = GuildStorage::for_test(9, room);
+    for id in [24610, 19611, 38362, 41177, 35141, 36249, 40583, 2200, 10128] {
+        let mut bag = PlayerInventory::for_test(30);
+        let slot = bag.slot_from_raw(17).unwrap();
+        let item = Item {
+            reference: items.find_id(id).unwrap(),
+            type_data: if id == 19611 {
+                ItemTypeData::Equipment { upgrade_level: 0, durability: None }
+            } else {
+                ItemTypeData::Consumable { amount: 1 }
+            },
+            variance: None,
+            ..weapon(60)
+        };
+        bag.set_item(slot, item).unwrap();
+        for req in [
+            InventoryOperationRequest::DepositGuildItem { inventory_slot: 17, chest_slot: 2, npc_unique_id: 1 },
+            InventoryOperationRequest::WithdrawGuildItem { inventory_slot: 17, chest_slot: 2, npc_unique_id: 1 },
+        ] {
+            assert!(matches!(
+                Draft::guild_storage(&bag, wallet, &guild, req),
+                Err(InventoryOperationError::InvalidStorageItem)
+            ));
+        }
+        let chest = AccountChest::from_loaded_with_items(&load_account_chest(&pool, 7).await?, items);
+        let result = Draft::storage_items(&bag, wallet, &chest, DEPOSIT, 72);
+        if !matches!(id, 35141 | 36249 | 40583) {
+            assert!(matches!(result, Err(InventoryOperationError::InvalidStorageItem)));
+            continue;
+        }
+        let (mut draft, _) = result.unwrap();
+        sqlx::query("INSERT INTO character_items VALUES(11,17,$1,0,NULL,1,NULL)")
+            .bind(id as i32).execute(&pool).await?;
+        let plan = Commit::prepare(7, 11, &bag, &mut draft).unwrap();
+        assert!(matches!(plan.write(&pool).await?, Outcome::Saved));
+        assert!(matches!(plan.write(&pool).await?, Outcome::Reload));
+        let chest = AccountChest::from_loaded_with_items(&load_account_chest(&pool, 7).await?, items);
+        assert_eq!(chest.get_item(2).unwrap().reference.common.ref_id, id);
+        let empty = PlayerInventory::for_test(30);
+        let take = WithdrawItem { inventory_slot: 17, chest_slot: 2, npc_unique_id: 1 };
+        let (mut draft, _) = Draft::storage_items(&empty, wallet, &chest, take, 72).unwrap();
+        let plan = Commit::prepare(7, 11, &empty, &mut draft).unwrap();
+        assert!(matches!(plan.write(&pool).await?, Outcome::Saved));
+        assert!(load_account_chest(&pool, 7).await?.items.is_empty());
+        let restored = sqlx::query_as::<_, (i32, i16)>("DELETE FROM character_items RETURNING item_obj_id, amount")
+            .fetch_all(&pool).await?;
+        assert_eq!(restored, [(id as i32, 1)]);
+    }
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires SILKROAD_MEDIA_PK2 and disposable SILKROAD_TEST_DATABASE_URL"]
 async fn storage_withdrawal_accepts_legacy_potions_but_checks_the_saved_stack() -> Result<(), sqlx::Error> {
     let pool = storage_pool().await?;
     let items = crate::world::packed_test_items();
