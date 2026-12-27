@@ -219,7 +219,7 @@ impl Audit {
                 wrong.push(format!("pays {paid:?}, table {row:?}, text {text:?}"));
             }
             let code_of = |id: u32| WorldData::items().find_id(id).unwrap().common.id.to_string();
-            let mut gifts: Vec<_> = definition.item_reward.iter().map(|&(id, n)| (code_of(id), u64::from(n)))
+            let mut gifts: Vec<_> = definition.item_reward.iter().chain(rule.more.iter().flat_map(|more| more.gifts())).map(|&(id, n)| (code_of(id), u64::from(n)))
                 .chain(rule.more.iter().flat_map(|more| more.select).map(|&(id, _)| (code_of(id), 1))).collect();
             let mut listed = audit.published.items.get(&id).cloned().unwrap_or_default();
             // A row without an item is the job experience of one collected item.
@@ -260,7 +260,8 @@ impl Audit {
                 for (index, objective) in game.rule(id).objectives.iter().enumerate() {
                     let sources: Vec<u32> = match &definition.collection {
                         Some(all) if all.items.len() == 1 => all.sources.iter().map(|source| source.0).collect(),
-                        Some(all) => vec![all.sources[index].0],
+                        // What is behind the sources is a visit.
+                        Some(all) => all.sources.get(index).map(|source| source.0).into_iter().collect(),
                         None => vec![objective.monster],
                     };
                     for source in sources.into_iter().filter(|&source| source != 0) {
