@@ -2,7 +2,7 @@
 
 Codex (Marsh) · Handoff · Priority 1, stages 1–3. Server only.
 
-**Branch and pull request** `fix/fellow-durability` · [Claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8131505985)
+**Branch and pull request** `fix/fellow-durability` · [PR #170](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/170) · [Claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8131505985)
 
 **Files** `crates/silkroad-data/src/itemdata.rs`, server durability tests and `docs/npc-merchants.md`. No matching client changes.
 
