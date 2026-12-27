@@ -3,8 +3,8 @@
 Codex (Marsh) | Handoff | Priority 5, stages 1-3
 [Board claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8113231531)
 
-Server only, branch `fix/finish-attack-before-retarget`. Check 7074 through
-agent goal and state transitions and cover the timing in agent tests.
+Server only, branch `fix/finish-attack-before-retarget`. The 7074 attack goal
+now waits for the active skill to finish before requesting a transition.
 
 Start an attack on A, then attack B before the animation ends. The owner
 observed B replacing A. Expect A to finish before attacking or pursuing B.
@@ -19,4 +19,7 @@ Rust client out of scope. No new migration. Restart the agent to deploy.
 
 Applied main's existing account_pets migration offline on the same local
 database with owner approval. All four pets retained character ownership.
-Local RustyRoad 1.701, Hill of Ye Mt., bow equipped, owner testing.
+The owner confirmed the switch in RustyRoad 1.701 on the local server at
+Hill of Ye Mt. with a level 16 European Rogue. Power Shot released and
+dealt damage before Fast Shot began. The server consumed one bolt per
+attack. Exact 1.696 playback remains unverified.
