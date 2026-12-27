@@ -4,7 +4,7 @@ Claude · Handoff · Owner assignment, server verification stage. Prove that eve
 
 **Claim:** [Contributor board](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8112068097)
 
-**Branch and pull request:** `test/race-audit`. It includes `feature/roc-key`, `feature/faster-auto-hunt` and `feature/egypt-temple`, so that the audit covers their quests
+**Branch and pull request:** `test/race-audit`. It includes `feature/egypt-temple`, so that the audit covers its quests
 
 **Matching work in the other repository:** none
 
@@ -44,10 +44,9 @@ The kill times are in [leveling-kill-times.tsv](../docs/leveling-kill-times.tsv)
 ## Verification
 
 - `race:: race_gear no_exchange_leads leveling_tests` with the real archives: 13 passed, 0 failed, 21 seconds together.
-- Whole server suite with the real archives: 1268 passed, 80 failed. 75 need a database, which was not there. The other five:
-  - `the_shipped_gates_lead_into_their_fortress`, `a_full_bag_changes_nothing`, `giving_up_takes_every_item_back` and `the_way_into_the_arena_needs_room_for_the_kit` also fail in an earlier whole run of another branch. The three quest tests pass when run with their own module.
-  - `boosters::tests::the_item_data_names_the_effect` fails in the whole run and passes with its own module. It expects that premium ticket 10130 is unknown, but `effects` finds it once another test has loaded the ticket list.
-- `silkroad-protocol`: 211 passed. `cargo check --locked --all-targets`: no errors.
+- Full run with the real archives, a disposable database and the newest main: 1514 regular and 285 database tests, the mall test and all 12 load and restart scenarios passed.
+- Not run: `gm_is_limited_to_the_selected_slot` (needs a prepared character) and three test files of the website (npm packages are missing).
+- In a whole run without a database a few tests depend on the order, `boosters::tests::the_item_data_names_the_effect` among them. They pass with their own module and in the full run.
 - Official client: not run. Rust client: not run.
 
 ## Next
