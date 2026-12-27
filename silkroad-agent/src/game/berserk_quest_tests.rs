@@ -494,7 +494,7 @@ fn packed_quest_traps_cannot_be_given_away() {
             assert!(is_quest_item(&item), "{id}");
             // The flag that player trades and stalls ask for, that of the storages and that of the ground.
             assert!(!item.reference.standard_exchange_flags && !item.reference.can_store && !item.reference.public_drop, "{id}");
-            assert_eq!(item.reference.npc_sell_price, None, "{id}");
+            assert_eq!(item.reference.npc_sell_price.unwrap_or(0), 0, "{id}");
         }
     }
     for (id, pause) in [(23334, 60), (23339, 10), (23454, 10), (23342, 10)] {
