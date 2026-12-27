@@ -590,11 +590,21 @@ pub fn register_teleport_gate_refs(gates: HashMap<u32, bool>) {
     let _ = TELEPORT_GATES.set(gates);
 }
 
+/// INS_QUEST_TELEPORT, the gate that a Dimension Hole makes.
+pub const HOLE_GATE_BUILDING: u32 = 19076;
+
+fn is_hole_gate_ref(id: u32) -> bool {
+    id == HOLE_GATE_BUILDING
+}
+
 fn is_teleport_gate_ref(id: u32) -> bool {
     TELEPORT_GATES.get().is_some_and(|gates| gates.contains_key(&id))
 }
 
 fn wire_entity_kind(ref_id: u32) -> WireEntityKind {
+    if is_hole_gate_ref(ref_id) {
+        return WireEntityKind::TeleportGate { has_tax: false };
+    }
     if let Some(&has_tax) = TELEPORT_GATES.get().and_then(|gates| gates.get(&ref_id)) {
         return WireEntityKind::TeleportGate { has_tax };
     }
@@ -1038,6 +1048,22 @@ pub enum EntityTypeSpawnData {
         #[silkroad(when = "has_job_appearance(tag)")]
         job_appearance: Option<u8>,
     },
+    /// Reader 00D59CC0, as for every gate. This kind has a name where the others have a number.
+    #[silkroad(when = "is_hole_gate_ref(tag)")]
+    HoleGate {
+        #[silkroad(tag)]
+        ref_id: u32,
+        unique_id: u32,
+        position: Position,
+        flags: [u8; 2],
+        /// 1: only the owner sees it (00D5B890).
+        condition: u8,
+        /// 6: the owner is a character. 7 would be the number of a party, without a string.
+        kind: u8,
+        owner: String,
+        /// The item. The client takes the levels and the difficulty from it.
+        hole: u32,
+    },
     #[silkroad(when = "is_teleport_gate_ref(tag)")]
     TeleportGate {
         #[silkroad(tag)]
@@ -1083,9 +1109,16 @@ impl EntityTypeSpawnData {
             | EntityTypeSpawnData::Monster { ref_id, unique_id, .. }
             | EntityTypeSpawnData::Structure { ref_id, unique_id, .. }
             | EntityTypeSpawnData::TeleportGate { ref_id, unique_id, .. }
+            | EntityTypeSpawnData::HoleGate { ref_id, unique_id, .. }
             | EntityTypeSpawnData::Portal { ref_id, unique_id, .. }
             | EntityTypeSpawnData::SkillObject { ref_id, unique_id, .. } => (*unique_id, *ref_id),
         }
+    }
+
+    /// The gate of a Dimension Hole for the character with this name.
+    pub fn hole_gate(unique_id: u32, position: Position, owner: String, hole: u32) -> Self {
+        let ref_id = HOLE_GATE_BUILDING;
+        EntityTypeSpawnData::HoleGate { ref_id, unique_id, position, flags: [0; 2], condition: 1, kind: 6, owner, hole }
     }
 
     pub fn skill_object(skill_id: u32, unique_id: u32, position: Position) -> Self {
@@ -1343,6 +1376,31 @@ pub(crate) mod tests {
         expected.extend(5u16.to_le_bytes());
         assert_eq!(bytes[..], expected[..]);
         assert_eq!(object.byte_size(), expected.len());
+    }
+
+    /// 00D59CC0 reads four bytes, a string because the fourth is 6, and the item.
+    #[test]
+    fn the_gate_of_a_hole_names_its_owner() {
+        let gate = EntityTypeSpawnData::hole_gate(77, Position::new(1, 2.0, 3.0, 4.0, 5), "Ann".into(), 33214);
+        let context = SerdeContext::default();
+        WireEntityCatalog::install(&context);
+        let mut bytes = bytes::BytesMut::new();
+        gate.write_to(&mut bytes, &context).unwrap();
+        let mut expected = [19076u32, 77].map(u32::to_le_bytes).concat();
+        expected.extend(1u16.to_le_bytes());
+        for place in [2.0f32, 3.0, 4.0] {
+            expected.extend(place.to_le_bytes());
+        }
+        expected.extend(5u16.to_le_bytes());
+        expected.extend([0, 0, 1, 6, 3, 0, b'A', b'n', b'n']);
+        expected.extend(33214u32.to_le_bytes());
+        assert_eq!(bytes[..], expected[..]);
+        assert_eq!(gate.byte_size(), expected.len());
+        assert_eq!(wire_entity_kind(HOLE_GATE_BUILDING), WireEntityKind::TeleportGate { has_tax: false });
+        assert!(matches!(
+            EntityTypeSpawnData::read_from(&mut &bytes[..], &context).unwrap(),
+            EntityTypeSpawnData::HoleGate { unique_id: 77, condition: 1, kind: 6, hole: 33214, owner, .. } if owner == "Ann"
+        ));
     }
 
     #[test]

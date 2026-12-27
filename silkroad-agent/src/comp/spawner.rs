@@ -15,6 +15,8 @@ pub struct Spawner {
     pub target_amount: usize,
     current_amount: usize,
     spawn_check_timer: Timer,
+    /// What falls does not come back.
+    once: bool,
 }
 
 impl Spawner {
@@ -27,7 +29,12 @@ impl Spawner {
             nest,
             current_amount: 0,
             spawn_check_timer: Timer::new(Self::respawn_delay(nest), TimerMode::Once),
+            once: false,
         }
+    }
+
+    pub(crate) fn once(settings: &SpawnOptions, spawned: &'static RefCharacterData, nest: Option<NestRules>) -> Self {
+        Self { once: true, ..Self::new(settings, spawned, nest) }
     }
 
     pub fn deactivate(&mut self) {
@@ -92,5 +99,8 @@ impl Spawner {
 
     pub fn decrease_alive(&mut self) {
         self.decrease_alive_by(1);
+        if self.once {
+            self.target_amount = self.target_amount.saturating_sub(1);
+        }
     }
 }

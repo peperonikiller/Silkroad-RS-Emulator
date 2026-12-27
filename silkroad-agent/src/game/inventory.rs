@@ -957,6 +957,9 @@ pub(crate) fn handle_item_use_input(
         if settings.systems.crafting && super::crafting::claims_item_use(&inventory, &event.input) {
             continue;
         }
+        if settings.systems.forgotten_world && super::instance::claims_item_use(&inventory, &event.input) {
+            continue;
+        }
         if settings.systems.balloon_event && super::events::claims_item_use(&inventory, &event.input) {
             continue;
         }

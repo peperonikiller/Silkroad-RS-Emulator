@@ -53,6 +53,14 @@ data-location = "./Silkroad"
 # [game.dungeons.pharaoh-tomb]
 # minutes = 120
 
+# The Forgotten World: how long a copy stays open (1 to 180), how long an unused
+# gate waits for its owner, and the chance that an ordinary monster leaves a
+# Dimension Pillar. Local numbers, see docs/systems/forgotten-world.md.
+# [game.dungeons.forgotten-world]
+# minutes = 120
+# gate-minutes = 10
+# pillar-chance = 0.002
+
 # The soldiers who come "on occasion" in the Test Arena: how many together, after
 # how many seconds, and how many may live at once with their captain. The game
 # data has no numbers, see docs/systems/test-arena.md.
@@ -177,6 +185,7 @@ data-location = "./Silkroad"
 # battlefield-of-infinity = false
 # dungeon-calls = false
 # pharaoh-tomb = false
+# forgotten-world = false
 # test-arena = false
 # fortress-war = false
 # caves = false
