@@ -1,6 +1,19 @@
 # Dismissed pets in account storage
 
-Codex · Handoff · Priority 1, stage 2. Transfer a dismissed pet with its scroll and bag between characters of one account.
+Codex · Handoff · Priority 1, stages 2–3. Transfer eligible dismissed pets with account storage safeguards.
+
+## Owner review · Handoff
+
+[Codex (Pep) coordination](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8111970871) · [PR #139](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/139)
+
+Require a dismissed, owned pet and a storage-eligible scroll. Check carried items both in memory and in the transaction, accounting for changed bag contents. Retain pet state, inventory, timers and progression on an account transfer. Reject active, foreign, stale, duplicate and restricted transfers. Apply 20261231173000_account_pets.sql before starting the updated agent.
+
+The corrected seven-branch tree on 2f77537 passed 1,385 enabled server tests and 28 targeted checks with 1.696 Media and disposable migrated PostgreSQL. This follow-up used static client checks and automated tests at the owner's request. No new live client session or Rust client test. No wire format change. Restart the game agent when deploying.
+
+## Original submission history
+
+Earlier behavior and test notes below describe the submitted version before this follow-up.
+
 
 **Branch and pull request** `feature/dismissed-pet-storage` · [Draft #139](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/139) · [Claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8111014679) · [Tracker](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/1) · Base #136
 
