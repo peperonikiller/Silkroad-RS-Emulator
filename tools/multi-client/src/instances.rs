@@ -281,13 +281,15 @@ mod tests {
         let primary = root.join("sro_client.exe");
         fs::copy(&game, &primary)?;
         fs::copy(game.with_file_name("Media.pk2"), &pack)?;
-        let target = profile::Target::parse(profile::LOCAL, "15779")?;
+        let target = profile::Target::parse(profile::LOCAL, "15778")?;
         let first = select(&root, 1, &|_| panic!())?;
         assert_eq!(
             servers::prepare(&root, first, &target, |_| panic!())?,
             primary
         );
         assert!(profile::matches_target(&root, &target)?);
+        assert_eq!(profile::Target::saved(&root), target);
+        assert!(!profile::matches_target(&root, &profile::Target::parse(profile::LOCAL, "15779")?)?);
         let running = fs::File::open(&pack)?;
         for n in [2, 3] {
             let profile = select(&root, n, &|_| true)?;

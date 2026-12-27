@@ -10,3 +10,5 @@ Verified the combined da4c5d0 tree against client protocol [#57](https://github.
 [Server follow-up #138](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/138) includes level-up HP, Gori durability and both launcher and gateway changes. Verified both dialog resources and the dedicated test preset.
 
 Deployed 14d5e07 with matching agent and gateway binaries. Both listeners respond. A remote game session connected successfully. The release ZIPs were verified after extraction. With synthetic sessions the administrator received the exact bridge bytes and both regular players and guests got a 404 for that file. Recheck live input after arming a test character on the dedicated loopback listener. Choose Local test bridge on 127.0.0.1 port 15778. The general Local server preset uses the normal 15779 route.
+
+Extended the opt-in patched install test. It verifies that Play stores 15778 in both the copied pack and saved preference, rejects a 15779 match, then uses the selected pack for the second and third profiles. All three installed profile tests passed.
