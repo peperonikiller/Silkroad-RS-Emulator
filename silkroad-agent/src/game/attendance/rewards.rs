@@ -1,4 +1,4 @@
-use chrono::{Days, NaiveDate};
+use chrono::{Datelike, Months, NaiveDate};
 use pk2_sync::sync::Pk2;
 use silkroad_data::{datamap::DataMap, itemdata::RefItemData, FileError};
 use silkroad_definitions::TypeId;
@@ -8,44 +8,49 @@ use std::{
     sync::OnceLock,
 };
 
-pub(super) const DAYS: [u32; 5] = [1, 3, 5, 7, 14];
+pub(super) const DAYS: [u32; 7] = [1, 3, 5, 7, 14, 21, 28];
 
 #[derive(Debug)]
 pub(super) struct Reward {
     pub ref_id: u32,
     pub code: String,
     pub amount: u16,
-    pub silk: u32,
     pub name: String,
     pub icon: String,
 }
 
-type Pool = [Vec<Reward>; 5];
+// Each milestone rotates through groups. Players may choose ONE item in a group.
+type Pool = [Vec<Vec<Reward>>; DAYS.len()];
 static POOL: OnceLock<Pool> = OnceLock::new();
 
 pub(super) struct Rotation {
     pub start: NaiveDate,
+    pub end: NaiveDate,
     number: u32,
 }
 
 impl Rotation {
     pub fn on(today: NaiveDate) -> Self {
-        let anchor = NaiveDate::from_ymd_opt(1970, 1, 5).unwrap(); // Monday UTC
-        let offset = (today - anchor).num_days();
+        let start = today.with_day(1).unwrap();
         Self {
-            start: today - Days::new(offset.rem_euclid(14) as u64),
-            number: offset.div_euclid(14) as u32,
+            start,
+            end: start.checked_add_months(Months::new(1)).unwrap().pred_opt().unwrap(),
+            number: today.year() as u32 * 12 + today.month0(),
         }
     }
 
-    // A stale calendar from the previous fortnight cannot redeem the new event.
+    // Separate namespace from the old fortnight IDs and the original 1..7.
     pub fn id(&self, index: usize) -> u32 {
         self.number * 10 + index as u32 + 1
     }
 
+    pub fn choices(&self, index: usize) -> Option<&'static [Reward]> {
+        let groups = POOL.get()?.get(index)?;
+        Some(&groups[self.number as usize % groups.len()])
+    }
+
     pub fn reward(&self, index: usize) -> Option<&'static Reward> {
-        let choices = POOL.get()?.get(index)?;
-        choices.get((self.number as usize + index) % choices.len())
+        self.choices(index)?.first()
     }
 }
 
@@ -87,92 +92,111 @@ pub(crate) fn rows(pk2: &Pk2<impl Read + Seek>, table: &str, mut visit: impl FnM
 }
 
 fn catalog(pk2: &Pk2<impl Read + Seek>, items: &DataMap<RefItemData>) -> Result<Pool, FileError> {
-    // Join by package, never infer a price from a similar item code or its gold value.
-    let mut prices = BTreeMap::new();
-    rows(pk2, "refpricepolicyofitem.txt", |r| {
-        if let [_, _, package, "2", _, cost, ..] = r {
-            if let Ok(silk @ 1..) = cost.parse::<u32>() {
-                prices.insert(package.to_string(), silk);
-            }
+    // Use the actual item name and icon. A shop package is not the item a
+    // player receives, and several valid companion contracts lack a mall prefix.
+    let mut labels = BTreeMap::new();
+    rows(pk2, "itemdata.txt", |r| {
+        if r.len() > 54 && r[5].starts_with("SN_") && r[54].ends_with(".ddj") {
+            labels.insert(r[2].to_owned(), (r[5].to_owned(), r[54].to_owned()));
         }
     })?;
-    let mut contents = BTreeMap::new();
-    rows(pk2, "refscrapofpackageitem.txt", |r| {
-        if let [_, _, package, code, _, _, units, ..] = r {
-            // The full price of a mixed package cannot be attributed to one component.
-            let single = units.parse::<u16>().ok().map(|q| (code.to_string(), q.max(1)));
-            contents
-                .entry(package.to_string())
-                .and_modify(|v| *v = None)
-                .or_insert(single);
-        }
-    })?;
-    let mut offers = BTreeMap::new();
-    rows(pk2, "refpackageitem.txt", |r| {
-        let [_, _, _, package, _, _, name, _, icon, ..] = r else {
-            return;
-        };
-        let Some(&silk) = prices.get(*package) else { return };
-        let Some(Some((code, amount))) = contents.get(*package) else {
-            return;
-        };
-        if !code.starts_with("ITEM_MALL_") || !name.starts_with("SN_") || !icon.ends_with(".ddj") {
-            return;
-        }
-        let Some(item) = items.find_code(code) else { return };
-        // Only stack-safe inventory items with server handlers. Equipment, timed
-        // subscriptions, premium services and pet contracts need other grant paths.
+    let make = |code: &str, kind: TypeId, amount: u16| -> Option<Reward> {
+        let item = items.find_code(code)?;
+        let (name, icon) = labels.get(code)?;
         if !item.common.service
-            || *amount > item.max_stack_size
-            || *amount > i16::MAX as u16
-            || !matches!(
-                item.common.type_id,
-                TypeId(3, 3, 1, 1 | 2) | TypeId(3, 3, 3, 1 | 3) | TypeId(3, 3, 4, 1 | 2) | TypeId(3, 3, 13, 7 | 16)
-            )
+            || item.common.type_id != kind
+            || amount > item.max_stack_size.max(1)
             || pk2.open_file(&format!("/icon/{}", icon.replace('\\', "/"))).is_err()
         {
-            return;
+            return None;
         }
-        let reward = Reward {
+        Some(Reward {
             ref_id: item.common.ref_id,
-            code: code.clone(),
-            amount: *amount,
-            silk,
-            name: name.to_string(),
-            icon: icon.to_string(),
-        };
-        // Prefer the cheapest valid bundle if several sizes share an item.
-        let slot = offers.entry(code.clone()).or_insert(reward);
-        if silk < slot.silk {
-            slot.silk = silk;
-            slot.amount = *amount;
-            slot.name = name.to_string();
-            slot.icon = icon.to_string();
+            code: code.to_owned(),
+            amount,
+            name: name.clone(),
+            icon: icon.clone(),
+        })
+    };
+    let mut pool: Pool = Default::default();
+    for (index, code, kind, count) in [
+        (0, "ITEM_MALL_MOVE_SPEED_UP_100", TypeId(3, 3, 13, 1), 5),
+        (1, "ITEM_MALL_REVERSE_RETURN_SCROLL", TypeId(3, 3, 3, 3), 5),
+        (2, "ITEM_MALL_MOVE_SPEED_UP_100", TypeId(3, 3, 13, 1), 10),
+        (4, "ITEM_COS_P_EXTENSION", TypeId(3, 3, 13, 12), 1),
+    ] {
+        if let Some(item) = make(code, kind, count) {
+            pool[index].push(vec![item]);
         }
-    })?;
-    let mut tiers: Pool = Default::default();
-    for item in offers.into_values() {
-        let tier = match item.silk {
-            0..=11 => 0,
-            12..=19 => 1,
-            20..=39 => 2,
-            40..=69 => 3,
-            _ => 4,
-        };
-        tiers[tier].push(item);
     }
-    Ok(tiers)
+    for (index, kind, pets) in [
+        (
+            3,
+            2,
+            &[
+                "MYOWON_SCROLL",
+                "SPOT_RABBIT_SCROLL",
+                "CAT_SCROLL",
+                "PINKPIG_SCROLL",
+                "BROWNIE_SCROLL",
+                "GGLIDER_SCROLL",
+            ][..],
+        ),
+        (
+            5,
+            1,
+            &[
+                "FLUTE_WHITE",
+                "RAVEN_SCROLL",
+                "PENGUIN_SCROLL",
+                "KANGAROO_SCROLL",
+                "BEAR_SCROLL",
+            ][..],
+        ),
+    ] {
+        for pet in pets {
+            if let Some(item) = make(&format!("ITEM_COS_P_{pet}"), TypeId(3, 2, 1, kind), 1) {
+                pool[index].push(vec![item]);
+            }
+        }
+    }
+    for style in [
+        "PIRATE",
+        "SHOGUN",
+        "SPARTA",
+        "HALLOWEEN",
+        "ARABIA",
+        "SAINTWARRIOR",
+        "CARNIVAL",
+        "DARKLKNIGHT",
+        "CHINGCHU",
+        "GHOST_CAPTAIN",
+        "SAMURAI",
+        "FOX",
+    ] {
+        let variant = |sex| {
+            make(
+                &format!("ITEM_MALL_AVATAR_{sex}_{style}_ATTACH"),
+                TypeId(3, 1, 13, 3),
+                1,
+            )
+        };
+        if let (Some(m), Some(w)) = (variant("M"), variant("W")) {
+            pool[6].push(vec![m, w]);
+        }
+    }
+    Ok(pool)
 }
 
 pub(crate) fn load(pk2: &Pk2<impl Read + Seek>, items: &DataMap<RefItemData>) {
     match catalog(pk2, items) {
         Ok(pool) if pool.iter().all(|tier| !tier.is_empty()) => {
-            tracing::info!(sizes = ?pool.each_ref().map(Vec::len), "Loaded attendance Silk price tiers");
+            tracing::info!(sizes = ?pool.each_ref().map(Vec::len), "Loaded monthly attendance groups");
             let _ = POOL.set(pool);
         },
         Ok(pool) => {
-            tracing::error!(sizes = ?pool.each_ref().map(Vec::len), "Attendance unavailable, missing Silk price tiers")
+            tracing::error!(sizes = ?pool.each_ref().map(Vec::len), "Attendance unavailable, missing monthly rewards")
         },
-        Err(error) => tracing::error!(%error, "Missing attendance package tables"),
+        Err(error) => tracing::error!(%error, "Missing attendance item data"),
     }
 }
