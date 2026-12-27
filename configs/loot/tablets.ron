@@ -1,4 +1,4 @@
-// Local balance for 1.696. Only ordinary, tradeable Ruby and Jade recipes.
+// Unassigned recipe catalogue for 1.696. No production drop chances. Only ordinary, tradeable Ruby and Jade recipes.
 // Each pool has fourteen attribute and fourteen magic tablets of the same degree.
 (
     version: 1,

@@ -329,8 +329,27 @@ mod test {
         let monsters = Box::leak(Box::new(silkroad_data::characterdata::load_character_map(&media).unwrap()));
         let gold = Box::leak(Box::new(silkroad_data::gold::load_gold_map(&media).unwrap()));
         let items = crate::world::packed_test_items();
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../configs/loot");
-        let tables = LootTables::load_and_compile(&dir, 1.0, items, monsters, gold).unwrap();
+        // Assign each pool to a synthetic level band only in this test.
+        // No production odds or Unique modifiers are inferred from item data.
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("tablets.ron"), include_str!("../../../configs/loot/tablets.ron")).unwrap();
+        let mut profiles = String::new();
+        let mut assignments = String::new();
+        let mut start = 1u16;
+        for (index, end) in [10, 20, 23, 30, 43, 55, 70, 80, 90, 100, 110, 255].into_iter().enumerate() {
+            let degree = index + 1;
+            profiles.push_str(&format!(
+                "(name: \"d{degree}\", rolls: [(pool: \"tablets-d{degree:02}\", attempts: 1, chance: 1.0)]),"
+            ));
+            assignments.push_str(&format!(
+                "(levels: (min: {start}, max: {end}), profile: \"d{degree}\"),"
+            ));
+            start = end + 1;
+        }
+        std::fs::write(dir.path().join("test.ron"), format!(
+            "(version: 1, profiles: [{profiles}], level_assignments: [{assignments}])"
+        )).unwrap();
+        let tables = LootTables::load_and_compile(dir.path(), 1.0, items, monsters, gold).unwrap();
         let mut bag = Inventory::new(45);
         let mut expected = Vec::new();
         let mut degrees = std::collections::BTreeSet::new();

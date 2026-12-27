@@ -906,32 +906,18 @@ fn equipment_pool_excludes_bound_and_unrepairable_copies_but_keeps_jewelry() {
 }
 
 #[test]
-fn shipped_tablets_follow_monster_levels_and_keep_equal_family_weights() {
+fn tablet_catalogue_has_all_recipes_without_inventing_drop_rates() {
     use crate::definition::{DistributionDef, GeneratorDef, LootFileV1};
     let bands: LootFileV1 = ron::from_str(include_str!("../../../../configs/loot/level-tokens.ron")).unwrap();
     let tablets: LootFileV1 = ron::from_str(include_str!("../../../../configs/loot/tablets.ron")).unwrap();
     assert_eq!(tablets.pools.len(), 12);
-    for level in 1..=u8::MAX {
-        let band = bands.level_assignments.iter().find(|b| (b.levels.min..=b.levels.max).contains(&level)).unwrap();
-        let profile = bands.profiles.iter().find(|p| p.name == band.profile).unwrap();
-        let mut rolls = profile.rolls.iter().filter(|r| r.pool.starts_with("tablets-d"));
-        let roll = rolls.next().unwrap();
-        assert!(rolls.next().is_none());
-        assert_eq!(roll.attempts, 1);
-        let degree = 1 + [10, 20, 23, 30, 43, 55, 70, 80, 90, 100, 110].iter().filter(|&&end| level > end).count();
-        assert_eq!(roll.pool, format!("tablets-d{degree:02}"));
-        let stone = profile.rolls.iter().find(|r| r.pool == format!("stones-d{degree:02}")).unwrap();
-        assert_eq!(stone.attempts, 1);
-        assert!(stone.chance > 0.0);
-        assert_eq!(roll.chance, 2.0 * stone.chance);
+    for profile in &bands.profiles {
+        assert!(profile.rolls.iter().all(|r| !r.pool.starts_with("tablets-d")));
     }
-    let base: LootFileV1 = ron::from_str(include_str!("../../../../configs/loot/base.ron")).unwrap();
-    use crate::definition::RarityKindDef::{Unique, Unique2};
-    for kind in [Unique, Unique2] {
-        let bonus = base.rarity_modifiers.iter().find(|m| m.rarity == kind).unwrap();
-        assert_eq!((bonus.attempts_multiplier, bonus.chance_multiplier), (3, 2.5));
-    }
+    let mut degrees = std::collections::HashSet::new();
     for pool in &tablets.pools {
+        let degree: u8 = pool.name.strip_prefix("tablets-d").unwrap().parse().unwrap();
+        assert!((1..=12).contains(&degree) && degrees.insert(degree));
         let mut codes = std::collections::HashSet::new();
         for entry in &pool.entries {
             let GeneratorDef::Item(item) = &entry.generator else { panic!("expected tablet") };
