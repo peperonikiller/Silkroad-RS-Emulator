@@ -2,6 +2,7 @@
 //! long as the stall stands. See docs/systems/stalls.md.
 mod settlement;
 mod state;
+pub(crate) mod web;
 #[cfg(test)]
 pub(crate) mod tests;
 mod world;
@@ -70,6 +71,7 @@ impl Stalls {
 pub(super) fn install(app: &mut App) {
     app.init_resource::<Stalls>()
         .init_resource::<world::Pending>()
+        .add_systems(Update,web::retire)
         .add_message::<PlayerInputEvent<Command>>()
         .add_systems(
             PreUpdate,

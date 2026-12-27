@@ -69,6 +69,7 @@ impl WorldData {
     }
 
     pub(crate) fn load_data_from(media_pk2: &Pk2<impl std::io::Read + std::io::Seek>) -> Result<(), FileError> {
+        crate::management::admin::catalogue::load_labels(media_pk2);
         let levels = load_level_map(media_pk2)?;
         let gold = load_gold_map(media_pk2)?;
         let characters = load_character_map(media_pk2)?;

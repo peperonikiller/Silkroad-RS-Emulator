@@ -17,6 +17,18 @@ The character remains in the world, can be attacked and can lose XP. If you want
 
 The active PLUS effect is checked by the agent on every update. PLUS expiry, the session limit (up to eight hours), loss of the control connection, or a server restart ends the offline session. Normal disconnection never opts a character into this mode.
 
+## Field map and skills
+
+The outdoor map follows the character. Zoom with + and − and use Fit to reset. Gold marks monsters, red shows attackers, and green squares mark your own nearby drops. Point at a marker for its name, ID, health and distance. The training circle also limits pickup. Inside dungeons the grid works without outdoor tiles.
+
+In Skills, add learned attacks to the rotation or choose the saved game list. The controller skips unavailable ranks, rotates on the same live target and leaves basic attacks running between casts. Select one imbue for combat. Missing self buffs, speed, Devil’s Spirit and Berserk each have separate switches. A learned speed skill takes priority over a selected drug. Speed drugs consume real items. Ordinary cooldowns, gear and MP rules still apply.
+
+## Stall
+
+After saving once, stand still in town with the inventory free. Select Stall, give the shop a title, select up to ten tradable bag slots and set quantities. Each price is **the total for that listing**. Review the confirmation carefully. Use **Host offline** to disconnect once the shop opens. No premium effect is required to sell. Close the stall from the website before rejoining. A detached seller logs out on sellout, loss of the controller or shutdown.
+
+The server compares each listing against its bag snapshot before locking the inventory. The regular stall code handles buyers, settlement and closing. A pending sale must finish before the inventory is unlocked.
+
 ## Operations
 
 Apply `20261231210000_character_hunt.sql` before running the new agent or portal. The website role may change preferences and request commands, but the game agent owns the current session, entitlement, heartbeat and status. The server batches updates. The character ID, owner and server must agree. Freshness is checked for starts and a new game session invalidates old commands.

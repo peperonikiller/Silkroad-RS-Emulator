@@ -4,15 +4,16 @@ export const defaults={
     radius:30,minutes:45,pace:1200,minHp:30,minMp:0,fullStop:true,
     priority:"nearest",avoidBusy:true,defend:true,partyMobs:false,ranks:[0,1],
     monsters:[],exclude:[],attack:"basic",skills:[],buffs:false,buffSkills:[],
-    loot:"all",lootRadius:12,items:[],alerts:true,offlinePotions:false
+    loot:"all",imbue:0,speedSkill:0,speedDrug:0,alwaysSpeed:false,devil:false,berserk:false,items:[],alerts:true,offlinePotions:false
 };
 export function validate(raw){
     requireThat(raw && typeof raw==="object"&&!Array.isArray(raw));
     const s={...defaults,...raw};
+    delete s.lootRadius;
     requireThat(Object.keys(s).every(k=>Object.hasOwn(defaults,k)));
-    for(const [k,min,max] of [["radius",5,100],["minutes",1,480],["pace",700,5000],["minHp",0,95],["minMp",0,95],["lootRadius",1,30]])
+    for(const [k,min,max] of [["radius",5,100],["minutes",1,480],["pace",700,5000],["minHp",0,95],["minMp",0,95],...["imbue","speedSkill","speedDrug"].map(k=>[k,0,2147483647])])
         requireThat(Number.isInteger(s[k])&&s[k]>=min&&s[k]<=max,"Check the range of "+k+".");
-    for(const k of ["avoidBusy","defend","partyMobs","fullStop","buffs","alerts","offlinePotions"])requireThat(typeof s[k]==="boolean");
+    for(const k of ["avoidBusy","defend","partyMobs","fullStop","buffs","alerts","offlinePotions","alwaysSpeed","devil","berserk"])requireThat(typeof s[k]==="boolean");
     for(const k of ["skills","buffSkills","monsters","exclude","items","ranks"]){
         const v=s[k],max=k==="skills"||k==="buffSkills"?16:100;
         requireThat(Array.isArray(v)&&v.length<=max&&v.every(n=>Number.isInteger(n)&&
@@ -31,7 +32,7 @@ export function validate(raw){
 export async function botting(pool,server,u,b){
     requireThat(u,"Please sign in.",401);
     const {id,op="view"}=b;
-    requireThat(Number.isSafeInteger(id)&&id>0&&id<=2147483647&&["view","save","start","offline","stop"].includes(op));
+    requireThat(Number.isSafeInteger(id)&&id>0&&id<=2147483647&&["view","save","start","offline","stop","stall"].includes(op));
     const args=[id,server,u.id];
     const owner="c.id=$1 AND c.server_id=$2 AND c.user_id=$3 AND c.deletion_end IS NULL";
     if(op==="save"){
@@ -40,23 +41,53 @@ export async function botting(pool,server,u,b){
         const r=await pool.query(`INSERT INTO character_hunt(character_id,settings,revision)
             SELECT c.id,$4::jsonb,1 FROM characters c WHERE ${owner}
             ON CONFLICT(character_id) DO UPDATE SET settings=excluded.settings,revision=character_hunt.revision+1
-            WHERE character_hunt.revision=$5`,[...args,JSON.stringify(settings),b.revision]);
+            WHERE character_hunt.revision=$5 AND (character_hunt.run_session IS NULL OR
+                character_hunt.heartbeat<now()-interval '5 seconds' OR (character_hunt.status->>'seq')::bigint=character_hunt.command)`,[...args,JSON.stringify(settings),b.revision]);
         requireThat(r.rowCount===1,"Settings changed or the character is unavailable. Reload this page.",409);
     }
-    if(op==="start"||op==="offline"||op==="stop"){
-        const start=op!=="stop";
+    if(op==="stall"||op==="start"||op==="offline"||op==="stop"){
+        const start=op!=="stop",stall=op==="stall";
+        if(stall)checkGoods(b.stall);
         if(start)requireThat(typeof b.session==="string"&&/^[0-9a-f]{32}$/.test(b.session)&&Number.isSafeInteger(b.revision)&&Number.isSafeInteger(b.command));
-        const r=await pool.query(`UPDATE character_hunt h SET command=command+1,offline=${op==="offline"?"true":"false"},run_session=${start?"h.session_key":"NULL"}
+        const r=await pool.query(`UPDATE character_hunt h SET command=command+1,
+            settings=${stall?"jsonb_set(h.settings,'{webStall}',$7::jsonb)":"h.settings - 'webStall'"},offline=${op==="offline"?"true":"false"},run_session=${start?"h.session_key":"NULL"}
             FROM characters c WHERE h.character_id=c.id AND ${owner}
             ${op==="offline"?"AND (h.status->>'plusUntil')::bigint > extract(epoch from now())*1000":""}
-            ${start?"AND h.session_key=$4 AND h.revision=$5 AND h.command=$6 AND h.heartbeat>now()-interval '5 seconds' AND h.status->>'active'='false' AND (h.status->>'seq')::bigint=h.command":""}`,
-            start?[...args,b.session,b.revision,b.command]:args);
+            ${stall?"AND h.status->>'town'='true'":""}
+            ${start?"AND coalesce(h.status->>'stall','')='' AND h.session_key=$4 AND h.revision=$5 AND h.command=$6 AND h.heartbeat>now()-interval '5 seconds' AND h.status->>'active'='false' AND (h.status->>'seq')::bigint=h.command":""}`,
+            start?[...args,b.session,b.revision,b.command,...(stall?[JSON.stringify(b.stall)]:[])]:args);
         requireThat(r.rowCount===1,"The game session changed. Refresh and try again.",409);
     }
     const {rows:[r]}=await pool.query(`SELECT c.charname AS name,c.level,c.character_type AS model,
-        h.settings,h.revision,h.command,h.status,h.session_key, (h.status->>'plusUntil')::bigint>extract(epoch from now())*1000 AS plus,h.heartbeat>now()-interval '5 seconds' AS live
+        h.settings - 'webStall' - 'lootRadius' AS settings,h.revision,h.command,h.status,h.session_key, (h.status->>'plusUntil')::bigint>extract(epoch from now())*1000 AS plus,h.heartbeat>now()-interval '5 seconds' AS live
         FROM characters c LEFT JOIN character_hunt h ON h.character_id=c.id WHERE ${owner}`,args);
     requireThat(r,"Character unavailable.",404);
+    if(r.live){
+        const ids=[...new Set([...(r.status.inventory||[]).map(i=>i.id),...(r.status.speedDrugs||[]).map(i=>i[0]),
+            ...(r.status.stall?.listings||[]).map(i=>i.id),...(r.status.points||[]).filter(i=>i[1]==="drop").map(i=>i[2])])];
+        if(ids.length){
+            const names=await pool.query("SELECT item_id,name FROM smc_item_lookup WHERE server_id=$1 AND item_id=ANY($2::int[])",[server,ids]);
+            r.status.names=Object.fromEntries(names.rows.map(i=>[i.item_id,i.name]));
+        }
+    }
     return {id,name:r.name,level:r.level,model:r.model,revision:Number(r.revision),command:Number(r.command),
         plus:!!(r.live&&r.plus),session:r.live?r.session_key:null,status:r.live?r.status:null,settings:{...defaults,...r.settings}};
+}
+
+export function checkGoods(v){
+    requireThat(v && typeof v.title==="string" && v.title.trim().length && /^[ -~]{1,48}$/.test(v.title)
+        && typeof v.offline==="boolean" && Array.isArray(v.goods) && v.goods.length>=1 && v.goods.length<=10
+        && Object.keys(v).length===3,"Enter a stall title and select 1 to 10 items.");
+    const used=new Set();
+    for(const line of v.goods){
+        requireThat(line && Object.keys(line).length===4 && Number.isInteger(line.slot) && line.slot>=0 && line.slot<=255 &&
+            typeof line.token==="string" && /^[a-f0-9]{32}$/.test(line.token) && !used.has(line.slot) &&
+            Number.isInteger(line.amount) && line.amount>0 && line.amount<=65535 &&
+            Number.isInteger(line.price) && line.price>0 && line.price<=1000000000,"Check quantities and total gold prices.");
+        used.add(line.slot);
+    }
+}
+export function adjacentTile(s,region){
+    return !!s && !s.dungeon && Number.isInteger(s.region) && Number.isInteger(region) && region>0 && region<32768 &&
+        Math.abs((region&255)-(s.region&255))<=1 && Math.abs((region>>8)-(s.region>>8))<=1;
 }

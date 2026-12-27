@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { isIP } from "node:net";
 import { accounts, email, field, InputError, requireThat } from "./accounts.mjs";
-import { botting } from "./botting.mjs";
+import { botting, adjacentTile } from "./botting.mjs";
 import { world } from "./world.mjs";
 import { brevo, protect } from "./mail.mjs";
 
@@ -43,6 +43,7 @@ export async function site({agent,settings,root,dir,observe,reply,jsonBody,mailA
         requireThat(png,"Portrait unavailable.",404);
         return Buffer.from(png,"base64");
     }
+    const tiles=new Map();
     const limits=new Map();
     function limit(key,n,ms=60000){
         const now=Date.now();
@@ -90,6 +91,21 @@ export async function site({agent,settings,root,dir,observe,reply,jsonBody,mailA
             if(path==="portrait")return portrait(query.get("id"));
             if(path==="me")return {user:u?{...u,publisher:await game.read("publisher",u,query)}:null,mail:mail.enabled,local:!secure};
             if(path==="mall"||path==="silk")return mall.view(u,path==="silk");
+            if(path==="bot-map"){
+                requireThat(u,"Please sign in.",401);
+                limit("tiles:"+u.id,180);
+                const region=Number(query.get("region"));
+                const {status}=await botting(pool,settings.server,u,{id:Number(query.get("id"))});
+                requireThat(adjacentTile(status,region),"Tile unavailable.",404);
+                if(!tiles.has(region)){
+                    if(tiles.size>=96)tiles.delete(tiles.keys().next().value);
+                    tiles.set(region,agent.call("map-tile",{region}).then(([code,result])=>{
+                        requireThat(code===200 && result?.png,"Tile unavailable.",404);
+                        return Buffer.from(result.png,"base64");
+                    }).catch(err=>{tiles.delete(region);throw err}));
+                }
+                return tiles.get(region);
+            }
             if(path==="botting")return botting(pool,settings.server,u,{id:Number(query.get("id"))});
             if(path==="history")return history.read(u,query);
             if(path==="downloads"){

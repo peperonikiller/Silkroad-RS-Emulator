@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
 import pg from "pg";
-import {botting,defaults,validate} from "./botting.mjs";
+import {botting,defaults,validate,checkGoods,adjacentTile} from "./botting.mjs";
 
 test("hunt settings reject invalid plans and mode injection",()=>{
     assert.deepEqual(validate(defaults),defaults);
@@ -26,7 +26,7 @@ test("botting owner, agent and PLUS contract", {skip:!process.env.BOTTING_TEST_U
         const key="a".repeat(32);
         const report=async(seq,plusUntil,uid=10)=>{
             await c.query("RESET ROLE");
-            const result=await c.query(pulse,[[1],[uid],[key],[JSON.stringify({active:false,seq,plusUntil})],1]);
+            const result=await c.query(pulse,[[1],[uid],[key],[JSON.stringify({active:false,seq,plusUntil,town:true})],1]);
             await c.query("SET LOCAL ROLE rusty_website");
             return result.rows;
         };
@@ -59,6 +59,24 @@ test("botting owner, agent and PLUS contract", {skip:!process.env.BOTTING_TEST_U
         assert.equal(JSON.parse(Object.values(row)[4]).offline,true);
         await request("stop");
         assert.equal((await report(4,null))[0].run_session,null);
+        const line={slot:15,token:key,amount:2,price:3000};
+        const stall={title:"Potions",offline:true,goods:[line]};
+        await request("stall",{...start,command:4,stall});
+        await assert.rejects(request("save",{revision:1,settings:defaults}));
+        const [order]=await report(5,null);
+        assert.deepEqual(JSON.parse(Object.values(order)[4]).webStall,stall);
+        assert.equal((await request("view")).settings.webStall,undefined);
+        await request("stop");
+        assert.equal(JSON.parse(Object.values((await report(6,null))[0])[4]).webStall,undefined);
+        for(const goods of [[],[line,line],[{...line,price:-5}],[{...line,amount:1.2}],[{...line,token:"foo"}]])
+            assert.throws(()=>checkGoods({...stall,goods}));
         await assert.rejects(c.query("UPDATE character_hunt SET status='{}'"));
     }finally{await c.query("ROLLBACK");await c.end()}
+});
+test("map scope only includes adjacent outdoor tiles",()=>{
+    const s={region:25000};
+    for(const r of [25000,24743,25257])assert.ok(adjacentTile(s,r));
+    for(const r of [25002,24742,-1,25000.1])assert.ok(!adjacentTile(s,r));
+    assert.ok(!adjacentTile({...s,dungeon:true},25000));
+    assert.ok(!adjacentTile(null,25000));
 });

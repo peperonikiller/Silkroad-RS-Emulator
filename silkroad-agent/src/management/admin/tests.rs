@@ -44,6 +44,8 @@ fn console_player_round_trip() {
             media: Arc::new(media),
             indexed: Arc::default(),
         };
+        let tile = catalogue::map_tile(State(admin.clone()), Json(catalogue::Tile { region: 25000 })).await.unwrap();
+        assert!(tile.0["png"].as_str().unwrap().starts_with("iVBOR"));
         assert!(catalogue::portraits(State(admin.clone())).await.unwrap().0["faces"]["1907"].is_string());
         sqlx::raw_sql(
             "CREATE TEMP TABLE local_guild(id int PRIMARY KEY,level smallint);
