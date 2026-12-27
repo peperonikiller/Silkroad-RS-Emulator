@@ -59,6 +59,28 @@ fn join(app: &mut App, uid: u32, x: f32) -> (Entity, DetachedPeer) {
     (entity, peer)
 }
 
+#[test]
+fn observers_see_normal_attack_timing_on_a_speed_buffed_player() {
+    let mut app = field();
+    let (player, _own) = join(&mut app, BEARER, 1000.0);
+    *app.world_mut().get_mut::<Agent>(player).unwrap() = Agent::new(16.0, 88.5, 177.0);
+    let (_, peer) = join(&mut app, 5002, 1010.0);
+    app.update();
+    let mut speeds = Vec::new();
+    while let Some(packet) = peer.sent() {
+        if let Some(group) = packet.as_packet::<GroupEntitySpawnData>() {
+            for entry in &group.content {
+                if let GroupSpawnDataContent::Spawn {
+                    data: EntityTypeSpawnData::Character { entity_state: state, .. },
+                } = entry {
+                    speeds.push((state.walk_speed, state.run_speed, state.berserk_speed));
+                }
+            }
+        }
+    }
+    assert_eq!(speeds, [(16.0, 88.5, 100.0)]);
+}
+
 /// `group` decides which older buff this one replaces.
 fn skill_buff(token: u32, group: u32) -> ActiveSkillBuff {
     let mut skill = dummy_skill(SkillType::Action, vec![SkillParam::Duration(60_000)]);

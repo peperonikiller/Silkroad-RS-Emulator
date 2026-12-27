@@ -724,11 +724,17 @@ pub struct EntityState {
     pub unknown2: u8,
     pub walk_speed: f32,
     pub run_speed: f32,
+    /// Legacy field name. For players this is action duration in percent,
+    /// not the movement speed used by the server during Berserk.
     pub berserk_speed: f32,
     pub active_buffs: Vec<ActiveBuffData>,
 }
 
 impl EntityState {
+    /// The 1.696 spawn reader (009DF33E) sets playback to 100 / this value.
+    /// Movement modifiers must not stretch attack animations on world entry.
+    pub const NORMAL_PLAYER_ACTION_DURATION: f32 = 100.0;
+
     pub fn new(
         alive: AliveState,
         action_state: ActionState,
