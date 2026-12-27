@@ -223,6 +223,51 @@ fn walking_and_running_stop_at_transport_boundary_and_reset_prediction() {
     assert_eq!(world.get::<Position>(owner).unwrap().location().0.x, start + 990.0);
 }
 
+#[test]
+fn town_blocks_a_loaded_thief_and_following_cart_but_not_unloaded_or_hunter() {
+    use crate::agent::component::{Agent, MovementState};
+    use crate::agent::state::{Idle, MovementTarget, Moving, StateTransitionEvent};
+    use silkroad_game_base::LocalLocation;
+    use cgmath::Vector2;
+
+    let edge = LocalLocation(24999u16.into(), Vector2::new(0.0, 500.0)).to_global();
+    let road_side = place(0.0).beside((edge + Vector2::new(-1.0, 0.0)).with_y(0.0), place(0.0).rotation());
+    let town = edge + Vector2::new(100.0, 0.0);
+    assert!(!crate::world::monster_data::is_town(road_side.location().region()));
+    for (kind, loaded, blocked) in [(THIEF, true, true), (THIEF, false, false), (HUNTER, true, false)] {
+        let mut game = road(true);
+        let cargo = load();
+        let (owner, _peer) = game.leader(1, kind, if loaded { &cargo } else { &[] });
+        game.app.add_message::<StateTransitionEvent>();
+        let world = game.app.world_mut();
+        world.resource_mut::<Time>().advance_by(Duration::from_secs(1));
+        {
+            let mut pets = world.resource_mut::<Companions>();
+            let cart = pets.get_mut(owner, Kind::Transport).unwrap();
+            cart.position = road_side;
+            cart.destination = Some(town.with_y(0.0));
+            assert_eq!(pets.town_blocked(owner, &road_side, town), blocked);
+            assert_eq!(pets.tether_limit(owner, &road_side, town).is_some(), blocked);
+        }
+        world.entity_mut(owner).remove::<Idle>().insert((
+            road_side, Agent::default(), MovementState::default_player(),
+            Moving::new(MovementTarget::Location(town.with_y(0.0))),
+        ));
+        world.run_system_once(crate::agent::system::movement).unwrap();
+        let position = world.get::<crate::comp::pos::Position>(owner).unwrap();
+        assert_eq!(position.location().0 == road_side.location().0, blocked);
+        if blocked {
+            assert!(position.needs_correction());
+            assert!(world.get::<Moving>(owner).is_none());
+            game.app.update();
+            let mut pets = game.app.world_mut().resource_mut::<Companions>();
+            let cart = pets.get_mut(owner, Kind::Transport).unwrap();
+            assert_eq!(cart.position.location().0, road_side.location().0);
+            assert!(cart.destination.is_none());
+        }
+    }
+}
+
 fn named(errors: &[Error]) -> Vec<String> {
     errors.iter().map(|error| format!("{error:?}")).collect()
 }

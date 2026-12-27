@@ -1313,8 +1313,13 @@ pub(crate) fn movement(
         let tethered = is_player && !rides.on_transport(entity);
         #[cfg(not(feature = "riding-horses"))]
         let tethered = is_player;
-        let edge = companions.as_deref().filter(|_| tethered)
-            .and_then(|pets| pets.tether_limit(entity, &pos, next_location));
+        let edge = companions.as_deref().filter(|_| is_player).and_then(|pets| {
+            if tethered {
+                pets.tether_limit(entity, &pos, next_location)
+            } else {
+                pets.town_blocked(entity, &pos, next_location).then(|| pos.location())
+            }
+        });
         let next_location = edge.unwrap_or(next_location);
         let target_y = if edge.is_some() { None } else { target_y };
         let mut blocked = settings.disabled_regions.contains(&next_location.to_local().0.id())
