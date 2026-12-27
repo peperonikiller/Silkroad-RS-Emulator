@@ -1,5 +1,6 @@
 //! Opt-in online resupply. All purchases, repairs and consumables go through
 //! the normal game handlers. Advance only after observing their result.
+mod route;
 use super::*;
 use crate::agent::goal::AgentGoal;
 use crate::comp::{
@@ -7,7 +8,7 @@ use crate::comp::{
     player::PendingReturnScroll,
 };
 use crate::ext::Navmesh;
-use cgmath::{InnerSpace, Vector2};
+use cgmath::Vector2;
 use silkroad_game_base::{GlobalLocation, MainInventorySlot};
 use silkroad_protocol::inventory::{InventoryOperation, InventoryOperationRequest, ItemRepairRequest, ReverseTarget};
 
@@ -298,6 +299,7 @@ pub(super) struct Trip {
     last: Position,
     moved: Duration,
     vehicle: Option<u32>,
+    route: route::Route,
 }
 impl Trip {
     pub fn new(now: Duration, at: Position) -> Self {
@@ -309,6 +311,7 @@ impl Trip {
             last: at,
             moved: now,
             vehicle: None,
+            route: route::Route::default(),
         }
     }
     pub fn loading(&self) -> bool {
@@ -316,6 +319,7 @@ impl Trip {
     }
     fn go(&mut self, stage: Stage, now: Duration) {
         self.stage = stage;
+        self.route = route::Route::default();
         self.moved = now;
     }
 }
@@ -380,7 +384,6 @@ pub(super) fn select_training(
         run.trip = Some(trip);
         run.state = "Starting town loop";
     } else if center.distance_to(&from) > (plan.radius as f32 * 10.).powi(2) {
-        step(nav, &from, &center).ok_or("No clear route to training area")?;
         let mut trip = Trip::new(now, from);
         trip.go(Stage::Approach, now);
         run.trip = Some(trip);
@@ -388,24 +391,6 @@ pub(super) fn select_training(
     }
     run.center = center;
     Ok(())
-}
-
-fn step(nav: &Navmesh, from: &Position, to: &Position) -> Option<silkroad_game_base::GlobalPosition> {
-    let delta = to.location().0 - from.location().0;
-    if !delta.magnitude().is_finite() || delta.magnitude() < 1.0 {
-        return None;
-    }
-    // Use short goals so that each step can be recomputed as terrain changes.
-    let target = |v: Vector2<f32>| GlobalLocation(from.location().0 + v);
-    let direct = target(delta.normalize() * delta.magnitude().min(850.));
-    for next in [direct, target(delta.normalize() * delta.magnitude().min(350.))] {
-        if let Some(wp) = nav.next_waypoint(from, next, |_| true) {
-            if let Some(height) = nav.walk(from, wp, |_| true) {
-                return Some(wp.with_y(height));
-            }
-        }
-    }
-    None
 }
 
 #[derive(bevy::ecs::system::SystemParam)]
@@ -434,6 +419,7 @@ pub(crate) fn drive(
     mut req: Requests,
 ) {
     let now = time.elapsed();
+    let mut route_budget = Duration::from_millis(3);
     for (e, mut run, p, bag, pos, actor, mut goal, scroll, moving) in &mut players {
         let Some(mut trip) = run.trip.take() else { continue };
         let Some(plan) = run.plan.as_ref() else {
@@ -466,12 +452,15 @@ pub(crate) fn drive(
             if now.saturating_sub(trip.moved) > Duration::from_secs(40) {
                 return Err("Supply trip stalled");
             }
-            let mut walk = |to: &Position| -> Result<(), &'static str> {
+            let mut walk = |to: &Position, state: &'static str| -> Result<Option<&'static str>, &'static str> {
                 if !moving {
-                    let wp = step(nav, pos, to).ok_or("No clear route to destination")?;
+                    let Some(wp) = trip.route.next(nav, pos.position(), to.location(), &mut route_budget)? else {
+                        trip.next = now;
+                        return Ok(Some("Planning walking route"));
+                    };
                     goal.switch_goal(AgentGoal::moving_to(wp));
                 }
-                Ok(())
+                Ok(Some(state))
             };
             match trip.stage {
                 Stage::Approach => {
@@ -482,8 +471,7 @@ pub(crate) fn drive(
                         return Err("Training route left the field");
                     }
                     if pos.distance_to(&run.center) > 30.0f32.powi(2) {
-                        walk(&run.center)?;
-                        return Ok(Some("Walking to training"));
+                        return walk(&run.center, "Walking to training");
                     }
                     if moving {
                         return Ok(Some("Arriving at training area"));
@@ -561,8 +549,7 @@ pub(crate) fn drive(
                         .ok_or("No matching gold merchant nearby")?;
                     let uid = model.unique_id;
                     if pos.gap_to(spot) > 80.0f32.powi(2) {
-                        walk(spot)?;
-                        return Ok(Some("Walking to merchant"));
+                        return walk(spot, "Walking to merchant");
                     }
                     if moving {
                         return Ok(Some("Arriving at merchant"));
@@ -630,8 +617,7 @@ pub(crate) fn drive(
                         return Err("Mount changed");
                     }
                     if pos.distance_to(&run.center) > 30.0f32.powi(2) {
-                        walk(&run.center)?;
-                        return Ok(Some("Returning to training"));
+                        return walk(&run.center, "Returning to training");
                     }
                     if moving {
                         return Ok(Some("Arriving at training area"));
@@ -709,11 +695,82 @@ mod tests {
         assert!(run.trip.is_none());
         run.plan.as_mut().unwrap().training = Some([1e9, 1e9]);
         assert!(select_training(&mut run, at(0.), Some(&nav), Duration::ZERO).is_err());
-        let goal = step(&nav, &at(0.), &at(1000.)).unwrap();
+        let mut route = route::Route::default();
+        let mut exhausted = Duration::ZERO;
+        assert!(route
+            .next(&nav, at(0.).position(), at(1000.).location(), &mut exhausted)
+            .unwrap()
+            .is_none());
+        let next = |nav: &Navmesh, x: f32| {
+            let mut route = route::Route::default();
+            for _ in 0..1000 {
+                let mut budget = Duration::from_millis(3);
+                match route.next(nav, at(0.).position(), at(x).location(), &mut budget) {
+                    Ok(None) => continue,
+                    Ok(Some(p)) => return Some(p),
+                    Err(_) => return None,
+                }
+            }
+            panic!("route never resolved")
+        };
+        let goal = next(&nav, 1000.).unwrap();
         assert!(goal.0.x <= 10850.);
         let wall = Navmesh::walled_for_test(region, Some(650.));
-        if let Some(point) = step(&wall, &at(0.), &at(450.)) {
+        if let Some(point) = next(&wall, 450.) {
             assert!(point.0.x < 10250.);
+        }
+    }
+
+    #[test]
+    #[ignore = "Requires an isolated 1.696 Data.pk2"]
+    fn packed_town_exit() {
+        use cgmath::MetricSpace;
+        let data = pk2_sync::sync::readonly::Pk2::open_readonly(
+            std::env::var_os("SILKROAD_DATA_PK2").unwrap(),
+            crate::world::BLOWFISH_KEY,
+        )
+        .unwrap();
+        let nav = Navmesh::from(
+            silkroad_navmesh::builder::NavmeshBuilder::build_filtered(&data, |r| {
+                let n = u16::from(r);
+                (155..=172).contains(&(n % 256)) && (89..=101).contains(&(n / 256))
+            })
+            .unwrap(),
+        );
+        let at = |x: f32, y: f32| {
+            let p = GlobalLocation(Vector2::new((x + 135. * 192.) * 10., (y + 92. * 192.) * 10.));
+            p.with_y(nav.walkable_height(p).unwrap())
+        };
+        let field = at(4990.5, 327.2);
+        let smith = at(6369.27, 1100.67);
+        for (start, finish) in [
+            (at(6179., 1017.), field),
+            (smith, field),
+            (at(6422.3, 1028.3), smith),
+            (field, smith),
+        ] {
+            let mut route = route::Route::default();
+            let mut pos = start;
+            let mut legs = 0;
+            let mut distance = 0.;
+            for _ in 0..20000 {
+                let mut budget = Duration::from_millis(3);
+                let Some(next) = route.next(&nav, pos, finish.to_location(), &mut budget).unwrap() else {
+                    continue;
+                };
+                let d = pos.to_location().0.distance(next.to_location().0);
+                assert!((1.0..=850.).contains(&d));
+                assert_eq!(nav.raider_walk(pos, next.to_location(), |_| true), Some(next.0.y));
+                distance += d;
+                pos = next;
+                legs += 1;
+                assert!(legs < 80);
+                if pos.to_location().0.distance(finish.to_location().0) <= 30. {
+                    break;
+                }
+            }
+            assert!(pos.to_location().0.distance(finish.to_location().0) <= 30.);
+            println!("{legs} legs, {:.1} m", distance / 10.);
         }
     }
 

@@ -60,3 +60,9 @@ Automatic sales are final per owner direction and preserve the manual buyback li
 Isolated checks passed with the official 1.696 data for sale, purchase, spare restock, repair order, reverse recall, stale orders and return to hunt. Also passed 1,142 default agent tests (279 ignored), five extra merchant database tests, five Botting tests, desktop/mobile browser checks including cancel and fresh consent, and the separate combat and console checks.
 
 Handoff. Installed with the server empty. Verified game service health, running build, public website file and private route denial. Pending a live official-client trip through the blacksmith and reconnect checks. No live sales were performed by these tests.
+
+### Town exit follow-up after 6dac702a
+
+Handoff. A live merchant visit completed sales and the repair step, then stopped at an obstructed town exit. The two projected goals could both be unreachable. The supply driver now keeps a bounded search across ticks for a connected route to the merchant or training area. It rechecks each leg from the actual position using outdoor player strides. The normal movement, stall and trip limits remain in force.
+
+The game agent passed 1,142 standard tests (280 ignored), the separate packed_town_exit, packed_supply_steps, same_target_imbue_and_attacks and console_player_round_trip checks, and the focused stall test. An isolated 1.696 movement replay of four routes at eight stride sizes reached all 32 destinations, including four recoveries after a blocked step. Installed the tested build while empty and verified service health and the agent hash. An official-client trip from town back to hunting remains to be observed. No client, packet or website change required.
