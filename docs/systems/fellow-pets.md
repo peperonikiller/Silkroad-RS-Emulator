@@ -1,6 +1,6 @@
 # Fellow pets
 
-Switch: `fellow_pets` under `[game.systems]`, on by default. It has no effect without `companions`. Migration: `20261231000100_fellow_pets.sql`. Code: `silkroad-agent/src/game/companions/fellow/` and `crates/silkroad-protocol/src/fellow.rs`.
+Switch: `fellow-pets` under `[game.systems]`, on by default. It has no effect without `companions`. Migration: `20261231000100_fellow_pets.sql`. Code: `silkroad-agent/src/game/companions/fellow/` and `crates/silkroad-protocol/src/fellow.rs`.
 
 A fellow pet (companion kind 9) keeps one model while it grows. It has a level, experience, satiety, health, six skills of its own, gear, up to six skill books and combat values. With a saddle it can be ridden. Its scrolls have type 3.2.1.3 and its models are `COS_PET2_...` with type 1.2.3.9, in three lines: aggressive (`ASS`), protective (`PRO`) and enchanting (`ENC`).
 
@@ -47,12 +47,18 @@ Addresses are in the 1.696 client.
 - A dead pet leaves the world. Its scroll needs a revival item for fellow pets.
 - Level, experience, satiety, health, switches, stored points and gear survive a logout. A pet that was out comes back after a login or teleport, unless its level is above that of its master.
 
+## Rate policy
+
+The normal path uses the packed cooldown and next-skill delay, skill satiety costs, growth rows and level caps. The one-second AI poll is an implementation interval. Combat formulas still use the existing player model where server formulas are unknown. The 30-second rest deadline survives reconnects.
+
+The optional `[game.systems]` setting `fellow-local-rates = true` enables the estimated passive drain, gear wear and guaranteed evolution and transfer rules below. These are off by default. Disabled conversions return a failure before consuming any item. The passive clock counts active time only, retains partial ticks on dismissal and pauses during satiety protection.
+
 ## Local choices
 
 - Combat values come from strength, intelligence, level and gear with the formulas of a player. A new pet wears the five pieces that its scroll names in columns 121 to 129. That a scroll means its first gear with them is inferred.
 - The pet loses the amount of column 8 of `chargrowdata.txt` (300 of 36000) every five minutes. The meaning of that column is not known. At zero satiety it neither fights nor earns.
 - It earns from kills of its master and itself, by their share of the damage, with the rates of the server. Its level stops at the level of its master. There it still stores skill points. The window shows them when it opens the next time, because the message for them needs a gain in experience.
-- It uses a skill by itself when the switch is on, the condition holds, the chance hits and the skill is ready. Buffs and heals come first, then the attack of the highest rank, then the default attack. It checks buffs once per second. At least one second passes between two skills.
+- It uses a skill by itself when the switch is on, the condition holds, the chance hits and the skill is ready. Buffs and heals come first, then the attack of the highest rank, then the default attack. It checks buffs once per second. Cast duration and next delay determine the pause.
 - `apru` raises the attack of the master in percent. The points of `apau` are compared with the weapon in hand.
 - The protective line takes a part of the damage of its master for a number of hits, as `lkdr` says. Other pets take a direct hit of a monster that they fight, like attack pets.
 - **PvP.** Heals and attack buffs for the master, and the damage that a protective pet takes, also work in free PvP, arenas and other fights between players. The pet itself never hits a player. A pet that dies this way gives nobody experience, loot or a kill.

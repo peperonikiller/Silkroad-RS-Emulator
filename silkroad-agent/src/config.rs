@@ -128,6 +128,8 @@ pub(crate) struct SystemsConfig {
     pub(crate) pet_extras: bool,
     /// Has no effect without `companions`.
     pub(crate) fellow_pets: bool,
+    /// Optional local balance rules without authoritative server evidence.
+    pub(crate) fellow_local_rates: bool,
     pub(crate) avatar_options: bool,
     pub(crate) stall_network: bool,
     pub(crate) titles: bool,
@@ -168,6 +170,7 @@ impl SystemsConfig {
             job_robbery: on,
             pet_extras: on,
             fellow_pets: on,
+            fellow_local_rates: false,
             avatar_options: on,
             stall_network: on,
             titles: on,

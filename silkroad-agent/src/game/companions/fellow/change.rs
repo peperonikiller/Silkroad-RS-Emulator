@@ -99,6 +99,7 @@ fn transfer(owner: &OwnerItem, player: Entity, companions: &Companions, slots: [
 }
 
 pub(super) fn grow_or_move(
+    settings: Res<GameConfig>,
     mut requests: MessageReader<PlayerInputEvent<FellowGrowthRequest>>,
     mut owners: Query<Owner>,
     exchanges: Res<Exchanges>,
@@ -107,6 +108,13 @@ pub(super) fn grow_or_move(
 ) {
     for event in requests.read() {
         let Ok(mut owner) = owners.get_mut(event.player) else { continue };
+        if !settings.systems.fellow_local_rates {
+            owner.client.send(match event.input.action {
+                FellowGrowthAction::Evolve { .. } => no_evolution(WRONG_STATE),
+                FellowGrowthAction::TransferLevel { .. } => no_transfer(WRONG_STATE),
+            });
+            continue;
+        }
         let ready = owner.may_change(exchanges.busy(event.player));
         let (result, refused): (_, fn(u16) -> FellowGrowthResponse) = match event.input.action {
             FellowGrowthAction::Evolve { item_slot, scroll_slot, choice } => {

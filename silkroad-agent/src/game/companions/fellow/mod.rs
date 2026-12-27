@@ -52,7 +52,7 @@ pub(super) const ONE_FIGHTER: u16 = 0x18a9;
 const LEVEL_TOO_HIGH: u16 = 0x18a5;
 /// The pause between two summons, 30 seconds in the text of the client.
 const TIRED: u16 = 0x18ac;
-const REST: i64 = 30;
+pub(super) const REST: i64 = 30;
 
 // Error group 0x0C.
 const NO_ACTIVE_PET: u16 = 0x4406;
@@ -84,8 +84,10 @@ pub(crate) struct Fellow {
     pub auto_skills: u32,
     /// Unix seconds. Until then it does not get hungry.
     pub full_until: i64,
-    /// Unix seconds. Before that it cannot be called again. Not stored.
+    /// Unix seconds. Before that it cannot be called again.
     pub rested_at: i64,
+    /// Active time only, carried across dismissal and reconnect.
+    pub since_meal: Duration,
     /// Hits given and taken since its gear lost a point. Not stored.
     pub worn: [u8; 2],
 }
@@ -100,6 +102,7 @@ impl Fellow {
             auto_skills: FIRST_SWITCHES,
             full_until: 0,
             rested_at: 0,
+            since_meal: Duration::ZERO,
             worn: [0; 2],
         }
     }
@@ -139,7 +142,6 @@ pub(super) struct Live {
     guard: Option<Guard>,
     /// Experience, skill experience and their source.
     earned: Vec<(u64, u64, u32)>,
-    since_meal: Duration,
     since_save: Duration,
     unsaved: bool,
     shown: Option<FellowStats>,
@@ -231,14 +233,6 @@ fn line(model: &RefCharacterData) -> Option<RefBiologicalType> {
         "PRO" => Some(RefBiologicalType::Pet2),
         "ENC" => Some(RefBiologicalType::Pet3),
         _ => None,
-    }
-}
-
-/// It was sent away and has to rest.
-pub(super) fn dismissed(keeper: Option<&mut PetKeeper>, pet: Option<u64>) {
-    let pet = keeper.zip(pet).and_then(|(keeper, id)| keeper.get_mut(id));
-    if let Some(fellow) = pet.and_then(|pet| pet.fellow.as_mut()) {
-        fellow.rested_at = unix_now() + REST;
     }
 }
 

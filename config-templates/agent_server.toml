@@ -140,6 +140,8 @@ data-location = "./Silkroad"
 # job-robbery = false
 # pet-extras = false
 # fellow-pets = false
+# Experimental hunger ticks, wear and guaranteed conversions (unverified).
+# fellow-local-rates = false
 # avatar-options = false
 # stall-network = false
 # titles = false

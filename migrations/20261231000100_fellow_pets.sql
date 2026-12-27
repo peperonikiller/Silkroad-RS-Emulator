@@ -10,5 +10,7 @@ CREATE TABLE character_fellows (
     -- One bit for each skill that it uses by itself.
     auto_skills bigint NOT NULL DEFAULT 63 CHECK (auto_skills BETWEEN 0 AND 4294967295),
     -- Unix seconds. Until then it does not get hungry.
-    full_until bigint NOT NULL DEFAULT 0
+    full_until bigint NOT NULL DEFAULT 0,
+    rested_at bigint NOT NULL DEFAULT 0 CHECK (rested_at >= 0),
+    hunger_ns bigint NOT NULL DEFAULT 0 CHECK (hunger_ns BETWEEN 0 AND 299999999999)
 );
