@@ -54,7 +54,7 @@ pub(in crate::game) fn replicate(
         let laden = keeper.as_deref().and_then(|keeper| keeper.get(active.pet)).is_some_and(|pet| pet.bag.items().next().is_some());
         let sunk = active.wrecked() && active.hidden;
         active.ending |= sunk && !laden;
-        // Losing the owner (logout) returns above, preserving the last live state.
+        // Logout handles transport dismissal separately before owner despawn.
         let remember = !active.ending && !active.wrecked() && scroll.is_some()
             && keeper.as_deref().and_then(|k| k.get(active.pet)).is_some_and(|p| !p.expired() && !p.is_dead());
         if remember != active.remembered {

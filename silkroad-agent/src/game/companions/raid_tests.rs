@@ -428,6 +428,58 @@ fn a_loss_that_is_not_stored_drops_nothing() {
 }
 
 #[test]
+#[ignore = "requires local migrated PostgreSQL and Media.pk2"]
+fn logout_drops_only_committed_transport_stacks_once() {
+    use crate::{ext::DbPool, world::WorldData};
+    let media = pk2_sync::sync::readonly::Pk2::open_readonly(std::env::var_os("SILKROAD_MEDIA_PK2").unwrap(), "169841").unwrap();
+    WorldData::load_data_from(&media).unwrap();
+    let mut game = road(true);
+    let runtime = game.runtime.clone();
+    let pool = runtime.block_on(async {
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .max_connections(1)
+            .connect(&std::env::var("SILKROAD_TEST_DATABASE_URL").unwrap()).await.unwrap();
+        sqlx::raw_sql(
+            "CREATE TEMP TABLE character_pets (LIKE public.character_pets INCLUDING ALL);
+             CREATE TEMP TABLE character_pet_items (LIKE public.character_pet_items INCLUDING ALL);
+             SET search_path = pg_temp, pg_catalog;"
+        ).execute(&pool).await.unwrap();
+        let mut pet = cart(3);
+        pet.bag.set(0, Some(goods(43102, 7)));
+        pet.bag.set(2, Some(goods(43103, 40)));
+        let mut tx = pool.begin().await.unwrap();
+        store::PetWrite::of(1, &mut pet).apply(&mut tx).await.unwrap();
+        tx.commit().await.unwrap();
+        assert!(store::unload(&pool, 2, CART).await.unwrap().is_empty());
+        pool
+    });
+    game.app.insert_resource::<DbPool>(pool.clone().into()).add_systems(Last, crate::net::despawn_disconnected);
+    // A partial sale has committed but its reply has not reached the world.
+    let (owner, _peer) = game.leader(1, HUNTER, &[(0, goods(43102, 20)), (2, goods(43103, 40))]);
+    for _ in 0..2 {
+        game.app.world_mut().write_message(ClientDisconnectedEvent(owner));
+    }
+    game.app.update();
+    assert!(game.app.world().get_entity(owner).is_err());
+    for _ in 0..200 {
+        game.app.update();
+        if !game.ground().is_empty() { break; }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    game.app.update();
+    assert_eq!(game.cart(owner), None);
+    assert_eq!(game.ground(), [(43102, 7, false), (43103, 40, false)]);
+    runtime.block_on(async {
+        let state: (bool, i64) = sqlx::query_as(
+            "SELECT summoned, (SELECT count(*) FROM character_pet_items) FROM character_pets"
+        ).fetch_one(&pool).await.unwrap();
+        assert_eq!(state, (false, 0));
+        assert!(store::unload(&pool, 1, CART).await.unwrap().is_empty());
+        pool.close().await;
+    });
+}
+
+#[test]
 fn a_logout_leaves_the_goods_in_exactly_one_place() {
     // Before the loss was sent to the database: nothing was lost.
     let mut game = road(true);

@@ -163,8 +163,15 @@ pub(crate) fn in_town(cart: &Position, owner: Option<&Position>) -> bool {
     town(cart) || owner.is_none_or(town)
 }
 
-/// A destroyed transport loses everything it carries, and leaves. Its scroll
-/// stays. If the owner logs out before the loss is stored, nothing was lost.
+pub(super) fn cargo_drop(item: Item, place: &Position, trader: &str) -> SpawnDrop {
+    SpawnDrop {
+        fallback_y: place.position().y,
+        trader: Some(trader.to_owned()),
+        ..SpawnDrop::new(item, &scattered(place), None)
+    }
+}
+
+/// A destroyed transport loses everything it carries, and leaves. Its scroll stays.
 pub(super) fn fall(mut companions: ResMut<Companions>, mut owners: Query<Owner>, mut store: Store, time: Res<Time>, settings: Res<GameConfig>) {
     for (&(entity, _), active) in companions.of_kind(Kind::Transport) {
         if active.raid.hp > 0 || active.ending || active.raid.retry.is_some_and(|retry| time.elapsed() < retry) {
@@ -187,12 +194,7 @@ pub(super) fn fall(mut companions: ResMut<Companions>, mut owners: Query<Owner>,
         }
         let trader = owner.shown_name().to_owned();
         let place = active.position;
-        let spoils = goods.into_iter().map(|(_, item)| SpawnDrop {
-            fallback_y: active.position.position().y,
-            trader: Some(trader.clone()),
-            ..SpawnDrop::new(item, &scattered(&place), None)
-        });
-        let spoils = spoils.collect();
+        let spoils = goods.into_iter().map(|(_, item)| cargo_drop(item, &place, &trader)).collect();
         active.raid.retry = Some(time.elapsed() + RETRY);
         let killer = active.raid.killer.filter(|_| settings.systems.jobs && settings.systems.job_progress);
         store.submit_raid(&mut owners, entity, killer, pet, spoils);
