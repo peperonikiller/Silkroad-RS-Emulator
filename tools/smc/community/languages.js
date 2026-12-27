@@ -60,6 +60,23 @@ Newest first|En yeniler|Neueste zuerst|Más recientes|الأحدث أولاً
 Last activity|Son etkinlik|Letzte Aktivität|Última actividad|آخر نشاط
 Most replies|En çok yanıt|Meiste Antworten|Más respuestas|الأكثر ردودًا
 Unanswered|Yanıtsız|Unbeantwortet|Sin respuesta|بلا ردود
+Search forums|Forumlarda ara|Foren durchsuchen|Buscar en foros|البحث في المنتديات
+Search|Ara|Suchen|Buscar|بحث
+Search titles, posts, replies or authors|Başlık, gönderi, yanıt veya yazar ara|Titel, Beiträge, Antworten oder Autoren|Títulos, mensajes, respuestas o autores|العناوين أو المشاركات أو الردود أو الكتّاب
+Search in|Arama alanı|Suchen in|Buscar en|البحث في
+All fields|Tüm alanlar|Alle Felder|Todos los campos|كل الحقول
+Titles only|Yalnızca başlıklar|Nur Titel|Solo títulos|العناوين فقط
+Posts and replies|Gönderiler ve yanıtlar|Beiträge und Antworten|Mensajes y respuestas|المشاركات والردود
+Author|Yazar|Autor|Autor|الكاتب
+All statuses|Tüm durumlar|Alle Status|Todos los estados|كل الحالات
+Search results|Arama sonuçları|Suchergebnisse|Resultados de búsqueda|نتائج البحث
+Matching reply ↗|Eşleşen yanıt ↗|Passende Antwort ↗|Respuesta encontrada ↗|الرد المطابق ↗
+No matching discussions. Try another search or reset the filters.|Eşleşen konu yok. Aramayı değiştir veya filtreleri sıfırla.|Keine Treffer. Ändere die Suche oder setze die Filter zurück.|No hay temas que coincidan. Cambia la búsqueda o restablece los filtros.|لا توجد مواضيع مطابقة. جرّب بحثًا آخر أو أعد ضبط المرشحات.
+What do the statuses mean?|Durumlar ne anlama geliyor?|Was bedeuten die Statusangaben?|¿Qué significan los estados?|ماذا تعني الحالات؟
+The report has been submitted and awaits investigation.|Rapor gönderildi ve inceleme bekliyor.|Der Bericht wurde eingereicht und wartet auf Prüfung.|El informe se ha enviado y está pendiente de revisión.|تم إرسال البلاغ وهو بانتظار التحقيق.
+The issue is being investigated or a fix is underway.|Sorun inceleniyor veya çözüm üzerinde çalışılıyor.|Das Problem wird untersucht oder behoben.|Se investiga el problema o se está preparando una solución.|يجري التحقيق في المشكلة أو العمل على إصلاحها.
+A fix has been implemented. Please retest when the update is available.|Düzeltme yapıldı. Güncelleme geldiğinde tekrar dene.|Eine Korrektur wurde umgesetzt. Bitte nach dem Update erneut testen.|Se ha implementado una solución. Vuelve a probar cuando esté disponible la actualización.|تم تنفيذ الإصلاح. يرجى إعادة الاختبار عند توفر التحديث.
+The report has been resolved, duplicated, determined to be intended behavior or otherwise concluded.|Rapor çözüldü, yinelendi, davranışın amaçlandığı belirlendi veya başka bir nedenle kapatıldı.|Der Fall ist gelöst, doppelt gemeldet, beabsichtigt oder anderweitig abgeschlossen.|El informe se ha resuelto, estaba duplicado, se consideró un comportamiento previsto o se cerró por otro motivo.|تم حل البلاغ أو تبين أنه مكرر أو أن السلوك مقصود أو أُغلق لسبب آخر.
 Search titles, posts or authors|Başlık, gönderi veya yazar ara|Titel, Beiträge oder Autoren suchen|Buscar títulos, mensajes o autores|ابحث في العناوين أو المنشورات أو الكتّاب
 Quote|Alıntıla|Zitieren|Citar|اقتباس
 View profile|Profili gör|Profil ansehen|Ver perfil|عرض الملف

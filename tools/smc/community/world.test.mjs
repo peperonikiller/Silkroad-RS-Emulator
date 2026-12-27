@@ -35,3 +35,38 @@ test("public world counts are readable under the website role",{skip:!url},async
     assert.deepEqual(data.report.uniques,[]);
     assert.equal(data.stats.players,4);
 });
+
+test("forum search finds visible reply pages, respects scope, boards, status and moderation",{skip:!url},async t=>{
+    assert.equal(new URL(url).hostname,"127.0.0.1");
+    assert.match(new URL(url).pathname,/^\/(?:rr_|test_|qa_)/);
+    const db=new pg.Client({connectionString:url});
+    await db.connect();
+    t.after(async()=>{await db.query("ROLLBACK");await db.end()});
+    await db.query("BEGIN");
+    await db.query("SET LOCAL ROLE rusty_website");
+    const game=world(db,1,async()=>null);
+    const find=(search,params={},u=null)=>game.read("topics",u,new URLSearchParams({search,...params}));
+    const add=async board=>(await db.query("INSERT INTO road_topics(board,title,body) VALUES ($1,'Silver caravan','Hidden dunes') RETURNING id",[board])).rows[0].id;
+    const id=await add("bugs"),staff=await add("staff"),archived=await add("general");
+    await db.query("UPDATE road_topics SET hidden=true WHERE id=$1",[archived]);
+    await db.query("INSERT INTO road_replies(topic_id,body) VALUES ($1,'Secretsentinel')",[id]);
+    await db.query("UPDATE road_replies SET hidden=true WHERE topic_id=$1",[id]);
+    await db.query("INSERT INTO road_replies(topic_id,body) SELECT $1,'Filler' FROM generate_series(1,20)",[id]);
+    const reply=(await db.query("INSERT INTO road_replies(topic_id,body) VALUES ($1,'found 100%_ Amber wagon'),($1,'Amber wagon again') RETURNING id",[id])).rows[0];
+    const results=await find("aMBer wagon");
+    assert.equal(results.length,1);
+    assert.equal(results[0].match_reply,reply.id);
+    assert.equal(results[0].match_page,1);
+    assert.match(results[0].match_text,/100%_/);
+    assert.equal((await find("100%_",{scope:"posts"})).length,1);
+    assert.equal((await find("Amber",{scope:"title"})).length,0);
+    assert.equal((await find("Silver",{scope:"title"})).length,1);
+    assert.equal((await find("dunes",{scope:"posts"})).length,1);
+    assert.ok((await find("Former traveler",{scope:"author"})).some(x=>x.id===id));
+    assert.equal((await find("Secretsentinel")).length,0);
+    assert.equal((await find("Silver",{board:"bugs",status:"Open"})).length,1);
+    assert.equal((await find("Silver",{board:"bugs",status:"Fixed"})).length,0);
+    assert.equal((await find("Silver",{saved:String(staff)})).length,0);
+    await assert.rejects(find("Silver",{board:"staff"}),{status:404});
+    assert.equal((await find("Silver",{board:"staff"},{admin:true}))[0].id,staff);
+});

@@ -71,9 +71,10 @@ export function world(pool,server,observe,agent) {
     const byline=(a)=>`LEFT JOIN road_accounts account ON account.user_id=${a}.user_id
         LEFT JOIN LATERAL (SELECT ${display} FROM characters c ${profile} ${member} ${crests}
            WHERE c.user_id=${a}.user_id AND c.server_id=$1 AND c.deletion_end IS NULL
-             AND ${a==="t"?"CASE WHEN t.board IN ('news','staff') AND t.staff_character IS NOT NULL THEN c.id=t.staff_character ELSE coalesce(p.listed,true) END":"coalesce(p.listed,true)"}
+             AND ${a==="t"?"CASE WHEN t.staff_character IS NOT NULL THEN c.id=t.staff_character ELSE coalesce(p.listed,true) END":"coalesce(p.listed,true)"}
            ORDER BY ${order} LIMIT 1) author ON TRUE`;
-    const identity=`author.*,coalesce(author.name, 'Traveler '||left(account.handle,8),'Former traveler') AS author`;
+    const publicName="coalesce(author.name, 'Traveler '||left(account.handle,8),'Former traveler')";
+    const identity=`author.*,${publicName} AS author`;
     const bugStatus="CASE WHEN t.board='bugs' THEN coalesce(t.bug_status,'Open') END AS bug_status";
     async function topics(board,offset,admin=false,query=new URLSearchParams()){
         const search=(query.get("search")||"").trim().slice(0,80);
@@ -81,15 +82,38 @@ export function world(pool,server,observe,agent) {
         const ids=(query.get("saved")||"").split(",").slice(0,80).map(Number).filter(n=>Number.isSafeInteger(n)&&n>0&&n<=2147483647);
         const ordering=sort==="popular"?"replies DESC":sort==="new"?"t.created DESC":"CASE WHEN t.board='news' THEN t.created ELSE t.bumped END DESC";
         requireThat(boards.includes(board)||board==="all"||board==="news"||board==="staff"&&admin,"Board unavailable.",404);
-        return all(`SELECT t.id,t.title,t.board,t.created,t.pinned,t.bumped,t.locked,${bugStatus},${identity},
+        // Search visible text and the same public attribution shown in the thread.
+        // Skip the reply lookup entirely for normal browsing and title searches.
+        const scope=query.get("scope");
+        const titles=scope==="title",authors=scope==="author",posts=scope==="posts";
+        const matches=expr=>`strpos(lower(${expr}),lower($4))>0`;
+        const topicMatch=[!posts&&!authors&&matches("t.title"),!titles&&!authors&&matches("t.body"),
+            !titles&&!posts&&matches(publicName)].filter(Boolean).join(" OR ");
+        const lookup=search&&!titles;
+        const replyMatch=authors?matches(publicName):posts?matches("r.body"):matches("r.body")+" OR "+matches(publicName);
+        const hit=lookup?`LEFT JOIN LATERAL (
+            SELECT r.id,r.body,${posts?"NULL::text":publicName} AS writer,
+                (SELECT count(*)::int/20 FROM road_replies prior WHERE prior.topic_id=t.id
+                    AND NOT prior.hidden AND prior.id<r.id) AS page
+            FROM road_replies r ${posts?"":byline("r")}
+            WHERE r.topic_id=t.id AND NOT r.hidden AND NOT opening.matched
+                AND (${replyMatch})
+            ORDER BY r.id LIMIT 1
+        ) hit ON TRUE`:"";
+        const extra=lookup?`hit.id AS match_reply,hit.page AS match_page,hit.writer AS match_author,
+            CASE WHEN ${matches("coalesce(hit.body,t.body)")} THEN
+                substring(coalesce(hit.body,t.body) FROM greatest(1,strpos(lower(coalesce(hit.body,t.body)),lower($4))-55) FOR 190)
+            END AS match_text,`:"";
+        return all(`SELECT t.id,t.title,t.board,t.created,t.pinned,t.bumped,t.locked,${bugStatus},${identity},${extra}
           CASE WHEN t.board='news' THEN left(t.body,400) END excerpt,
           (SELECT count(*) FROM road_replies r WHERE r.topic_id=t.id AND NOT r.hidden)::int replies
-          FROM road_topics t ${byline("t")} WHERE NOT t.hidden AND
+          FROM road_topics t ${byline("t")} CROSS JOIN LATERAL (SELECT (${topicMatch}) AS matched) opening ${hit} WHERE NOT t.hidden AND
           (t.board=$2 OR ($2='all' AND t.board NOT IN ('staff','news')))
-          AND ($4='' OR strpos(lower(t.title||' '||t.body||' '||coalesce(author.name,'')),lower($4))>0)
+          AND ($4='' OR opening.matched ${lookup?'OR hit.id IS NOT NULL':''})
           AND ($5::int[] IS NULL OR t.id=ANY($5))
+          AND ($7::text IS NULL OR coalesce(t.bug_status,'Open')=$7)
           AND (NOT $6 OR (NOT t.locked AND NOT EXISTS(SELECT 1 FROM road_replies r WHERE r.topic_id=t.id AND NOT r.hidden)))
-          ORDER BY t.pinned DESC,${ordering},t.id DESC LIMIT 21 OFFSET $3`,[server,board,offset,search,query.has("saved")?ids:null,sort==="unanswered"]);
+          ORDER BY t.pinned DESC,${ordering},t.id DESC LIMIT 21 OFFSET $3`,[server,board,offset,search,query.has("saved")?ids:null,sort==="unanswered",board==="bugs"&&query.get("status")||null]);
     }
     async function read(path,u,query){
         const offset=Number(query.get("page")||0)*20;
@@ -132,10 +156,10 @@ export function world(pool,server,observe,agent) {
             // History only belongs to the public display character. Keep alternate characters private.
             const [primary]=await all(`SELECT c.id FROM characters c ${profile} WHERE c.server_id=$1 AND c.user_id=$2
                 AND c.deletion_end IS NULL AND coalesce(p.listed,true) ORDER BY ${order} LIMIT 1`,[server,user_id]);
-            const history=primary?.id!==n?await all("SELECT id,title,created,board,left(body,260) excerpt,false reply FROM road_topics WHERE board=\x27news\x27 AND staff_character=$1 AND NOT hidden ORDER BY created DESC,id DESC LIMIT 21 OFFSET $2",[n,offset]):await all(`SELECT * FROM (
+            const history=primary?.id!==n?await all("SELECT id,title,created,board,left(body,260) excerpt,false reply FROM road_topics WHERE board<>'staff' AND staff_character=$1 AND user_id=$2 AND NOT hidden ORDER BY created DESC,id DESC LIMIT 21 OFFSET $3",[n,user_id,offset]):await all(`SELECT * FROM (
               SELECT id,title,created,board,left(body,260) excerpt,false reply FROM road_topics
-               WHERE user_id=$1 AND NOT hidden AND board NOT IN ('staff','news')
-              UNION ALL SELECT id,title,created,board,left(body,260),false FROM road_topics WHERE board='news' AND staff_character=$3 AND NOT hidden
+               WHERE user_id=$1 AND NOT hidden AND staff_character IS NULL AND board NOT IN ('staff','news')
+              UNION ALL SELECT id,title,created,board,left(body,260),false FROM road_topics WHERE board<>'staff' AND user_id=$1 AND staff_character=$3 AND NOT hidden
               UNION ALL SELECT t.id,t.title,r.created,t.board,left(r.body,260),true FROM road_replies r JOIN road_topics t ON t.id=r.topic_id
                WHERE r.user_id=$1 AND NOT r.hidden AND NOT t.hidden AND t.board<>'staff'
             ) posts ORDER BY created DESC,id DESC LIMIT 21 OFFSET $2`,[user_id,offset,n]);
