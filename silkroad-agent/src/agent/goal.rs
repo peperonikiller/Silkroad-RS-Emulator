@@ -221,6 +221,7 @@ pub(crate) fn apply_goal(
     settings: Res<GameConfig>,
     navmesh: Res<Navmesh>,
     mut hunts: Query<&mut Run>,
+    combos: Query<&crate::game::spawn::RatCombo>,
     time: Res<Time>,
 ) {
     let mut pursuit_budget = std::time::Duration::from_millis(3);
@@ -278,7 +279,10 @@ pub(crate) fn apply_goal(
 
                 let Some(skill) = args.skill.or_else(|| match inventory {
                     Some(inv) => Attack::find_attack_for_player(inv).ok(),
-                    None => Attack::find_attack_for_monster(*game_entity),
+                    None => match combos.get(entity) {
+                        Ok(combo) => WorldData::skills().find_id(combo.next()),
+                        Err(_) => Attack::find_attack_for_monster(*game_entity),
+                    },
                 }) else {
                     if let Some(client) = client.filter(|_| goal.should_notify()) {
                         client.reject_action(PerformActionError::InvalidWeapon);
