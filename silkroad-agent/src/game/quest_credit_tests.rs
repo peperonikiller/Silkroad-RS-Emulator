@@ -62,6 +62,7 @@ impl Hunt {
                 objectives,
                 offer_marker: None,
                 turn_in_marker: None,
+                closed: false,
             }]))
             .add_message::<EntityDeath>()
             .add_message::<SpawnDrop>()

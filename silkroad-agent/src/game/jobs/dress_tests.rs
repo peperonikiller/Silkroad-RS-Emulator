@@ -161,6 +161,31 @@ fn a_watcher_who_arrives_with_the_change_gets_one_spawn_and_nothing_before_it() 
 }
 
 #[test]
+fn whoever_arrives_later_reads_the_berserk_level() {
+    let mut app = town();
+    let (actor, _own) = join(&mut app, ACTOR, 1000.0, &[]);
+    app.world_mut().entity_mut(actor).insert(crate::game::hwan::BerserkLevel(3));
+    app.update();
+    let (_late, late) = join(&mut app, 5002, 1010.0, &[]);
+    app.update();
+    let mut levels = Vec::new();
+    while let Some(packet) = late.sent() {
+        if packet.opcode() != GroupEntitySpawnData::ID {
+            continue;
+        }
+        for entry in packet.into_packet::<GroupEntitySpawnData>().unwrap().content {
+            if let GroupSpawnDataContent::Spawn {
+                data: EntityTypeSpawnData::Character { unique_id: ACTOR, berserk_level, .. },
+            } = entry
+            {
+                levels.push(berserk_level);
+            }
+        }
+    }
+    assert_eq!(levels, [3]);
+}
+
+#[test]
 fn an_ordinary_change_still_reaches_the_watchers_but_not_of_a_hidden_player() {
     let mut app = town();
     let (actor, _own) = join(&mut app, ACTOR, 1000.0, &[sword()]);

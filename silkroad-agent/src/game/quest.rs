@@ -175,6 +175,8 @@ struct StarterQuest {
     objectives: Vec<HuntObjective>,
     offer_marker: Option<QuestMapMarker>,
     turn_in_marker: Option<QuestMapMarker>,
+    /// Nobody can begin it or go into the Test Arena for it. Whoever has it can give it up.
+    closed: bool,
 }
 
 struct HuntObjective {
@@ -301,6 +303,7 @@ impl StarterQuests {
                 objectives,
                 offer_marker: giver_pos.map(|p| place_marker(definition.id, 1, p)),
                 turn_in_marker: turn_in_pos.map(|p| place_marker(definition.id, 3, p)),
+                closed: false,
             });
         }
         for quest in &quests {
@@ -495,7 +498,8 @@ impl StarterQuest {
     }
 
     fn can_offer(&self, level: u8) -> bool {
-        level >= self.data.level
+        !self.closed
+            && level >= self.data.level
             // Only the two original tutorial hunts can start at the turn-in
             // soldier when the introductory NPC is absent from the world.
             && (self.offer_marker.is_some() || matches!(self.id(), 1128 | 1237))
@@ -710,6 +714,22 @@ impl QuestSession {
         }
     }
 
+    /// A change whose answer the test gives.
+    #[cfg(test)]
+    pub(super) fn write_for_test(&mut self, quest: u32) -> tokio::sync::oneshot::Sender<Result<QuestWriteResult, CharacterReadError>> {
+        let (answer, result) = tokio::sync::oneshot::channel();
+        self.pending.push_back(QuestWrite {
+            input: QuestInput::Dialogue, quest, result, action: QuestTransition::Exchange, inventory: None,
+            payment: None, gain: None, follow: None, used: None,
+        });
+        answer
+    }
+
+    #[cfg(test)]
+    pub(super) fn settle_for_test(&mut self) {
+        self.pending.clear();
+    }
+
     pub(super) fn busy(&self) -> bool {
         !self.pending.is_empty()
     }
@@ -904,7 +924,7 @@ pub(crate) fn is_quest_item(item: &Item) -> bool {
     matches!(
         ObjectType::from_type_id(&item.reference.common.type_id),
         Some(ObjectType::Item(ObjectItem::Consumable(ObjectConsumable::Quest(_))))
-    )
+    ) || feats::is_trap(item.reference.ref_id())
 }
 
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]

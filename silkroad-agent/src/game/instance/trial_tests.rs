@@ -194,6 +194,91 @@ fn outfit_and_transport_stay_outside() {
     assert_eq!((texts(&peer), game.open_copies()), (vec!["SN_TALK_QNO_EU_HWAN_2_5_11".into()], 0));
 }
 
+/// The first tests and rituals have a text for the outfit, the second rituals one for the transport.
+#[test]
+fn a_reason_without_a_text_of_its_own_gets_the_general_one() {
+    use silkroad_protocol::dungeon::codes::enter::{BUSY, DEAD, RIDING};
+    use skrillax_packet::Packet;
+    let mut game = Game::with_trials();
+    for (id, quest, code) in [(1, 360, RIDING), (2, 372, BUSY), (3, 346, DEAD)] {
+        let (player, peer) = game.student(id, quest);
+        match code {
+            RIDING => game.change(player, |player| { player.insert(crate::game::companions::PetKeeper::leading_for_test()); }),
+            BUSY => { crate::game::jobs::dress_for_test(game.app.world_mut(), player, 3); },
+            _ => game.change(player, |player| player.get_mut::<Health>().unwrap().current_health = 0),
+        }
+        game.app.world_mut().write_message(EnterTrial { player, quest });
+        game.app.update();
+        assert!(!game.arrive(player));
+        let mut texts = 0;
+        let mut codes = Vec::new();
+        while let Some(packet) = peer.sent() {
+            if packet.opcode() == QuestDialogue::ID {
+                texts += 1;
+            } else if packet.opcode() == GateTravelResult::ID {
+                if let Ok(GateTravelResult::Failure { code }) = packet.into_packet::<GateTravelResult>() {
+                    codes.push(code);
+                }
+            }
+        }
+        assert_eq!((texts, codes), (0, vec![code]), "{quest}");
+    }
+}
+
+#[test]
+fn whoever_survived_is_never_told_the_opposite() {
+    // The database takes its time, or it never stores the success.
+    for slow in [true, false] {
+        let mut game = Game::with_trials();
+        let (a, peer) = game.student(1, 346);
+        let copy = game.begin(a, 346);
+        let captain = game.foes()[0].1;
+        game.step(301);
+        notices(&peer);
+        game.step(300);
+        assert_eq!(game.survived(), 1);
+        assert!(!game.alive(captain), "the fight is over");
+        if slow {
+            let _answer = game.app.world_mut().get_mut::<QuestSession>(a).unwrap().write_for_test(346);
+            for _ in 0..20 {
+                game.step(10);
+            }
+            assert_eq!((game.copy(a), notices(&peer)), (copy, vec![]));
+            game.change(a, |a| {
+                a.get_mut::<QuestSession>().unwrap().settle_for_test();
+                a.insert(row(346, QuestState::Ready));
+            });
+        } else {
+            game.step(31);
+        }
+        game.step(1);
+        game.step(15);
+        assert!(game.arrive(a) && game.copy(a) == 0, "{slow}");
+        assert!(notices(&peer).is_empty());
+    }
+}
+
+#[test]
+fn the_last_blow_of_a_dying_player_counts_once_it_is_stored() {
+    for stored in [true, false] {
+        let mut game = Game::with_trials();
+        let (a, peer) = game.student(1, 346);
+        game.begin(a, 346);
+        let _answer = game.app.world_mut().get_mut::<QuestSession>(a).unwrap().write_for_test(346);
+        game.change(a, |a| a.get_mut::<Health>().unwrap().current_health = 0);
+        game.step(1);
+        assert!(notices(&peer).is_empty(), "nobody knows yet");
+        game.change(a, |a| {
+            a.get_mut::<QuestSession>().unwrap().settle_for_test();
+            if stored {
+                a.insert(row(346, QuestState::Ready));
+            }
+        });
+        game.step(1);
+        assert_eq!(notices(&peer).len(), usize::from(!stored));
+    }
+}
+
 #[test]
 fn leaving_or_giving_up_closes_the_copy() {
     let mut game = Game::with_trials();

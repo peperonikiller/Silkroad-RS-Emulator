@@ -414,3 +414,49 @@ fn berserk_lasts_longer_only_while_the_effect_runs() {
         assert_eq!(end, Some(started + Duration::from_secs(seconds)), "{until:?}");
     }
 }
+
+/// The ghosts of a quest bell are giants, and a bell never runs out.
+#[test]
+#[ignore = "set SILKROAD_MEDIA_PK2 to the 1.696 Media.pk2"]
+fn a_ghost_of_a_quest_bell_gives_no_berserk_points() {
+    use crate::agent::component::{Agent, MovementState};
+    use crate::comp::monster::{Monster, SpawnedBy};
+    use crate::comp::status::ActiveStatusEffects;
+    use crate::comp::EntityReference;
+    use crate::event::EntityDeath;
+    use crate::persistence::ProgressionWrites;
+    use silkroad_definitions::rarity::EntityRarityType;
+    use silkroad_protocol::world::BerserkRequest;
+    let path = std::env::var_os("SILKROAD_MEDIA_PK2").unwrap();
+    crate::world::WorldData::load_data_from(&pk2_sync::sync::readonly::Pk2::open_readonly(path, "169841").unwrap()).unwrap();
+    let runtime = std::sync::Arc::new(tokio::runtime::Runtime::new().unwrap());
+    let _guard = runtime.enter();
+    let pool = sqlx::postgres::PgPoolOptions::new()
+        .connect_lazy_with(sqlx::postgres::PgConnectOptions::new().host("127.0.0.1").port(1));
+    let mut app = App::new();
+    app.init_resource::<Time>()
+        .init_resource::<ProgressionWrites>()
+        .init_resource::<crate::sync::SynchronizationCollector>()
+        .insert_resource(TaskCreator::from(runtime.clone()))
+        .insert_resource::<DbPool>(pool.into())
+        .add_message::<EntityDeath>()
+        .add_message::<PlayerInputEvent<BerserkRequest>>()
+        .add_systems(Update, crate::game::hwan::update);
+    let (player, _peer) = crate::chat::fixture::join(&mut app, 1, "Bell");
+    let actor = GameEntity { unique_id: 1, ref_id: 1907 };
+    app.world_mut().entity_mut(player).insert((
+        (Health::new(100), ActiveStatusEffects::default(), MovementState::default_player()),
+        (Agent::default(), Leveled::new(95, 95), Boosters::default(), actor),
+    ));
+    for (by, earns) in [(SpawnedBy::Quest(1), false), (SpawnedBy::None, true)] {
+        let body = GameEntity { unique_id: 9, ref_id: 23475 };
+        for _ in 0..200 {
+            let giant = Monster { target: None, rarity: EntityRarityType::Giant.into() };
+            let ghost = app.world_mut().spawn((giant, body, by)).id();
+            let death = EntityDeath { died: EntityReference(ghost, body), killer: Some(EntityReference(player, actor)) };
+            app.world_mut().write_message(death);
+            app.update();
+        }
+        assert_eq!(app.world().get::<Player>(player).unwrap().character.berserk_points > 0, earns);
+    }
+}

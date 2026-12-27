@@ -3,6 +3,7 @@
 //! monsters are those of the client. See docs/systems/test-arena.md for the local choices.
 use super::*;
 use crate::agent::state::Dead;
+use crate::comp::monster::SpawnedBy;
 use crate::event::{DamageHitInstance, DamageOrigin, DamageReceiveEvent, SkillDefinition, SpawnMonster};
 use crate::ext::ActionIdCounter;
 use crate::game::ground::{Plant, Sprung};
@@ -11,7 +12,8 @@ use crate::game::instance::{EnterTrial, TrialSurvived};
 use crate::sync::{SynchronizationCollector, Update as Broadcast};
 use silkroad_definitions::Region;
 use silkroad_protocol::inventory::{ItemUseRequest, ItemUseResponse};
-use silkroad_protocol::world::BerserkLevelUpdate;
+use silkroad_protocol::dungeon::codes::enter::UNAVAILABLE;
+use silkroad_protocol::world::{BerserkLevelUpdate, GateTravelResult};
 use std::collections::HashMap;
 
 /// A speech and the answer below it.
@@ -42,7 +44,7 @@ struct Supply {
 }
 
 /// A circle on the map, by region, local x and z.
-struct Area {
+pub(super) struct Area {
     region: (u8, u8),
     x: f32,
     z: f32,
@@ -50,7 +52,7 @@ struct Area {
 }
 
 #[derive(Clone, Copy)]
-enum Usage {
+pub(super) enum Usage {
     /// Wakes a monster next to the player.
     Summon { item: u32, monster: u32, area: &'static Area, not_here: u8 },
     /// A trap that catches one of two spirits. The first one is what the quest wants.
@@ -66,7 +68,7 @@ pub(super) struct Feat {
     pub(super) kit: Option<Kit>,
     entry: Option<Entry>,
     supply: Option<Supply>,
-    usage: Option<Usage>,
+    pub(super) usage: Option<Usage>,
     /// The receiver has two pages before the quest is over.
     pub(super) pill: &'static [Step],
 }
@@ -83,8 +85,9 @@ const CRYSTALS: u16 = 20;
 /// How near the tree monster has to be, and the time before the bell wakes another ghost.
 const REACH: f32 = 200.;
 const BELL_PAUSE: Duration = Duration::from_secs(60);
-/// reuse delay of the skill 30608, and of the crystals in itemdata.
-const TRAP_PAUSE: Duration = Duration::from_secs(60);
+/// The reuse times of 23334, of 23339 and 23454, and of the crystals in itemdata.
+const SPIRIT_TRAP_PAUSE: Duration = Duration::from_secs(60);
+const ERADICATION_PAUSE: Duration = Duration::from_secs(10);
 const CRYSTAL_PAUSE: Duration = Duration::from_secs(10);
 /// A ghost that nobody fights goes back to sleep.
 const AWAKE: Duration = Duration::from_secs(10 * 60);
@@ -171,7 +174,7 @@ const fn pill(quest: u32) -> Feat {
     Feat { quest, pill: PILL, ..NOTHING }
 }
 
-static FEATS: [Feat; 20] = [
+pub(super) static FEATS: [Feat; 20] = [
     trial(346),
     bell(349, &CEMETERY),
     capture(351),
@@ -204,7 +207,7 @@ pub(super) fn level_of(quest: u32) -> u8 {
 }
 
 impl Usage {
-    fn item(&self) -> u32 {
+    pub(super) fn item(&self) -> u32 {
         match *self {
             Self::Summon { item, .. } | Self::Capture { item, .. } | Self::Eradicate { item, .. }
             | Self::Refine { item, .. } | Self::Dig { item, .. } => item,
@@ -218,10 +221,11 @@ impl Usage {
         }
     }
 
-    fn pause(&self) -> Duration {
+    pub(super) fn pause(&self) -> Duration {
         match self {
             Self::Summon { .. } => BELL_PAUSE,
-            Self::Capture { .. } | Self::Eradicate { .. } => TRAP_PAUSE,
+            Self::Capture { .. } => SPIRIT_TRAP_PAUSE,
+            Self::Eradicate { .. } => ERADICATION_PAUSE,
             Self::Refine { .. } => Duration::ZERO,
             Self::Dig { .. } => CRYSTAL_PAUSE,
         }
@@ -275,6 +279,11 @@ pub(super) fn exist(quest: u32) -> bool {
     of(quest).is_none_or(Feat::exists)
 }
 
+/// The traps have the type of an ordinary trap and not that of a quest item.
+pub(super) fn is_trap(item: u32) -> bool {
+    FEATS.iter().filter_map(|feat| feat.usage.as_ref()).any(|usage| usage.skill().is_some() && usage.item() == item)
+}
+
 fn held(bag: &Inventory, id: u32) -> u32 {
     bag.items().filter(|(_, item)| item.reference.ref_id() == id).map(|(_, item)| u32::from(item.stack_size())).sum()
 }
@@ -303,6 +312,10 @@ pub(super) fn asked(
 ) -> Option<u8> {
     let feat = of(rule.id())?;
     let enters = feat.entry.is_some().then_some(Follow::Enter(rule.id()));
+    if rule.closed && enters.is_some() {
+        player.client.send(GateTravelResult::Failure { code: UNAVAILABLE });
+        return None;
+    }
     if bag.busy() {
         return None;
     }
@@ -388,9 +401,12 @@ pub(crate) fn use_item(
     mut requests: MessageReader<PlayerInputEvent<ItemUseRequest>>,
     mut players: Query<(QuestPlayer, &mut QuestSession, &mut PlayerInventory), Without<Recovery>>,
     monsters: Query<(&GameEntity, &Position, &Health), With<Monster>>,
+    ghosts: Query<&SpawnedBy, (With<Monster>, Without<Dead>)>,
+    left: Query<&Drop>,
     rules: Res<StarterQuests>,
     time: Res<Time<Real>>,
-    mut pauses: Local<HashMap<(Entity, u32), Duration>>,
+    // By character, so that a new login does not end them.
+    mut pauses: Local<HashMap<(u32, u32), Duration>>,
     mut writes: QuestWrites,
     mut spawns: MessageWriter<SpawnMonster>,
 ) {
@@ -399,6 +415,7 @@ pub(crate) fn use_item(
         let Ok((player, mut session, mut bag)) = players.get_mut(event.player) else { continue };
         let Some((slot, item)) = used_item(&bag, event.input.slot) else { continue };
         let id = item.reference.ref_id();
+        let character = player.player.character.id;
         let fail = |error_code| player.client.send(ItemUseResponse::Failure { error_code });
         pauses.retain(|_, until| *until > now);
         let open = player.journal.quests.values().filter(|row| row.state == QuestState::Hunting).find_map(|row| {
@@ -410,7 +427,15 @@ pub(crate) fn use_item(
             continue;
         };
         if player.player.character.state != SpawningState::Finished || player.health.is_dead() || bag.busy()
-            || session.busy() || pauses.contains_key(&(event.player, id))
+            || session.busy() || pauses.contains_key(&(character, id))
+        {
+            fail(BUSY);
+            continue;
+        }
+        // One ghost at a time, until the player has what it left behind.
+        if matches!(usage, Usage::Summon { .. })
+            && (ghosts.iter().any(|by| matches!(by, SpawnedBy::Quest(owner) if *owner == character))
+                || left.iter().any(|drop| drop.quest_id == Some(rule.id()) && drop.owner_character == Some(character)))
         {
             fail(BUSY);
             continue;
@@ -443,12 +468,12 @@ pub(crate) fn use_item(
         };
         if let Usage::Summon { monster, .. } = usage {
             // The bell stays. Nothing has to be stored.
-            pauses.insert((event.player, id), now + usage.pause());
+            pauses.insert((character, id), now + usage.pause());
             player.client.send(answer(item.stack_size()));
             let mut location = place.location();
             location.0.x += 30.;
             spawns.write(SpawnMonster {
-                ref_id: monster, location, beside: Some(*place), spawner: None, rarity: None,
+                ref_id: monster, location, beside: Some(*place), spawner: Some(SpawnedBy::Quest(character)), rarity: None,
             });
             continue;
         }
@@ -486,7 +511,7 @@ pub(crate) fn use_item(
             fail(BUSY);
             continue;
         };
-        pauses.insert((event.player, id), now + usage.pause());
+        pauses.insert((character, id), now + usage.pause());
         session.pending.push_back(QuestWrite { follow, used: Some(answer(left)), ..write });
     }
 }
@@ -495,7 +520,7 @@ pub(crate) fn use_item(
 pub(crate) fn spring_traps(
     mut sprung: MessageReader<Sprung>,
     mut players: Query<(&Player, &Client, &QuestJournal, &mut QuestSession, &mut PlayerInventory), Without<Recovery>>,
-    victims: Query<&Health, With<Monster>>,
+    mut victims: Query<&mut Health, With<Monster>>,
     rules: Res<StarterQuests>,
     mut writes: QuestWrites,
     ids: Res<ActionIdCounter>,
@@ -509,7 +534,10 @@ pub(crate) fn spring_traps(
             let usage = of(row.id)?.usage.filter(|usage| usage.skill() == Some(event.skill.ref_id))?;
             Some((rules.by_id(row.id)?, usage))
         });
-        let (Some((rule, usage)), Ok(health)) = (open, victims.get(event.victim.0)) else { continue };
+        let (Some((rule, usage)), Ok(mut health)) = (open, victims.get_mut(event.victim.0)) else { continue };
+        if health.is_dead() {
+            continue;
+        }
         let tell = |line| client.send(QuestNotice { text_key: rule.line(line) });
         match usage {
             Usage::Eradicate { .. } => {
@@ -553,7 +581,10 @@ pub(crate) fn spring_traps(
                 );
                 if let Some(write) = write {
                     session.pending.push_back(QuestWrite { follow, ..write });
-                    // Its spirit is in the trap. It leaves nothing behind.
+                    // Its spirit is in the trap. It leaves nothing behind, and a hit that is still on its
+                    // way or a second trap finds nobody alive.
+                    let rest = health.current_health;
+                    health.reduce(rest);
                     commands.entity(event.victim.0).try_insert((Dead, Leaves(time.elapsed() + LYING)));
                 }
             },
@@ -628,12 +659,11 @@ pub(crate) struct Leaves(Duration);
 
 pub(crate) fn send_away(
     time: Res<Time<Real>>,
-    new: Query<(Entity, &GameEntity), Added<Monster>>,
+    new: Query<(Entity, &SpawnedBy), Added<Monster>>,
     leaving: Query<(Entity, &Leaves)>,
     mut commands: Commands,
 ) {
-    let bells = |id| FEATS.iter().any(|feat| matches!(feat.usage, Some(Usage::Summon { monster, .. }) if monster == id));
-    for (entity, _) in new.iter().filter(|(_, body)| bells(body.ref_id)) {
+    for (entity, _) in new.iter().filter(|(_, by)| matches!(by, SpawnedBy::Quest(_))) {
         commands.entity(entity).try_insert(Leaves(time.elapsed() + AWAKE));
     }
     for (entity, _) in leaving.iter().filter(|(_, leaves)| time.elapsed() >= leaves.0) {
@@ -643,8 +673,11 @@ pub(crate) fn send_away(
 
 impl StarterQuests {
     /// Without the Test Arena nobody can begin the quests for the berserk level, and the later
-    /// ones that need them stay locked.
+    /// ones that need them stay locked. Whoever has one can still give it up, which takes the
+    /// items back, or finish it if it does not lead into the arena.
     pub(crate) fn close_test_arena(&mut self) {
-        self.0.retain(|quest| !(346..=373).contains(&quest.id()));
+        for quest in self.0.iter_mut().filter(|quest| (346..=373).contains(&quest.id())) {
+            quest.closed = true;
+        }
     }
 }

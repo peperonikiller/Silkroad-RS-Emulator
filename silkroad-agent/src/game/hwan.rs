@@ -1,7 +1,7 @@
 use crate::{
     agent::component::{Agent, MovementState},
     comp::{
-        exp::Leveled, monster::Monster, net::Client, player::Player, status::ActiveStatusEffects, GameEntity, Health,
+        exp::Leveled, monster::{Monster, SpawnedBy}, net::Client, player::Player, status::ActiveStatusEffects, GameEntity, Health,
     },
     event::EntityDeath,
     ext::DbPool,
@@ -78,7 +78,7 @@ pub(crate) fn update(
         &Leveled,
         Option<&super::boosters::Boosters>,
     )>,
-    monsters: Query<&Monster>,
+    monsters: Query<(&Monster, Option<&SpawnedBy>)>,
     mut deaths: MessageReader<EntityDeath>,
     mut requests: MessageReader<PlayerInputEvent<BerserkRequest>>,
     time: Res<Time>,
@@ -120,7 +120,10 @@ pub(crate) fn update(
     }
     for death in deaths.read() {
         let Some(killer) = death.killer.as_ref() else { continue };
-        let Ok(mob) = monsters.get(death.died.0) else { continue };
+        let Ok((mob, origin)) = monsters.get(death.died.0) else { continue };
+        if !SpawnedBy::pays(origin) {
+            continue;
+        }
         let Some(data) = WorldData::characters().find_id(death.died.1.ref_id) else {
             continue;
         };

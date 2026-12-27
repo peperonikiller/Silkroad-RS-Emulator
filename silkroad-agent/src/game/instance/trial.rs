@@ -21,6 +21,7 @@ use silkroad_agent_persistence::QuestState;
 use silkroad_definitions::Region;
 use silkroad_game_base::{GlobalLocation, GlobalPosition, Heading, LocalPosition, SpawningState};
 use silkroad_protocol::quest::QuestNotice;
+use silkroad_protocol::world::GateTravelResult;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 use std::time::Duration;
@@ -144,13 +145,13 @@ impl Trial {
         format!("SN_TALK_{}_{line:02}", self.code)
     }
 
-    /// What the giver says. There are no words for the other reasons, which need a player that
-    /// does two things at once.
+    /// What the giver says. The first tests and rituals only have words for the outfit, the second
+    /// rituals only for the transport.
     fn refusal(&self, refusal: Refusal) -> Option<String> {
         let Speeches { outfit, transport, .. } = self.speeches;
         let line = match refusal {
-            Refusal::JobOutfit => outfit.or(transport),
-            Refusal::Riding => transport.or(outfit),
+            Refusal::JobOutfit => outfit,
+            Refusal::Riding => transport,
             _ => None,
         };
         line.map(|line| self.key(line))
@@ -294,8 +295,10 @@ pub(super) fn enter(mut requests: MessageReader<EnterTrial>, mut door: Door) {
         let Err(refusal) = door.enter_trial(request.player, arena) else { continue };
         tracing::info!(quest = request.quest, ?refusal, "The Test Arena refuses a player");
         let Ok(row) = door.players.get(request.player) else { continue };
-        if let Some(key) = arena.trial.as_ref().and_then(|trial| trial.refusal(refusal)) {
-            show_message(row.client, key);
+        match arena.trial.as_ref().and_then(|trial| trial.refusal(refusal)) {
+            Some(key) => show_message(row.client, key),
+            // The receiver at 00DC86D0 shows the text of the code without asking for a request.
+            None => row.client.send(GateTravelResult::Failure { code: refusal.enter_code() }),
         }
     }
 }
@@ -362,11 +365,20 @@ pub(super) fn run(
             Foes::Ritual { .. } => elapsed >= TIME,
         };
         let passed = matches!(state, Some(QuestState::Ready | QuestState::Completed));
-        if passed || state.is_none() || row.health.is_dead() || too_long {
+        let over = row.health.is_dead() || too_long;
+        if over && !passed && state.is_some() && session.busy() {
+            // The success can still be on its way into the database.
+            continue;
+        }
+        if passed || state.is_none() || over {
             for &foe in here {
                 commands.entity(foe).try_despawn();
             }
-            if !passed && state.is_some() {
+            if run.survived.is_some() {
+                if !passed {
+                    tracing::warn!(quest = trial.quest, "A test that was survived was not stored");
+                }
+            } else if !passed && state.is_some() {
                 session.trial_failed(trial.quest);
                 row.client.send(QuestNotice { text_key: trial.key(trial.speeches.failed) });
             }
@@ -395,6 +407,9 @@ pub(super) fn run(
         if elapsed >= TIME {
             if run.survived.is_none() {
                 run.survived = Some(now);
+                for &foe in here {
+                    commands.entity(foe).try_despawn();
+                }
                 survivors.write(TrialSurvived { player: run.player, quest: trial.quest });
             }
         } else if now >= run.soldiers_at {

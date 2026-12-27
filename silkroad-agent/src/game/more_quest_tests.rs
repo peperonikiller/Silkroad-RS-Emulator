@@ -65,6 +65,7 @@ fn stand_in_quest(definition: &'static HuntDefinition) -> StarterQuest {
             .collect(),
         offer_marker: Some(marker(1)),
         turn_in_marker: Some(marker(3)),
+        closed: false,
     }
 }
 
@@ -937,5 +938,15 @@ fn every_quest_of_the_client_data_leads_to_its_reward() {
             _ => false,
         });
         assert!(listed, "{id}");
+    }
+}
+
+/// The stable keeper of 46 is not the one of 47, 38 and 44 have no speech 01, and the second page
+/// of 45 names the task.
+#[test]
+fn the_offers_with_a_speech_of_their_own() {
+    for (id, offer, again) in [(46, 1, 1), (38, 2, 2), (44, 2, 2), (45, 2, 2)] {
+        let lines = &more::find(id).unwrap().lines;
+        assert_eq!((lines.offer, lines.again), (offer, again), "{id}");
     }
 }

@@ -1,4 +1,4 @@
-use crate::comp::monster::Monster;
+use crate::comp::monster::{Monster, SpawnedBy};
 use crate::comp::pos::Position;
 use crate::comp::GameEntity;
 use crate::event::EntityDeath;
@@ -39,15 +39,18 @@ impl LootResource {
 /// through the existing drop pipeline.
 pub(crate) fn generate_loot(
     mut deaths: MessageReader<EntityDeath>,
-    monsters: Query<(&GameEntity, &Monster, &Position), Without<super::companions::ambush::Raider>>,
+    monsters: Query<(&GameEntity, &Monster, &Position, Option<&SpawnedBy>), Without<super::companions::ambush::Raider>>,
     tables: Res<LootResource>,
     parties: Res<Parties>,
     mut drops: MessageWriter<SpawnDrop>,
 ) {
     for event in deaths.read() {
-        let Ok((game_entity, monster, position)) = monsters.get(event.died.0) else {
+        let Ok((game_entity, monster, position, origin)) = monsters.get(event.died.0) else {
             continue;
         };
+        if !SpawnedBy::pays(origin) {
+            continue;
+        }
 
         let items = tables.generate(game_entity.ref_id, monster.rarity);
         if items.is_empty() && !tables.has_plan(game_entity.ref_id) {
@@ -271,6 +274,13 @@ mod test {
         assert_eq!(drops[0].amount, Some(50));
         assert_eq!((drops[0].location.0, drops[0].location.1), (1.0, 3.0));
         assert!(!drops[0].has_owner);
+
+        // What the bell of a quest woke leaves nothing.
+        app.world_mut().entity_mut(monster).insert(crate::comp::monster::SpawnedBy::Quest(1));
+        let died = EntityReference(monster, GameEntity { unique_id: 7, ref_id: 100 });
+        app.world_mut().write_message(EntityDeath { died, killer: None });
+        app.update();
+        assert_eq!(app.world().resource::<RecordedDrops>().0.len(), 1);
 
         // A second update must not duplicate the drop.
         app.update();
