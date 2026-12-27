@@ -310,6 +310,108 @@ mod test {
         assert_eq!(loot.gold_item(9000).reference.ref_id(), 3);
     }
 
+    struct Slot(u64);
+    impl silkroad_loot::LootRandom for Slot {
+        fn below(&mut self, bound: u64) -> u64 { self.0 % bound }
+        fn probability(&mut self, _: f64) -> bool { true }
+        fn range(&mut self, min: u32, _: u32) -> u32 { min }
+    }
+
+    #[tokio::test]
+    #[ignore = "requires SILKROAD_MEDIA_PK2 and SILKROAD_TEST_DATABASE_URL, temporary table only"]
+    async fn packed_monster_tablets_are_usable_and_survive_pickup() {
+        use crate::comp::inventory::apply_inventory_tx;
+        use silkroad_game_base::{ChangeTracked, Inventory};
+
+        let media =
+            pk2_sync::sync::readonly::Pk2::open_readonly(std::env::var_os("SILKROAD_MEDIA_PK2").unwrap(), "169841")
+                .unwrap();
+        let monsters = Box::leak(Box::new(silkroad_data::characterdata::load_character_map(&media).unwrap()));
+        let gold = Box::leak(Box::new(silkroad_data::gold::load_gold_map(&media).unwrap()));
+        let items = crate::world::packed_test_items();
+        // Assign each pool to a synthetic level band only in this test.
+        // No production odds or Unique modifiers are inferred from item data.
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("tablets.ron"), include_str!("../../../configs/loot/tablets.ron")).unwrap();
+        let mut profiles = String::new();
+        let mut assignments = String::new();
+        let mut start = 1u16;
+        for (index, end) in [10, 20, 23, 30, 43, 55, 70, 80, 90, 100, 110, 255].into_iter().enumerate() {
+            let degree = index + 1;
+            profiles.push_str(&format!(
+                "(name: \"d{degree}\", rolls: [(pool: \"tablets-d{degree:02}\", attempts: 1, chance: 1.0)]),"
+            ));
+            assignments.push_str(&format!(
+                "(levels: (min: {start}, max: {end}), profile: \"d{degree}\"),"
+            ));
+            start = end + 1;
+        }
+        std::fs::write(dir.path().join("test.ron"), format!(
+            "(version: 1, default_profile: Some(\"d1\"), profiles: [{profiles}], level_assignments: [{assignments}])"
+        )).unwrap();
+        let tables = LootTables::load_and_compile(dir.path(), 1.0, items, monsters, gold).unwrap();
+        let mut bag = Inventory::new(45);
+        let mut expected = Vec::new();
+        let mut degrees = std::collections::BTreeSet::new();
+        for mob in monsters.iter().filter(|m| m.common.service && tables.has_plan(m.common.ref_id)) {
+            let degree = match mob.level {
+                0 => continue,
+                1..=10 => 1,
+                11..=20 => 2,
+                21..=23 => 3,
+                24..=30 => 4,
+                31..=43 => 5,
+                44..=55 => 6,
+                56..=70 => 7,
+                71..=80 => 8,
+                81..=90 => 9,
+                91..=100 => 10,
+                101..=110 => 11,
+                _ => 12,
+            };
+            if !degrees.insert(degree) {
+                continue;
+            }
+            let mut seen = std::collections::HashSet::new();
+            for index in 0..28 {
+                let drops = tables.generate(mob.common.ref_id, EntityRarity::new(false, EntityRarityType::Normal), &mut Slot(index));
+                let mut tablets = drops.into_iter().filter(|i| i.reference.code().contains("TABLET_"));
+                let item = tablets.next().unwrap();
+                assert!(tablets.next().is_none());
+                let tablet = item.reference;
+                assert!(seen.insert(tablet.code()));
+                assert!(tablet.code().ends_with(&format!("_{degree:02}")));
+                assert!(tablet.can_trade && tablet.can_store && tablet.public_drop && tablet.npc_sell_price.is_some());
+                let recipe = tablet.processing.as_ref().unwrap();
+                assert_eq!(recipe[4], tablet.code().replace("TABLET", "STONE"));
+                assert!(recipe.iter().all(|code| items.find_code(code).is_some_and(|r| r.common.service)));
+                assert!(tablet.params.iter().all(|&n| n > 0));
+                assert_eq!(item.stack_size(), 1);
+                if index == 0 || index == 14 {
+                    expected.push((tablet.common.ref_id as i32, 1_i16));
+                    bag.add_pickup(item).unwrap().next().unwrap();
+                }
+            }
+        }
+        assert_eq!(degrees.len(), 12);
+        let pool = sqlx::PgPool::connect(&std::env::var("SILKROAD_TEST_DATABASE_URL").unwrap()).await.unwrap();
+        let mut tx = pool.begin().await.unwrap();
+        sqlx::raw_sql(
+            "CREATE TEMP TABLE character_items (LIKE public.character_items INCLUDING INDEXES) ON COMMIT DROP;
+             ALTER TABLE pg_temp.character_items ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY",
+        )
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        apply_inventory_tx(&mut tx, 1, &bag.changes(), None).await.unwrap();
+        let saved: Vec<(i32, i16)> = sqlx::query_as("SELECT item_obj_id, amount FROM pg_temp.character_items ORDER BY slot")
+            .fetch_all(&mut *tx)
+            .await
+            .unwrap();
+        assert_eq!(saved, expected);
+        tx.rollback().await.unwrap();
+    }
+
     #[tokio::test]
     #[ignore = "requires SILKROAD_MEDIA_PK2 and SILKROAD_TEST_DATABASE_URL, temporary table only"]
     async fn packed_monster_equipment_pickup_preserves_rolls() {
@@ -334,12 +436,6 @@ mod test {
             .unwrap();
         // Sweep every possible pool selection. Force each drop attempt to succeed
         // so the test is independent of the number of kills and the random seed.
-        struct Slot(u64);
-        impl silkroad_loot::LootRandom for Slot {
-            fn below(&mut self, bound: u64) -> u64 { self.0 % bound }
-            fn probability(&mut self, _: f64) -> bool { true }
-            fn range(&mut self, min: u32, _: u32) -> u32 { min }
-        }
         let mut sealed = 0;
         assert!(!crate::config::LootConfig::default().local_drop_stats);
         for index in 0..1000 {

@@ -1,0 +1,42 @@
+1 ICON "../launcher-patcher/skin/RR.ico"
+1 24 "integrated.manifest"
+
+103 DIALOGEX 0,0,500,350
+STYLE 0x800000C0
+FONT 9,"Segoe UI",400,0,1
+BEGIN
+    LTEXT "Server",113,0,0,20,10
+    COMBOBOX 100,0,0,120,100,0x50210003
+    EDITTEXT 101,0,0,110,13,0x50810080
+    EDITTEXT 102,0,0,40,13,0x50812080
+    PUSHBUTTON "Load server",1,0,0,80,18,0x0000000B
+    PUSHBUTTON "X",2,0,0,20,16,0x0000000B
+    CONTROL "Localhost (next only)",114,"Button",0x50010003,0,0,90,16
+    LTEXT "",103,0,0,20,10
+END
+
+104 DIALOGEX 0,0,1,1
+STYLE 0x80000000
+BEGIN
+END
+
+1 VERSIONINFO
+ FILEVERSION 3,0,0,0
+ PRODUCTVERSION 3,0,0,0
+ FILEOS 0x40004
+ FILETYPE 1
+BEGIN
+ BLOCK "StringFileInfo"
+ BEGIN
+  BLOCK "040904B0"
+  BEGIN
+   VALUE "FileDescription", "RustyRoad Launcher\0"
+   VALUE "ProductName", "RustyRoad Launcher\0"
+   VALUE "FileVersion", "3.0.0\0"
+  END
+ END
+ BLOCK "VarFileInfo"
+ BEGIN
+  VALUE "Translation", 0x409, 1200
+ END
+END

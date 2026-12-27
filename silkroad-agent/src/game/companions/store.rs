@@ -39,12 +39,16 @@ fn called_id(character: u32) -> i64 {
 }
 
 pub(crate) async fn load(pool: &PgPool, character: u32) -> Result<Vec<StoredPet>, sqlx::Error> {
+    load_on(&mut *pool.acquire().await?, character).await
+}
+
+pub(super) async fn load_on(conn: &mut sqlx::PgConnection, character: u32) -> Result<Vec<StoredPet>, sqlx::Error> {
     let pets: Vec<PetRow> = sqlx::query_as(
         "SELECT id, scroll_ref, model_ref, name, settings, expires_at, experience, hunger, hp, summoned
          FROM character_pets WHERE character_id = $1",
     )
     .bind(character as i32)
-    .fetch_all(pool)
+    .fetch_all(&mut *conn)
     .await?;
     let rows: Vec<ItemRow> = sqlx::query_as(
         "SELECT i.pet_id, i.slot, i.item_obj_id, i.upgrade_level, i.variance, i.amount, i.durability,
@@ -53,7 +57,7 @@ pub(crate) async fn load(pool: &PgPool, character: u32) -> Result<Vec<StoredPet>
          WHERE p.character_id = $1 ORDER BY i.pet_id, i.slot",
     )
     .bind(character as i32)
-    .fetch_all(pool)
+    .fetch_all(&mut *conn)
     .await?;
     let mut items = HashMap::<i64, Vec<CharacterWorldItem>>::new();
     for (pet, slot, reference, upgrade, variance, amount, durability, magic, advanced, sockets) in rows {
@@ -70,7 +74,7 @@ pub(crate) async fn load(pool: &PgPool, character: u32) -> Result<Vec<StoredPet>
             amount: amount.try_into().map_err(|_| invalid())?,
         });
     }
-    let mut fellows = super::fellow::store::load(pool, character).await?;
+    let mut fellows = super::fellow::store::load(conn, character).await?;
     Ok(pets
         .into_iter()
         .map(|(id, scroll_ref, model_ref, name, settings, expires_at, experience, hunger, hp, summoned)| StoredPet {

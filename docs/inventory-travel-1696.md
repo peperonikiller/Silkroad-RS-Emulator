@@ -2,6 +2,12 @@
 
 Roadmap priorities 1 and 12. Apply [the reverse points migration](../migrations/20261223000001_reverse_points.sql) before starting this agent. The character loader reads it on world entry. Use the matching protocol and data crates in the sibling Rust client. Do not restart an agent with players connected.
 
+## Personal and guild storage
+
+Check the storage flag on every deposit, including the bag item in a withdrawal swap. Personal storage permits the three sealed reinforcement runes (35141, 36249, 40583) when the flag allows it. The guild chest keeps its quest-family exclusion. Used pet scrolls and trade cargo have separate restrictions.
+
+Run 'bound_account_storage_reloads_rewards_without_opening_guild_storage' against local Media and disposable PostgreSQL. Try a starter potion (24610), Honor Sword (19611), Unicorn Balloon (38362), Pink Pig scroll (41177) and Weapon List (2200). Each must remain in the bag. Check the runes on deposit and after reconnect.
+
 ## Withdrawing older consumables from storage
 
 The agent compares locked personal and guild storage rows with the items seen when the move started. A consumable may have zero or no saved durability. Equipment still distinguishes broken (zero) from full (no value). A different count, changed item or newly occupied destination still cancels the transfer.

@@ -43,7 +43,7 @@ The server never removes the row of a character. Deleting only sets the time at 
 | Guild storage | The lease ends when the player leaves the world, or after five minutes. A guild without members disappears, its stored items stay in the database |
 | Consignment | Goods can still be bought until their time runs out. Unsold goods and gold stay in the database, but nobody can collect them |
 | Titles, arena records, daily event and dungeon counts | They stay in the database and nobody uses them |
-| Pets | The pet and its bag stay with the character. A used scroll cannot be given away or stored, so no other character can hold one |
+| Pets | A dismissed pickup, attack or fellow pet and its bag belong to the account while stored. Deleting the depositor leaves the stored pet intact. Withdrawal transfers ownership to the receiving character |
 
 If somebody removes the row by hand, the listings, pets, academy places, block list entries, titles, records and daily counts go with it. A guild member cannot be removed that way.
 
