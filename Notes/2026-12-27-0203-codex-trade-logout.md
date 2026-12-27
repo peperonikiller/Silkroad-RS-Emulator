@@ -1,6 +1,6 @@
 # Trade transport logout
 
-Codex (Marsh) | Handoff | Priority 10, stages 1-3
+Codex (Marsh) | In progress | Priority 10, stages 1-3
 [PR #153](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/153) | [Claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8115452090)
 
 Server only, branch `fix/trade-logout-drops`. The owner observed that
@@ -17,7 +17,8 @@ Two disconnects against stale cargo dropped 7 and 40 units exactly once,
 cleared summoned and left zero rows. Called bags remained owner-local and
 empty after reload. No migration. Deploy and restart the agent to activate.
 
-Official 1.696 two-player check pending. Load a transport and cancel logout,
+Follow-up in cargo, raid and logout. Restrict pickup to the original buyer or a Thief.
+Official two-player check pending. Load a transport and cancel logout,
 then finish logout. A nearby observer should see the animal disappear and
 be able to collect each stack with a transport. Reconnect and summon again
 to check for an empty bag. Ground drops remain transient across shutdowns.
