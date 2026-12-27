@@ -97,6 +97,17 @@ fn update_passives(
     }
 }
 
+/// What the learned passives give to somebody with this equipment.
+#[cfg(test)]
+pub(crate) fn passives_for_test(
+    skills: &'static silkroad_data::DataMap<RefSkillData>, book: &SkillBook, inv: &PlayerInventory, level: &Leveled,
+    points: &StatPoints,
+) -> ActiveStatusEffects {
+    let mut status = ActiveStatusEffects::default();
+    update_passives(&index_skills(skills), book, inv, level, points, &mut status);
+    status
+}
+
 pub(super) fn refresh(
     mut index: Local<Option<PassiveIndex>>,
     mut players: Query<
