@@ -81,6 +81,73 @@ fn swing_at(app: &mut App, attacker: Entity, target: Entity) {
         .insert(PerformingSkill::new(SkillParameter::new(SkillTarget::Entity(target), strike())));
 }
 
+fn retarget_during_cast(distance: f32) -> (App, Entity, Entity) {
+    let mut app = world();
+    app.add_systems(Update, (apply_goal, run_transitions, action).chain());
+    let player = spawn(&mut app, 1, 0.);
+    let (connection, _peer) = skrillax_server::Connection::detached();
+    app.world_mut().entity_mut(player).insert((
+        Player::for_test("attacker"),
+        crate::comp::net::Client(connection),
+        crate::comp::inventory::PlayerInventory::for_test(20),
+        crate::comp::Mana::with_max(100),
+    ));
+    let first = spawn(&mut app, 2, 10.);
+    let second = spawn(&mut app, 3, distance);
+    for mob in [first, second] {
+        app.world_mut().entity_mut(mob).insert(monster());
+    }
+    let mut draw = dummy_skill(SkillType::Action, vec![SkillParam::FixedDamage(10)]);
+    draw.requires_target = true;
+    draw.target = TargetOption::ENEMY_MONSTER;
+    draw.mastery = std::num::NonZeroU16::new(1);
+    draw.range = 50;
+    draw.timings.cast_time = 200;
+    draw.timings.duration = 500;
+    app.world_mut().get_mut::<GoalTracker>(player).unwrap()
+        .switch_goal(AgentGoal::attacking_with(first, Box::leak(Box::new(draw))));
+    step(&mut app, 10);
+    assert!(app.world().get::<PerformingSkill>(player).unwrap().progress == SkillProgressState::Casting);
+
+    let next = AgentGoal::attacking_with(second, strike());
+    app.world_mut().get_mut::<GoalTracker>(player).unwrap().switch_goal_notified(next);
+    step(&mut app, 199);
+    assert_eq!(hits(&mut app), 0);
+    step(&mut app, 1);
+    let targets: Vec<_> = app.world_mut().resource_mut::<Messages<DamageReceiveEvent>>()
+        .drain().map(|hit| hit.target.0).collect();
+    assert_eq!(targets, [first]);
+    step(&mut app, 499);
+    assert!(app.world().get::<PerformingSkill>(player).unwrap().parameter.target.is_entity(first));
+    assert_eq!(hits(&mut app), 0);
+    step(&mut app, 1);
+    assert!(app.world().entity(player).contains::<Idle>());
+    (app, player, second)
+}
+
+#[test]
+fn retarget_waits_for_the_original_hit_and_recovery() {
+    let (mut app, _, second) = retarget_during_cast(10.);
+    step(&mut app, 10);
+    let targets: Vec<_> = app.world_mut().resource_mut::<Messages<DamageReceiveEvent>>()
+        .drain().map(|hit| hit.target.0).collect();
+    assert_eq!(targets, [second]);
+}
+
+#[test]
+fn retarget_rechecks_range_and_validity_after_recovery() {
+    let (mut app, player, _) = retarget_during_cast(500.);
+    step(&mut app, 10);
+    assert!(app.world().entity(player).contains::<Moving>());
+    assert_eq!(hits(&mut app), 0);
+
+    let (mut app, player, second) = retarget_during_cast(10.);
+    app.world_mut().despawn(second);
+    step(&mut app, 10);
+    assert!(!app.world().get::<GoalTracker>(player).unwrap().has_goal());
+    assert_eq!(hits(&mut app), 0);
+}
+
 #[test]
 fn moving_or_switching_targets_does_not_shorten_the_wait_for_the_next_swing() {
     let mut app = world();

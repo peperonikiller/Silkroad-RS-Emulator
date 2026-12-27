@@ -536,13 +536,8 @@ pub(crate) fn run_transitions(
                     }
                     let allow_move_cancel = matches!(next_state.target, AgentState::Moving(_))
                         && next_state.priority >= TransitionPriority::Important;
-                    let allow_target_switch = matches!(next_state.target, AgentState::PerformSkill(_))
-                        && skill.is_some_and(|active| {
-                            active.progress >= SkillProgressState::Execution && active.timer.elapsed_secs() >= 0.35
-                        });
                     if next_state.priority == TransitionPriority::Forced
                         || allow_move_cancel
-                        || allow_target_switch
                         || (next_state.target.importance() > current_importance
                             && next_state.priority == TransitionPriority::Important)
                         || next_state.target.importance() >= current_importance
