@@ -132,9 +132,11 @@ pub(crate) fn admits(region: Region, level: u8, navmesh: &GlobalNavmesh) -> bool
     !region.is_dungeon() || ways_in(navmesh).get(&region).is_some_and(|way| level >= way.level)
 }
 
-/// A building in the field that leads into a dungeon.
+/// A building in the field that leads into a dungeon or to another field. The copies of the
+/// Pharaoh's Tomb put up their own.
 pub(crate) fn is_entrance(gate: &TeleportLocation) -> bool {
-    !gate.spawn_region.is_dungeon() && targets(gate).next().is_some()
+    let in_copy = gate.npc_id.is_some_and(|id| super::instance::buildings().any(|own| own == u32::from(id.get())));
+    !gate.spawn_region.is_dungeon() && !in_copy && targets(gate).next().is_some()
 }
 
 pub(crate) fn is_open(gate: &TeleportLocation, navmesh: &GlobalNavmesh) -> bool {
@@ -144,7 +146,7 @@ pub(crate) fn is_open(gate: &TeleportLocation, navmesh: &GlobalNavmesh) -> bool 
 fn targets(gate: &TeleportLocation) -> impl Iterator<Item = &'static TeleportLocation> {
     let source = gate.ref_id;
     let links = WorldData::gate_links().iter().filter(move |link| link.source_id == source);
-    links.filter_map(|link| Some(ends(link)?.1)).filter(|target| target.spawn_region.is_dungeon())
+    links.filter_map(|link| Some(ends(link)?.1))
 }
 
 /// Where a player enters the game. Nobody starts in or under a cave without a floor, or in one

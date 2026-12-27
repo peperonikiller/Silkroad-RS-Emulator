@@ -179,6 +179,11 @@ impl TeleportLink {
         self.restrictions.iter().all(|&(kind, min, max)| kind != 1 || (min..=max).contains(&i32::from(level)))
     }
 
+    /// Restriction 1: the lowest and the highest level.
+    pub fn levels(&self) -> Option<(i32, i32)> {
+        self.restrictions.iter().find(|(kind, ..)| *kind == 1).map(|&(_, min, max)| (min, max))
+    }
+
     /// Restriction 2. Inferred: the towns and fortresses have it and no ferry does, and the client
     /// says of a transport "Cannot teleport [...] (Can use a ferry)".
     pub fn forbids_transport(&self) -> bool {
@@ -244,6 +249,7 @@ fn ordinary_travel_keeps_npc_ids_separate_from_gate_and_destination_ids() {
     let peak: TeleportLink = "1\t160\t162\t0\t0\t0\t4\t24164\t0\t5\t24164\t0\t1\t80\t999\t6\t0\t0\t0\t0\t0\t91\t3".parse().unwrap();
     assert_eq!((peak.key(), peak.forbids_suit(), peak.forbids_transport()), (Some(24164), true, false));
     assert!(peak.fits_level(80) && !peak.fits_level(79));
+    assert_eq!(peak.levels(), Some((80, 999)));
     route.runtime_method = 2;
     assert!(!route.available(10, 110) && !route.in_service(110) && route.fits_level(10));
 }

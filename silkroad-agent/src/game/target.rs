@@ -83,6 +83,14 @@ impl Target {
     }
 }
 
+/// The levels that may use the ways of a gate.
+fn gate_levels(gate: u16, max_level: u8) -> (u32, u32) {
+    let levels = crate::world::WorldData::gate_links().iter().filter(|link| link.source_id == gate).find_map(|link| link.levels());
+    let (lowest, highest) = levels.unwrap_or((1, max_level.into()));
+    let level = |level: i32| level.clamp(1, max_level.into()) as u32;
+    (level(lowest), level(highest))
+}
+
 /// The options that a teleport building shows.
 pub(super) fn gate_menu(gate: &ReturnGate, level: u8, navmesh: &Navmesh, settings: &crate::config::GameConfig) -> u64 {
     let mut menu = 1u64 << silkroad_protocol::world::NPC_MENU_BIT_TALK_END;
@@ -209,6 +217,10 @@ pub(crate) fn player_update_target(
                     if model.is_some_and(|model| silkroad_protocol::world::TEMPLE_GATES.contains(&model.ref_id)) {
                         // The client shows the numbers from 30 on.
                         reply = reply.with_gate_crowd(0, 0);
+                    }
+                    if model.is_some_and(|model| model.ref_id == silkroad_protocol::world::ROC_GATE_BUILDING) {
+                        let (lowest, highest) = gate_levels(gate.teleport_id, settings.max_level);
+                        reply = reply.with_gate_levels(lowest, highest);
                     }
                     if let Some(board) = board {
                         reply = board.complete(reply);

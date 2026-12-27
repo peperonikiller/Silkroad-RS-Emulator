@@ -618,3 +618,39 @@ fn gates_refuse_for_the_right_reason_and_ferries_carry_transports() {
         assert_eq!(ask(from, to, rich), Some(0x1C2E));
     }
 }
+
+/// The gate of Mount Roc, the four in Egypt and all others that lead from field to field.
+#[test]
+#[ignore = "set SILKROAD_MEDIA_PK2 and SILKROAD_DATA_PK2 to local 1.696 archives"]
+fn gates_between_two_fields_stand_at_their_places_and_lead_on() {
+    use crate::game::recovery::ReturnGate;
+    const EGYPT: [(u16, u16); 4] = [(178, 180), (180, 178), (179, 181), (181, 179)];
+    let (_, mesh) = real_data_around(&[160, 162, 178, 179, 180, 181]);
+    let placed: HashSet<u16> = WorldData::return_gates().map(|(gate, ..)| gate.ref_id).collect();
+    for link in WorldData::gate_links().iter().filter(|link| link.in_service(110)) {
+        let Some((from, to)) = ends(link) else { continue };
+        let Some(building) = from.npc_id.and_then(|id| WorldData::gate_building(id.get().into())) else { continue };
+        let plain = building.common.type_id == silkroad_definitions::TypeId(4, 1, 1, 0);
+        if plain && !from.spawn_region.is_dungeon() && !to.spawn_region.is_dungeon() {
+            // Only the copies of the tomb put up their own gates.
+            assert_eq!(placed.contains(&from.ref_id), !(165..=170).contains(&from.ref_id), "{}", from.code);
+        }
+    }
+
+    let mut app = world(mesh.into());
+    app.add_systems(Startup, crate::world::spawning::spawn_return_gates);
+    app.update();
+    let standing: Vec<_> = app.world_mut().query::<(&ReturnGate, &Position)>().iter(app.world())
+        .map(|(gate, position)| (gate.teleport_id, *position)).collect();
+    let navmesh = app.world().resource::<Navmesh>();
+    for (gate, target) in EGYPT.into_iter().chain([(160, 162)]) {
+        let spots: Vec<_> = standing.iter().filter(|(id, _)| *id == gate).collect();
+        assert_eq!(spots.len(), 1, "gate {gate}");
+        assert!(recovery::has_city_route(gate, 100, 110, navmesh, &HashSet::new()), "gate {gate}");
+        assert!(recovery::gate_position(target, navmesh).is_some());
+        // Whoever arrives at a gate can use it at once, or walk a few steps to it.
+        let arrival = recovery::gate_position(gate, navmesh).unwrap();
+        assert!(arrival.position().0.distance(spots[0].1.position().0) < 1000., "gate {gate}");
+    }
+    assert!(!recovery::has_city_route(160, 79, 110, navmesh, &HashSet::new()));
+}
