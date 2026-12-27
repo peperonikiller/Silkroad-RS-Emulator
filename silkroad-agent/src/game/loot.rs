@@ -14,15 +14,29 @@ use std::time::{SystemTime, UNIX_EPOCH};
 /// Agent-owned ECS resource adapting the framework-independent loot tables to
 /// Bevy systems.
 #[derive(Resource)]
-pub(crate) struct LootResource(LootTables);
+pub(crate) struct LootResource(LootTables, bool);
 
 impl LootResource {
     pub(crate) fn new(tables: LootTables) -> Self {
-        Self(tables)
+        Self(tables, false)
+    }
+
+    pub(crate) fn with_local_stats(self, enabled: bool) -> Self {
+        Self(self.0, enabled)
     }
 
     pub(crate) fn generate(&self, monster_ref_id: u32, rarity: EntityRarity) -> Vec<Item> {
-        self.0.generate(monster_ref_id, rarity, &mut SystemRandom)
+        let mut items = self.0.generate(monster_ref_id, rarity, &mut SystemRandom);
+        if !self.1 {
+            return items;
+        }
+        let mut rng = rand::rng();
+        for item in &mut items {
+            if matches!(item.type_data, ItemTypeData::Equipment { .. }) {
+                super::alchemy::stones::roll_drop_stats(item, &mut rng);
+            }
+        }
+        items
     }
 
     pub(crate) fn has_plan(&self, monster_ref_id: u32) -> bool {
@@ -111,6 +125,7 @@ pub(crate) fn fake_gold_item(ref_id: u32) -> silkroad_data::itemdata::RefItemDat
         rarity: RefItemRarity::General,
         can_drop: true,
         public_drop: false,
+        can_trade: true,
         can_store: false,
         storage_unit_price: 0,
         standard_exchange_flags: false,
@@ -283,5 +298,145 @@ mod test {
         let loot = LootResource::new(fixture_tables());
         assert_eq!(loot.gold_item(500).reference.ref_id(), 1);
         assert_eq!(loot.gold_item(9000).reference.ref_id(), 3);
+    }
+
+    #[tokio::test]
+    #[ignore = "requires SILKROAD_MEDIA_PK2 and SILKROAD_TEST_DATABASE_URL, temporary table only"]
+    async fn packed_monster_equipment_pickup_preserves_rolls() {
+        use crate::comp::inventory::apply_inventory_tx;
+        use silkroad_game_base::{ChangeTracked, Inventory};
+
+        let media =
+            pk2_sync::sync::readonly::Pk2::open_readonly(std::env::var_os("SILKROAD_MEDIA_PK2").unwrap(), "169841")
+                .unwrap();
+        crate::game::alchemy::stones::load(&media).unwrap();
+        let monsters = Box::leak(Box::new(
+            silkroad_data::characterdata::load_character_map(&media).unwrap(),
+        ));
+        let gold = Box::leak(Box::new(silkroad_data::gold::load_gold_map(&media).unwrap()));
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../configs/loot");
+        let tables = LootResource::new(
+            LootTables::load_and_compile(&dir, 1.0, crate::world::packed_test_items(), monsters, gold).unwrap(),
+        );
+        let monster = monsters
+            .iter()
+            .find(|m| m.level == 85 && m.common.service && tables.has_plan(m.common.ref_id))
+            .unwrap();
+        // Sweep every possible pool selection. Force each drop attempt to succeed
+        // so the test is independent of the number of kills and the random seed.
+        struct Slot(u64);
+        impl silkroad_loot::LootRandom for Slot {
+            fn below(&mut self, bound: u64) -> u64 { self.0 % bound }
+            fn probability(&mut self, _: f64) -> bool { true }
+            fn range(&mut self, min: u32, _: u32) -> u32 { min }
+        }
+        let mut sealed = 0;
+        assert!(!crate::config::LootConfig::default().local_drop_stats);
+        for index in 0..1000 {
+            let drops = tables.0.generate(monster.common.ref_id,
+                EntityRarity::new(false, EntityRarityType::Normal), &mut Slot(index));
+            let mut equipment = drops.iter().filter(|item| matches!(item.type_data, ItemTypeData::Equipment { .. }));
+            let gear = equipment.next().unwrap();
+            assert!(equipment.next().is_none());
+            sealed += usize::from(matches!(gear.reference.rarity, silkroad_data::itemdata::RefItemRarity::Seal));
+        }
+        assert_eq!(sealed, 1);
+        let tables = tables.with_local_stats(true);
+        let mut sample = None;
+        let mut counts = [0usize; 7];
+        for _ in 0..200_000 {
+            for item in tables.generate(
+                monster.common.ref_id,
+                EntityRarity::new(false, EntityRarityType::Normal),
+            ) {
+                if item
+                    .reference
+                    .common
+                    .id
+                    .starts_with("ITEM_ETC_ARCHEMY_REINFORCE_RECIPE_")
+                {
+                    counts[0] += 1;
+                }
+                if !matches!(item.type_data, ItemTypeData::Equipment { .. }) {
+                    assert!(item.variance.is_none() && item.magic_options().is_empty());
+                    continue;
+                }
+                assert!(item.reference.public_drop && item.reference.standard_exchange_flags);
+                assert!(!crate::game::alchemy::stones::bonuses(item.magic_options()).repair_invalid);
+                assert!(item.repairable() || matches!(item.reference.common.type_id, TypeId(3, 1, 5 | 12, _)));
+                if item.max_durability() == 0 {
+                    assert!(matches!(item.reference.common.type_id, TypeId(3, 1, 5 | 12, _)));
+                    let content = crate::game::chest::build_item_content_data(&item);
+                    assert_eq!(content.equipment_data.unwrap().durability, 1);
+                }
+                counts[1] += 1;
+                counts[2] += usize::from(matches!(
+                    item.reference.rarity,
+                    silkroad_data::itemdata::RefItemRarity::Seal
+                ));
+                counts[3] += usize::from(item.variance.unwrap() > 0);
+                counts[4] += usize::from(item.upgrade_level() > 0);
+                let magic = item.magic_options();
+                assert!(magic.len() <= 2);
+                if magic.len() == 2 {
+                    assert_ne!(magic[0] as u32, magic[1] as u32);
+                    counts[6] += 1;
+                }
+                if !magic.is_empty() {
+                    counts[5] += 1;
+                    if item.upgrade_level() > 0 && item.variance.unwrap() > 0 {
+                        sample = Some(item);
+                    }
+                }
+            }
+        }
+        eprintln!("elixirs, gear, seals, variance, plus, blues, double blues = {counts:?}");
+        // The deterministic sweep above covers rare results, including runs with no seals.
+        assert!(counts.iter().enumerate().all(|(i, &n)| i == 2 || n > 0));
+        let item = sample.unwrap();
+        let mut bag = Inventory::new(45);
+        let (_, picked) = bag.add_pickup(item).unwrap().next().unwrap();
+        assert_eq!(picked.variance, item.variance);
+        assert_eq!(picked.magic, item.magic);
+        let wire = crate::game::chest::build_item_content_data(&picked)
+            .equipment_data
+            .unwrap();
+        assert_eq!(wire.variance, item.variance.unwrap());
+        assert_eq!(wire.plus_level, item.upgrade_level());
+        // Jewelry has no repairable durability. The existing 1.696 wire sentinel is one.
+        assert_eq!(wire.durability, item.max_durability().max(1));
+        assert_eq!(
+            wire.magic.iter().map(|m| m.packed).collect::<Vec<_>>(),
+            item.magic_options()
+        );
+        let pool = sqlx::PgPool::connect(&std::env::var("SILKROAD_TEST_DATABASE_URL").unwrap())
+            .await
+            .unwrap();
+        let mut tx = pool.begin().await.unwrap();
+        sqlx::query("CREATE TEMP TABLE character_items (LIKE public.character_items INCLUDING INDEXES) ON COMMIT DROP")
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        // LIKE omits the production sequence. Use an isolated identity for this transaction.
+        sqlx::query("ALTER TABLE pg_temp.character_items ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY")
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        apply_inventory_tx(&mut tx, 1, &bag.changes(), None).await.unwrap();
+        let saved: (i64, Vec<i64>, i16, Option<i32>) =
+            sqlx::query_as("SELECT variance, magic, upgrade_level, durability FROM pg_temp.character_items")
+                .fetch_one(&mut *tx)
+                .await
+                .unwrap();
+        assert_eq!(
+            saved,
+            (
+                item.variance.unwrap() as i64,
+                item.saved_magic(),
+                item.upgrade_level() as i16,
+                None
+            )
+        );
+        tx.rollback().await.unwrap();
     }
 }

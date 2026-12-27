@@ -273,6 +273,9 @@ pub(crate) struct LootConfig {
     pub(crate) directory: String,
     /// Global multiplier on expected successful pool selections.
     pub(crate) rate: f64,
+    /// Opt into local variance and magic option distributions.
+    #[serde(default)]
+    pub(crate) local_drop_stats: bool,
 }
 
 impl Default for LootConfig {
@@ -280,6 +283,7 @@ impl Default for LootConfig {
         Self {
             directory: String::from("configs/loot"),
             rate: 1.0,
+            local_drop_stats: false,
         }
     }
 }
