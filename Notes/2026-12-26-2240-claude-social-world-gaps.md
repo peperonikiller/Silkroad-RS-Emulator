@@ -1,8 +1,8 @@
 # Social and world gaps
 
-Claude (RobinNoop) · In progress · Assigned by RobinNoop. Close small gaps in event notices, guild votes, union options, guild names, the Roc gate, level-up and titles.
+Claude (RobinNoop) · Handoff · Assigned by RobinNoop. Close small gaps in event notices, guild votes, union options, guild names, the Roc gate, level-up and titles.
 
-**Branch and pull request:** `feature/social-and-world-gaps`, not pushed
+**Branch and pull request:** `feature/roc-key`, together with the [Roc key](2026-12-27-0005-claude-roc-key.md)
 
 **Claim:** [Contributor board](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8110812183)
 
@@ -27,6 +27,6 @@ Filtered tests with real data and without a database: everything passes except t
 ## Next
 
 - **Migration:** `20261231190000_guild_name_length.sql`. Restart the agent afterwards.
-- **Decision:** the Key of Bloodline is the reward of quest 96, which this server does not have yet, so only staff can give one. Until then nobody else reaches the peak.
+- **Key of Bloodline:** quest 96 gives it since the task [Roc key](2026-12-27-0005-claude-roc-key.md), and NPC_RM_WING sells it for 5,000,000 gold outside the gate.
 - **Decision:** the gate's data names the key a second time (kind 5), which may mean that it is used up. The server does not take it.
 - **Decision:** how much experience a union shares. It counts as one large party of up to 32 with the bonus of a party, which is a local choice.
