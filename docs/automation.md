@@ -33,6 +33,38 @@ For the same snapshot, skill hotkeys and both Auto-Skills lists resolve earlier 
 
 To check occupied slots in 1.696, use a disposable Chinese character with Heuksal group 196 learned to rank 9 and four saved attack slots containing other skills. Reconnect, open SRO Macro → Auto-Skills → Configure Attack Skills, then drag Wolf Bite Spear Lv 9 (ID 708, 94 MP) over the first occupied slot. Check that the client stays open, save, reopen and reconnect. Compare the visible list and stored skill IDs. Repeat with an empty target slot and with Cancel.
 
+## Pace
+
+The gap between two targets or two items has a part of the server and a part of the client. Neither changes cooldowns, cast times or the attack speed.
+
+`pickup-delay-ms` under `[game]` is how long a character stands still for one pickup, 550 by default. The server keeps it between 100 and 1000. The pickup animation of the 1.696 client (`chinaman_pickup.ban` and `chinawoman_pickup.ban`) lasts 533 ms, and 550 is that length rounded up, a local choice. Before, the server held the character for a fixed 1000 ms, which was a guess too. Requests that arrive during the hold replace each other and the last one runs afterwards, so a flood of requests picks up nothing extra. One request is one attempt. Only a bag that is busy with a save, a trade or a stall is tried again after the hold.
+
+`packed_pace_of_ten_drops_and_three_monsters` in `game/pace_tests.rs` sends requests through the real systems in steps of 10 ms and prints these numbers. The client in the test has no delay of its own and there is no network.
+
+| Case | Before | After |
+| --- | --- | --- |
+| Ten items or gold piles within reach | 10.1 s | 5.6 s |
+| Ten drops, 1 m apart | 11.0 s | 6.5 s |
+| Ten drops, 3 m apart | 14.6 s | 10.1 s |
+| Within reach, asked for once a second like the official macro | 10.1 s | 9.6 s |
+| 1 m apart, once a second | 11.0 s | 9.8 s |
+| 3 m apart, once a second | 14.6 s | 11.5 s |
+| Three monsters in a row, 3 m apart, one blow each with a sword | 0.2, 1.4 and 2.6 s | The same. One swing takes 1.2 s in the game data |
+
+The server adds nothing between two monsters. A request for the next one is queued and starts as soon as the swing of the last one is over, which has to stay. A drop appears within two frames of the death.
+
+The rest is in the macro of `sro_client.exe`, found by static inspection. A server cannot change it.
+
+| Wait | Where | Length |
+| --- | --- | --- |
+| Before the first item, on each change to picking up | `006DF920` | 1500 ms |
+| Between two pickup requests | `006DF920` | 1000 ms |
+| Between two searches for a target | `006DC4E0` | 1000 ms |
+| After a skill | `006DE280` | Its preparation, cast and duration, at least 500 ms |
+| Without any progress, before it gives up on a target | `006DDB40` | 10 s |
+
+The macro lets go of a dead monster by itself (`006DB870`), so the five seconds that a corpse lies there cost nothing. With the old hold a walk to the next item came on top of the 1000 ms, now it mostly fits inside. For items within reach the official macro stays at about one per second.
+
 ## Verification still needed
 
 Use a disposable character outside town. Save and reopen both lists in the official client, then switch clients. Check reordering, clearing, gear swaps, blocked targets, cooldowns, town entry and reconnect. Try the return and hammer cases with expendable items only. The Rust targeting order, retry intervals and handling of obstructions are local choices pending side-by-side play. Energy of Life, Spirit and consumption of resurrection scrolls still require validated server actions. No new migration or server restart is needed for the shared readers.

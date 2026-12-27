@@ -95,6 +95,8 @@ pub(crate) mod natural_recovery;
 pub(crate) mod potion;
 pub(crate) mod passive;
 mod reflect;
+#[cfg(test)]
+mod pace_tests;
 mod pulses;
 pub(crate) mod player_activity;
 pub(crate) mod quest;
