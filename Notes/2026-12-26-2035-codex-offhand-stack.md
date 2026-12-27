@@ -2,7 +2,7 @@
 
 Codex · Handoff · Priority 1, stages 2–3. Save the stacks displayed by iSRO 1.696 and validate both destinations.
 
-**Branch and pull request** `fix/offhand-stack-validation` · [Claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8109910039) · [Tracker](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/1)
+**Branch and pull request** `fix/offhand-stack-validation` · [Draft #130](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/130) · [Claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8109910039) · [Tracker](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/1)
 
 **Matching work in the other repository** None. Server only.
 
