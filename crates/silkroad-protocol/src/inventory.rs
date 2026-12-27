@@ -461,6 +461,13 @@ pub struct PetScrollRecord {
     pub timed_jobs: Option<u8>,
 }
 
+#[cfg(feature = "v657")]
+#[derive(Clone, Copy, Serialize, ByteSize, Deserialize, Debug, PartialEq, Eq)]
+pub struct MagicPopPrize {
+    pub item_id: u32,
+    pub quantity: u32,
+}
+
 #[derive(Clone, Serialize, ByteSize, Deserialize, Debug)]
 pub struct ItemContentData {
     pub res_id: u32,
@@ -484,6 +491,11 @@ pub struct ItemContentData {
     #[cfg(feature = "v657")]
     #[silkroad(when = "crate::runtime::is_stone_id(res_id)")]
     pub stone_assimilation: Option<u8>,
+    // 010628B0 -> 01062160 reads two more DWORDs after the stack count.
+    // Omitting them shifts the next slot or the character's skill list.
+    #[cfg(feature = "v657")]
+    #[silkroad(when = "crate::spawn::is_magic_pop_result(res_id)")]
+    pub magic_pop_prize: Option<MagicPopPrize>,
 }
 
 impl ItemContentData {
@@ -500,6 +512,8 @@ impl ItemContentData {
             trade_owner: None,
             #[cfg(feature = "v657")]
             stone_assimilation: None,
+            #[cfg(feature = "v657")]
+            magic_pop_prize: None,
         }
     }
 
@@ -518,6 +532,9 @@ impl ItemContentData {
             trade_owner: crate::spawn::is_trade_goods_ref(res_id).then(String::new),
             #[cfg(feature = "v657")]
             stone_assimilation: crate::runtime::is_stone_id(res_id).then_some(0),
+            #[cfg(feature = "v657")]
+            magic_pop_prize: crate::spawn::is_magic_pop_result(res_id)
+                .then_some(MagicPopPrize { item_id: res_id, quantity: 1 }),
         }
     }
 }
@@ -1252,6 +1269,34 @@ impl InventoryPacketRegistryExt for PacketRegistryBuilder {
 #[cfg(all(test, feature = "v657"))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn magic_pop_result_preserves_the_next_login_field() {
+        crate::spawn::tests::ensure_test_ref_ids();
+        let ctx = SerdeContext::default();
+        for (id, prize) in [(9238, None), (35511, None), (9239, Some(41742u32)), (9240, Some(40978))] {
+            let mut item = ItemContentData::new_expendable(id, ExpendableItemContentData::new(1));
+            let mut expected = id.to_le_bytes().to_vec();
+            expected.extend(1u16.to_le_bytes());
+            if let Some(item_id) = prize {
+                item.magic_pop_prize.as_mut().unwrap().item_id = item_id;
+                expected.extend(item_id.to_le_bytes());
+                expected.extend(1u32.to_le_bytes());
+            }
+            let mut wire = bytes::BytesMut::new();
+            item.write_to(&mut wire, &ctx).unwrap();
+            assert_eq!(&wire[..], expected.as_slice());
+            assert_eq!(item.byte_size(), expected.len());
+            if prize.is_some() {
+                assert!(ItemContentData::read_from(&mut &wire[..6], &ctx).is_err());
+            }
+            wire.extend_from_slice(&[0x11, 0, 1, 0xff]);
+            let mut rest = &wire[..];
+            let decoded = ItemContentData::read_from(&mut rest, &ctx).unwrap();
+            assert_eq!(decoded.magic_pop_prize, item.magic_pop_prize);
+            assert_eq!(rest, &[0x11, 0, 1, 0xff]);
+        }
+    }
 
     #[test]
     fn server_removal_includes_the_native_reason_byte() {

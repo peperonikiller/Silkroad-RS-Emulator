@@ -190,8 +190,8 @@ impl Catalog {
             self.prize(items, set, id)?;
         }
         let mut coupon = unit(items, if win { RED } else { GREEN })?;
-        // The expendable wire representation contains only quantity. The existing
-        // per-item variance column persists this private receipt atomically.
+        // Keep the set private. The client needs the reward ID and quantity
+        // both on pickup and when the bag is sent again on login.
         coupon.variance = Some((u64::from(set) << 32) | u64::from(id));
         replace(draft, req.card_slot, coupon)?;
         Some(Reply::Play(win))
@@ -223,6 +223,12 @@ impl Catalog {
         }
         None
     }
+}
+
+pub(super) fn coupon_prize_id(item: &Item) -> Option<u32> {
+    let receipt = item.variance?;
+    let (set, id) = ((receipt >> 32) as u32, receipt as u32);
+    CATALOG.get()?.targets.contains_key(&(set, id)).then_some(id)
 }
 
 fn unit(items: Items, id: u32) -> Option<Item> {
@@ -411,6 +417,10 @@ async fn magic_pop_packed() -> Result<(), sqlx::Error> {
     .unwrap();
     load(&media).unwrap();
     let items = crate::world::packed_test_items();
+    silkroad_protocol::spawn::register_ref_id(items.iter().filter_map(|def| {
+        let kind = silkroad_definitions::type_id::ObjectType::from_type_id(&def.common.type_id)?;
+        Some((def.common.ref_id, kind))
+    }).collect());
     crate::game::alchemy::stones::load_test_catalog();
     let catalog = CATALOG.get().unwrap();
     assert_eq!(catalog.targets.len(), 7816);
@@ -501,6 +511,9 @@ async fn magic_pop_packed() -> Result<(), sqlx::Error> {
             let mut bag = PlayerInventory::for_test(49);
             let mut coupon = unit(items, stored as u32).unwrap();
             coupon.variance = Some(receipt as u64);
+            let content = crate::game::chest::build_item_content_data(&coupon);
+            let result = content.magic_pop_prize.expect("a reloaded coupon needs both prize fields");
+            assert_eq!((result.item_id, result.quantity), (expected, 1));
             bag.set_item(slot, coupon).unwrap();
             let mut draft = Draft::new(&bag, GoldPouch::new(0));
             assert!(catalog.redeem(&mut draft, items).is_some());

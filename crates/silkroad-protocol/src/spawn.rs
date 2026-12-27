@@ -657,6 +657,18 @@ pub(crate) fn is_essence_ref(id: u32) -> bool {
         )
 }
 
+/// Only result coupons (3.3.14.2) carry a prize. Entry cards do not.
+#[cfg(feature = "v657")]
+pub(crate) fn is_magic_pop_result(id: u32) -> bool {
+    use silkroad_definitions::type_id::{ObjectConsumable, ObjectConsumableMagicPop};
+    matches!(
+        REF_ID_TO_OBJ.get().and_then(|objects| objects.get(&id)),
+        Some(ObjectType::Item(ObjectItem::Consumable(ObjectConsumable::MagicPop(
+            ObjectConsumableMagicPop::Result
+        ))))
+    )
+}
+
 /// Trade goods (type 3.3.8) carry the name of their owner after the count.
 pub(crate) fn is_trade_goods_ref(id: u32) -> bool {
     use silkroad_definitions::type_id::ObjectConsumable;
@@ -1461,6 +1473,10 @@ pub(crate) mod tests {
         }
         for (id, kind) in [(TEST_HEART, 1), (TEST_GATE, 3), (TEST_CAMP, 5)] {
             let ty = silkroad_definitions::type_id::TypeId(1, 2, 5, kind);
+            map.insert(id, ObjectType::from_type_id(&ty).unwrap());
+        }
+        for (id, kind) in [(9238, 1), (9239, 2), (9240, 2), (35511, 1)] {
+            let ty = silkroad_definitions::type_id::TypeId(3, 3, 14, kind);
             map.insert(id, ObjectType::from_type_id(&ty).unwrap());
         }
         register_ref_id(map);

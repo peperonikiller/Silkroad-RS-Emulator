@@ -868,6 +868,11 @@ pub(crate) fn build_item_content_data(item: &Item) -> ItemContentData {
             if let Some(monster) = &mut data.essence_of {
                 *monster = item.variance.and_then(|id| u32::try_from(id).ok()).unwrap_or(0);
             }
+            if let Some(prize) = &mut data.magic_pop_prize {
+                if let Some(id) = super::magic_pop::coupon_prize_id(item) {
+                    prize.item_id = id;
+                }
+            }
             data
         },
     }
