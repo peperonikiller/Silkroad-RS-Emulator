@@ -7,10 +7,18 @@ CREATE OR REPLACE FUNCTION road_silk(
 DECLARE recipient integer; offer silk_catalog%ROWTYPE; delivery bigint; change integer;
 BEGIN
     IF who IS NULL OR shard IS NULL OR request IS NULL OR units IS NULL OR is_premium IS NULL
-        OR NOT EXISTS(SELECT FROM road_accounts WHERE user_id=who)
+        OR (op<>'f10' AND NOT EXISTS(SELECT FROM road_accounts WHERE user_id=who))
         THEN RETURN 'invalid'; END IF;
     PERFORM pg_advisory_xact_lock(7716,who);
     IF EXISTS(SELECT FROM silk_journal WHERE actor=who AND request_id=request) THEN RETURN 'duplicate'; END IF;
+    -- Require a live, redeemed agent ticket even for game-only accounts.
+    -- Lock it through delivery so a concurrent revoke cannot split a purchase.
+    IF op='f10' THEN
+        PERFORM 1 FROM user_item_mall WHERE user_id=who AND server_id=shard
+            AND key='live:'||target AND expiry>clock_timestamp() FOR UPDATE;
+        IF NOT FOUND THEN RETURN 'expired'; END IF;
+        op:='purchase';
+    END IF;
     IF op='purchase' THEN
         SELECT * INTO offer FROM silk_catalog WHERE server_id=shard AND package_id=listing FOR SHARE;
         IF NOT FOUND OR offer.price<>units OR offer.premium<>is_premium OR offer.ref_id IS DISTINCT FROM expected_ref
@@ -61,12 +69,23 @@ REVOKE ALL ON FUNCTION road_silk(integer,integer,text,uuid,text,boolean,integer,
 GRANT EXECUTE ON FUNCTION road_silk(integer,integer,text,uuid,text,boolean,integer,integer,integer),road_redeem_mall(integer,integer,text) TO rusty_website;
 GRANT SELECT ON silk_catalog,silk_wallet,silk_settings TO rusty_website;
 
--- Return the account to the server only, so an F10 session can be paired
--- with a separately authenticated website session on that same account.
-CREATE OR REPLACE FUNCTION road_game_mall(shard integer, jid integer, ticket text)
-RETURNS integer LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog, public, pg_temp AS $$
-    DELETE FROM user_item_mall WHERE server_id=shard AND id=jid
-        AND key=ticket AND expiry>now() RETURNING user_id
+-- Atomically exchange a patched game's short-lived ticket for a server-only
+-- reference. Existing 755D tickets have no https: prefix and cannot qualify.
+DROP FUNCTION IF EXISTS road_game_mall(integer,integer,text);
+CREATE OR REPLACE FUNCTION road_f10_open(shard integer, jid integer, ticket text, handle text)
+RETURNS TABLE(account integer, player text)
+LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog, public, pg_temp AS $$
+    UPDATE user_item_mall t SET key='live:'||handle
+    FROM characters c WHERE t.server_id=shard AND t.id=jid
+        AND t.key='https:'||ticket AND t.expiry>clock_timestamp()
+        AND handle ~ '^[0-9a-f]{64}$' AND ticket ~ '^[A-Za-z0-9]{30}$'
+        AND c.id=t.character_id AND c.user_id=t.user_id AND c.server_id=t.server_id
+        AND c.deletion_end IS NULL RETURNING t.user_id,c.charname::text
 $$;
-REVOKE ALL ON FUNCTION road_game_mall(integer,integer,text) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION road_game_mall(integer,integer,text) TO rusty_website;
+CREATE OR REPLACE FUNCTION road_f10_live(shard integer, who integer, handle text)
+RETURNS boolean LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog, public, pg_temp AS $$
+    SELECT EXISTS(SELECT FROM user_item_mall WHERE user_id=who AND server_id=shard
+        AND key='live:'||handle AND expiry>clock_timestamp())
+$$;
+REVOKE ALL ON FUNCTION road_f10_open(integer,integer,text,text),road_f10_live(integer,integer,text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION road_f10_open(integer,integer,text,text),road_f10_live(integer,integer,text) TO rusty_website;

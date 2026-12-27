@@ -34,7 +34,7 @@ use silkroad_protocol::world::{NpcTalkResponse, NPC_MENU_BIT_WITHDRAW_SKILL};
 pub(super) mod tests;
 
 /// The items for which the client opens the window (00C91760).
-const POTIONS: [u32; 3] = [3828, 24440, 41619];
+const POTIONS: [u32; 4] = [3828, 24440, 35257, 41619];
 /// The quest potion that belongs to the window of 3204 (00DCBC30).
 const QUEST_POTION: u32 = 3673;
 /// From this level on the quest potion also costs gold (00C52A40).

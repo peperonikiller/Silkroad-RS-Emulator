@@ -4,10 +4,10 @@ The local Media pack has 58 placements across 57 NPC models in the town rectangl
 
 ## Evidence and limits
 
-- The detached agent test loads the pack, spawns NPCs, places a test character at each non-job placement, sends selection and menu requests, and checks Talk, storage, shop and avatar responses. It also rejects shop requests at unrelated NPCs and tests Magic POP window requests nearby and at a distance. The guard checks cover all four source IDs. The Rust archive test checks their destination lists at levels 1 through 110.
+- The detached agent test loads the pack, spawns NPCs, places a test character at each non-job placement, sends selection and menu requests, and checks Talk, storage, shop and avatar responses. It also rejects shop requests at unrelated NPCs and rejects empty Magic POP exchanges nearby and at a distance. The guard checks cover all four source IDs. The Rust archive test checks their destination lists at levels 1 through 110.
 - Event So-Ok showed a greeting and an exit before the changes. On db47f2e the official client showed the Mysterious Priest conversation, Wangu’s storage inventory and Jooa’s instructions. A live balloon claim saved its count without a corresponding item row. Using that balloon triggered the inventory consistency check. The follow-up fix tracks both the awarded items and recipe outputs in checkout. An isolated PostgreSQL test verifies claiming a pair, consuming one and persisting its reward. Qing Yu offered character, guild and job alias changes. Gori showed both exchange choices and refused a missing coupon. No permits or coupons were spent. A menu opening does not confirm a subsequent transaction, quest completion or event reward.
 - The [quest coverage table](quest-coverage.tsv) distinguishes enabled rules from quests awaiting mechanics or reward data. [Scheduled events](systems/events.md), [arena registration](systems/battle-arena.md), [recipe learning](systems/crafting.md), [Juel](systems/consignment.md) and [coupon exchange](systems/item-exchange.md) add services separately. They require their own checks with the relevant switches and character state.
-- Do not substitute a gold price for honor or survival points. Magic POP does not consume a card or trust a client-selected prize. The [dungeon priest](systems/vicious-shadows.md) has a known gate pair, 340 and 341. Entry remains closed until the server can run the encounter. No ticket should be consumed here.
+- Do not substitute a gold price for honor or survival points. Magic POP checks the target against the machine’s packed prize set before charging a card. See [draws and redemption](systems/item-exchange.md#magic-pop-draws). The [dungeon priest](systems/vicious-shadows.md) has a known gate pair, 340 and 341. Entry remains closed until the server can run the encounter. No ticket should be consumed here.
 
 - The official executable references the guild-store restriction and purchase refusal messages. The local English table for `UIIT_MSG_GUILD_STORE_LIMIT` specifies guild level 3. The server enforces this at purchase. The exact client timing of the refusal still needs an on-screen test.
 - Rust checks covered the catalog and menu changes, including the guild store, Gori's coupon option and Juel's own listings. This does not establish Rust parity for skill withdrawal, the Magic POP guide and machine, arena registration, or full consignment trading.
@@ -60,8 +60,8 @@ The local Media pack has 58 placements across 57 NPC models in the town rectangl
 | 2045 | Gisaeng Juyeong | 6294, 1056 | Talk and eligible quests |
 | 2046 | Gisaeng Yumi | 6208, 996 | Talk and eligible quests |
 | 3861 | Event So-Ok | 6446, 1045 | Talk. Prize draw depends on schedule and offers |
-| 9251 | Magic POP | 6497, 1079 | Magic POP window only. Play refused pending a verified prize policy |
-| 9252 | Magic POP Guide Gori | 6433, 1032 | Guide and item coupons when enabled. No machine play |
+| 9251 | Magic POP | 6497, 1079 | Normal and premium draws, coupon exchange |
+| 9252 | Magic POP Guide Gori | 6433, 1032 | Prize coupon redemption and separate item coupons when enabled |
 | 19520 | Jangan Fortress Clerk | 6492, 1263 | Fortress shop (12). Not the inside-fortress manager |
 | 23258 | WalYoung | 6613, 1066 | Talk and eligible quests |
 | 26790 | Arena Manager | 6421, 1045 | Battle Arena and configured battlefields |

@@ -94,6 +94,7 @@ pub(in crate::game) fn put(bag: &mut Inventory, raw: u8, reference: &'static Ref
 #[test]
 fn potions_come_from_the_first_stacks_and_only_from_the_named_item() {
     let mut bag = PlayerInventory::for_test(40);
+    put(&mut bag, 17, potion(35257, 0), 1);
     put(&mut bag, 20, potion(3828, 0), 2);
     put(&mut bag, 18, potion(3828, 0), 1);
     put(&mut bag, 19, potion(24440, 0), 50);
@@ -103,6 +104,10 @@ fn potions_come_from_the_first_stacks_and_only_from_the_named_item() {
     let mut draft = Draft::new(&bag, GoldPouch::new(0));
     take_potions(&mut draft, 3828, 2).unwrap();
     assert_eq!([18, 19, 20].map(|raw| amount(&draft, raw)), [None, Some(50), Some(1)]);
+    assert_eq!(amount(&draft, 17), Some(1));
+    let mut premium = Draft::new(&bag, GoldPouch::new(0));
+    take_potions(&mut premium, 35257, 1).unwrap();
+    assert_eq!([17, 18].map(|raw| amount(&premium, raw)), [None, Some(1)]);
     // The rest of a stack is an amount. As a gained item the chat of the
     // client reads "-1 pieces gained".
     assert_eq!(draft.debits.len(), 1);

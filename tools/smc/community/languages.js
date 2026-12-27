@@ -161,10 +161,7 @@ Manage Silk|Silk yönetimi|Silk verwalten|Gestionar Silk|إدارة السيلك
 Normal Silk|Normal Silk|Normales Silk|Silk normal|سيلك عادي
 Premium Silk|Premium Silk|Premium-Silk|Silk prémium|سيلك مميز
 Hourly rewards paused|Saatlik ödüller duraklatıldı|Stundenprämien pausiert|Recompensas por hora en pausa|المكافآت الساعية متوقفة
-Connect your in-game F10 shop|Oyun içi F10 mağazanı bağla|F10-Shop im Spiel verbinden|Conecta tu tienda F10 del juego|اربط متجر F10 داخل اللعبة
-Only enter a code from your own game. Approval enables purchases for 10 minutes. Sign out to end access sooner.|Sadece kendi oyunundaki kodu gir. Onaydan sonra 10 dakika alışveriş yapabilirsin. Erişimi erken bitirmek için çıkış yap.|Gib nur den Code aus deinem eigenen Spiel ein. Die Freigabe gilt 10 Minuten. Abmelden beendet sie früher.|Introduce solo un código de tu partida. Podrás comprar durante 10 minutos. Cierra sesión para terminar antes.|أدخل رمز لعبتك فقط. تتيح الموافقة الشراء لمدة ١٠ دقائق. سجّل الخروج لإنهاء الإذن مبكرًا.
-8-digit code from F10|F10’daki 8 haneli kod|8-stelliger F10-Code|Código de 8 dígitos de F10|رمز F10 من ٨ أرقام
-Approve F10|F10’u onayla|F10 freigeben|Autorizar F10|السماح لـ F10
+F10 signs you in with your current game character. No website code is needed.|F10 mevcut oyun karakterinle oturum açar. Web sitesi kodu gerekmez.|F10 meldet dich mit deinem aktuellen Spielcharakter an. Du brauchst keinen Code von der Website.|F10 inicia sesión con tu personaje actual. No necesitas un código de la web.|يسجّل F10 دخولك بشخصيتك الحالية في اللعبة. لا تحتاج إلى رمز من الموقع.
 Purchases go to your account’s Item Chest in game. Reopen the chest to collect them.|Satın aldıkların oyundaki eşya sandığına gider. Almak için sandığı yeniden aç.|Käufe landen in der Gegenstandstruhe deines Kontos. Öffne sie erneut, um sie abzuholen.|Las compras van al cofre de objetos de tu cuenta. Vuelve a abrirlo para recogerlas.|تصل المشتريات إلى صندوق أغراض حسابك في اللعبة. أعد فتحه لاستلامها.
 Browse Normal Silk|Normal Silk ürünleri|Normales Silk durchsuchen|Ver Silk normal|تصفح السيلك العادي
 Browse Premium Silk|Premium Silk ürünleri|Premium-Silk durchsuchen|Ver Silk prémium|تصفح السيلك المميز
@@ -246,8 +243,6 @@ reply|yanıt|Antwort|respuesta|رد
 replies|yanıt|Antworten|respuestas|ردود
 Premium Silk / hour|Premium Silk / saat|Premium-Silk / Stunde|Silk prémium / hora|سيلك مميز في الساعة
 of 60 minutes|/ 60 dakika|von 60 Minuten|de 60 minutos|من ٦٠ دقيقة
-Allow Silk purchases for 10 minutes on the F10 screen showing {0}? Only approve a code you see in your own game.|{0} kodunu gösteren F10 ekranına 10 dakika satın alma izni verilsin mi? Yalnızca kendi oyununda gördüğün kodu onayla.|Silk-Käufe für 10 Minuten im F10-Fenster mit dem Code {0} erlauben? Bestätige nur den Code aus deinem eigenen Spiel.|¿Autorizar compras de Silk durante 10 minutos en la pantalla F10 con el código {0}? Solo confirma el código de tu propia partida.|هل تسمح بالشراء لمدة ١٠ دقائق في شاشة F10 التي تعرض الرمز {0}؟ لا توافق إلا على رمز تراه في لعبتك.
-Approved. Click Refresh inside F10.|Onaylandı. F10’da Refresh düğmesine bas.|Freigegeben. Klicke im F10-Fenster auf Refresh.|Autorizado. Pulsa Refresh en F10.|تمت الموافقة. اضغط Refresh في شاشة F10.
 Spend {0} on {1} for {2}?|{2} için {1} ürününe {0} harcansın mı?|Für {2} den Artikel {1} für {0} kaufen?|¿Gastar {0} en {1} para {2}?|هل تريد إنفاق {0} على {1} لحساب {2}؟
 Purchased. Open the Item Chest in game.|Satın alındı. Oyunda eşya sandığını aç.|Gekauft. Öffne die Gegenstandstruhe im Spiel.|Compra realizada. Abre el cofre de objetos del juego.|تم الشراء. افتح صندوق الأغراض في اللعبة.
 Insufficient Silk.|Yetersiz Silk.|Nicht genug Silk.|Silk insuficiente.|رصيد السيلك غير كافٍ.
