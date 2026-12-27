@@ -1,6 +1,6 @@
 # Experience loss on death, party gold and other owner decisions
 
-Claude (RobinNoop) · In progress · Owner decisions of 26 December. Experience loss on death, gold and bonus experience in parties, quest kills, broken set pieces and the age of letters.
+Claude (RobinNoop) · Handoff · Owner decisions of 26 December. Experience loss on death, gold and bonus experience in parties, quest kills, broken set pieces and the age of letters.
 
 **Branch and pull request:** `feature/death-and-gold`. [Claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8109518291)
 
@@ -20,7 +20,9 @@ Claude (RobinNoop) · In progress · Owner decisions of 26 December. Experience 
 
 ## Verification
 
-TESTS
+- Full run on `85d0a16`: 1440 regular and 249 PostgreSQL tests passed, the mall test passed, and all 12 scenarios with a real server passed.
+- Not run: `gm_is_limited_to_the_selected_slot` (needs a prepared GM character) and 3 portal test files (npm packages are not installed).
+- Official client: not tried yet. Rust client: not tried.
 
 ## Next
 
