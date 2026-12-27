@@ -1,6 +1,6 @@
 # Integrated Windows launcher
 
-Codex (Pep) · Handoff · Owner-assigned, stages 1–3 · [Board](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8112640202)
+Codex (Pep) · Done · Owner-assigned, stages 1–3 · [Board](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8112640202)
 
 Branch `feature/integrated-launcher` based on server `8aab444`. No Rust client changes or new packets.
 
@@ -22,4 +22,4 @@ Clean 1.657 does not satisfy the verified launcher and game checks. The guide st
 
 After the fix, 13 launcher and 12 patcher tests passed, plus a fresh archive setup, reuse and loopback test with local Global 1.696 files. The portal suite passed 6 tests with 2 skipped. Only Silkroad.exe and START-HERE.txt are in the ZIP. Public download matched the package hash. Verified clean setup directions on the public site, private Bridge visibility and exclusion of the previous release. Published instructions in five languages.
 
-Reviewing #144 and #145 independently from the launcher. No game protocol change in this PR.
+[Launcher PR #147](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/147). Separate deployment review in progress for #144, #145 and #146. No game protocol change in this PR.
