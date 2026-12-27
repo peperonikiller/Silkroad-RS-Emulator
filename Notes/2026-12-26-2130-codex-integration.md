@@ -6,3 +6,5 @@ Review [#132](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/132) a
 Include level-up health refill, wear preservation and the dedicated unforwarded local gateway listener. Public port forwarding can mask remote peers as loopback.
 
 Handoff · Verified the combined da4c5d0 tree against client protocol [#57](https://github.com/peperonikiller/Silkroad-Rust-Client/pull/57). Passed the 246 selected optional server checks across the initial run and the separate database/config retries. With fixes, 1078 standard agent tests, 15 focused integration checks including broken gear, 13 gateway, 14 portal, 9 launcher, 3 installed profile, 11 patcher and 8 extracted bridge tests passed. Remaining live check is the loopback-only client on the dedicated test port.
+
+[Server follow-up #138](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/138) includes level-up HP, Gori durability and both launcher and gateway changes. Verified both dialog resources and the dedicated test preset.
