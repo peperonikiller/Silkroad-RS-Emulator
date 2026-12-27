@@ -22,7 +22,16 @@ struct Offer {
     tooltip: String,
     icon_png: String,
 }
-static CATALOG: OnceLock<Vec<Offer>> = OnceLock::new();
+struct Catalog {
+    offers: Vec<Offer>,
+    item_names: BTreeMap<String, String>,
+}
+
+static CATALOG: OnceLock<Catalog> = OnceLock::new();
+
+pub(crate) fn item_name(code: &str) -> Option<&'static str> {
+    CATALOG.get()?.item_names.get(code).map(String::as_str)
+}
 
 // Tooltip fields may contain literal newlines inside the client markup.
 // Split on records, never on individual lines of a description.
@@ -48,7 +57,7 @@ fn clean(value: &str) -> String {
         .collect()
 }
 
-fn read(media: &Pk2<impl Read + Seek>, items: &DataMap<RefItemData>) -> Result<Vec<Offer>, FileError> {
+fn read(media: &Pk2<impl Read + Seek>, items: &DataMap<RefItemData>) -> Result<Catalog, FileError> {
     let mut tabs = BTreeMap::new();
     rows(media, "refshoptab.txt", |r| {
         if let Some(&tab) = r.get(3) {
@@ -126,7 +135,14 @@ fn read(media: &Pk2<impl Read + Seek>, items: &DataMap<RefItemData>) -> Result<V
         .flatten()
         .map(|(_, code, _)| code.as_str())
         .collect::<std::collections::HashSet<_>>();
+    // Take Log also contains retired offers, event items and deliveries outside the shop.
+    let mut item_names = BTreeMap::new();
     rows(media, "itemdata.txt", |r| {
+        if let [_, _, code, _, _, key, ..] = r {
+            if let Some(name) = names.get(*key).filter(|s| !s.is_empty() && *s != code) {
+                item_names.insert(code.to_string(), name.clone());
+            }
+        }
         if r.len() > 54 && wanted.contains(r[2]) {
             let desc = names
                 .get(r[6])
@@ -150,6 +166,8 @@ fn read(media: &Pk2<impl Read + Seek>, items: &DataMap<RefItemData>) -> Result<V
         let Ok(package_id) = id.parse::<i32>() else { return };
         let title = names
             .get(*name)
+            .filter(|s| !s.is_empty() && *s != code)
+            .or_else(|| item_names.get(code))
             .cloned()
             .unwrap_or_else(|| code.trim_start_matches("ITEM_").replace('_', " "));
         let (tooltip, icon_png) = presentation.get(code).cloned().unwrap_or_default();
@@ -166,13 +184,30 @@ fn read(media: &Pk2<impl Read + Seek>, items: &DataMap<RefItemData>) -> Result<V
             price,
         });
     })?;
-    Ok(result)
+    // The chest stores an item code, not a package ID. Prefer the shop label
+    // only when every package for that item agrees.
+    let mut titles = BTreeMap::new();
+    for offer in &result {
+        titles.entry(&offer.code)
+            .and_modify(|title| {
+                if *title != Some(&offer.title) {
+                    *title = None;
+                }
+            })
+            .or_insert(Some(&offer.title));
+    }
+    for (code, title) in titles {
+        if let Some(title) = title {
+            item_names.insert(code.clone(), title.clone());
+        }
+    }
+    Ok(Catalog { offers: result, item_names })
 }
 pub(crate) fn load(media: &Pk2<impl Read + Seek>, items: &DataMap<RefItemData>) {
     match read(media, items) {
-        Ok(offers) => {
-            info!(count = offers.len(), "Read Silk shop listings");
-            let _ = CATALOG.set(offers);
+        Ok(catalog) => {
+            info!(count = catalog.offers.len(), "Read Silk shop listings");
+            let _ = CATALOG.set(catalog);
         },
         Err(err) => warn!(%err,"Unable to load Silk shop listings"),
     }
@@ -192,7 +227,7 @@ pub(super) fn publish(db: Res<DbPool>, server: Res<ServerId>, tasks: Res<TaskCre
     let pool = sqlx::PgPool::clone(&db);
     let id = i32::from(server.0);
     tasks.spawn(async move {
-        if let Err(e) = sync(&pool, id, CATALOG.get().map_or(&[], Vec::as_slice)).await {
+        if let Err(e) = sync(&pool, id, CATALOG.get().map_or(&[], |c| c.offers.as_slice())).await {
             warn!(%e,"Silk catalog sync failed");
         }
     });
@@ -209,7 +244,15 @@ mod tests {
         )
         .unwrap();
         let items = crate::world::packed_test_items();
-        let table = read(&pk, items).unwrap();
+        let catalog = read(&pk, items).unwrap();
+        let table = catalog.offers;
+        for offer in &table {
+            assert_eq!(catalog.item_names.get(&offer.code), Some(&offer.title));
+            assert!(!offer.title.is_empty() && !offer.title.starts_with("ITEM_"));
+        }
+        assert_eq!(catalog.item_names["ITEM_PRE_MALL_REVERSE_RETURN_SCROLL"], "Reverse Return Scroll");
+        assert_eq!(catalog.item_names["ITEM_PRE_MALL_AVATAR_M_EVENT_WINTER"], "White Knight Dress (M)");
+        assert_eq!(catalog.item_names["ITEM_PET2_GOODS_SATIETY"], "Fellow Feed Sack (Lv. 1)");
         println!(
             "rows {} premium {}",
             table.len(),
