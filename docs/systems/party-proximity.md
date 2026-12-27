@@ -38,3 +38,9 @@ In Grassland, a level 64 and a level 110 character used XP Auto Share and indivi
 The first kill gave the non-attacking level 110 character 619 skill XP on screen. For the second kill the saved deltas were 619 skill XP each and 33 character XP for the non-attacking level 64 character. The capped character gained no character XP. Compare skill points and the remainder together, as each 400 skill XP converts to a skill point.
 
 A GM summon bypasses the natural spawn roll. To sample it separately, run `cargo test -p silkroad-agent --bin silkroad-agent sample_natural_party_spawns -- --ignored --nocapture`. The test calls the regular spawning function with untagged monsters and checks 10,000 rolls per scenario.
+
+## Bonus experience
+
+A party that shares experience gains more from each monster, as the tips of the client say (`SRO_MSGTIP_116` to `119`): 20 percent for every member after the first who is in range, and 30, 60 or 90 percent for a monster 5, 7 or 9 levels above the member. The percentages are added up. Then the experience is divided. In a party of eight each member gets 30 percent of what one player alone would get, before the bonus for strong monsters.
+
+That the level counts from each member, and that the percentages add up, are local choices. The tips name neither.

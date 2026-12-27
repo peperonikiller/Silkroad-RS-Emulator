@@ -154,11 +154,11 @@ fn set_changes_the_real_stats_while_it_is_complete() {
     // The level of the items themselves never changes.
     assert!(inv.equipment_items().all(|(_, item)| item.upgrade_level() == 3));
 
-    // One broken piece leaves five: +2 for them and nothing for itself.
+    // A broken piece still counts for the others and gives nothing itself.
     let boots = slot(5);
     let full = inv.get_item_at(boots).unwrap().max_durability();
     assert!(inv.set_durability(boots, 0));
-    assert_eq!(compute(&inv), compute(&wear(5, &plain[..5])));
+    assert_eq!(compute(&inv), compute(&wear(7, &plain[..5])));
     assert!(inv.set_durability(boots, full));
     assert_eq!(compute(&inv), compute(&wear(7, &plain)));
 

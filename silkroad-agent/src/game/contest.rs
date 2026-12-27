@@ -53,6 +53,10 @@ impl Contests {
         self.0.iter().find(|side| (side.kind, side.id) == (kind, id)).map(|side| side.side)
     }
 
+    pub(crate) fn takes_part_in(&self, kind: ContestKind) -> bool {
+        self.0.iter().any(|side| side.kind == kind)
+    }
+
     /// Opponents in a contest of this kind. For what belongs to a player, but
     /// takes part in one kind of contest only.
     pub(crate) fn opposes_in(&self, kind: ContestKind, other: &Self) -> bool {

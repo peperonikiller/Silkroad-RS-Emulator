@@ -75,6 +75,9 @@ pub(crate) struct GameConfig {
     /// Systems that have not passed a test with the official client yet.
     #[serde(default)]
     pub(crate) systems: SystemsConfig,
+    /// Percent of a level's experience that a death by a monster costs.
+    #[serde(default = "death_experience_loss")]
+    pub(crate) death_experience_loss: u8,
     /// Optional local balance rules without authoritative server evidence.
     #[serde(default)]
     pub(crate) fellow_local_rates: bool,
@@ -115,6 +118,10 @@ impl Default for FortressConfig {
             application_ends_minutes: application_end(),
         }
     }
+}
+
+fn death_experience_loss() -> u8 {
+    2
 }
 
 fn war_time() -> Schedule {
