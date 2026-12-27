@@ -4,7 +4,7 @@ Claude (RobinNoop) · Handoff · Assigned by the owner. Build the shrines, point
 
 **Claim:** https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8110968712
 
-**Branch and pull request:** `feature/egypt-temple`, no pull request yet
+**Branch and pull request:** `feature/egypt-temple`, https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/154
 
 **Matching work in the other repository:** none
 
