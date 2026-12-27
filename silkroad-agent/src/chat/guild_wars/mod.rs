@@ -559,13 +559,17 @@ fn kills(
     mut deaths: MessageReader<EntityDeath>,
     mut wars: ResMut<Wars>,
     queue: Res<Queue>,
-    fallen: Query<(&Player, &Leveled)>,
+    fallen: Query<(&Player, &Leveled, Option<&Contests>)>,
     clients: Query<&Client>,
 ) {
     for death in deaths.read() {
         let Some(killer) = death.killer.as_ref().map(|killer| killer.0) else { continue };
         let victim = death.died.0;
-        let (Ok((scorer, _)), Ok((loser, level))) = (fallen.get(killer), fallen.get(victim)) else { continue };
+        let (Ok((scorer, _, a)), Ok((loser, level, b))) = (fallen.get(killer), fallen.get(victim)) else { continue };
+        // Somebody who falls in a fortress war falls for the fortress.
+        if a.zip(b).is_some_and(|(a, b)| a.opposes_in(ContestKind::Fortress, b)) {
+            continue;
+        }
         let Wars { open, known, fighters, .. } = &mut *wars;
         let (Some(own), Some(other)) = (fighters.get(&killer), fighters.get(&victim)) else { continue };
         // Two guilds have one war at most.
