@@ -22,8 +22,8 @@ pub(super) enum StorageEdit {
 }
 
 impl Draft {
-    /// Guild storage uses the same rules, but the deposit is free and the
-    /// operations have numbers of their own.
+    /// Guild storage keeps the Media restrictions even when the account
+    /// chest accepts character-bound items. Guild deposits are free.
     pub(in crate::game::inventory) fn guild_storage(
         inventory: &PlayerInventory,
         gold: GoldPouch,
@@ -46,6 +46,21 @@ impl Draft {
             Ask::WithdrawGuildGold { amount } => Ask::WithdrawGold { amount },
             _ => return Err(InventoryOperationError::InvalidTarget),
         };
+        // Withdrawing onto a different or full stack deposits the bag item too.
+        if let Ask::DepositItem { inventory_slot, chest_slot, .. }
+        | Ask::WithdrawItem { inventory_slot, chest_slot, .. } = request
+        {
+            let slot = inventory.slot_from_raw(inventory_slot).map_err(|_| InventoryOperationError::InvalidTarget)?;
+            if let Some(item) = inventory.get_item_at(slot) {
+                let deposit = matches!(request, Ask::DepositItem { .. })
+                    || storage.room.get_item(chest_slot).is_some_and(|stored| {
+                        !AccountChest::can_stack(stored, item) || item.is_max_stacked()
+                    });
+                if deposit && (!item.reference.can_store || crate::game::quest::is_quest_item(item)) {
+                    return Err(InventoryOperationError::InvalidStorageItem);
+                }
+            }
+        }
         let (mut draft, receipt) = match request {
             Ask::DepositGold { .. } | Ask::WithdrawGold { .. } => {
                 Self::storage_gold(inventory, gold, &storage.room, request)?
