@@ -58,7 +58,9 @@ pub(crate) fn load_finished(
     pool: Res<DbPool>,
     mut pending_item_chest: ResMut<PendingItemChest>,
     mut writes: ResMut<ProgressionWrites>,
+    (kept, ids): (Option<ResMut<crate::game::revival::Kept>>, Option<Res<ActionIdCounter>>),
 ) {
+    let mut kept = kept.zip(ids);
     for event in reader.read() {
         let (
             client,
@@ -86,6 +88,8 @@ pub(crate) fn load_finished(
         }
         if recovery.is_some() {
             commands.entity(event.player).remove::<Recovery>();
+        } else if let Some((kept, ids)) = kept.as_mut() {
+            kept.restore(player.character.id, &mut status, time.elapsed(), ids);
         }
         tracing::info!(uid = game_entity.unique_id, "Finished loading.");
         player.character.state = SpawningState::Finished;

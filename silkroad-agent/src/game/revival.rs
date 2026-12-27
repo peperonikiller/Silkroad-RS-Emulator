@@ -1,8 +1,9 @@
 use super::{party::Parties, recovery::Recovery};
 use crate::{
     agent::state::Dead,
-    comp::{exp::Leveled, net::Client, player::Player, pos::Position},
-    ext::Navmesh,
+    comp::{exp::Leveled, net::Client, player::Player, pos::Position, status::{ActiveSkillBuff, ActiveStatusEffects}},
+    event::ClientDisconnectedEvent,
+    ext::{ActionIdCounter, Navmesh},
 };
 use bevy::{ecs::system::SystemParam, prelude::*};
 use silkroad_data::skilldata::{RefSkillData, SkillParam};
@@ -37,6 +38,46 @@ impl Offers {
         self.0.remove(&e);
     }
 }
+/// A buff whose end costs HP and MP stays with a character who signs out. Its
+/// time runs on. Without this, signing out would spare the price.
+/// Only in memory: a restart of the agent forgets it.
+#[derive(Resource, Default)]
+pub(crate) struct Kept(HashMap<u32, Vec<(Duration, ActiveSkillBuff)>>);
+
+impl Kept {
+    fn store(&mut self, character: u32, status: &ActiveStatusEffects, now: Duration) {
+        let buffs: Vec<_> = status.buffs.iter()
+            .filter(|buff| buff.mods.end_loss_pct != (0, 0))
+            .map(|buff| (now + Duration::from_millis(buff.remaining_ms.into()), buff.clone()))
+            .collect();
+        if !buffs.is_empty() {
+            self.0.insert(character, buffs);
+        }
+    }
+
+    /// Puts them back. One that ran out meanwhile ends a second later, with its price.
+    pub(super) fn restore(&mut self, character: u32, status: &mut ActiveStatusEffects, now: Duration, ids: &ActionIdCounter) {
+        for (end, mut buff) in self.0.remove(&character).unwrap_or_default() {
+            buff.remaining_ms = end.saturating_sub(now).as_millis().clamp(1_000, u32::MAX as u128 - 1) as u32;
+            buff.token = super::toggles::next_token(ids);
+            status.add_or_replace_buff(buff);
+        }
+    }
+}
+
+pub(super) fn keep(
+    mut left: MessageReader<ClientDisconnectedEvent>,
+    players: Query<(&Player, &ActiveStatusEffects)>,
+    time: Res<Time<Real>>,
+    mut kept: ResMut<Kept>,
+) {
+    for event in left.read() {
+        if let Ok((player, status)) = players.get(event.0) {
+            kept.store(player.character.id, status, time.elapsed());
+        }
+    }
+}
+
 pub(crate) fn is_followup(code: &str) -> bool {
     code.starts_with("SKILL_EU_CLERIC_REBIRTHA_SPECIAL_") && code.contains("_BUFF_")
 }
@@ -135,6 +176,10 @@ impl Revival<'_, '_> {
         }
     }
 }
+#[cfg(test)]
+#[path = "revival_tests.rs"]
+mod tests;
+
 #[test]
 fn revival_consent_is_single_use_and_expires() {
     let mut offers = Offers::default();

@@ -605,7 +605,8 @@ pub(crate) fn finish_reset(
                 .filter(|s| super::revival::is_followup(&s.id))
             {
                 let token = match tokens.next() { 0 => tokens.next(), n => n };
-                let buff = super::status::build_skill_buff(skill, token, player.health.max_health, player.mana.max_mana);
+                let mut buff = super::status::build_skill_buff(skill, token, player.health.max_health, player.mana.max_mana);
+                buff.origin.skill = Some(skill);
                 player.status.add_or_replace_buff(buff);
             }
         }

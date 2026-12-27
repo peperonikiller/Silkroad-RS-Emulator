@@ -63,16 +63,32 @@ These effects were missing or wrong until December 25, 2026. "Read" means that t
 | `da` | 1.5 times the damage against a target that lies on the ground, 1.25 times for the first Chinese family | Read as down-attack damage in percent. The client says "150% Increase", so 2.5 times is possible. Skills without a bonus carry 100, so 1.5 is used, inferred |
 | `thrd`, `terd` | A curse of ten seconds on the hit rate or the parry rate of a player or a monster. The victim cannot cancel it. It ends with a free PvP fight | Points read (0104CC90, 0104CB60) |
 | `dmgr` | Returns part of a direct hit to an attacker in reach. A deadly hit, a drain and returned damage are not returned | Chance, physical percent, magical percent and radius read |
+| `atca` | More damage against a target in one of the states of the mask: 50% for the warrior against sleep, bind, dull and stun, 20% for the warlock against the four curses. Several states do not add up | Mask read from the state bits, percent inferred from the texts of the skills |
+| `hwir` | No change to the existing Berserk rolls | The client describes increased gain for Dark Mentalist skills. It does not tell us whether this changes the amount or the probability. Awaiting server evidence. |
 | `real` | Lowers the chance of the states in its mask up to its grade | Chance, grade and mask read. The percentage is taken from the chance (80% becomes 40%), inferred. Two sources multiply |
 
 `reqc` bit 1: the down attacks of the Chinese sword need a target on the ground (170 levels in the data). The client offers them only then, and the server checks it when the attack begins. If the target got up meanwhile, the attack is refused and the player goes on with ordinary blows (local choice). A blow that has begun lands.
 
 Not built:
 
-- `reat` lowers the strength of the first six states. What a lower strength does is unknown.
-- `hwir`, more Berserk points while a warlock passive holds.
-- Trace (`hntp`) and the transformations (`msch`, `mcap`).
+- `reat` lowers the strength ("Effect reduced") of the states in its mask by 18 to 272 points. That is the scale of the strength that a state brings along and that cures are measured by. No number says what a freeze of 40 does less than one of 60, and `reat` never stands without `real`, which works. So it stays out.
+- `hwir` of the VIP buff 37576. Nothing on this server grants that buff.
+- Kinds 5 to 7 of `msch` and the skills of a monster for a transformed player. Everything else about `hntp`, `msch` and `mcap` is in [transformations](systems/transformations.md).
 - `da` of the socket stones KDD, and `real` against being knocked down.
+
+### The buff after a special resurrection
+
+The skill names it in `rmut`. Whoever accepts the offer has it for 120 seconds.
+
+| Parameter | Effect on the server | Meaning of the number |
+| --- | --- | --- |
+| `hpi` | 45 to 75% more HP | Read |
+| `odar` | 45 to 75% less damage taken, physical and magical | Read |
+| `pmdg` | Half of the own damage, physical and magical | "Decrease ... %d%%" read |
+| `chcr`, `cmcr` | At the end 20 to 50% of the HP and MP left are gone. It never kills | Read |
+
+- The price is due when the time runs out and also when the player ends the buff with a click. The click is a local decision, because the icon would be a way around it. Death ends the buff without a price.
+- It passes a gate with the time left, and it stays with a character who signs out. The time runs on meanwhile. If it ran out, it ends one second after the return, with its price. Local decision, for the same reason. The agent keeps this in memory, so a restart of the agent forgets it. Other skill buffs still end when a character signs out.
 
 ### Hostility and heals
 

@@ -44,6 +44,8 @@ fn world(runtime: &Arc<tokio::runtime::Runtime>) -> App {
         .add_message::<crate::game::stealth::MarkAround>()
         .add_message::<crate::game::hostility::Strike>()
         .add_message::<crate::game::ground::Plant>()
+        .add_message::<crate::game::trace::Put>()
+        .add_message::<crate::game::disguise::Finished>()
         .add_message::<PlayerInputEvent<PerformAction>>()
         .add_systems(Update, (handle_action, apply_goal, run_transitions).chain());
     #[cfg(feature = "riding-horses")]
@@ -96,6 +98,8 @@ fn packed_debuffs_out_of_range_walk_closer_and_pay_only_on_arrival() {
             && skill.requires_target
             && is_buff_or_imbue_skill(skill)
             && skill.target.intersects(TargetOption::ENEMY_MONSTER)
+            // These want a corpse, and nobody walks up to one.
+            && !crate::game::disguise::harvests(skill)
             && !crate::agent::chain::is_follow_up(skill.ref_id)
             && !matches!(skill.type_, silkroad_data::skilldata::SkillType::Passive)
     }) {
@@ -527,5 +531,214 @@ fn packed_fence_links_two_members_until_one_cancels_with_its_token() {
         let (_, cancel) = PerformAction::try_deserialize(&bytes, &SerdeContext::default()).unwrap();
         send(&mut app, member, cancel);
         assert_eq!(buffs(&app), [0, 0], "{named:x}");
+    }
+}
+
+fn load_packed() {
+    WorldData::load_data_from(&pk2_sync::sync::readonly::Pk2::open_readonly(
+        std::env::var_os("SILKROAD_MEDIA_PK2").unwrap(), "169841").unwrap()).unwrap();
+}
+
+fn rogues(app: &mut App, skills: &[&RefSkillData]) -> ([Entity; 3], Vec<skrillax_server::DetachedPeer>) {
+    app.insert_resource(Navmesh::flat_for_test(at(0.).position().region()));
+    let mut peers = vec![];
+    let people = [1, 2, 3].map(|uid| {
+        let (connection, peer) = Connection::detached();
+        peers.push(peer);
+        let book: Vec<_> = skills.iter().map(|skill| (skill.group, skill.level)).collect();
+        let level = crate::comp::exp::Leveled::new(50, 0);
+        let entity = app.world_mut().spawn((
+            (Client(connection), Player::for_test("rogue"), GameEntity { unique_id: uid, ref_id: 14875 }, at(5. * uid as f32), level),
+            (GoalTracker::default(), AgentStateQueue::default(), ActiveStatusEffects::default(), Agent::default()),
+            (Health::new(100), Mana::with_max(5_000), SkillBook::new(&book), hands_for(skills[0]).unwrap()),
+            (MovementState::default_player(), Idle, Visibility::with_radius(500.)),
+        )).id();
+        app.world_mut().resource_mut::<EntityLookup>().add_entity(uid, entity);
+        entity
+    });
+    (people, peers)
+}
+
+fn ask_for(app: &mut App, who: Entity, skill: &RefSkillData, target: ActionTarget) {
+    let request = PerformAction::Do(DoActionType::UseSkill { ref_id: skill.ref_id, target });
+    app.world_mut().write_message(PlayerInputEvent::new(who, request));
+    for _ in 0..15 {
+        app.world_mut().resource_mut::<Time>().advance_by(Duration::from_millis(100));
+        app.update();
+    }
+}
+
+fn refusals(peer: &skrillax_server::DetachedPeer) -> Vec<String> {
+    std::iter::from_fn(|| peer.sent()).filter_map(|packet| match packet.as_packet() {
+        Some(PerformActionUpdate::Failure(error, _)) => Some(format!("{error:?}")),
+        _ => None,
+    }).collect()
+}
+
+#[test]
+#[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 Media.pk2"]
+fn packed_trace_marks_a_player_for_its_caster() {
+    use silkroad_protocol::world::{TracePosition, TraceStarted};
+    load_packed();
+    let marks: Vec<_> = WorldData::skills().iter().filter(|skill| crate::game::trace::marks(skill)).map(|skill| skill.ref_id).collect();
+    assert!((7949..=7956).all(|id| marks.contains(&id)), "{marks:?}");
+    let trace = WorldData::skills().find_id(7949).unwrap();
+    let runtime = Arc::new(tokio::runtime::Runtime::new().unwrap());
+    let mut app = world(&runtime);
+    app.add_message::<crate::event::EntityDeath>();
+    app.init_resource::<crate::game::trace::Traces>().add_systems(Update, crate::game::trace::run.after(handle_action));
+    let ([rogue, target, _], peers) = rogues(&mut app, &[trace]);
+    let mana = |app: &App| app.world().get::<Mana>(rogue).unwrap().current_mana;
+    // Too far for the skill: nothing is paid.
+    *app.world_mut().get_mut::<Position>(target).unwrap() = at(900.);
+    ask_for(&mut app, rogue, trace, ActionTarget::Entity(2));
+    assert_eq!((refusals(&peers[0]), mana(&app)), (vec!["InvalidDistance".to_string()], 5_000));
+    *app.world_mut().get_mut::<Position>(target).unwrap() = at(50.);
+    ask_for(&mut app, rogue, trace, ActionTarget::None);
+    assert_eq!((refusals(&peers[0]).len(), mana(&app)), (1, 5_000), "not on oneself");
+    ask_for(&mut app, rogue, trace, ActionTarget::Entity(2));
+    let (mut started, mut places) = (0, 0);
+    while let Some(packet) = peers[0].sent() {
+        started += usize::from(packet.as_packet::<TraceStarted>().is_some_and(|start| (start.skill_id, start.target) == (7949, 2)));
+        places += usize::from(packet.as_packet::<TracePosition>().is_some_and(|place| place.entity == 2));
+    }
+    assert_eq!((started, places, mana(&app)), (1, 1, 5_000 - trace.consumed_mp));
+    assert!(std::iter::from_fn(|| peers[1].sent()).all(|packet| packet.as_packet::<TraceStarted>().is_none()));
+}
+
+#[test]
+#[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 Media.pk2"]
+fn packed_disguises_come_from_their_skills() {
+    use crate::agent::state::Dead;
+    use crate::comp::monster::Monster;
+    use crate::game::disguise;
+    use silkroad_protocol::inventory::InventoryOperationResult;
+    use silkroad_protocol::world::LookChanged;
+    load_packed();
+    // Written once for all tests. Another one registers the same items.
+    silkroad_protocol::spawn::register_ref_id(WorldData::items().iter().filter_map(|item| {
+        Some((item.common.ref_id, silkroad_definitions::type_id::ObjectType::from_type_id(&item.common.type_id)?))
+    }).collect());
+    let skill = |id| WorldData::skills().find_id(id).unwrap();
+    let (mask, copy, illusion) = (skill(7995), skill(8006), skill(9452));
+    let runtime = Arc::new(tokio::runtime::Runtime::new().unwrap());
+    for skill in [mask, copy, illusion] {
+        assert!(is_buff_or_imbue_skill(skill), "{}", skill.id);
+        let mut app = world(&runtime);
+        disguise::install(&mut app);
+        app.add_systems(PostUpdate, crate::sync::synchronize_updates);
+        let ([rogue, target, _], peers) = rogues(&mut app, &[skill]);
+        let status = |app: &App| app.world().get::<ActiveStatusEffects>(rogue).unwrap().buffs.len();
+        let mana = |app: &App| app.world().get::<Mana>(rogue).unwrap().current_mana;
+        let looks = || std::iter::from_fn(|| peers[0].sent()).filter_map(|packet| packet.as_packet::<LookChanged>().cloned()).collect::<Vec<_>>();
+        if skill.ref_id == mask.ref_id {
+            let normal = EntityRarity::new(false, EntityRarityType::Normal);
+            let mob = |app: &mut App, uid, level: std::ops::Range<u8>, rarity| {
+                let data = WorldData::characters().iter().find(|data| data.common.id.starts_with("MOB_") && level.contains(&data.level)).unwrap();
+                let entity = app.world_mut().spawn((
+                    GameEntity { unique_id: uid, ref_id: data.common.ref_id }, at(5.), Health::new(0),
+                    ActiveStatusEffects::default(), Monster { target: None, rarity }, Dead,
+                )).id();
+                app.world_mut().resource_mut::<EntityLookup>().add_entity(uid, entity);
+                (entity, data.common.ref_id)
+            };
+            let (corpse, monster) = mob(&mut app, 10, 5..20, normal);
+            mob(&mut app, 11, 30..50, normal);
+            mob(&mut app, 12, 5..20, EntityRarity::new(false, EntityRarityType::Giant));
+            app.world_mut().entity_mut(corpse).remove::<Dead>();
+            for (uid, error) in [(10, "InvalidTarget"), (11, "TargetLevel"), (12, "OnlyGeneralMonsters"), (2, "InvalidTarget")] {
+                ask_for(&mut app, rogue, mask, ActionTarget::Entity(uid));
+                assert_eq!((refusals(&peers[0]), mana(&app)), (vec![error.to_string()], 5_000), "{uid}");
+            }
+            app.world_mut().entity_mut(corpse).insert(Dead);
+            let gains = || std::iter::from_fn(|| peers[0].sent())
+                .filter(|packet| matches!(packet.as_packet(), Some(InventoryOperationResult::Success(_)))).count();
+            // A trade window holds the bag. Nothing is paid.
+            let hold = |app: &mut App, held| app.world_mut().get_mut::<PlayerInventory>(rogue).unwrap().exchange_held = held;
+            hold(&mut app, true);
+            ask_for(&mut app, rogue, mask, ActionTarget::Entity(10));
+            assert_eq!((refusals(&peers[0]), mana(&app)), (vec!["NotNow".to_string()], 5_000));
+            hold(&mut app, false);
+            // Somebody opens one during the wind-up, and then a last slot fills.
+            // The essence has been paid for, so it waits for its place.
+            let request = PerformAction::Do(DoActionType::UseSkill { ref_id: mask.ref_id, target: ActionTarget::Entity(10) });
+            app.world_mut().write_message(PlayerInputEvent::new(rogue, request));
+            step(&mut app);
+            assert_eq!((gains(), mana(&app)), (0, 5_000 - mask.consumed_mp), "the cast has begun");
+            hold(&mut app, true);
+            let pass = |app: &mut App| for _ in 0..100 {
+                app.world_mut().resource_mut::<Time>().advance_by(Duration::from_millis(100));
+                app.update();
+            };
+            pass(&mut app);
+            assert_eq!(gains(), 0);
+            let free: Vec<_> = {
+                let mut bag = app.world_mut().get_mut::<PlayerInventory>(rogue).unwrap();
+                let other = WorldData::items().iter().find(|item| matches!(item.common.type_id, TypeId(3, 1, 6, _))).unwrap();
+                std::iter::from_fn(|| {
+                    let slot = bag.empty_slot()?;
+                    bag.set_item(slot, Item { magic: [0; 11], advanced: 0, sockets: [-1; 3], reference: other, variance: None,
+                        type_data: ItemTypeData::Equipment { upgrade_level: 0, durability: None } }).unwrap();
+                    Some(slot)
+                }).collect()
+            };
+            hold(&mut app, false);
+            pass(&mut app);
+            assert_eq!(gains(), 0);
+            for slot in free {
+                app.world_mut().get_mut::<PlayerInventory>(rogue).unwrap().take_from_slot(slot, 1).unwrap();
+            }
+            app.world_mut().entity_mut(rogue).insert(crate::game::recovery::Recovery::for_test());
+            pass(&mut app);
+            app.world_mut().entity_mut(rogue).remove::<crate::game::recovery::Recovery>();
+            assert_eq!(gains(), 0, "not during a loading screen");
+            pass(&mut app);
+            assert_eq!(gains(), 1);
+            let bag = app.world().get::<PlayerInventory>(rogue).unwrap();
+            let item = bag.items().map(|(_, item)| item).find(|item| item.reference.common.ref_id == 10364).unwrap();
+            assert_eq!(item.variance, Some(u64::from(monster)));
+            assert_eq!(disguise::essence(item).map(|(skill, model)| (skill.ref_id, model)), Some((7126, monster)));
+            assert_eq!(crate::game::chest::build_item_content_data(item).essence_of, Some(monster));
+            // The same corpse gives nothing more, to nobody.
+            app.world_mut().resource_mut::<Time>().advance_by(Duration::from_secs(3_600));
+            ask_for(&mut app, rogue, mask, ActionTarget::Entity(10));
+            assert_eq!(refusals(&peers[0]), ["InvalidTarget"]);
+        } else if skill.ref_id == copy.ref_id {
+            // 8006 copies up to level 60, and nobody of a higher one.
+            app.world_mut().entity_mut(target).insert(crate::comp::exp::Leveled::new(61, 0));
+            ask_for(&mut app, rogue, copy, ActionTarget::Entity(2));
+            assert_eq!((refusals(&peers[0]), mana(&app)), (vec!["TargetLevel".to_string()], 5_000));
+            app.world_mut().entity_mut(target).insert(crate::comp::exp::Leveled::new(60, 0));
+            ask_for(&mut app, rogue, copy, ActionTarget::None);
+            assert_eq!((refusals(&peers[0]).len(), mana(&app)), (1, 5_000), "not oneself");
+            ask_for(&mut app, rogue, copy, ActionTarget::Entity(2));
+            assert_eq!((status(&app), mana(&app)), (1, 5_000 - copy.consumed_mp));
+            let looks = looks();
+            assert_eq!((looks.len(), looks[0].entity, looks[0].look.model), (1, 1, 14875));
+        } else {
+            ask_for(&mut app, rogue, illusion, ActionTarget::None);
+            assert_eq!((status(&app), mana(&app), looks().len()), (1, 5_000 - illusion.consumed_mp, 0));
+        }
+        // Whoever turns into a monster during the wind-up does not finish it.
+        if skill.ref_id == copy.ref_id {
+            app.world_mut().resource_mut::<Time>().advance_by(Duration::from_secs(600));
+            app.update();
+            let before = mana(&app);
+            let request = PerformAction::Do(DoActionType::UseSkill { ref_id: copy.ref_id, target: ActionTarget::Entity(2) });
+            app.world_mut().write_message(PlayerInputEvent::new(rogue, request));
+            step(&mut app);
+            assert!(mana(&app) < before, "the cast has begun");
+            let essence = WorldData::skills().find_id(7126).unwrap();
+            let mut buff = crate::game::status::build_skill_buff(essence, 99, 0, 0);
+            buff.origin.skill = Some(essence);
+            app.world_mut().get_mut::<ActiveStatusEffects>(rogue).unwrap().buffs = vec![buff];
+            looks();
+            for _ in 0..15 {
+                app.world_mut().resource_mut::<Time>().advance_by(Duration::from_millis(100));
+                app.update();
+            }
+            assert!(looks().is_empty());
+            assert_eq!(app.world().get::<ActiveStatusEffects>(rogue).unwrap().buffs[0].token, 99);
+        }
     }
 }

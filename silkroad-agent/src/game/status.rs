@@ -450,16 +450,7 @@ pub(crate) fn tick_status_and_buffs(
         // 1. Tick timed skill buffs & imbues
         let expired_buffs = status.tick_buffs(dt_ms);
         for expired in expired_buffs {
-            let (hp, mp) = expired.mods.end_loss_pct;
-            if hp > 0 {
-                let current = health.current_health;
-                let loss = (u64::from(current) * u64::from(hp) / 100) as u32;
-                health.reduce(loss.min(current.saturating_sub(1)));
-            }
-            if let Some(mana) = mana.as_deref_mut().filter(|_| mp > 0) {
-                let loss = u64::from(mana.current_mana) * u64::from(mp) / 100;
-                mana.spend(loss as u32);
-            }
+            expired.pay_end(&mut health, mana.as_deref_mut());
             collector.send_update(Update::update_all(
                 entity,
                 SingleBuffRemoved {

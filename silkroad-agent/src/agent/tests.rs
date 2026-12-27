@@ -602,6 +602,54 @@ fn an_attack_on_the_fallen_needs_a_fallen_target() {
     }
 }
 
+/// A bow already drawn, a skill about to strike and a plain blow, when their
+/// player uses a Death Essence.
+#[test]
+fn a_skill_under_way_does_not_land_once_its_player_is_a_monster() {
+    use silkroad_protocol::combat::SkillRelease;
+    let blow = |id: &str, draw: u32| {
+        let mut skill = dummy_skill(SkillType::Action, vec![SkillParam::FixedDamage(10)]);
+        (skill.requires_target, skill.target, skill.range) = (true, TargetOption::ENEMY_MONSTER, 50);
+        (skill.timings.duration, skill.consumed_mp) = (0, 0);
+        skill.id = id.into();
+        skill.mastery = std::num::NonZeroU16::new(257);
+        skill.timings.cast_time = draw;
+        &*Box::leak(Box::new(skill))
+    };
+    for (skill, lands) in [(blow("SKILL_CH_BOW_CRITICAL_A_01", 1_000), false), (blow("SKILL_CH_SWORD_SMASH_A_01", 0), false),
+        (blow("SKILL_CH_SWORD_BASE_01", 0), true)] {
+        let mut app = world();
+        app.add_systems(Update, action).add_observer(crate::agent::system::cancel_draw)
+            .add_systems(PostUpdate, crate::sync::synchronize_updates);
+        let player = spawn(&mut app, 1, 0.);
+        let (connection, peer) = skrillax_server::Connection::detached();
+        app.world_mut().entity_mut(player).insert((
+            (Player::for_test("bow"), crate::comp::net::Client(connection), crate::comp::visibility::Visibility::with_radius(500.)),
+            (crate::comp::inventory::PlayerInventory::for_test(20), crate::comp::Mana::with_max(1_000)),
+        ));
+        let mob = spawn(&mut app, 2, 10.);
+        app.world_mut().entity_mut(mob).insert(monster());
+        app.world_mut().entity_mut(player).remove::<Idle>()
+            .insert(PerformingSkill::new(SkillParameter::new(SkillTarget::Entity(mob), skill)));
+        let drawn = skill.timings.cast_time > 0;
+        if drawn {
+            step(&mut app, 10);
+            assert!(app.world().get::<PerformingSkill>(player).unwrap().pending_release.is_some());
+        }
+        app.world_mut().entity_mut(player).insert(crate::game::disguise::monster_for_test());
+        let mut landed = 0;
+        for _ in 0..30 {
+            step(&mut app, 100);
+            landed += hits(&mut app);
+        }
+        assert_eq!(landed, usize::from(lands), "{}", skill.id);
+        assert!(app.world().entity(player).contains::<Idle>() && !app.world().entity(player).contains::<PerformingSkill>());
+        let failed = std::iter::from_fn(|| peer.sent())
+            .filter(|packet| matches!(packet.as_packet(), Some(SkillRelease::Failure { .. }))).count();
+        assert_eq!(failed, usize::from(drawn), "the client gives up the draw");
+    }
+}
+
 /// The Grassland road crosses both axis-aligned and rotated wooden decks.
 #[test]
 #[ignore = "set SILKROAD_DATA_PK2 to the local 1.696 archive"]
