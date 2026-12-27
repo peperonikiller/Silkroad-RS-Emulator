@@ -283,8 +283,8 @@ pub(crate) fn handle_damage(
                         {
                             return;
                         }
-                        if mob.get::<Position>().is_none_or(|p| p.position().0 != start.0) { return; }
                         let Some(mut position) = mob.get_mut::<Position>() else { return };
+                        if position.position().0 != start.0 { return; }
                         position.move_to(end);
                         mob.insert(crate::agent::state::Pushback {
                             until: since + std::time::Duration::from_secs(2),
@@ -624,8 +624,8 @@ pub(super) fn advance_pushbacks(
     }
 }
 
-// Normalize the direction
-// horizontally so neither range nor elevation multiplies the push.
+// Skill and field distances are in decimetres. Normalize horizontally so
+// neither range nor elevation multiplies the push.
 fn knockback_end(from: &Position, to: &Position, distance: u16, nav: &crate::ext::Navmesh)
     -> Option<silkroad_game_base::GlobalPosition> {
     let delta = to.location().0 - from.location().0;
