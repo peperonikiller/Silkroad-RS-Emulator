@@ -1,9 +1,10 @@
 #![windows_subsystem = "windows"]
 //! Option B. The official updater owns all patch, notice and Start controls.
-//! This shell only owns the persistent server band and private installations.
+//! This shell only owns the RustyRoad controls for a single installation.
 #[allow(dead_code)]
 mod instances;
 mod journal;
+#[allow(dead_code)]
 mod profile;
 #[allow(dead_code)]
 mod servers;
@@ -12,7 +13,7 @@ mod startup;
 use std::os::windows::io::OwnedHandle;
 #[path = "../../launcher-patcher/src/shop_tls.rs"]
 mod shop_tls;
-use profile::{Target, GATEWAY, LOCAL, PUBLIC};
+use profile::Target;
 use std::{
     ffi::OsStr,
     os::windows::ffi::OsStrExt,
@@ -38,7 +39,7 @@ fn wide(s: impl AsRef<OsStr>) -> Vec<u16> {
 fn root() -> PathBuf {
     std::env::current_exe().unwrap().parent().unwrap().to_owned()
 }
-const TITLE: &str = "RustyRoad - Server selector";
+const TITLE: &str = "RustyRoad - Play";
 const GOLD: u32 = 0x0058caff;
 const INK: u32 = 0x00070808;
 unsafe fn message(h: HWND, s: &str, flags: u32) -> i32 {
@@ -75,7 +76,6 @@ struct Native {
 struct State {
     loading: Option<(Target, Receiver<Ready>)>,
     native: Option<Native>,
-    pending: Option<Target>,
     closing: bool,
     recent: Option<(String, Instant)>,
     locked: Option<Target>,
@@ -83,31 +83,8 @@ struct State {
     handoff: Option<Handoff>,
     check: Option<Instant>,
 }
-unsafe fn chosen(h: HWND) -> usize {
-    SendDlgItemMessageW(h, 100, CB_GETCURSEL, 0, 0) as usize
-}
-unsafe fn select(h: HWND, index: usize) {
-    let saved = Target::saved(&root());
-    let (addr, port) = match index {
-        0 => (PUBLIC, GATEWAY),
-        1 => (LOCAL, GATEWAY),
-        3 => (LOCAL, 15778),
-        _ if saved.host != PUBLIC && saved.host != LOCAL => (saved.host.as_str(), saved.port),
-        _ => ("", GATEWAY),
-    };
-    set(h, 101, addr);
-    set(h, 102, &port.to_string());
-    for id in [101, 102] {
-        EnableWindow(GetDlgItem(h, id), (index == 2) as i32);
-    }
-}
 unsafe fn enable(h: HWND, on: bool) {
-    for id in [100, 101, 102, IDOK] {
-        EnableWindow(
-            GetDlgItem(h, id),
-            (on && (id == 100 || id == IDOK || chosen(h) == 2)) as i32,
-        );
-    }
+    EnableWindow(GetDlgItem(h, IDOK), on as i32);
 }
 unsafe fn init(h: HWND, _s: &mut State) {
     let module = GetModuleHandleW(null());
@@ -138,29 +115,14 @@ unsafe fn init(h: HWND, _s: &mut State) {
         b,
         SWP_NOZORDER,
     );
-    place(h, 113, 12, 17, 48, 24);
-    place(h, 100, 63, 13, 189, 168);
-    place(h, 101, 260, 13, 212, 25);
-    place(h, 102, 480, 13, 65, 25);
+    place(h, 113, 12, 15, 500, 23);
+    set(h, 113, "RustyRoad    |    Shared game files and graphics settings");
+    set(h, IDOK, "Open updater");
     place(h, IDOK, 553, 10, 160, 31);
     place(h, IDCANCEL, 720, 10, 30, 31);
     place(h, 103, 13, 48, 523, 21);
     place(h, 114, 550, 44, 200, 26);
     EnableWindow(GetDlgItem(h, 114), 0);
-    for label in ["RustyRoad", "Local server", "Custom server", "Local test bridge"] {
-        SendDlgItemMessageW(h, 100, CB_ADDSTRING, 0, wide(label).as_ptr() as isize);
-    }
-    let t = Target::saved(&root());
-    let index = match (t.host.as_str(), t.port) {
-        (PUBLIC, GATEWAY) => 0,
-        (LOCAL, GATEWAY) => 1,
-        (LOCAL, 15778) => 3,
-        _ => 2,
-    };
-    SendDlgItemMessageW(h, 100, CB_SETCURSEL, index, 0);
-    select(h, index);
-    set(h, 101, &t.host);
-    set(h, 102, &t.port.to_string());
     SetTimer(h, 9, 150, None);
     PostMessageW(h, WM_APP, 0, 0);
 }
@@ -173,11 +135,8 @@ unsafe fn prepare(h: HWND, s: &mut State, t: Target) {
     );
     let (tx, rx) = channel();
     s.loading = Some((t.clone(), rx));
-    let hwnd = h as usize;
     std::thread::spawn(move || {
-        let r=sessions::prepare(&root(),&t,|mb|{
-            message(hwnd as HWND,&format!("Create a private copy for {}:{} ({mb} MB)?\n\nThis server can install updates. Only continue if you trust it. The launcher and additional client profiles are modified, unsigned copies. Your original packs are kept separate.",t.host,t.port),MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2)==IDYES
-        }).map_err(|e|format!("{e:#}"));
+        let r = sessions::prepare(&root()).map_err(|e| format!("{e:#}"));
         let _ = tx.send(r);
     });
 }
@@ -291,26 +250,10 @@ unsafe fn direct(game: PathBuf, guards: Vec<OwnedHandle>) -> Result<Handoff, Str
 }
 unsafe fn lock_strip(h: HWND, s: &mut State, t: Target) {
     enable(h, false);
-    let idx = match (t.host.as_str(), t.port) {
-        (PUBLIC, GATEWAY) => 0,
-        (LOCAL, GATEWAY) => 1,
-        (LOCAL, 15778) => 3,
-        _ => 2,
-    };
-    SendDlgItemMessageW(h, 100, CB_SETCURSEL, idx, 0);
-    set(h, 101, &t.host);
-    set(h, 102, &t.port.to_string());
     set(h, IDOK, "Start another client");
-    set(
-        h,
-        103,
-        &format!(
-            "Next client: {}:{}    |    Shared graphics and game data",
-            t.host, t.port
-        ),
-    );
+    set(h, 103, "Next client will connect to RustyRoad.");
     EnableWindow(GetDlgItem(h, IDOK), 1);
-    EnableWindow(GetDlgItem(h, 114), (idx != 1) as i32);
+    EnableWindow(GetDlgItem(h, 114), 1);
     s.locked = Some(t);
     s.recent = None;
 }
@@ -327,8 +270,8 @@ unsafe fn refresh_lock(h: HWND, s: &mut State) -> bool {
                 enable(h, true);
                 SendDlgItemMessageW(h, 114, BM_SETCHECK, 0, 0);
                 EnableWindow(GetDlgItem(h, 114), 0);
-                set(h, IDOK, "Load server");
-                set(h, 103, "All games closed. Select a server to check for updates.");
+                set(h, IDOK, "Open updater");
+                set(h, 103, "All games closed. Open the updater to play again.");
             }
             false
         },
@@ -343,7 +286,9 @@ unsafe fn refresh_lock(h: HWND, s: &mut State) -> bool {
     }
 }
 unsafe fn extra_start(h: HWND, s: &mut State) {
-    let Some(t) = s.locked.clone() else { return };
+    if s.locked.is_none() {
+        return;
+    }
     let local = SendDlgItemMessageW(h, 114, BM_GETCHECK, 0, 0) == 1;
     // Consume this click's routing override before starting work. Never save
     // localhost into the primary installation or change the session lock.
@@ -367,7 +312,7 @@ unsafe fn extra_start(h: HWND, s: &mut State) {
                 &["Silkroad Online Launcher", "Ready"],
                 std::time::Duration::from_secs(30),
             )?;
-            let game = sessions::extra(&root(), &t, local, instances::active)?;
+            let game = sessions::extra(&root(), local, instances::active)?;
             Ok((game, guards))
         })();
         let _ = tx.send(r.map_err(|e| format!("{e:#}")));
@@ -420,7 +365,7 @@ unsafe fn tick(h: HWND, s: &mut State) {
         let target = t.clone();
         s.loading = None;
         match result.and_then(|(dir, profile)| {
-            Command::new(dir.join("Silkroad.exe"))
+            Command::new(dir.join(rusty_launcher_patcher::UPDATER))
                 .current_dir(&dir)
                 .spawn()
                 .map(|child| Native {
@@ -433,21 +378,17 @@ unsafe fn tick(h: HWND, s: &mut State) {
         }) {
             Ok(native) => {
                 s.native = Some(native);
-                let _ = journal::save(
-                    &root().join("RustyRoad-Direct.txt"),
-                    format!("{}:{}", target.host, target.port).as_bytes(),
-                );
-                set(h, IDOK, "Switch server");
+                set(h, IDOK, "Updater open");
                 set(h, 103, "Starting the official updater…");
             },
             Err(err) => {
                 set(h, 103, "Check the server and try again.");
-                if err != "Setup cancelled." {
+                {
                     message(h, &err, MB_OK | MB_ICONWARNING);
                 }
             },
         }
-        enable(h, true);
+        enable(h, s.native.is_none());
     }
     if let Some(n) = &mut s.native {
         if !matches!(n.child.try_wait(), Ok(Some(_))) {
@@ -461,19 +402,16 @@ unsafe fn tick(h: HWND, s: &mut State) {
         let id = n.profile.clone();
 
         s.native = None;
+        enable(h, true);
         if s.closing {
             EndDialog(h, 0);
             return;
         }
-        if let Some(next) = s.pending.take() {
-            prepare(h, s, next);
-            return;
-        }
-        set(h, IDOK, "Load server");
-        set(h, 103, "Official window closed. Select a server to reopen it.");
+        set(h, IDOK, "Open updater");
+        set(h, 103, "Reopen the updater to check for updates.");
         if instances::active(&id).unwrap_or(false) || refresh_lock(h, s) {
             if s.locked.is_none() {
-                lock_strip(h, s, Target::saved(&root()));
+                lock_strip(h, s, sessions::public());
             }
         } else {
             s.recent = Some((id, Instant::now()));
@@ -483,7 +421,7 @@ unsafe fn tick(h: HWND, s: &mut State) {
     }
     if let Some((id, when)) = &s.recent {
         if instances::active(id).unwrap_or(false) {
-            lock_strip(h, s, Target::saved(&root()));
+            lock_strip(h, s, sessions::public());
         } else if when.elapsed().as_secs() >= 6 {
             s.recent = None;
             enable(h, true);
@@ -498,7 +436,7 @@ unsafe fn tick(h: HWND, s: &mut State) {
         s.check = Some(Instant::now());
     }
 }
-unsafe fn close_native(h: HWND, s: &mut State, next: Option<Target>) {
+unsafe fn close_native(h: HWND, s: &mut State) {
     let Some(n) = &s.native else { return };
     if n.window.is_null() || IsWindow(n.window) == 0 {
         set(
@@ -517,20 +455,13 @@ unsafe fn close_native(h: HWND, s: &mut State, next: Option<Target>) {
         return;
     }
     if PostMessageW(n.window, WM_CLOSE, 0, 0) != 0 {
-        s.closing = next.is_none();
-        s.pending = next;
+        s.closing = true;
         enable(h, false);
         set(h, 103, "Waiting for the updater to close…");
     }
 }
 unsafe fn start(h: HWND, s: &mut State, auto: bool) {
-    if s.extra.is_some()
-        || s.handoff.is_some()
-        || s.recent.is_some()
-        || s.loading.is_some()
-        || s.pending.is_some()
-        || s.closing
-    {
+    if s.extra.is_some() || s.handoff.is_some() || s.recent.is_some() || s.loading.is_some() || s.closing {
         return;
     }
     if s.native.is_none() {
@@ -545,26 +476,8 @@ unsafe fn start(h: HWND, s: &mut State, auto: bool) {
             return;
         }
     }
-    let t = match Target::parse(&get(h, 101), &get(h, 102)) {
-        Ok(t) => t,
-        Err(e) => {
-            message(h, &e.to_string(), MB_OK | MB_ICONWARNING);
-            return;
-        },
-    };
-    if let Some(n) = &s.native {
-        if n.target == t {
-            set(
-                h,
-                103,
-                "This server is selected. Press Start above when updates finish.",
-            );
-        } else {
-            close_native(h, s, Some(t));
-        }
-    } else {
-        s.recent = None;
-        prepare(h, s, t);
+    if s.native.is_none() {
+        prepare(h, s, sessions::public());
     }
 }
 unsafe extern "system" fn dialog(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> isize {
@@ -632,19 +545,7 @@ unsafe extern "system" fn dialog(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> isize
                 if SendDlgItemMessageW(h, 114, BM_GETCHECK, 0, 0) == 1 {
                     "Only the next client will connect to localhost."
                 } else {
-                    "Next client will use the locked server."
-                },
-            );
-        },
-        WM_COMMAND if s.locked.is_none() && (w & 65535) == 100 && w >> 16 == CBN_SELCHANGE as usize => {
-            select(h, chosen(h));
-            set(
-                h,
-                103,
-                if s.native.is_some() {
-                    "Use Switch server to load this selection. Start above still uses the current server."
-                } else {
-                    "Load the selected server to check for updates."
+                    "Next client will connect to RustyRoad."
                 },
             );
         },
@@ -656,7 +557,7 @@ unsafe extern "system" fn dialog(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> isize
                 && s.handoff.is_none() =>
         {
             if s.native.is_some() {
-                close_native(h, s, None)
+                close_native(h, s)
             } else {
                 EndDialog(h, 0);
             }

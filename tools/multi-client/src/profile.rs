@@ -246,6 +246,60 @@ pub fn prepare(root: &Path, target: Option<&Target>) -> Result<()> {
     Ok(())
 }
 
+// Only extra localhost clients select these entries. The updater uses the stock keys.
+pub(crate) const LOCAL_DIV: &str = "rrdivision00.txt";
+pub(crate) const LOCAL_PORT: &str = "rrport00.txt";
+pub(crate) const TEST_PORT: &str = "rrport01.txt";
+
+fn local_records(file: &mut File) -> Result<[(String, Vec<u8>); 3]> {
+    let division = settings(file)?.0;
+    ensure!(division.len() < 4096, "Unexpected gateway size.");
+    Ok([
+        (format!("/{LOCAL_DIV}"), mapped(&division, Ipv4Addr::LOCALHOST)?),
+        (format!("/{LOCAL_PORT}"), b"15779\0\0\0".to_vec()),
+        (format!("/{TEST_PORT}"), b"15778\0\0\0".to_vec()),
+    ])
+}
+
+fn ready(file: &mut File, records: &[(String, Vec<u8>)]) -> Result<bool> {
+    let archive = Pk2::open_in(file, KEY)?;
+    Ok(records.iter().all(|(path, data)| archive.read(path).ok().as_ref() == Some(data)))
+}
+
+pub(crate) fn check_local(root: &Path) -> Result<()> {
+    let mut file = File::open(root.join("Media.pk2"))?;
+    let records = local_records(&mut file)?;
+    ensure!(ready(&mut file, &records)?, "Close all games and restart Silkroad.exe to refresh localhost.");
+    Ok(())
+}
+
+pub(crate) fn setup_local(root: &Path) -> Result<()> {
+    let pending = root.join("RustyRoad-Direct.pending");
+    let mut file = OpenOptions::new().read(true).write(true).share_mode(0).open(root.join("Media.pk2"))?;
+    journal::recover(&mut file, &pending)?;
+    let records = local_records(&mut file)?;
+    if ready(&mut file, &records)? { return Ok(()); }
+    let result = (|| -> Result<()> {
+        {
+            let mut archive = Pk2::open_in(Journal::new(&mut file, &pending)?, KEY)?;
+            for (path, data) in &records {
+                let mut entry = archive.create_file_truncate(path)?;
+                entry.write_all(data)?;
+                entry.flush()?;
+            }
+        }
+        finish_blocks(&file)?;
+        file.sync_all()?;
+        ensure!(ready(&mut file, &records)?, "Local gateway records did not verify.");
+        fs::remove_file(&pending)?;
+        Ok(())
+    })();
+    if result.is_err() {
+        journal::recover(&mut file, &pending)?;
+    }
+    result
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

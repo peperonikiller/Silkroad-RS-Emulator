@@ -1,15 +1,17 @@
-# RustyRoad Launcher
+# RustyRoad Windows launcher
 
-See [START-HERE.txt](START-HERE.txt) for the clean installation and upgrade paths. The integrated release uses the Windows SDK resource compiler and the same SILKROAD_PK2_KEY build variable as the [launcher patcher](../launcher-patcher). Build from this directory with `cargo build --release --locked --features integrated --bin Silkroad`. Package only `Silkroad.exe` and `START-HERE.txt` at the root of the versioned ZIP. Never include game files, settings or build credentials. The default binary is the older standalone utility.
+See [START-HERE.txt](START-HERE.txt) for setup. Build from this directory with the Windows SDK resource compiler and the same SILKROAD_PK2_KEY build variable as the [launcher patcher](../launcher-patcher).
 
-Run `cargo test --release --locked --features integrated` and the launcher patcher tests. Use a disposable installation for manual verification. The coordinator requests the official updater's Windows privilege level.
+```
+cargo build --release --locked --features integrated --bin Silkroad
+cargo test --release --locked --features integrated
+cargo test --release --locked --manifest-path ../launcher-patcher/Cargo.toml
+```
 
-Open the root `Silkroad.exe` once. The server strip docks below the actual official updater and stays open after Start. The first time a new server is selected the launcher asks to create its private update folder (about 5.5 GiB). Only choose servers you trust since they can install updates. Finish any update before switching servers.
+Ship Silkroad.exe, Silkroad.ico and the guide in the small ZIP. The full download also needs a clean Global 1.696 installation with the original launcher saved as RustyRoad-StockLauncher.bak. Keep both artifacts outside Git. Never include machine settings, saved accounts, logs, credentials or previously generated window files.
 
-- Once the first game opens, server selection locks. Press **Start another client** to share the first window’s updated files. No second updater or full copy is needed. Each distinct concurrent game uses a verified profile of about 20 MiB. Idle profiles are reused.
-- Check **Localhost** to send only the next game to 127.0.0.1. The game reads its login address from Media.pk2. A separate local Media pack (about 979 MiB) keeps the first game’s address intact. Data, Map, Music and Particles are shared via NTFS hard links. Only the main folder runs the updater. The local view refreshes after a pack change.
-- On machines where one gateway owns both loopback ports 15779 and 15778, the checkbox uses the dedicated local listener on 15778 so Rusty hands the session to the local game agent. Otherwise it uses 15779. A gateway controls its own post-login game address. The checkbox clears as soon as you request the next window. Subsequent launches default back to the first server, even when only the local window is left open. The local view shares silkcfg.dat, SROptionSet.dat, window positions and quick-slot preferences. It does not copy saved login or account-specific data.
-- Close all clients to unlock selection. Opening the root launcher again brings the strip back. If the official launcher or game binary changes, review that version before reuse.
-- Local presets use the RustyRoad website. Custom servers use their gateway hostname for web services too, subject to the existing 20-character report URL limit.
+Silkroad.exe starts the verified original updater as RustyRoad-Update.exe in the same folder. The official window handles notices, updates and the first Start. The strip stays open for extra games. The regular division and port point at RustyRoad. Only an additional game launched with Localhost reads the alternate loopback division and port entries in the same Media.pk2. Use the dedicated local listener on 15778 when the same gateway also owns 15779, otherwise select the standard 15779 entry. Every launch uses the same working directory, display settings and five packs. No changes are made to open archives.
 
-For the archive test, set RR_DISPOSABLE_ROOT to a closed test directory with the files above and run `cargo test --locked --release real_archives_stay_separate -- --ignored`. The fixture creates or reuses the private public-server installation. It checks main and local pack addresses, file identities, multiple simultaneous slots, last-window release and stale link recovery. The public hostname must resolve to a non-loopback IPv4 address. With the public game running and the local view prepared, `running_game_reserves_its_real_profile` is a read-only check. Do not run the mutation fixture on a live installation.
+The additional window executables use unique identifiers and are reused. They are generated only after verifying the primary image. Neither the host nor the port is user supplied. The older standalone utility remains a separate build target.
+
+To test, point RR_DISPOSABLE_ROOT at a closed, writable disposable installation containing the new coordinator and stock backup. Run `cargo test --release --locked --features integrated one_installation_for_all_windows -- --ignored`. This modifies the test installation. Check that a second launch with Localhost checked goes to the loopback gateway and a third launch returns to RustyRoad. Validate game updates on a separate installation before publishing.

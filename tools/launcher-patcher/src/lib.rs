@@ -148,21 +148,23 @@ fn rejects_missing_and_unknown_stock_before_copy() -> Result<()> {
     Ok(())
 }
 
-/// Configure a fresh private installation before its first official update.
+pub const UPDATER: &str = "RustyRoad-Update.exe";
+
+/// Prepare the official updater next to the RustyRoad coordinator.
 /// Never use the coordinator executable as input to the launcher's patcher.
-pub fn prepare_private(root: &Path, host: &str, port: u16, web: &str) -> Result<()> {
+pub fn prepare_shared(root: &Path, host: &str, port: u16, web: &str) -> Result<()> {
     let target = Target::parse(host, &port.to_string())?;
     let launcher = render(fs::read(root.join(STOCK))?, web)?;
     let game = report::Game::plan(root, Some(web))?;
     profile::prepare_web(root, Some(&target), web)?;
     game.write(root, false)?;
-    journal::save(&root.join("Silkroad.exe"), &launcher)?;
+    journal::save(&root.join(UPDATER), &launcher)?;
     Ok(())
 }
 
-pub fn verify_private(root: &Path, host: &str) -> Result<()> {
+pub fn verify_shared(root: &Path, host: &str) -> Result<()> {
     let launcher = render(fs::read(root.join(STOCK))?, host)?;
-    ensure!(fs::read(root.join("Silkroad.exe"))? == launcher,
+    ensure!(fs::read(root.join(UPDATER))? == launcher,
         "The native launcher changed. Check the updated version before starting.");
     Ok(())
 }
