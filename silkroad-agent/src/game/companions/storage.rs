@@ -127,6 +127,9 @@ impl Transfer {
             let Some(pet) = keeper.get(id) else { return false };
             if pet.kind != key.kind
                 || pet.scroll_ref != key.reference as u32
+                || pet.bag.items().any(|(_, item)| {
+                    !item.reference.can_store || super::pet::may_be_carried(item).is_err()
+                })
                 || keeper.resume.contains(&id)
                 || active.active(owner, pet.kind) == Some(id)
             {
@@ -146,6 +149,22 @@ impl Transfer {
         character: u32,
     ) -> Result<Update, sqlx::Error> {
         if let Some(key) = self.deposit {
+            // Check the saved bag inside the same transaction, even if the in-memory
+            // pet was empty. Unknown references must never cross characters.
+            let contents = sqlx::query_scalar::<_, i32>(
+                "SELECT item_obj_id FROM character_pet_items WHERE pet_id=$1 FOR UPDATE",
+            )
+            .bind(key.id)
+            .fetch_all(&mut **tx)
+            .await?;
+            for id in contents {
+                let item = WorldData::items().find_id(id as u32).ok_or(sqlx::Error::RowNotFound)?;
+                if !item.can_store || super::is_companion_scroll(item) || super::is_trade_goods(item)
+                    || matches!(item.common.type_id, silkroad_definitions::TypeId(3, 3, 9, _))
+                {
+                    return Err(sqlx::Error::RowNotFound);
+                }
+            }
             sqlx::query(
                 "UPDATE character_pets SET character_id=NULL, storage_user_id=$1
                  WHERE id=$2 AND character_id=$3 AND scroll_ref=$4 AND NOT summoned

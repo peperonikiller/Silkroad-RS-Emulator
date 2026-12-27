@@ -4,11 +4,9 @@ Roadmap priorities 1 and 12. Apply [the reverse points migration](../migrations/
 
 ## Personal and guild storage
 
-The owner allows characters on one account to share ordinary bound items through personal storage, even when the 1.696 storage bit is clear. This local rule leaves the item definition unchanged. Equipment must first be unequipped. Deposit fees still apply. Guild deposits and reverse swaps retain the storage bit and quest restrictions.
+Check the storage flag on every deposit, including the bag item in a withdrawal swap. Personal storage permits the three sealed reinforcement runes (35141, 36249, 40583) when the flag allows it. The guild chest keeps its quest-family exclusion. Used pet scrolls and trade cargo have separate restrictions.
 
-The client groups Unicorn Balloon (38362) and Sealed Reinforcement Rune (35141, 36249, 40583) with quest objects. These rewards are exceptions for account storage only. Weapon List (2200) and other quest objects remain blocked. Transport cargo and used companion scrolls have separate ownership rules.
-
-Run `bound_account_storage_reloads_rewards_without_opening_guild_storage` with local 1.696 Media and disposable PostgreSQL. For the UI check, deposit a Beginner's HP potion (24610), an Honor Devil Sword (19611), a balloon and a rune. Reconnect on another character of the same account and withdraw them. Try Weapon List in both directions. Check whether the official interface sends each move, especially for items whose storage bit is clear.
+Run 'bound_account_storage_reloads_rewards_without_opening_guild_storage' against local Media and disposable PostgreSQL. Try a starter potion (24610), Honor Sword (19611), Unicorn Balloon (38362), Pink Pig scroll (41177) and Weapon List (2200). Each must remain in the bag. Check the runes on deposit and after reconnect.
 
 ## Withdrawing older consumables from storage
 

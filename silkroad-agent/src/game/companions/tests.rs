@@ -266,6 +266,14 @@ fn dismissed_pet_storage_keeps_bags_but_rejects_busy_or_duplicate_pets() {
     let mut active = Companions::default();
     let deposit = Transfer::plan(Some(&scroll()), None).unwrap().unwrap();
     assert!(deposit.allowed(owner, &keeper, &active));
+    let mut restricted = potions(1);
+    let mut reference = restricted.reference.clone();
+    reference.can_store = false;
+    restricted.reference = Box::leak(Box::new(reference));
+    keeper.get_mut(PET).unwrap().bag.set(4, Some(restricted));
+    assert!(!deposit.allowed(owner, &keeper, &active));
+    keeper.get_mut(PET).unwrap().bag.set(4, None);
+    assert!(deposit.allowed(owner, &keeper, &active));
     assert!(Transfer::plan(Some(&scroll()), Some(&scroll())).is_err());
     assert!(!Transfer::plan(None, Some(&scroll())).unwrap().unwrap().allowed(owner, &keeper, &active));
     keeper.locked = true;
