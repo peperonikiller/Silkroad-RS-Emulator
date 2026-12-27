@@ -49,6 +49,8 @@ const NEEDED: &[(&str, &str, &str)] = &[
     ("20261230130000_academy_honor", "local_academy_ranking", "rank"),
     ("20261230130000_academy_honor", "local_academy_training", "started"),
     ("20261230130000_academy_honor", "local_academy_share", "expires"),
+    ("20261231000100_fellow_pets", "character_fellows", "rested_at"),
+    ("20261231000100_fellow_pets", "character_fellows", "hunger_ns"),
     ("20261231163000_silk_mall", "silk_wallet", "premium"),
     ("20261231163000_silk_mall", "silk_journal", "request_id"),
     ("20261231163000_silk_mall", "silk_catalog", "price"),
@@ -98,6 +100,7 @@ mod tests {
                     || name == "20261228000003_academy_rewards"
                     || name == "20261229000031_specialty_sack"
                     || name == "20261230130000_academy_honor"
+                    || name == "20261231000100_fellow_pets"
                     || name == "20261231163000_silk_mall"
                     || name == "20261231170000_community_shop"
                     || name == "20261231171000_premium_time"
