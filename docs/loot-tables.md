@@ -15,6 +15,30 @@ Still, the `Media.pk2` file from an install provides the specifically available 
 - Every definition must validate against the Media catalogue: item codes must exist, monsters in assignments must be
   known, and gold/equipment generators must be able to produce output for every applicable monster level.
 
+## Ruby and Jade Tablets
+
+Ordinary monsters have separate rolls for a finished stone and a tablet. The tablet chance is twice the stone chance. Each degree in `tablets.ron` contains 14 Ruby (attribute) and 14 Jade (magic) recipes with equal weights. Protection recipes and restricted variants are excluded. This is local balancing for 1.696.
+
+| Monster level | Degree | Stone | Tablet |
+| --- | --- | --- | --- |
+| 1–10 | 1 | 0.75% | 1.50% |
+| 11–20 | 2 | 0.80% | 1.60% |
+| 21–23 | 3 | 0.82% | 1.64% |
+| 24–30 | 4 | 0.84% | 1.68% |
+| 31–40 | 5 | 0.84% | 1.68% |
+| 41–43 | 5 | 0.82% | 1.64% |
+| 44–55 | 6 | 0.80% | 1.60% |
+| 56–70 | 7 | 0.88% | 1.76% |
+| 71–80 | 8 | 1.15% | 2.30% |
+| 81–90 | 9 | 1.10% | 2.20% |
+| 91–100 | 10 | 1.16% | 2.32% |
+| 101–110 | 11 | 1.16% | 2.32% |
+| 111+ | 12 | 1.16% | 2.32% |
+
+These are per-attempt chances at rate 1 for a normal, non-party monster. Unique and Unique2 already give three attempts at 2.5 times each chance. For example, a level 85 Unique has three stone rolls at 2.75% each. Other loot rates and rarity modifiers are unchanged. Deploy both `level-tokens.ron` and `tablets.ron` and restart the agent.
+
+Run the loot library tests and the ignored agent test `packed_monster_tablets_are_usable_and_survive_pickup` with local 1.696 Media and a migrated disposable database.
+
 ## Configuration
 
 ```toml

@@ -378,7 +378,42 @@
                 (weight: 1, generator: Item((code: "ITEM_ETC_ARCHEMY_ATTRSTONE_PDSTR_11", amount: Fixed(1)))),
             ],
         ),
+        // Local extension of the degree 11 stone pool.
+        (
+            name: "stones-d12",
+            entries: [
+                (weight: 1, generator: Item((code: "ITEM_ETC_ARCHEMY_MAGICSTONE_BURN_12", amount: Fixed(1)))),
+                (weight: 1, generator: Item((code: "ITEM_ETC_ARCHEMY_MAGICSTONE_DUR_12", amount: Fixed(1)))),
+                (weight: 1, generator: Item((code: "ITEM_ETC_ARCHEMY_MAGICSTONE_ER_12", amount: Fixed(1)))),
+                (weight: 1, generator: Item((code: "ITEM_ETC_ARCHEMY_MAGICSTONE_ESHOCK_12", amount: Fixed(1)))),
+                (weight: 1, generator: Item((code: "ITEM_ETC_ARCHEMY_MAGICSTONE_EVADE_BLOCK_12", amount: Fixed(1)))),
+                (weight: 1, generator: Item((code: "ITEM_ETC_ARCHEMY_MAGICSTONE_EVADE_CRITICAL_12", amount: Fixed(1)))),
+                (weight: 1, generator: Item((code: "ITEM_ETC_ARCHEMY_MAGICSTONE_FROSTBITE_12", amount: Fixed(1)))),
+                (weight: 1, generator: Item((code: "ITEM_ETC_ARCHEMY_MAGICSTONE_HP_12", amount: Fixed(1)))),
+                (weight: 1, generator: Item((code: "ITEM_ETC_ARCHEMY_MAGICSTONE_HR_12", amount: Fixed(1)))),
+                (weight: 1, generator: Item((code: "ITEM_ETC_ARCHEMY_MAGICSTONE_INT_12", amount: Fixed(1)))),
+                (weight: 1, generator: Item((code: "ITEM_ETC_ARCHEMY_MAGICSTONE_MP_12", amount: Fixed(1)))),
+                (weight: 1, generator: Item((code: "ITEM_ETC_ARCHEMY_MAGICSTONE_POISON_12", amount: Fixed(1)))),
+                (weight: 1, generator: Item((code: "ITEM_ETC_ARCHEMY_MAGICSTONE_STR_12", amount: Fixed(1)))),
+                (weight: 1, generator: Item((code: "ITEM_ETC_ARCHEMY_MAGICSTONE_ZOMBIE_12", amount: Fixed(1)))),
+                (weight: 1, generator: Item((code: "ITEM_ETC_ARCHEMY_ATTRSTONE_BR_12", amount: Fixed(1)))),
+                (weight: 1, generator: Item((code: "ITEM_ETC_ARCHEMY_ATTRSTONE_CRITICAL_12", amount: Fixed(1)))),
+                (weight: 1, generator: Item((code: "ITEM_ETC_ARCHEMY_ATTRSTONE_ER_12", amount: Fixed(1)))),
+                (weight: 1, generator: Item((code: "ITEM_ETC_ARCHEMY_ATTRSTONE_HR_12", amount: Fixed(1)))),
+                (weight: 1, generator: Item((code: "ITEM_ETC_ARCHEMY_ATTRSTONE_MA_12", amount: Fixed(1)))),
+                (weight: 1, generator: Item((code: "ITEM_ETC_ARCHEMY_ATTRSTONE_MAINT_12", amount: Fixed(1)))),
+                (weight: 1, generator: Item((code: "ITEM_ETC_ARCHEMY_ATTRSTONE_MAR_12", amount: Fixed(1)))),
+                (weight: 1, generator: Item((code: "ITEM_ETC_ARCHEMY_ATTRSTONE_MD_12", amount: Fixed(1)))),
+                (weight: 1, generator: Item((code: "ITEM_ETC_ARCHEMY_ATTRSTONE_MDINT_12", amount: Fixed(1)))),
+                (weight: 1, generator: Item((code: "ITEM_ETC_ARCHEMY_ATTRSTONE_PA_12", amount: Fixed(1)))),
+                (weight: 1, generator: Item((code: "ITEM_ETC_ARCHEMY_ATTRSTONE_PAR_12", amount: Fixed(1)))),
+                (weight: 1, generator: Item((code: "ITEM_ETC_ARCHEMY_ATTRSTONE_PASTR_12", amount: Fixed(1)))),
+                (weight: 1, generator: Item((code: "ITEM_ETC_ARCHEMY_ATTRSTONE_PD_12", amount: Fixed(1)))),
+                (weight: 1, generator: Item((code: "ITEM_ETC_ARCHEMY_ATTRSTONE_PDSTR_12", amount: Fixed(1)))),
+            ],
+        ),
     ],
+    // Tablet chances are local tuning. Each roll is independent of the stone roll.
     profiles: [
         (name: "rigid-lv01-10", rolls: [
             (pool: "monks-token", attempts: 1, chance: 0.966667),
@@ -386,6 +421,7 @@
             (pool: "ammo-arrows-bolts", attempts: 1, chance: 0.04),
             (pool: "scrolls-return", attempts: 1, chance: 0.01),
             (pool: "stones-d01", attempts: 1, chance: 0.0075),
+            (pool: "tablets-d01", attempts: 1, chance: 0.0150),
             (pool: "equipment-general", attempts: 1, chance: 0.015),
         ]),
         (name: "rigid-lv11-20", rolls: [
@@ -394,6 +430,7 @@
             (pool: "ammo-arrows-bolts", attempts: 1, chance: 0.05),
             (pool: "scrolls-return", attempts: 1, chance: 0.01),
             (pool: "stones-d02", attempts: 1, chance: 0.008),
+            (pool: "tablets-d02", attempts: 1, chance: 0.016),
             (pool: "equipment-general", attempts: 1, chance: 0.014),
         ]),
         (name: "rigid-lv21-23", rolls: [
@@ -404,6 +441,7 @@
             (pool: "scrolls-return", attempts: 1, chance: 0.01),
             (pool: "elixirs-reinforce", attempts: 1, chance: 0.002),
             (pool: "stones-d03", attempts: 1, chance: 0.0082),
+            (pool: "tablets-d03", attempts: 1, chance: 0.0164),
             (pool: "equipment-general", attempts: 1, chance: 0.012),
         ]),
         (name: "rigid-lv24-30", rolls: [
@@ -413,6 +451,7 @@
             (pool: "scrolls-return", attempts: 1, chance: 0.012),
             (pool: "elixirs-reinforce", attempts: 1, chance: 0.0021),
             (pool: "stones-d04", attempts: 1, chance: 0.0084),
+            (pool: "tablets-d04", attempts: 1, chance: 0.0168),
             (pool: "equipment-general", attempts: 1, chance: 0.012),
         ]),
         (name: "rigid-lv31-40", rolls: [
@@ -422,6 +461,7 @@
             (pool: "scrolls-return", attempts: 1, chance: 0.012),
             (pool: "elixirs-reinforce", attempts: 1, chance: 0.0023),
             (pool: "stones-d05", attempts: 1, chance: 0.0084),
+            (pool: "tablets-d05", attempts: 1, chance: 0.0168),
             (pool: "equipment-general", attempts: 1, chance: 0.011),
         ]),
         (name: "rigid-lv41-43", rolls: [
@@ -432,6 +472,7 @@
             (pool: "scrolls-return", attempts: 1, chance: 0.012),
             (pool: "elixirs-reinforce", attempts: 1, chance: 0.0025),
             (pool: "stones-d05", attempts: 1, chance: 0.0082),
+            (pool: "tablets-d05", attempts: 1, chance: 0.0164),
             (pool: "equipment-general", attempts: 1, chance: 0.01),
         ]),
         (name: "rigid-lv44-55", rolls: [
@@ -441,6 +482,7 @@
             (pool: "scrolls-return", attempts: 1, chance: 0.014),
             (pool: "elixirs-reinforce", attempts: 1, chance: 0.0027),
             (pool: "stones-d06", attempts: 1, chance: 0.008),
+            (pool: "tablets-d06", attempts: 1, chance: 0.016),
             (pool: "equipment-general", attempts: 1, chance: 0.01),
         ]),
         (name: "rigid-lv56-70", rolls: [
@@ -450,6 +492,7 @@
             (pool: "scrolls-return", attempts: 1, chance: 0.014),
             (pool: "elixirs-reinforce", attempts: 1, chance: 0.003),
             (pool: "stones-d07", attempts: 1, chance: 0.0088),
+            (pool: "tablets-d07", attempts: 1, chance: 0.0176),
             (pool: "equipment-general", attempts: 1, chance: 0.009),
         ]),
         (name: "rigid-lv71-80", rolls: [
@@ -459,6 +502,7 @@
             (pool: "scrolls-return", attempts: 1, chance: 0.016),
             (pool: "elixirs-reinforce", attempts: 1, chance: 0.0024),
             (pool: "stones-d08", attempts: 1, chance: 0.0115),
+            (pool: "tablets-d08", attempts: 1, chance: 0.0230),
             (pool: "equipment-general", attempts: 1, chance: 0.0085),
         ]),
         (name: "rigid-lv81-90", rolls: [
@@ -468,6 +512,7 @@
             (pool: "scrolls-return", attempts: 1, chance: 0.016),
             (pool: "elixirs-reinforce", attempts: 1, chance: 0.0024),
             (pool: "stones-d09", attempts: 1, chance: 0.011),
+            (pool: "tablets-d09", attempts: 1, chance: 0.022),
             (pool: "equipment-general", attempts: 1, chance: 0.0053),
         ]),
         (name: "rigid-lv91-100", rolls: [
@@ -477,6 +522,7 @@
             (pool: "scrolls-return", attempts: 1, chance: 0.016),
             (pool: "elixirs-reinforce", attempts: 1, chance: 0.0024),
             (pool: "stones-d10", attempts: 1, chance: 0.0116),
+            (pool: "tablets-d10", attempts: 1, chance: 0.0232),
             (pool: "equipment-general", attempts: 1, chance: 0.0039),
         ]),
         (name: "rigid-lv101-110", rolls: [
@@ -486,7 +532,18 @@
             (pool: "scrolls-return", attempts: 1, chance: 0.016),
             (pool: "elixirs-reinforce", attempts: 1, chance: 0.0024),
             (pool: "stones-d11", attempts: 1, chance: 0.0116),
+            (pool: "tablets-d11", attempts: 1, chance: 0.0232),
             (pool: "equipment-general", attempts: 1, chance: 0.0035),
+        ]),
+        // Preserve the world-default rewards above 110 and add degree 12 alchemy drops.
+        (name: "world-lv111-plus", rolls: [
+            (pool: "gold", attempts: 1, chance: 0.90),
+            (pool: "potions-high", attempts: 1, chance: 0.11),
+            (pool: "ammo-arrows-bolts", attempts: 1, chance: 0.10),
+            (pool: "scrolls-return", attempts: 1, chance: 0.016),
+            (pool: "elixirs-reinforce", attempts: 1, chance: 0.0024),
+            (pool: "stones-d12", attempts: 1, chance: 0.0116),
+            (pool: "tablets-d12", attempts: 1, chance: 0.0232),
         ]),
     ],
     level_assignments: [
@@ -502,5 +559,6 @@
         (levels: (min: 81, max: 90), profile: "rigid-lv81-90"),
         (levels: (min: 91, max: 100), profile: "rigid-lv91-100"),
         (levels: (min: 101, max: 110), profile: "rigid-lv101-110"),
+        (levels: (min: 111, max: 255), profile: "world-lv111-plus"),
     ],
 )
