@@ -37,7 +37,7 @@ impl RefCommon {
     }
 }
 
-#[derive(TryFromPrimitive, Copy, Clone)]
+#[derive(TryFromPrimitive, Copy, Clone, PartialEq, Eq)]
 #[repr(u8)]
 pub enum RefOrigin {
     Chinese = 0,

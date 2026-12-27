@@ -124,3 +124,42 @@ fn pairs_of_the_client_data() {
     println!("{pairs} pairs");
     assert!(pairs > 20_000);
 }
+
+/// Nobody can turn their gear into gear of the other race or gender, whatever they ask for.
+#[test]
+#[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 archive"]
+fn no_exchange_leads_to_the_other_race() {
+    let all = items();
+    let codes: std::collections::HashMap<_, _> = all.iter().map(|item| (item.code(), item)).collect();
+    let (mut taken, mut refused) = (0, 0);
+    for old in all.iter().filter(|item| item.common.service && item.can_trade) {
+        let Some((row, word, rest)) = kind(old.code()) else { continue };
+        if old.combat.degree() > HIGHEST_DEGREE {
+            continue;
+        }
+        for (other_row, words) in KINDS.iter().enumerate() {
+            for other in words.iter().filter(|other| **other != word) {
+                let Some(new) = codes.get(format!("ITEM_{other}_{rest}").as_str()).filter(|new| new.common.service) else { continue };
+                let item = Item {
+                    reference: old, magic: [0; 11], advanced: 0, sockets: [-1; 3], variance: Some(0),
+                    type_data: ItemTypeData::Equipment { upgrade_level: 0, durability: None },
+                };
+                let mut bag = draft(item, u64::MAX / 4);
+                let request = EquipmentExchangeRequest { npc: 1, slot: 17, wanted: new.common.ref_id };
+                let result = convert(&mut bag, &request, all).map_err(code);
+                if other_row == row {
+                    assert!(result.is_ok(), "{} to {}", old.code(), new.code());
+                    let held = held(&bag).reference;
+                    assert!(held.common.country == old.common.country, "{} to {}", old.code(), new.code());
+                    assert_eq!(held.biological_type, old.biological_type, "{} to {}", old.code(), new.code());
+                    taken += 1;
+                } else {
+                    assert_eq!(result, Err(code(Error::Unusable)), "{} to {}", old.code(), new.code());
+                    refused += 1;
+                }
+            }
+        }
+    }
+    println!("{taken} exchanges, {refused} refused");
+    assert!(taken > 10_000 && refused > 10_000);
+}
