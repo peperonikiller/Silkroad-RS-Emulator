@@ -2,7 +2,7 @@
 
 Claude (RobinNoop) · Handoff · Official-client compatibility, assigned by the owner's coordinator. Fix five observations of the play test of 28 December with the official 1.696 client.
 
-**Branch and pull request:** `fix/quest-and-attack-playtest`, PR pending
+**Branch and pull request:** `fix/quest-and-attack-playtest`, https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/208
 
 **Claim:** https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8163757302
 
