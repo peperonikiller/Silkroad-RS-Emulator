@@ -80,12 +80,16 @@ impl Batch {
         (now - self.started).num_seconds().max(0) as u64
     }
 
+    fn remaining(&self, now: NaiveDateTime) -> u64 {
+        u64::from(self.seconds).saturating_sub(self.elapsed(now))
+    }
+
     fn finished(&self, now: NaiveDateTime) -> bool {
         self.elapsed(now) >= self.seconds.into()
     }
 
     pub(super) fn shown(&self, now: NaiveDateTime) -> Goods {
-        Goods { item: self.item, count: self.count, finished: self.finished(now), elapsed: self.elapsed(now) }
+        Goods { item: self.item, count: self.count, finished: self.finished(now), remaining: self.remaining(now) }
     }
 }
 
@@ -180,7 +184,7 @@ pub(super) async fn make(
             .bind(seconds as i32)
             .execute(db)
             .await?;
-            Ok(Settled::Producing { guild: guild as u32, item, count, paid: gold })
+            Ok(Settled::Producing { guild: guild as u32, item, count, paid: gold, seconds })
         },
         // The box of the client says that nothing is given back.
         Make::Stop { item } => {
@@ -407,13 +411,13 @@ mod tests {
     }
 
     #[test]
-    fn the_client_gets_the_seconds_since_the_beginning() {
+    fn the_client_gets_the_seconds_that_are_left() {
         let batch = Batch { item: 19233, count: 10, started: at(0), seconds: 1_530 };
         let shown = |minute| {
             let goods = batch.shown(at(minute));
-            (goods.finished, goods.elapsed)
+            (goods.finished, goods.remaining)
         };
-        assert_eq!([-60, 0, 25, 26].map(shown), [(false, 0), (false, 0), (false, 1_500), (true, 1_560)]);
+        assert_eq!([-60, 0, 25, 26].map(shown), [(false, 1_530), (false, 1_530), (false, 30), (true, 0)]);
     }
 
     /// The table of the server is the one of the client, and every good exists.

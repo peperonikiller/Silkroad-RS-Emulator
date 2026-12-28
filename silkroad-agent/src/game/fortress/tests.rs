@@ -702,7 +702,7 @@ fn the_smith_works_for_the_owner() {
     assert_eq!(received::<ManageReply>(&told), refused(0x0e, codes::NO_PERMISSION));
     assert_eq!(received::<ManageReply>(&friend), refused(0x0d, codes::NO_PERMISSION));
     order(&mut app, member, look.clone());
-    let goods = Some(Goods { item: BOMB, count: 4, finished: false, elapsed: 60 });
+    let goods = Some(Goods { item: BOMB, count: 4, finished: false, remaining: 60 });
     answer(&mut app, Some(Settled::Goods(goods)));
     app.update();
     assert_eq!(received::<ManageReply>(&told), [ManageReply::Goods { fortress: 6, goods }]);
@@ -713,9 +713,9 @@ fn the_smith_works_for_the_owner() {
     assert!(matches!(app.world().resource::<Work>().jobs[0].result, Pending::Wallet(_)));
     order(&mut app, own, produce(10));
     assert_eq!(received::<ManageReply>(&peer), refused(0x0e, codes::WRONG_STATE), "one at a time");
-    answer(&mut app, Some(Settled::Producing { guild: 7, item: BOMB, count: 10, paid: 100_000 }));
+    answer(&mut app, Some(Settled::Producing { guild: 7, item: BOMB, count: 10, paid: 100_000, seconds: 1_800 }));
     app.update();
-    let started = ManageReply::ProductionStarted { fortress: 6, item: BOMB, count: 10, elapsed: 0 };
+    let started = ManageReply::ProductionStarted { fortress: 6, item: BOMB, count: 10, remaining: 1_800 };
     assert_eq!(received::<ManageReply>(&peer), [started]);
     assert_eq!((gold(&app), &app.world().resource::<Spent>().0[..]), (before - 100_000, &[7][..]));
 
@@ -1120,7 +1120,7 @@ async fn production_transactions() -> Result<(), sqlx::Error> {
 
     // 3 minutes for each. The second order comes too late.
     let done = store::apply(&mut tx, 1, 6, 10, &make(begin(10), start, 10, 1_000_000)).await?;
-    assert_eq!(done, Settled::Producing { guild: 1, item: BOMB, count: 10, paid: 100_000 });
+    assert_eq!(done, Settled::Producing { guild: 1, item: BOMB, count: 10, paid: 100_000, seconds: 1_800 });
     let late = store::apply(&mut tx, 1, 6, 10, &make(begin(10), start, 10, 900_000)).await?;
     assert_eq!(late, refused(codes::ALREADY_PRODUCING));
     let (gold, points): (i64, i32) =
@@ -1130,9 +1130,9 @@ async fn production_transactions() -> Result<(), sqlx::Error> {
     assert_eq!((gold, points), (900_000, 7_500 - 1_820));
     let spent: Vec<(i32, i16)> = sqlx::query_as("SELECT points, kind FROM local_guild_spending").fetch_all(&mut *tx).await?;
     assert_eq!(spent, [(1_820, 4)]);
-    let goods = |count, finished, elapsed| Settled::Goods(Some(Goods { item: BOMB, count, finished, elapsed }));
+    let goods = |count, finished, remaining| Settled::Goods(Some(Goods { item: BOMB, count, finished, remaining }));
     let look = |seconds| make(Make::Look, after(seconds), 16, 0);
-    assert_eq!(store::apply(&mut tx, 1, 6, 16, &look(1_799)).await?, goods(10, false, 1_799));
+    assert_eq!(store::apply(&mut tx, 1, 6, 16, &look(1_799)).await?, goods(10, false, 1));
 
     // Collected in two parts and never more than there are.
     for (claim, code) in [
@@ -1146,7 +1146,7 @@ async fn production_transactions() -> Result<(), sqlx::Error> {
         assert_eq!(release(&mut tx, claim).await?, Some(code), "{claim:?}");
     }
     assert_eq!(release(&mut tx, claim(10, 4, 1_800)).await?, None);
-    assert_eq!(store::apply(&mut tx, 1, 6, 16, &look(1_800)).await?, goods(6, true, 1_800));
+    assert_eq!(store::apply(&mut tx, 1, 6, 16, &look(1_800)).await?, goods(6, true, 0));
     assert_eq!(release(&mut tx, claim(10, 10, 1_800)).await?, Some(codes::TOO_MANY_COLLECTED), "a second time");
     let mut rest = sqlx::Connection::begin(&mut *tx).await?;
     assert_eq!(release(&mut rest, claim(10, 6, 1_800)).await?, None);
@@ -1159,8 +1159,8 @@ async fn production_transactions() -> Result<(), sqlx::Error> {
     assert_eq!(store::apply(&mut tx, 1, 6, 12, &stop).await?, Settled::Stopped { item: BOMB });
     assert_eq!(store::apply(&mut tx, 1, 6, 12, &stop).await?, refused(codes::NO_GOODS));
     let done = store::apply(&mut tx, 1, 6, 12, &make(begin(10), start, 12, 1_000_000)).await?;
-    assert_eq!(done, Settled::Producing { guild: 1, item: BOMB, count: 10, paid: 85_000 });
-    assert_eq!(store::apply(&mut tx, 1, 6, 16, &look(1_530)).await?, goods(10, true, 1_530));
+    assert_eq!(done, Settled::Producing { guild: 1, item: BOMB, count: 10, paid: 85_000, seconds: 1_530 });
+    assert_eq!(store::apply(&mut tx, 1, 6, 16, &look(1_530)).await?, goods(10, true, 0));
 
     // A blessing costs gold of the master and points of the guild.
     let blessing = blessing::Blessings::default().choose(6, 5, Duration::ZERO).unwrap();

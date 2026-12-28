@@ -208,8 +208,8 @@ A request starts with u32 object ID of the NPC and u8 kind. Every kind except 6 
 | `0A` | u8 kind, u32 fortress, u32 structure. No NPC in front | u32 fortress, u32 structure | Build a structure |
 | `0B` | u32 structure, u8 branch of a guard tower: 0 lightning, 1 blaze, 2 freezing, 3 dark | u32 fortress, u32 structure, u8 branch. The client draws the first branch whatever this says, so the server sends `385F 0F` after it | Upgrade |
 | `0C` | u32 structure | u32 fortress, u32 structure, u32 HP | Repair |
-| `0D`, `11` | | u32 fortress, u8 working. If not 0: u32 item, u16 count, u8 finished, u64 time | Production of smith and trainer |
-| `0E`, `12` | u32 item, u16 count | u32 fortress, u32 item, u16 count, u64 time | Start production |
+| `0D`, `11` | | u32 fortress, u8 working. If not 0: u32 item, u16 count, u8 finished, u64 seconds left | Production of smith and trainer |
+| `0E`, `12` | u32 item, u16 count | u32 fortress, u32 item, u16 count, u64 seconds left | Start production |
 | `0F`, `13` | u32 item | u32 fortress, u32 item | Cancel production |
 | `10`, `14` | u32 item, u16 count | u32 fortress, u32 item, u16 count | Collect |
 | `15` | u16 state: 2 open, 0 closed | u32 fortress, u32 structure, u16 state | Open or close a gate |
@@ -254,7 +254,7 @@ u8 kind first.
 | `31`, `32` | | Tax period begins or ends |
 | `33`, `34` | | Application period begins or ends |
 
-Fields whose meaning is only inferred: the two countdowns in kind 0 (from `00900750` and `00901200` with `UIIT_MSG_FORT_ETC_ENTER_COUNTDOWN` and `UIIT_MSG_FORT_ATTACK_FORT_STONE_COUNTDOWN`) and the unit of times in the production replies.
+Fields whose meaning is only inferred: the two countdowns in kind 0 (from `00900750` and `00901200` with `UIIT_MSG_FORT_ETC_ENTER_COUNTDOWN` and `UIIT_MSG_FORT_ATTACK_FORT_STONE_COUNTDOWN`). The u64 in `0D`, `0E`, `11` and `12` is the number of seconds that are left: the window works out the whole time, takes the number away from it (`00B0B2C0`), counts up once a second (`00B09F50`) and is finished when both are equal.
 
 ### Menu entries
 
@@ -300,6 +300,12 @@ The columns for people, guilds and fee have no names in the file. Their meaning 
 A structure (type 1.2.5) in `3015` and `3019` has u32 reference, u32 HP, u32 structure (the row of `eventzonedata.txt`), u16 state and then the same bytes as every character: u32 object, position, movement and state (`009CDAF0`, `009DF1F0`). A camp (1.2.5.5) has u32 guild and, if that is not 0, ansi name behind them, in front of the spawn event of `3015` (`009CDCF3`, `009CDD5F`). The shared crate has tests with the exact bytes, also for what follows a structure in the same message.
 
 A click on one is answered like a click on a transport: object and HP. Refused attacks use category `30`: `303F` only attackers, `3040` the towers still stand, `3041` only during the war, `3046` the seal is not broken yet.
+
+A structure also has a still copy in the map of the client. It is hidden while the object is in view and shown again when the object leaves (`009CE590`), so a structure that seems to be there is no proof that its message arrived.
+
+### Pulleys
+
+A gate pulley (type 1.2.2.1) and a dungeon stone (1.2.2.3) are `CICNPC` in the client like every other type 1.2.2 (`00D35640`) and have the bytes of an ordinary NPC. Until 28 December 2026 the server refused to write them, which lost the whole `3019` with everything else that came into view at that moment.
 
 ### Guards
 
