@@ -48,7 +48,7 @@ fn battle_arena_events_match_the_client() {
     assert_eq!(sized(&Event::RegistrationEnded { kind, rules: RULE_SCORE }), [3, 1, 0x20, 0]);
     assert_eq!(sized(&Event::Entered { kind, team: 1 }), [4, 1, 1]);
     assert_eq!(sized(&Event::Started { total_ms: 0x0102_0304, elapsed_ms: 5 }), [8, 4, 3, 2, 1, 5, 0, 0, 0]);
-    let result = Event::Finished { kind, result: BattleResult::Lose, coins: 3, skill_exp: 9 };
+    let result = Event::Finished(ArenaPayout::Party { result: BattleResult::Lose, coins: 3, skill_exp: 9 });
     assert_eq!(sized(&result), [9, 1, 2, 3, 9, 0, 0, 0]);
     assert_eq!(sized(&Event::FiveMinutesLeft { kind, rules: RULE_SCORE }), [0x0d, 1, 0x20, 0]);
     assert_eq!(sized(&Event::OneMinuteLeft { kind, rules: RULE_SCORE }), [0x0e, 1, 0x20, 0]);
@@ -223,4 +223,31 @@ fn capture_the_flag_matches_the_client() {
     assert_eq!(notice(key), [0xff, 0x0b, 7, 0, 0, 0, 1, 2, 0, b'a', b'b']);
     assert_eq!(notice(Notice::Timer { elapsed_ms: 1000 }), [0xff, 0x0e, 0xe8, 3, 0, 0]);
     assert_eq!(notice(Notice::FlagPlaced { team: 0, name: name() }), [0xff, 0x10, 0, 2, 0, b'a', b'b']);
+}
+
+#[test]
+fn styria_uses_rule_four_and_a_distinct_result_layout() {
+    assert_eq!(menu_word(ArenaType::Styria, RULE_STYRIA, false), 0x205);
+    assert_eq!(
+        read::<BattleArenaRequest>(&[1, 5, 4]).unwrap(),
+        BattleArenaRequest::Register {
+            kind: 5,
+            rule: REGISTER_STYRIA,
+            members: vec![]
+        }
+    );
+    assert_eq!(
+        sized(&BattleArenaEvent::Notice(BattleArenaNotice::Opening { uid: 0x1234 })),
+        [255, 0x94, 0x34, 0x12, 0, 0]
+    );
+    assert_eq!(
+        sized(&BattleArenaEvent::Finished(ArenaPayout::Styria {
+            result: BattleResult::Win,
+            job_exp: 92000,
+            stones: 5,
+            magic: 1,
+            reinforcement: 1
+        })),
+        [9, 5, 1, 0x60, 0x67, 1, 0, 5, 1, 1]
+    );
 }

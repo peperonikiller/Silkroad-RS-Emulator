@@ -28,6 +28,14 @@ pub(super) struct Map {
     pub flag: Option<FlagPlaces>,
 }
 
+/// 1.696 GATE_HUNTER_SPAWN and GATE_THIEF_SPAWN.
+pub(super) static STYRIA: Map = Map {
+    team_size: 100,
+    teams: [&[(32242, 1243., -1832., 7.)], &[(31985, 507., -1832., 1902.)]],
+    solo: &[],
+    flag: None,
+};
+
 /// By size.
 pub(super) static BATTLE: [Map; 3] = [
     Map {
@@ -254,12 +262,13 @@ impl Map {
 /// All battle maps lie side by side. Low byte x, high byte y, both inclusive.
 /// Each box holds the regions of the starts and one region around them. No
 /// spawn, NPC, town or gate of the open world lies inside.
-const BOXES: [[(u8, u8); 2]; 5] = [
+const BOXES: [[(u8, u8); 2]; 6] = [
     [(0xd4, 0xd8), (0x71, 0x75)],
     [(0xeb, 0xed), (0x62, 0x64)],
     [(0xef, 0xf2), (0x61, 0x64)],
     [(0xf4, 0xf7), (0x61, 0x64)],
     [(0xd4, 0xdb), (0x79, 0x7a)],
+    [(241, 242), (124, 125)],
 ];
 
 fn box_of(region: u16) -> Option<usize> {
@@ -296,7 +305,8 @@ mod tests {
         for map in &FLAG {
             assert!(map.spots().all(|spot| box_of(spot.0) == Some(4)));
         }
-        assert!(CAVE.spots().all(|spot| box_of(spot.0) == Some(5)));
+        assert!(STYRIA.spots().all(|spot| box_of(spot.0) == Some(5)));
+        assert!(CAVE.spots().all(|spot| box_of(spot.0) == Some(6)));
         for town in [25000, 23687, 26265, 26959, 27500, 23088, 22106] {
             assert!(!contains(Region::new(town)));
         }
@@ -309,7 +319,7 @@ mod tests {
         let data = pk2_sync::sync::readonly::Pk2::open_readonly(media.with_file_name("Data.pk2"), crate::world::BLOWFISH_KEY).unwrap();
         let mesh = silkroad_navmesh::builder::NavmeshBuilder::build_filtered(&data, contains).unwrap();
         let navmesh = Navmesh::from(mesh);
-        for map in BATTLE.iter().chain(&SURVIVAL).chain(&FLAG).chain([&CAVE]) {
+        for map in BATTLE.iter().chain(&SURVIVAL).chain(&FLAG).chain([&CAVE, &STYRIA]) {
             assert!(map.is_loaded(&navmesh));
             for &(region, x, y, z) in map.spots() {
                 let ground = LocalLocation(Region::new(region), Vector2::new(x, z)).to_global();

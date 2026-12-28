@@ -36,7 +36,10 @@ impl Teams {
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "kebab-case", default, deny_unknown_fields)]
 pub(crate) struct ArenaConfig {
-    /// When both arenas are open. No window keeps them closed.
+    /// Styria uses separate registration windows. An empty list keeps it closed.
+    pub styria: Schedule,
+    pub styria_client_rewards: bool,
+    /// Regular battle and survival arena windows.
     pub schedule: Schedule,
     pub min_level: u8,
     /// Finished matches a day that bring the characters of one account a reward.
@@ -67,6 +70,8 @@ impl Default for ArenaConfig {
         let mp = |amount, chance| Reward::item("ITEM_ETC_MP_POTION_03", amount, chance);
         let scrolls = Reward::item("ITEM_ETC_SCROLL_RETURN_02", 2, 0.2);
         Self {
+            styria: Schedule::default(),
+            styria_client_rewards: false,
             schedule: Schedule::daily("19:00", "22:00"),
             min_level: 20,
             daily_rewards: 5,

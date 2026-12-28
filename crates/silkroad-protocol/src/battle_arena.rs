@@ -9,7 +9,7 @@ use skrillax_serde::*;
 pub const NPC_MENU_BIT_BATTLE_ARENA: u8 = 0x1f;
 
 /// How teams are formed. The client names 0 random, 1 party, 2 guild, 3 job,
-/// 4 ghost and 5 job war. The last two are not built.
+/// 4 ghost and 5 job war. Ghost remains unavailable.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, ByteSize, PartialEq, Eq, Hash)]
 pub enum ArenaType {
     #[silkroad(value = 0)]
@@ -20,10 +20,14 @@ pub enum ArenaType {
     Guild,
     #[silkroad(value = 3)]
     Job,
+    #[silkroad(value = 5)]
+    Styria = 5,
 }
 
 /// Rule masks of the notices and of the NPC menu. With both, the rule window
 /// has two entries (00E3FA20).
+pub const RULE_STYRIA: u16 = 0x0200;
+pub const REGISTER_STYRIA: u8 = 4;
 pub const RULE_SCORE: u16 = 0x20;
 pub const RULE_FLAG: u16 = 0x40;
 /// Rule numbers that the entries of that window put into 74D3.
@@ -78,6 +82,21 @@ pub enum BattleResult {
     Draw,
 }
 
+/// Type 5 uses its own layout after 09, unlike normal arena coins (00DF57D0).
+#[derive(Clone, Debug, Serialize, Deserialize, ByteSize, PartialEq, Eq)]
+pub enum ArenaPayout {
+    #[silkroad(value = 0)]
+    Random { result: BattleResult, coins: u8, skill_exp: u32 },
+    #[silkroad(value = 1)]
+    Party { result: BattleResult, coins: u8, skill_exp: u32 },
+    #[silkroad(value = 2)]
+    Guild { result: BattleResult, coins: u8, skill_exp: u32 },
+    #[silkroad(value = 3)]
+    Job { result: BattleResult, coins: u8, skill_exp: u32 },
+    #[silkroad(value = 5)]
+    Styria { result: BattleResult, job_exp: u32, stones: u8, magic: u8, reinforcement: u8 },
+}
+
 /// Reader 00DF57D0.
 #[derive(Clone, Debug, Serialize, Deserialize, ByteSize, Packet, PartialEq, Eq)]
 #[packet(opcode = 0x34d2)]
@@ -99,7 +118,7 @@ pub enum BattleArenaEvent {
     Started { total_ms: u32, elapsed_ms: u32 },
     /// Opens the result window.
     #[silkroad(value = 9)]
-    Finished { kind: ArenaType, result: BattleResult, coins: u8, skill_exp: u32 },
+    Finished(ArenaPayout),
     #[silkroad(value = 0x0d)]
     FiveMinutesLeft { kind: ArenaType, rules: u16 },
     #[silkroad(value = 0x0e)]
@@ -178,6 +197,8 @@ pub enum BattleArenaNotice {
     PlacingElsewhere,
     #[silkroad(value = 0x89)]
     HasFlag,
+    #[silkroad(value = 0x94)]
+    Opening { uid: u32 },
     /// Restores timer and windows after the client loaded again.
     #[silkroad(value = 0xf0)]
     State { total_ms: u32, elapsed_ms: u32, kind: ArenaType, team: u8 },

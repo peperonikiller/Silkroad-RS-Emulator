@@ -25,6 +25,7 @@ pub(super) enum Thing {
     Loose,
     Door(usize),
     Key(usize),
+    Treasure(u32),
 }
 
 #[derive(Clone, Copy)]
