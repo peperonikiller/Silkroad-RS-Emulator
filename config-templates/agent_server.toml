@@ -136,6 +136,7 @@ data-location = "./Silkroad"
 # code, amount or chance stops the start. The chances of one list may add up to
 # less than 1. The rest gives nothing. See docs/systems/balloon-event.md and
 # prize-draw.md.
+# The weekend gifts of Event So-Ok go by the clock of this machine. These are the defaults.
 # [game.events]
 # [game.events.balloon]
 # schedule = [{ from = "00:00", to = "24:00" }]
@@ -163,6 +164,11 @@ data-location = "./Silkroad"
 # daily-limit = 3
 # costs = [{ item = "ITEM_ETC_HP_POTION_03", amount = 20 }]
 # prize = { item = "ITEM_ETC_HP_POTION_05", amount = 20, chance = 0.2 }
+# [game.events.weekend-gifts]
+# return-scrolls = [{ days = ["friday", "saturday", "sunday"], from = "11:00", to = "12:00" }]
+# speed-scrolls = [{ days = ["friday", "saturday", "sunday"], from = "15:00", to = "16:00" }]
+# skill-scrolls = [{ days = ["friday", "saturday", "sunday"], from = "19:00", to = "20:00" }]
+# experience-scrolls = [{ days = ["friday", "saturday", "sunday"], from = "23:00", to = "24:00" }]
 # End of the events example.
 
 # Fortresses without an owner go to these guilds when the agent starts. A
@@ -254,6 +260,7 @@ data-location = "./Silkroad"
 # vicious-shadows = false
 # test-arena = false
 # quest-fights = false
+# weekend-gifts = false
 # fortress-war = false
 # egypt-temple = false
 # caves = false
