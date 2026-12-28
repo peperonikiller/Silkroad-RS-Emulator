@@ -98,6 +98,9 @@ pub(crate) struct GameConfig {
     pub(crate) fortress: FortressConfig,
     #[serde(default)]
     pub(crate) egypt_temple: crate::game::egypt_temple::TempleConfig,
+    /// Which boxes can be opened. None until the owner lists them.
+    #[serde(default)]
+    pub(crate) boxes: crate::game::item_boxes::BoxConfig,
 }
 
 #[derive(Deserialize, Clone)]
@@ -115,6 +118,12 @@ pub(crate) struct FortressConfig {
     /// Guilds can apply until this long before the war.
     #[serde(default = "application_end")]
     pub(crate) application_ends_minutes: u16,
+    /// What the master of the owning guild pays for each NPC. The window of the
+    /// client always shows the numbers of the defaults.
+    #[serde(default = "employment_gold")]
+    pub(crate) employment_gold: u64,
+    #[serde(default = "employment_points")]
+    pub(crate) employment_points: u32,
 }
 
 impl Default for FortressConfig {
@@ -124,6 +133,8 @@ impl Default for FortressConfig {
             schedule: war_time(),
             fortresses: war_places(),
             application_ends_minutes: application_end(),
+            employment_gold: employment_gold(),
+            employment_points: employment_points(),
         }
     }
 }
@@ -154,6 +165,15 @@ fn war_places() -> Vec<FortressName> {
 
 fn application_end() -> u16 {
     30
+}
+
+/// 00D1DB84 and 00D21F2A
+fn employment_gold() -> u64 {
+    30_000
+}
+
+fn employment_points() -> u32 {
+    3_000
 }
 
 #[derive(Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -210,6 +230,8 @@ pub(crate) struct SystemsConfig {
     pub(crate) companions: bool,
     pub(crate) jobs: bool,
     pub(crate) item_extras: bool,
+    /// Has no effect until `[game.boxes]` names a box.
+    pub(crate) item_boxes: bool,
     pub(crate) free_pvp: bool,
     pub(crate) stalls: bool,
     pub(crate) consignment: bool,
@@ -257,6 +279,7 @@ impl SystemsConfig {
             companions: on,
             jobs: on,
             item_extras: on,
+            item_boxes: on,
             free_pvp: on,
             stalls: on,
             consignment: on,

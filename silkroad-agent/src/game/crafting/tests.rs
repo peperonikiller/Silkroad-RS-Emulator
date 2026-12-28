@@ -61,12 +61,16 @@ const MATERIALS: &str = "1\tG1\tITEM_ELEMENT_EARTH_01\t20\n1\tG1\tITEM_ELEMENT_E
 const RESULTS: &str = "1\tR1\tITEM_STONE\t1\t1.0\n1\tR1\tITEM_STONE\t1\t0.25\n1\tR3\tITEM_POWDER\t2\t0.2\n\
     1\tR4\tITEM_SWORD\t1\t1.0\n1\tR5\tITEM_SWORD\t2\t1.0";
 const SHOP: &str = "NPC_A\t5\tMK_5\t1\t1\t80000\tSN\tX\nNPC_B\t6\tMK_6\t1\t1\t0\tSN\tX\nNPC_B\t7\tMK_7\t1\t1\t0\tSN\tX\n\
-    NPC_B\t8\tMK_8\t1\t1\t0\tSN\tX\nNPC_B\t9\tMK_9\t1\t1\t0\tSN\tX";
+    NPC_C\t8\tMK_8\t1\t1\t0\tSN\tX\nNPC_B\t9\tMK_9\t1\t1\t0\tSN\tX";
 
 fn row(id: u32, learned: &str, first: &str, results: &str, kind: &str) -> String {
     format!(
         "1\t{id}\tMK_{id}\tN\tS\tS\tI\t1\t1\t24\t2\t2\t{learned}\t0\t3\t{first}\t2\tG2\t1\txxx\t-1\t{results}\t{kind}\txxx"
     )
+}
+
+fn trade(id: u32, code: &str, category: &str) -> String {
+    format!("1\t{id}\t{code}\tN\tS\tS\tI\t{category}\t1\t1\t1\t1\t3\t0\t3\tG4\t1\txxx\t-1\txxx\t-1\tR3\t2\txxx")
 }
 
 fn parsed() -> Catalog {
@@ -77,6 +81,11 @@ fn parsed() -> Catalog {
         row(8, "1", "G1", "R3", "2"),
         row(9, "1", "G1", "NONE", "1"),
         row(10, "1", "G1", "R1", "1"),
+        // The job recipes: shared, an unexplained better variant, hunter and thief.
+        trade(13, "MK_TRADE_STONE", "2"),
+        trade(14, "MK_TRADE_STONE_2", "2"),
+        trade(15, "MK_TRADE_HUNTER_WEAPON_A", "3"),
+        trade(16, "MK_TRADE_THIEF_WEAPON_A", "6"),
         // Only a scroll teaches these two. The second one has a cooldown.
         "1\t11\tMK_RC_SWORD\tN\tS\tS\tI\t10\t1\t1\t1\t1\t1\t0\t3\tG4\t1\txxx\t-1\txxx\t-1\tR4\t3\txxx".into(),
         "1\t12\tMK_RC_FLAG\tN\tS\tS\tI\t9\t1\t1\t1\t1\t5\t3600\t10\tG4\t1\txxx\t-1\txxx\t-1\tR4\t1\txxx".into(),
@@ -113,16 +122,26 @@ fn stocked(size: usize) -> PlayerInventory {
 }
 
 #[test]
-fn only_complete_recipes_with_a_teacher_are_loaded() {
+fn only_complete_recipes_that_somebody_can_know_are_loaded() {
     let catalog = parsed();
     let mut ids: Vec<_> = catalog.recipes.keys().copied().collect();
     ids.sort();
-    assert_eq!(ids, [5, 11]);
-    assert_eq!(catalog.scrolls, [(SCROLL, 11)].into());
-    assert_eq!(catalog.sellers.len(), 1);
+    assert_eq!(ids, [5, 8, 11, 12, 13, 15, 16]);
+    assert_eq!(catalog.scrolls, [(SCROLL, 11), (FLAG_SCROLL, 12)].into());
+    assert_eq!(catalog.sellers.len(), 2);
     assert!(catalog.teaches("NPC_A") && !catalog.teaches("NPC_B"));
     let recipe = &catalog.recipes[&5];
     assert_eq!((recipe.level, recipe.duration), (24, Duration::from_secs(3)));
+    assert_eq!(catalog.recipes[&12].cooldown, Duration::from_secs(3600));
+    assert!(catalog.recipes[&8].one_of && !recipe.one_of);
+    let learned = |id: u32| catalog.recipes[&id].learned;
+    assert_eq!([5, 12, 13, 15, 16].map(learned), [
+        Learned::Taught,
+        Learned::Taught,
+        Learned::AnyJob,
+        Learned::Job(1),
+        Learned::Job(2),
+    ]);
     // Kind 2 has one slot for each degree, kind 1 one for each item (00EE3700).
     assert_eq!(recipe.slots, [vec![(EARTH_1, 20), (FIRE_1, 20)], vec![(EARTH_2, 10)], vec![(POWDER, 3)]]);
     assert_eq!(catalog.recipes[&11].slots, [[(POWDER, 3)], [(EARTH_2, 10)], [(FIRE_1, 7)]]);
@@ -133,7 +152,7 @@ fn a_lesson_checks_seller_level_gold_and_repetition() {
     let catalog = parsed();
     let ask = |npc: &str, code: &str, known: &[u32], level, gold| {
         let request = LearnRecipeRequest { npc: 1, recipe: 5, code: code.into() };
-        let known = KnownRecipes { ids: known.iter().copied().collect(), announced: true };
+        let known = KnownRecipes { ids: known.iter().copied().collect(), announced: true, ..default() };
         plan_lesson(&catalog, npc, &request, &known, level, gold)
     };
     assert_eq!(ask("NPC_A", "MK_5", &[], 24, 80_000), Ok(80_000));
@@ -245,12 +264,13 @@ fn study(raw: u8) -> ItemUseRequest {
 
 #[test]
 fn a_scroll_teaches_its_recipe_once_and_is_used_up() {
-    let catalog = parsed();
+    let mut catalog = parsed();
+    catalog.scrolls.remove(&FLAG_SCROLL);
     let mut bag = stocked(40);
     put(&mut bag, 21, SCROLL, 1);
     put(&mut bag, 22, FLAG_SCROLL, 1);
     let ask = |bag: &PlayerInventory, request: &ItemUseRequest, known: &[u32], level| {
-        let known = KnownRecipes { ids: known.iter().copied().collect(), announced: true };
+        let known = KnownRecipes { ids: known.iter().copied().collect(), announced: true, ..default() };
         let mut draft = Draft::new(bag, GoldPouch::new(0));
         scroll::plan(&catalog, &mut draft, request, &known, level).map(|reply| (draft, reply))
     };
@@ -340,7 +360,7 @@ fn app() -> (App, Entity, DetachedPeer) {
         left: 2,
         next_at: Duration::from_secs(3),
     };
-    let known = KnownRecipes { ids: [5].into(), announced: true };
+    let known = KnownRecipes { ids: [5].into(), announced: true, ..default() };
     let entity = app
         .world_mut()
         .spawn((Client(connection), player, stocked(40), GoldPouch::new(0), Health::new(100), known, crafting))
@@ -445,7 +465,7 @@ fn packed_media_teaches_26_recipes_at_npcs_and_24_with_scrolls() {
     super::catalog::load(&archive, items);
     let catalog = catalog().unwrap();
     // The two ruin elements have both an NPC and a scroll.
-    assert_eq!((catalog.recipes.len(), catalog.sellers.len(), catalog.scrolls.len()), (48, 78, 24));
+    assert_eq!((catalog.recipes.len(), catalog.sellers.len(), catalog.scrolls.len()), (48 + 104 + 4 + 3, 78, 28));
     let shape = |id: u32| {
         let slots = &catalog.recipes[&id].slots;
         slots.iter().map(|choice| (choice.len(), choice[0].1)).collect::<Vec<_>>()
@@ -460,9 +480,68 @@ fn packed_media_teaches_26_recipes_at_npcs_and_24_with_scrolls() {
         assert!(catalog.teaches(npc));
     }
     for recipe in catalog.recipes.values() {
+        assert_eq!(recipe.one_of, !matches!(recipe.learned, Learned::Taught), "{}", recipe.code);
         for (code, ..) in &recipe.results {
             let mut bag = PlayerInventory::for_test(40);
             assert!(place(&mut bag, items, code, 1, &mut Vec::new()).is_ok(), "{code}");
         }
     }
+}
+
+#[test]
+fn a_weighted_recipe_brings_exactly_one_result_and_needs_room_for_each() {
+    let results = [("ITEM_STONE".to_owned(), 1, 0.0), ("ITEM_POWDER".to_owned(), 1, 0.3), ("ITEM_SWORD".to_owned(), 1, 0.1)];
+    let mut seen = std::collections::HashMap::<&str, u32>::new();
+    for _ in 0..4000 {
+        *seen.entry(pick(&results, &mut rand::rng()).unwrap().0.as_str()).or_default() += 1;
+    }
+    assert!(!seen.contains_key("ITEM_STONE"));
+    assert!((2800..3200).contains(&seen["ITEM_POWDER"]), "{seen:?}");
+    assert!(pick(&[], &mut rand::rng()).is_none());
+
+    let mut recipe = parsed().recipes.remove(&5).unwrap();
+    recipe.one_of = true;
+    recipe.results = vec![("ITEM_POWDER".into(), 1, 1.0), ("ITEM_SWORD".into(), 1, 1e-12)];
+    let recipe = Box::leak(Box::new(recipe));
+    let mut draft = Draft::new(&stocked(40), GoldPouch::new(0));
+    let reply = craft(&mut draft, recipe, &[17, 20, 19], items(), &mut rand::rng()).unwrap();
+    assert!(matches!(reply, Reply::Crafted { success: true, .. }));
+    // 5 less the 3 that were used, and one new.
+    assert_eq!(held(&draft.inventory, 19), Some((POWDER, 3)));
+    // The powder would fit on its stack, but the sword would not.
+    let mut draft = Draft::new(&stocked(21), GoldPouch::new(0));
+    assert_eq!(craft(&mut draft, recipe, &[17, 20, 19], items(), &mut rand::rng()), Err(codes::BAG_FULL));
+}
+
+#[test]
+fn a_recipe_with_a_cooldown_rests_after_one_craft_and_the_client_is_told() {
+    let resting: &'static Recipe = Box::leak(Box::new(parsed().recipes.remove(&12).unwrap()));
+    let mut draft = Draft::new(&stocked(40), GoldPouch::new(0));
+    craft(&mut draft, resting, &[18, 19, 20], items(), &mut rand::rng()).unwrap();
+    let Some(Progress::RecipeUsed { recipe: 12, ready_at }) = draft.progress else { panic!("no rest") };
+    assert!((3590..=3600).contains(&(ready_at - unix_now())));
+
+    let (mut app, player, peer) = app();
+    let mut known = app.world_mut().get_mut::<KnownRecipes>(player).unwrap();
+    known.ids.insert(12);
+    known.rest(12, ready_at);
+    assert_eq!((known.seconds_left(12, ready_at), known.seconds_left(12, ready_at - 5)), (0, 5));
+    assert_eq!(known.seconds_left(5, 0), 0);
+    step(&mut app, 10);
+    let list = peer.sent().unwrap();
+    let list = list.as_packet::<RecipeList>().unwrap();
+    assert_eq!((list.recipes[0].recipe, list.recipes[0].cooldown), (5, 0));
+    assert!(list.recipes[1].recipe == 12 && (3580..=3600).contains(&list.recipes[1].cooldown));
+}
+
+#[test]
+fn job_recipes_belong_to_the_own_job() {
+    let catalog = parsed();
+    let known = KnownRecipes::default();
+    let ids = |job: i16| {
+        let mut ids: Vec<_> = catalog.recipes.values().filter(|r| known.knows(r, job)).map(|r| r.id).collect();
+        ids.sort();
+        ids
+    };
+    assert_eq!([0, 1, 2, 3].map(ids), [vec![], vec![13, 15], vec![13, 16], vec![]]);
 }

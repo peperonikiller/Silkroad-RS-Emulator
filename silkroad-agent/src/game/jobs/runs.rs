@@ -2,6 +2,7 @@
 //! the sack until delivery or death. Consignments leave the sack at once.
 use super::{
     store::{Actor, Outcome},
+    tickets::TICKET,
     Career,
 };
 use silkroad_protocol::{
@@ -12,6 +13,9 @@ use sqlx::{Postgres, Transaction};
 
 // Local defaults where the UI gives no schedule or reward amounts.
 const CONSIGN_SECONDS: i64 = 30 * 60;
+/// Trades that pay this many stones also bring one ticket for job equipment.
+/// The help of the client only says that tickets come with successful trades.
+const STONES_PER_TICKET: i16 = 10;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Trade {
@@ -118,7 +122,10 @@ impl Trade {
         };
         // Stone stacks are limited to 50. The account chest can deliver them
         // even with a full backpack or a lost reply after COMMIT.
-        for offset in (0..payout).step_by(50) {
+        let stones = (0..payout).step_by(50).map(|offset| (item, code, (payout - offset).min(50)));
+        let tickets = payout / STONES_PER_TICKET;
+        let tickets = (0..tickets).step_by(50).map(|offset| (35027, TICKET, (tickets - offset).min(50)));
+        for (item, code, amount) in stones.chain(tickets) {
             sqlx::query(
                 "INSERT INTO account_item_chest(user_id,item_ref_id,item_code,amount,source_type)
                 VALUES($1,$2,$3,$4,$5)",
@@ -126,7 +133,7 @@ impl Trade {
             .bind(actor.account)
             .bind(item)
             .bind(code)
-            .bind(i32::from((payout - offset).min(50)))
+            .bind(i32::from(amount))
             .bind(ITEM_CHEST_SOURCE_EVENT as i32)
             .execute(&mut **tx)
             .await?;
@@ -219,10 +226,10 @@ mod tests {
         assert_eq!(run(2, Trade::Collect).await, Outcome::Stored);
         assert_ne!(run(2, Trade::Collect).await, Outcome::Stored);
         let rewards: Vec<(i32, i32, i32)> =
-            sqlx::query_as("SELECT user_id,item_ref_id,amount FROM account_item_chest ORDER BY user_id,amount")
+            sqlx::query_as("SELECT user_id,item_ref_id,amount FROM account_item_chest ORDER BY user_id,item_ref_id,amount")
                 .fetch_all(&pool)
                 .await?;
-        assert_eq!(rewards, [(1, 35025, 6), (1, 35025, 50), (2, 35026, 12)]);
+        assert_eq!(rewards, [(1, 35025, 6), (1, 35025, 50), (1, 35027, 5), (2, 35026, 12), (2, 35027, 1)]);
         Ok(())
     }
 }

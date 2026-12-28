@@ -5,6 +5,7 @@ use super::arena::Contestant;
 use super::attack::{Fighter, hostile_action_allowed};
 use super::companions::raid::Cart;
 use super::contest::{CONTESTS_OPEN, ContestKind, Contests};
+use super::fortress::guards::Guard;
 use super::fortress::structures::Structure;
 use super::party::Parties;
 use super::recovery::Recovery;
@@ -84,6 +85,15 @@ fn comrades(contests: [Option<&Contests>; 2]) -> bool {
     matches!(contests, [Some(a), Some(b)] if a.shares_side(ContestKind::Fortress, b))
 }
 
+/// `None` if neither is a guard of a fortress. Guards and monsters leave each other alone.
+fn against_guard(guards: [Option<&Guard>; 2], contests: [Option<&Contests>; 2]) -> Option<bool> {
+    match (guards, contests) {
+        ([None, None], _) => None,
+        ([None, Some(guard)], [player, _]) | ([Some(guard), None], [_, player]) => Some(guard.fights(player)),
+        _ => Some(false),
+    }
+}
+
 fn set_opponents(source: &mut Option<Fighter>, target: &mut Option<Fighter>, contests: [Option<&Contests>; 2]) {
     // A guild war or a job does not make opponents of team mates in an arena.
     let arena = [&*source, &*target].into_iter().flatten().any(|fighter| fighter.contestant);
@@ -112,6 +122,7 @@ pub(crate) struct Fighters<'w, 's> {
     raiders: Query<'w, 's, &'static super::companions::ambush::Raider>,
     carriers: Query<'w, 's, (), With<super::arena::FlagCarrier>>,
     structures: Query<'w, 's, &'static Structure>,
+    guards: Query<'w, 's, &'static Guard>,
     parties: Option<Res<'w, Parties>>,
     sight: super::stealth::Sight<'w, 's>,
 }
@@ -157,6 +168,9 @@ impl Fighters<'_, '_> {
             return may_raid(self.get(source), target, cart, [source, cart.owner].map(|player| self.contests.get(player).ok()));
         }
         let contests = [source, target].map(|player| self.contests.get(player).ok());
+        if let Some(allowed) = against_guard([source, target].map(|one| self.guards.get(one).ok()), contests) {
+            return allowed;
+        }
         if comrades(contests) {
             return false;
         }
@@ -165,6 +179,11 @@ impl Fighters<'_, '_> {
         // Pets, NPCs and everything else that is no monster cannot be hurt by players.
         (attacker.is_none() || victim.is_some() || self.monsters.contains(target))
             && hostile_action_allowed(attacker, victim)
+    }
+
+    /// Whether an area effect of `source` leaves this monster out: a guard of the own side.
+    pub(crate) fn spares(&self, source: Entity, target: Entity) -> bool {
+        self.guards.contains(target) && !self.rule_allows(source, target)
     }
 
     /// Both are players and may fight. Hiding does not end what an opponent already caused.
@@ -185,7 +204,7 @@ impl Fighters<'_, '_> {
 }
 
 /// For the action handler, which already borrows every position mutably.
-pub(crate) type Kinds<'w, 's> = Query<'w, 's, (Has<Player>, Has<Monster>, Option<&'static FreePvp>, Option<&'static Contests>, Option<&'static Cart>, Has<Contestant>, Option<&'static Structure>)>;
+pub(crate) type Kinds<'w, 's> = Query<'w, 's, (Has<Player>, Has<Monster>, Option<&'static FreePvp>, Option<&'static Contests>, Option<&'static Cart>, Has<Contestant>, Option<&'static Structure>, Option<&'static Guard>)>;
 
 /// `None` if this is no structure. Otherwise whether this player may hit it.
 pub(crate) fn may_besiege(
@@ -200,16 +219,21 @@ pub(crate) fn may_besiege(
 
 pub(crate) fn may_attack(source: Entity, target: Entity, kinds: &Kinds, positions: &Query<&mut Position>) -> bool {
     let get = |entity| {
-        let (player, monster, pvp, contests, _, contestant, _) = kinds.get(entity).ok()?;
+        let (player, monster, pvp, contests, _, contestant, ..) = kinds.get(entity).ok()?;
         Some((player.then(|| fighter(entity, pvp, positions.get(entity).ok(), contestant)), monster, contests))
     };
     let copy = |entity| positions.get(entity).ok().map(Position::copy_number);
     if copy(source) != copy(target) {
         return false;
     }
-    if let Ok((.., Some(cart), _, _)) = kinds.get(target) {
+    if let Ok((.., Some(cart), _, _, _)) = kinds.get(target) {
         let sides = [source, cart.owner].map(|player| kinds.get(player).ok().and_then(|(_, _, _, contests, ..)| contests));
         return may_raid(get(source).and_then(|(attacker, ..)| attacker), target, cart, sides);
+    }
+    let guards = [source, target].map(|one| kinds.get(one).ok().and_then(|kind| kind.7));
+    let contests = [source, target].map(|one| kinds.get(one).ok().and_then(|kind| kind.3));
+    if let Some(allowed) = against_guard(guards, contests) {
+        return allowed;
     }
     match (get(source), get(target)) {
         // Pets, NPCs and structures are neither.

@@ -290,6 +290,7 @@ fn dispatch_events(packet: DynamicPacket, cmd: &mut Commands, entity: Entity) ->
             silkroad_protocol::dungeon::ShadowsRequest,
             silkroad_protocol::item_exchange::ItemExchangeRequest,
             silkroad_protocol::item_exchange::EquipmentExchangeRequest,
+            silkroad_protocol::item_box::OpenBoxRequest,
             silkroad_protocol::balloon::BalloonRequest,
             silkroad_protocol::prize_draw::PrizeTableRequest,
             silkroad_protocol::prize_draw::EnterPrizeDraw,

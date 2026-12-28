@@ -132,7 +132,7 @@ pub(crate) fn player_update_target(
         Option<&ReturnGate>,
         Has<super::companions::raid::Cart>,
         Option<&GameEntity>,
-        Has<crate::game::fortress::structures::Structure>,
+        (Has<crate::game::fortress::structures::Structure>, Has<crate::game::fortress::guards::Guard>),
         Option<&crate::game::egypt_temple::Board>,
         Option<&crate::game::instance::HoleGate>,
     )>,
@@ -174,7 +174,7 @@ pub(crate) fn player_update_target(
         if let Some(target_entity) = lookup.get_entity_for_id(target.unique_id).filter(|&other| sight.can_see(entity, other)
             // "You cannot select or attack the target you fear."
             && !states.get(entity).is_ok_and(|own| own.bad_status.fears(target.unique_id))) {
-            if let Ok((target_pos, health, monster, npc, player, gate, cart, model, structure, board, hole)) = target_lookup.get(target_entity) {
+            if let Ok((target_pos, health, monster, npc, player, gate, cart, model, (structure, guard), board, hole)) = target_lookup.get(target_entity) {
                 let distance = target_pos.gap_to(pos);
                 tracing::info!(meters = distance.sqrt() / 10., mob = monster.is_some(), hp = ?health.map(|h| h.current_health), "target lookup");
                 if distance >= MAX_TARGET_DISTANCE {
@@ -240,7 +240,7 @@ pub(crate) fn player_update_target(
                     cmd.entity(entity).try_insert(Target(target_entity));
                     continue;
                 }
-                if let Some(health) = health.filter(|_| cart || structure) {
+                if let Some(health) = health.filter(|_| cart || structure || guard) {
                     // 00DC6520 reads the health and the menu options, without the monster's extra u32.
                     let result = TargetEntityResult::success_transport(target.unique_id, health.current_health);
                     client.send(TargetEntityResponse::new(result));
