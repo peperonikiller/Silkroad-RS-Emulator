@@ -19,14 +19,16 @@ use crate::comp::{EntityReference, GameEntity, Health};
 use crate::config::GameConfig;
 use crate::event::{EntityDeath, SpawnMonster};
 use crate::ext::{EntityIdPool, Navmesh};
+use crate::game::cutscene::{self, Cutscene, Film};
 use crate::game::quest::{QuestJournal, QuestSession};
+use crate::input::PlayerInputEvent;
 use crate::world::WorldData;
 use bevy::prelude::*;
 use cgmath::Vector3;
 use silkroad_agent_persistence::QuestState;
 use silkroad_definitions::Region;
 use silkroad_game_base::{Heading, LocalPosition, SpawningState};
-use silkroad_protocol::quest::QuestNotice;
+use silkroad_protocol::quest::{EndScene, QuestNotice};
 use silkroad_protocol::world::{GateTravelResult, NPC_MENU_BIT_TALK_START};
 use std::collections::BTreeSet;
 use std::num::NonZeroU32;
@@ -91,8 +93,11 @@ struct Walk {
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct Scene {
     pub(super) quest: u32,
-    code: &'static str,
+    pub(super) code: &'static str,
     act: Act,
+    /// Before the duel, when the player comes with the letter, or after the way to ShinMoo. The
+    /// lines in it are those that are said without it.
+    pub(super) film: Film,
 }
 
 const fn scene(name: &'static str, level: u8, scene: Scene) -> Arena {
@@ -106,6 +111,7 @@ pub(super) static SCENES: [Arena; 3] = [
     scene("TQ_BAEKRYEONG_10", 98, Scene {
         quest: 304, code: "QNO_TQ_BAEKRYEONG_10",
         act: Act::Duel { foe: 22653, greeting: &[5, 6, 7, 8] },
+        film: Film { name: "qno_tq_baekryoung_10", seconds: 39 },
     }),
     // Quest 307 ends and 308 begins with ShinMoo in this copy.
     scene("TQ_BAEKRYEONG_13", 99, Scene {
@@ -114,6 +120,7 @@ pub(super) static SCENES: [Arena; 3] = [
             quest: 308, code: "QNO_TQ_BAEKRYEONG_14", companion: 22657, chaser: 22655, away: true,
             begins: &[], warnings: [16, 17], failed: 19, ending: &[],
         }),
+        film: Film { name: "qno_tq_baekryoung_13", seconds: 30 },
     }),
     // The numbers of the last conversation are not in its order. The order is that of the story.
     scene("TQ_BAEKRYEONG_16", 99, Scene {
@@ -123,6 +130,7 @@ pub(super) static SCENES: [Arena; 3] = [
             begins: &[9, 40], warnings: [38, 39], failed: 42,
             ending: &[11, 12, 13, 14, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 15, 16, 17, 18, 21, 22, 23, 24],
         }),
+        film: Film { name: "qno_tq_baekryoung_16", seconds: 200 },
     }),
 ];
 
@@ -213,6 +221,8 @@ pub(crate) struct Escort {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Phase {
     Arriving,
+    /// The film of the scene. What it shows is not said again.
+    Watching(Cutscene),
     /// ShinMoo speaks before the duel. The next line and its time.
     Greeting { line: usize, at: Duration },
     /// The player can speak to ShinMoo and has not begun.
@@ -327,6 +337,7 @@ type Others = (With<Monster>, Without<Player>, Without<Escort>);
 pub(super) fn run(
     mut door: Door,
     mut deaths: MessageReader<EntityDeath>,
+    mut skips: MessageReader<PlayerInputEvent<EndScene>>,
     journals: Query<&QuestJournal>,
     clients: Query<&Client>,
     mut sessions: Query<&mut QuestSession>,
@@ -337,10 +348,12 @@ pub(super) fn run(
     mut commands: Commands,
 ) {
     let deaths: Vec<Entity> = deaths.read().map(|death| death.died.0).collect();
+    let skipped: Vec<Entity> = skips.read().map(|event| event.player).collect();
     if !door.instances.copies.values().any(|copy| copy.scene.is_some()) {
         return;
     }
     let now = door.now();
+    let films = door.settings.systems.scenes;
     let stray = door.settings.max_follow_distance * door.settings.max_follow_distance;
     let mut leaving = Vec::new();
     for (&number, copy) in &mut door.instances.copies {
@@ -377,11 +390,31 @@ pub(super) fn run(
         let say = |code: &str, line: u8| client.send(QuestNotice { text_key: key(code, line) });
         let dead = row.health.is_dead();
 
+        // Once in each session. Later tries have the spoken lines, if there are any.
+        let mut film = || {
+            let new = films && !dead && sessions.get_mut(run.player).map_or(true, |mut session| session.sees(scene.quest));
+            new.then(|| Phase::Watching(Cutscene::play(client, scene.film.name, scene.film.seconds, now)))
+        };
+
         if run.phase == Phase::Arriving {
             run.host = shinmoo(&mut commands, &mut door.ids, here(&run.ground.flame));
             run.phase = match &scene.act {
-                Act::Duel { .. } => Phase::Greeting { line: 0, at: now + LINE },
+                Act::Duel { .. } => film().unwrap_or(Phase::Greeting { line: 0, at: now + LINE }),
+                // Not for somebody who brought the letter before and tries the way again.
+                Act::Walk(walk) if walk.away && journal.state(scene.quest) == Some(QuestState::Ready) => film().unwrap_or(Phase::Waiting),
                 Act::Walk(_) => Phase::Waiting,
+            };
+        }
+        if let Phase::Watching(film) = run.phase {
+            if film.lasts(now) && !dead && !skipped.contains(&run.player) && journal.state(scene.quest).is_some() {
+                continue;
+            }
+            Cutscene::end(client);
+            cutscene::put_back(client, row.object, row.position);
+            run.phase = match &scene.act {
+                Act::Duel { greeting, .. } => Phase::Greeting { line: greeting.len(), at: now },
+                Act::Walk(walk) if walk.away => Phase::Waiting,
+                Act::Walk(walk) => Phase::Ending { line: walk.ending.len(), at: now },
             };
         }
         // Everybody who came for the player goes with the end.
@@ -475,7 +508,7 @@ pub(super) fn run(
                         run.host = shinmoo(&mut commands, &mut door.ids, at);
                         run.phase = Phase::Reached;
                     } else {
-                        run.phase = Phase::Ending { line: 0, at: now + LINE };
+                        run.phase = film().unwrap_or(Phase::Ending { line: 0, at: now + LINE });
                     }
                 } else {
                     let passed = WARNINGS.iter().filter(|&&warning| left <= warning).count();

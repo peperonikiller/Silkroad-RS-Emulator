@@ -70,14 +70,16 @@ Switch: `scenes` under `[game.systems]`, on by default. When the giver of a ritu
 - 352, 358, 366 and 372 have the scenes `qno_ch_hwan_1_5`, `qno_ch_hwan_2_5`, `qno_eu_hwan_1_5` and `qno_eu_hwan_2_5`. Each ends itself after 12 seconds. They play in the regions 25253 and 27728, where the two givers stand. So their place before the fight is **inferred** from the region and the words of the giver.
 - All checks of the way in run before the scene and again after it. Escape opens the way at once. A dead player gets the refusal and does not enter. Whoever is on a loading screen or logs out does not enter either, and nothing is lost: the giver offers the way in again.
 - Only the player sees the scene. The others see the character stand there.
-- Local choice: the server waits 13 seconds.
+- Local choice: the server waits one second longer than the scene.
 
-Media.pk2 has seven more scenes that nothing starts yet:
+The [White Viper story](white-viper.md#the-scenes-of-the-client) uses four more. Three have no use here:
 
 | Scene | Place | Length |
 | --- | --- | --- |
-| `qno_tq_baekryoung_10`, `_13`, `_14`, `_15`, `_16` | Quests 304, 307, 308, 309 and 310 | about 39, 31, 81, 202 and 200 s |
-| `roc_entrance`, `roc_entrance2` | The way to Roc | about 41 and 19 s |
+| `qno_tq_baekryoung_14` | Quest 308, in another part of the tomb, see the same page | 81 s |
+| `roc_entrance`, `roc_entrance2` | Region 26045. Players in random looks gather in front of a gate | about 41 and 19 s |
+
+The two scenes of Roc hide all players (`INVISIBLE_USER`). Their names do not occur in the program or in the text tables that were searched, so probably the server of the operator started them. When it did is unknown.
 
 ## Local choices
 

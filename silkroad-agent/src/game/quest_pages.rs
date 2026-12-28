@@ -1,6 +1,8 @@
 //! Quests whose conversations have more pages or answers than an offer, and quests with a clock.
 //! The numbers of the speeches are those of the client. See docs/npc-quests.md for the local choices.
 use super::*;
+use crate::game::cutscene::{self, Cutscene, Film};
+use silkroad_protocol::quest::EndScene;
 
 /// A question before the offer. Every answer is a speech of the quest. 0 is the usual refusal.
 struct Fork {
@@ -99,6 +101,54 @@ pub(super) fn steps(quest: u32, action: QuestTransition, row: Option<&StoredQues
             (13, 0), (21, 0), (14, 0),
         ],
         _ => &[],
+    }
+}
+
+/// What a scene of the client shows instead of the pages. The first page of 309 is the way to it.
+pub(super) fn film(quest: u32, action: QuestTransition) -> Option<Film> {
+    (quest == 309 && action == QuestTransition::Complete)
+        .then_some(Film { name: "qno_tq_baekryoung_15", seconds: 202 })
+}
+
+/// Whoever saw the scene of 307 or 309 only hears the last page.
+pub(super) fn rest(quest: u32, action: QuestTransition, steps: &'static [feats::Step]) -> &'static [feats::Step] {
+    match (quest, action) {
+        (307 | 309, QuestTransition::Complete) => &steps[steps.len().saturating_sub(1)..],
+        _ => steps,
+    }
+}
+
+/// Ends the scenes of conversations. The last page follows, and with it the usual way to the
+/// reward. Whoever dies, leaves or loses the connection can speak to the same person again.
+pub(crate) fn watch_scenes(
+    mut skips: MessageReader<PlayerInputEvent<EndScene>>,
+    mut players: Query<(QuestPlayer, &mut QuestSession), Without<Recovery>>,
+    npcs: Query<(&NPC, &Position)>,
+    rules: Res<StarterQuests>,
+    time: Res<Time<Real>>,
+) {
+    let skipped: Vec<Entity> = skips.read().map(|event| event.player).collect();
+    let now = time.elapsed();
+    for (player, mut session) in &mut players {
+        let Some(Dialogue { npc, page: DialoguePage::Scene { quest, action, scene }, .. }) = session.dialogue.as_ref() else { continue };
+        let (npc, quest, action) = (*npc, *quest, *action);
+        if player.player.character.state != SpawningState::Finished {
+            session.dialogue = None;
+            continue;
+        }
+        if scene.lasts(now) && !player.health.is_dead() && !skipped.contains(&player.entity) {
+            continue;
+        }
+        Cutscene::end(player.client);
+        cutscene::put_back(player.client, player.model, player.position);
+        let near = npcs.get(npc).is_ok_and(|(body, place)| valid_npc(&player, npc, body, place));
+        let page = rules.by_id(quest).filter(|_| near).and_then(|rule| {
+            show_steps(player.client, rule, action, rest(quest, action, steps(quest, action, player.journal.quests.get(&quest))))
+        });
+        if page.is_none() {
+            close_dialogue(player.client);
+        }
+        session.dialogue = page.map(|page| Dialogue { npc, page, expires: now + Duration::from_secs(60) });
     }
 }
 

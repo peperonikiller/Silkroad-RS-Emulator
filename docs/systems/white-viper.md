@@ -25,7 +25,36 @@ Switch: `quest-fights` under `[game.systems]`, on by default. Quests 304 to 312 
 
 **How a companion appears.** 22657 and 22658 have the types 1.2.3.8 and 1.2.3.7. In spawn packets (3015, 3019) such an entry ends, after the usual character part, with the world ID of the owner (u32). There is no name: `009D27D0` returns before it for these two types, and `009D1E90` reads the ID. Only the single 3015 has the spawn event byte behind it. This comes from the program code and was not yet seen on screen in the official client. The Rust client does not know this form yet.
 
+## The scenes of the client
+
+Switch: `scenes` under `[game.systems]`, on by default. It also covers the [rituals](test-arena.md#the-scene-of-a-ritual), where the messages are described. The scripts are in `script/q_script` of Media.pk2.
+
+| Script | Length | What it shows | When the server plays it |
+| --- | --- | --- | --- |
+| `qno_tq_baekryoung_10` | 39 s | The player runs to ShinMoo, who says the lines 5 to 8, attacks and wins. "If you know what is good for you, never return here" | 304, on arrival, in place of the four spoken lines. The duel follows |
+| `_13` | 30 s | The player comes to ShinMoo and shows the letter: lines 11, 6, 7, 10 | 307, on arrival, while the letter is not yet handed over |
+| `_15` | 202 s | Leebaek, the player and WalYoung behind the house. All pages of the conversation, and how WalYoung asks for help | 309, after "Follow Leebaek" |
+| `_16` | 200 s | ShinMoo, WalYoung and the player: the last conversation | 310, at the goal, in place of the spoken lines |
+| `_14` | 81 s | Leebaek comes to ShinMoo and the player, and three pursuers die | **Not played** |
+
+**Read:** the contents, the lines and the lengths. The lines give the moment: 13 and 15 have those of the pages in which the quest is handed in, 16 those after the way.
+
+**Script 14.** Its lines are the pages in which ShinMoo gives 308, so it belongs before the escape. But it plays in region 32773 and the copy is in 32771. `S_Teleport` (`009A87D0`) loads any region. At the end, `S_End 1` (`009A63C0`, `009A9C00`) only puts the camera behind the player. The former place comes back only with `S_End 0`. Whether the client shows region 32771 correctly after this scene cannot be read from the program, so the pages tell this part.
+
+**The end of a script** says nothing about its place before or after a fight. The argument of `S_End` only decides about the camera.
+
+**Rules.**
+
+- A scene comes once in each session. After a failure ShinMoo speaks the lines of 304 as without the switch.
+- Escape ends a scene, and everything goes on as after its end. Nobody else sees it.
+- 304 and 307: whoever dies or leaves during the scene has lost nothing, and Leebaek opens the way again.
+- 310: the task counts before the scene begins.
+- 309: the last page of the conversation follows the scene, and then the reward. Whoever dies, goes away or loses the connection asks Leebaek again. The other pages are left out, also those of 307 after its scene.
+- A scene that cannot play costs only time: the client ignores an unknown name, and the server goes on by its own clock.
+
 ## Inferred
+
+- Scene 10 belongs before the duel, because it begins with the greeting. It also shows the defeat. Perhaps the scene was the whole duel in the original, and nobody fought. The server keeps the duel.
 
 - The Flame Sprite is the place of ShinMoo in the open tomb, and "the exit that leads to the 4th level" is that gate.
 - The pursuers are 22655. The texts say "Death Hand", and this is the only record of the quest that is left for them.
@@ -37,7 +66,7 @@ Switch: `quest-fights` under `[game.systems]`, on by default. Quests 304 to 312 
 The numbers are constants in `scene.rs`, and in `vault.rs` for quest 311.
 
 - A victory over ShinMoo in 304 counts like a defeat. A death in this duel costs no experience. Leaving, a lost connection and the end of the time do not count, and Leebaek opens the way again.
-- 20 minutes for a scene, 4 seconds between two lines, 15 seconds until the way back.
+- 20 minutes for a scene, 4 seconds between two lines, one second more than the length of a client scene, 15 seconds until the way back.
 - 308 and 310: two pursuers every 20 seconds, at most six at once. The companion cannot be hurt and appears again next to a player who is too far away. The goal is reached within 200 units.
 - A death in 308 or 310 costs experience as usual, and the scene begins again.
 - 311 plays in one place, where the client has a world for each of the three. The foes come one after the other, with 60 minutes for all.
@@ -51,12 +80,12 @@ Without `quest-fights` nobody can take 304, 307, 308, 310 and 311, so the others
 
 ## Test with the official client
 
-1. Finish 303 at level 98, take 304 and ask Leebaek for the way. ShinMoo must stand there and speak four times, then attack. Lose. After 15 seconds the player is back at Leebaek, alive and with the same experience. Leebaek pays.
+1. Finish 303 at level 98, take 304 and ask Leebaek for the way. The scene must play and end without a black screen, and Escape must end it. Then ShinMoo attacks. On a second try he speaks four times instead. Lose. After 15 seconds the player is back at Leebaek, alive and with the same experience. Leebaek pays.
 2. Leave the duel once by a scroll and once by signing out. Leebaek must open the way again.
 3. Play 305 and 306.
-4. Take 307, go to ShinMoo, hand over the letter and take 308. ShinMoo must become a companion that walks behind the player. **Look closely at this first appearance of a companion.** Run to the gate to the fourth level. ShinMoo pays there.
+4. Take 307, go to ShinMoo, watch the scene, hand over the letter and take 308. ShinMoo must become a companion that walks behind the player. **Look closely at this first appearance of a companion.** Run to the gate to the fourth level. ShinMoo pays there.
 5. Fail 308 once. Leebaek must open the way again.
-6. Read all pages of 309.
-7. Play 310 with WalYoung to the end of the conversation. The lines must make sense in this order.
+6. Take 309 and follow Leebaek. After the scene his last page must appear, then the reward. Check that he is still selected.
+7. Play 310 with WalYoung to the end of the conversation. Watch the scene to its end once, because it is long. With `scenes = false` the lines must make sense in their order.
 8. Play 311 with a party. Only one ring may come, for the right origin.
 9. Bring the blood to Sochil.

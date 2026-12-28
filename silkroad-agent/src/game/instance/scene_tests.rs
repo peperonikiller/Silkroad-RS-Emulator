@@ -7,7 +7,7 @@ use crate::comp::EntityReference;
 use crate::event::EntityDeath;
 use crate::game::quest::QuestJournal;
 use silkroad_agent_persistence::{QuestState, StoredQuest};
-use silkroad_protocol::quest::QuestNotice;
+use silkroad_protocol::quest::{EndScene, PlayScene, QuestNotice};
 
 const DUEL: u32 = 304;
 const LETTER: u32 = 307;
@@ -34,6 +34,8 @@ fn lines(part: u8, numbers: &[u8]) -> Vec<String> {
 impl Game {
     fn with_scenes() -> Self {
         let mut game = Self::new();
+        // The films have tests of their own.
+        game.app.world_mut().resource_mut::<GameConfig>().systems.scenes = false;
         game.app.world_mut().resource_mut::<Instances>().scenes = Some(Some(Arc::new(Ground::flat())));
         game
     }
@@ -377,6 +379,186 @@ fn walyoung_finds_shinmoo_and_they_talk() {
     assert!(game.is_home(a) && game.credits().is_empty());
 }
 
+/// What a player is told, in order: lines, the names of films, and "end".
+fn told(peer: &DetachedPeer) -> Vec<String> {
+    std::iter::from_fn(|| peer.sent()).filter_map(|packet| {
+        if let Some(film) = packet.as_packet::<PlayScene>() {
+            return Some(film.name.clone());
+        }
+        if let Some(notice) = packet.as_packet::<QuestNotice>() {
+            return Some(notice.text_key.clone());
+        }
+        packet.as_packet::<EndScene>().map(|_| "end".into())
+    }).collect()
+}
+
+const DUEL_FILM: &str = "qno_tq_baekryoung_10";
+const LETTER_FILM: &str = "qno_tq_baekryoung_13";
+const VISIT_FILM: &str = "qno_tq_baekryoung_16";
+
+impl Game {
+    fn with_films() -> Self {
+        let mut game = Self::with_scenes();
+        game.app.world_mut().resource_mut::<GameConfig>().systems.scenes = true;
+        game
+    }
+
+    fn viewer(&mut self, id: u32, rows: &[(u32, QuestState)]) -> (Entity, DetachedPeer) {
+        let (player, peer) = self.guest(id, rows);
+        self.change(player, |player| { player.insert(crate::game::quest::QuestSession::default()); });
+        (player, peer)
+    }
+
+    fn skips(&mut self, player: Entity) {
+        self.send(player, EndScene);
+    }
+}
+
+#[test]
+fn the_film_of_the_duel_takes_the_place_of_the_greeting() {
+    let mut game = Game::with_films();
+    let rows = [(DUEL, QuestState::Hunting)];
+    let (a, peer) = game.viewer(1, &rows);
+    let (_b, other) = game.viewer(2, &rows);
+    assert!(game.visit(a, DUEL));
+    game.step(1);
+    assert_eq!(told(&peer), [DUEL_FILM]);
+    game.step(39);
+    assert!(game.appear().is_empty() && told(&peer).is_empty());
+    game.step(1);
+    assert_eq!(told(&peer), ["end"]);
+    let foes = game.appear();
+    assert_eq!(foes.iter().map(|foe| foe.0).collect::<Vec<_>>(), [FOE]);
+    assert!(game.credits().is_empty(), "the defeat in the film is not the duel");
+    game.step(1);
+    game.skips(a);
+    assert!(told(&peer).is_empty() && game.appear().is_empty(), "too late to skip");
+    game.kills(foes[0].1);
+    assert_eq!(game.credits(), [(a, DUEL)]);
+    assert!(told(&other).is_empty(), "nobody else sees anything of it");
+}
+
+#[test]
+fn a_film_can_be_skipped_and_comes_once() {
+    let mut game = Game::with_films();
+    let (a, peer) = game.viewer(1, &[(DUEL, QuestState::Hunting)]);
+    game.skips(a);
+    assert!(game.visit(a, DUEL));
+    game.step(1);
+    assert_eq!(told(&peer), [DUEL_FILM], "there was nothing to skip before");
+    game.skips(a);
+    assert_eq!(told(&peer), ["end"]);
+    assert_eq!(game.appear().len(), 1);
+    game.skips(a);
+    assert!(game.appear().is_empty());
+    // Out by a scroll. The next try has the spoken lines.
+    game.change(a, |a| { a.insert(town()); });
+    for _ in 0..3 {
+        game.step(1);
+    }
+    assert_eq!(game.open_copies(), 0);
+    game.duel(a);
+    assert_eq!(told(&peer), lines(10, &[5, 6, 7, 8]));
+}
+
+#[test]
+fn a_film_that_breaks_off_costs_nothing() {
+    use silkroad_protocol::movement::EntityMovementInterrupt;
+    let rows = [(DUEL, QuestState::Hunting)];
+    // By death, by a lost connection, and without the quest.
+    for way in 0..3 {
+        let mut game = Game::with_films();
+        let (mut a, mut peer) = game.viewer(1, &rows);
+        assert!(game.visit(a, DUEL));
+        game.step(1);
+        assert_eq!(told(&peer), [DUEL_FILM]);
+        match way {
+            0 => {
+                game.kills(a);
+                let (mut ended, mut stands) = (0, 0);
+                while let Some(packet) = peer.sent() {
+                    ended += usize::from(packet.as_packet::<EndScene>().is_some());
+                    stands += usize::from(packet.as_packet::<EntityMovementInterrupt>().is_some());
+                }
+                assert_eq!((ended, stands), (1, 1));
+                game.step(15);
+                assert!(game.is_home(a));
+            },
+            1 => {
+                game.app.world_mut().despawn(a);
+            },
+            _ => {
+                game.know(a, &[]);
+                game.step(1);
+                assert_eq!(told(&peer), ["end"]);
+                game.step(1);
+                assert!(game.is_home(a));
+            },
+        }
+        for _ in 0..3 {
+            game.step(1);
+        }
+        assert!(game.credits().is_empty() && game.appear().is_empty(), "{way}");
+        assert_eq!(game.open_copies(), 0, "{way}");
+        if way == 1 {
+            (a, peer) = game.viewer(1, &rows);
+            assert!(game.visit(a, DUEL));
+            game.step(1);
+            assert_eq!(told(&peer), [DUEL_FILM], "again after a new login");
+        }
+    }
+}
+
+#[test]
+fn the_film_with_the_letter_is_only_for_somebody_who_has_it() {
+    let mut game = Game::with_films();
+    let (a, peer) = game.viewer(1, &[(LETTER, QuestState::Ready)]);
+    assert!(game.visit(a, LETTER));
+    let copy = game.copy(a);
+    game.step(1);
+    assert_eq!(told(&peer), [LETTER_FILM]);
+    game.step(30);
+    assert!(told(&peer).is_empty());
+    game.step(1);
+    assert_eq!(told(&peer), ["end"]);
+    assert_eq!(game.hosts(copy).len(), 1, "he waits for the letter");
+    game.know(a, &[(LETTER, QuestState::Completed), (ESCAPE, QuestState::Hunting)]);
+    game.step(1);
+    assert_eq!(game.escorts().len(), 1);
+    // Whoever gave it to him before begins with the way.
+    let (b, other) = game.viewer(2, &[(LETTER, QuestState::Completed), (ESCAPE, QuestState::Hunting)]);
+    assert!(game.visit(b, LETTER));
+    game.step(1);
+    assert!(told(&other).is_empty());
+    assert_eq!(game.escorts().len(), 2);
+}
+
+#[test]
+fn the_last_film_comes_after_the_way_and_after_the_credit() {
+    for skips in [false, true] {
+        let mut game = Game::with_films();
+        let (a, peer) = game.viewer(1, &[(VISIT, QuestState::Hunting)]);
+        assert!(game.visit(a, VISIT));
+        game.step(1);
+        assert_eq!(told(&peer), lines(16, &[9, 40]));
+        game.stand_at(a, Ground::flat().flame.arrival);
+        game.step(1);
+        assert_eq!(game.credits(), [(a, VISIT)], "nothing is lost with the connection");
+        assert_eq!(told(&peer), [VISIT_FILM]);
+        game.know(a, &[(VISIT, QuestState::Ready)]);
+        if skips {
+            game.skips(a);
+        } else {
+            game.step(200);
+            assert!(told(&peer).is_empty() && !game.arrive(a));
+            game.step(1);
+        }
+        assert_eq!(told(&peer), ["end"]);
+        game.step(1);
+        assert!(game.is_home(a) && game.credits().is_empty());
+    }
+}
+
 /// The people, the words, the places and the way between them are really in the client.
 #[test]
 #[ignore = "set SILKROAD_MEDIA_PK2 and SILKROAD_DATA_PK2 to local 1.696 archives"]
@@ -437,5 +619,21 @@ fn the_scenes_of_the_client_data() {
         for key in keys {
             assert!(texts.contains(&key), "{key}");
         }
+    }
+}
+
+#[test]
+#[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 archive"]
+fn the_films_are_as_long_as_the_server_thinks() {
+    let expected: [&[u8]; 3] = [
+        &[5, 6, 7, 8, 16],
+        &[11, 6, 7, 10],
+        &[10, 11, 12, 13, 14, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 15, 16, 17, 18, 22, 23, 24],
+    ];
+    for (arena, lines) in SCENES.iter().zip(expected) {
+        let scene = arena.scene.as_ref().unwrap();
+        let (seconds, mut said) = crate::game::cutscene::script(scene.film, scene.code);
+        said.dedup();
+        assert_eq!((seconds, said.as_slice()), (scene.film.seconds, lines), "{}", scene.film.name);
     }
 }
