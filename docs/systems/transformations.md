@@ -37,6 +37,7 @@ Only the caster gets them. The marked player and everybody else hear nothing, ex
 | 2 | Duplicate, 8006 to 8009, 35913 and 35914 | The player it is used on, up to level 60 to 160 |
 | 3 | Illusion, 9452 to 9459 and 36580 to 36582 | The client picks somebody, each viewer another one |
 | 4 | The buff of the special resurrection | No change, see [skill-parity](../skill-parity.md) |
+| 7 | A Morph Stone on a [battlefield](battlefield-of-infinity.md), 34606 to 34621 (15 minutes) | The monster of the stone |
 
 ### Messages
 
@@ -93,8 +94,27 @@ Name, guild, level and health of the player stay as they are. A copy shows only 
 
 No look lets the berserk gauge start.
 
+### Morph Stones (kind 7)
+
+| Message | Layout | How sure |
+| --- | --- | --- |
+| `759D` client | nothing. The client asks "Transform into [name]?" when `B045` has menu bit `36` (hexadecimal). The name is that of the selected NPC | Read |
+| `320D` server | u32 object, u32 model, for a player character also u8 and the clothes as in `3207`; then u8 count, u32 skills | Read (`00DF88A0`). It changes the look, closes the skill windows and fills the bar from the second skill on |
+| `320E` server | nothing. The ordinary skill bar comes back | Read (`00DF87C0`) |
+
+The player gets `320D`, everybody else `3207`, and both follow `B0BD`. There is no reply to `759D`, so a refusal is silent.
+
+| Rule | How sure |
+| --- | --- |
+| The stone `NPC_MUHAN_CHANGE_SOLO_75_A` gives the buff `SKILL_MUHAN_A_75_BUFF01` and the attacks `SKILL_MUHAN_SOLO_A_75_ATTACK01` and `02`. For a party the letters are C and D | Inferred from the names. The texts of the party stones use C and D as well |
+| The first skill of `320D` is the ordinary blow, 1 | Local choice. The client reads it and does not use it |
+| Nobody learns the two attacks. The server allows them while the buff runs, with their own cooldown of 5 seconds | Data |
+| Every other skill is refused with `3030`, as in the form of a Death Essence. The ordinary attack stays | Local choice |
+| Not while berserk or in another look | Local choice, as for the essence |
+| It ends with its time, with a death, with a loading screen and outside the battlefield. Then `320E` follows, once the client is in the world | Local choice |
+
 ## Not built
 
-- The skills of a monster that the second family of essences promises, and `320D`, which would tell the client about them.
-- Kind 7, the form in some dungeons (34606 to 34621). No dungeon that this server runs gives it. Kinds 5 and 6 belong to bosses.
+- The skills of a monster that the second family of essences promises. `320D` could show them, and the data has the skills of each monster. Whether a player may use all of them with the damage of the monster is a decision about balance.
+- Kinds 5 and 6 belong to bosses.
 - The message for a berserk attempt in another look. The code is known, but not the reply that carries it. The server just does nothing.

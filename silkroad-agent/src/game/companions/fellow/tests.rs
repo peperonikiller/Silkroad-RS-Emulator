@@ -15,7 +15,7 @@ use crate::world::WorldData;
 use silkroad_agent_persistence::SavedPoints;
 use silkroad_data::DataEntry;
 use silkroad_game_base::{Item, ItemTypeData, SpawningState};
-use silkroad_protocol::fellow::{FellowGrowthAction, FellowSkillRemoved, FellowSkillSwitched};
+use silkroad_protocol::fellow::{FellowGrowthAction, FellowPointsReturned, FellowSkillRemoved, FellowSkillSwitched};
 use silkroad_protocol::inventory::InventoryOperation;
 use silkroad_protocol::mounts::{CompanionRequest, DismissPet, RideResponse, RidingInfo, COMPANION_ATTACK};
 use silkroad_protocol::spawn::{EntityDespawn, EntitySpawn, EntityTypeSpawnData};
@@ -26,6 +26,7 @@ const OTHER: u64 = 56;
 
 enum Got {
     Window(RidingInfo),
+    Returned(FellowPointsReturned),
     Stats(FellowStats),
     Change(CompanionChange),
     Order(Option<u16>),
@@ -55,6 +56,7 @@ fn got(peer: &DetachedPeer) -> Vec<Got> {
     std::iter::from_fn(|| peer.sent())
         .filter_map(|packet| read!(packet,
             RidingInfo => |info| Some(Got::Window(info)),
+            FellowPointsReturned => |points| Some(Got::Returned(points)),
             FellowStats => |stats| Some(Got::Stats(stats)),
             CompanionUpdate => |update: CompanionUpdate| Some(Got::Change(update.change)),
             CompanionResponse => |reply| Some(Got::Order(match reply {
@@ -916,6 +918,53 @@ fn a_fellow_pet_fights_grows_and_dies() {
     assert!(answers(&peer).iter().any(|m| matches!(m, Got::Used(Some(PET_IS_DEAD)))));
 }
 
+/// The rule itself is tested in `free_pvp_tests.rs`. The pet follows its master in it.
+#[test]
+#[ignore = "set SILKROAD_MEDIA_PK2 and SILKROAD_DATA_PK2 to local 1.696 archives"]
+fn a_fellow_pet_strikes_only_whom_its_master_may_strike() {
+    use crate::game::free_pvp::FreePvp;
+    load();
+    let (nav, home, field) = open_ground(200.0);
+    let mut game = kennel();
+    game.app.insert_resource(nav);
+    let (scroll, model) = of_line(RefBiologicalType::Pet1);
+    let item = Item { variance: Some(DINO), ..real(scroll, 1) };
+    let (owner, peer) = game.master(vec![fellow(DINO, 1, model, scroll.ref_id())], &[(17, item)], home);
+    let (rival, _screen) = game.master(vec![], &[], field);
+    let uid = game.call(owner);
+    let rival_uid = game.app.world().get::<GameEntity>(rival).unwrap().unique_id;
+    let reference = EntityReference(rival, *game.app.world().get::<GameEntity>(rival).unwrap());
+    let full = 100_000;
+    let cases = [(1, 2, true), (0, 2, false), (1, 0, false), (1, 1, false), (0, 0, false)];
+    for (own, other, allowed) in cases {
+        for (player, team) in [(owner, own), (rival, other)] {
+            game.app.world_mut().entity_mut(player).insert((FreePvp::in_team(team), Health::new(full)));
+        }
+        game.app.world_mut().get_mut::<Visibility>(owner).unwrap().entities_in_radius.insert(reference);
+        game.wait(100);
+        answers(&peer);
+        game.send(owner, command(uid, COMPANION_ATTACK, Some(rival_uid)));
+        let refused = answers(&peer).iter().any(|m| matches!(m, Got::Order(Some(0x3006))));
+        assert_eq!(refused, !allowed, "{own} against {other}");
+        for _ in 0..100 {
+            game.wait(100);
+        }
+        let left = game.app.world().get::<Health>(rival).unwrap().current_health;
+        assert_eq!(left < full, allowed, "{own} against {other}: {left}");
+        assert_eq!(game.app.world().get::<Health>(owner).unwrap().current_health, full);
+    }
+    // The fight ends with the cape, without a new order.
+    game.app.world_mut().entity_mut(owner).insert(FreePvp::in_team(1));
+    game.app.world_mut().entity_mut(rival).insert((FreePvp::in_team(2), Health::new(full)));
+    game.wait(100);
+    game.send(owner, command(uid, COMPANION_ATTACK, Some(rival_uid)));
+    game.app.world_mut().entity_mut(rival).insert((FreePvp::in_team(0), Health::new(full)));
+    for _ in 0..50 {
+        game.wait(100);
+    }
+    assert_eq!(game.app.world().get::<Health>(rival).unwrap().current_health, full);
+}
+
 #[test]
 #[ignore = "set SILKROAD_MEDIA_PK2 and SILKROAD_DATA_PK2 to local 1.696 archives"]
 fn a_fellow_pet_supports_its_master() {
@@ -1053,8 +1102,10 @@ fn stored_skill_points_go_to_the_master_once() {
     saver.game.app.update();
     let messages = answers(&saver.peer);
     assert!(messages.iter().any(|m| matches!(m, Got::Order(None))));
-    assert!(messages.iter().any(|m| matches!(m, Got::Window(info) if info.fellow.as_ref().unwrap().stored_sp == 0)));
-    saver.uid = saver.game.out(saver.owner).unwrap();
+    let returned: Vec<_> = messages.iter().filter_map(|m| if let Got::Returned(points) = m { Some(*points) } else { None }).collect();
+    assert_eq!(returned, [FellowPointsReturned { pet: saver.uid, points: 7 }]);
+    assert!(!messages.iter().any(|m| matches!(m, Got::Window(_) | Got::Gone(_) | Got::Spawn(_))), "the pet stays where it is");
+    assert_eq!(saver.game.out(saver.owner), Some(saver.uid));
     saver.order();
     assert!(answers(&saver.peer).iter().any(|m| matches!(m, Got::Order(Some(_)))));
     assert_eq!(saver.game.waiting(), 0);
@@ -1130,12 +1181,14 @@ fn nobody_recalls_skill_points_while_riding() {
     saver.game.app.update();
     saver.order();
     assert_eq!(saver.game.waiting(), 1);
-    // Up again before the answer: the pet comes back, so the ride ends first.
+    // Up again before the answer: the ride goes on.
     saver.game.hold();
     saver.game.send(saver.owner, on);
     rides(&saver.peer);
     saver.game.stored();
-    assert_eq!(rides(&saver.peer), [Ok((5001, false, saver.uid))]);
+    let messages = answers(&saver.peer);
+    assert!(messages.iter().any(|m| matches!(m, Got::Returned(FellowPointsReturned { points: 7, .. }))));
+    assert!(!messages.iter().any(|m| matches!(m, Got::Ride(_) | Got::Gone(_))));
     assert_eq!(saver.points(), (17, 0));
 }
 

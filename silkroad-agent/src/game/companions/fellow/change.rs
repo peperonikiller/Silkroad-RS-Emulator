@@ -158,7 +158,7 @@ pub(super) fn recall(
         let points = owner.points.as_ref().and_then(|points| points.current().checked_add(gained));
         let points = points.filter(|&points| gained > 0 && points <= i32::MAX as u32 && !owner.points_held);
         let points = points.filter(|_| owner.may_change(exchanges.busy(event.player))).ok_or(CANNOT_CONTROL);
-        // The pet leaves and comes back for the new number, so nobody may sit on it.
+        // Local choice: a pet in the saddle keeps its points.
         let points = match points.and_then(|points| if active.fellow.ridden { Err(RIDDEN) } else { Ok(points) }) {
             Ok(points) => points,
             Err(reason) => {

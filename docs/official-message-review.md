@@ -1,0 +1,97 @@
+# Messages that the server does not send
+
+The official 1.696 client has a handler for each message here, and on 27 December 2026 the server sent none of them. This page says for each one whether an existing part of the server should send it, so that nobody has to look again. It goes with the [review of the requests](official-request-review.md).
+
+The layouts come from the handler at the given address in the client named in [systems/README.md](systems/README.md#reading-the-client). "Part" means that only the start of the handler was read. Such a message must not be sent before somebody has read the rest: a short message leaves the client with wrong data.
+
+## Built after this review
+
+| ID | What | Page |
+| --- | --- | --- |
+| `3592` | Waves, victory and defeat | [Battlefield of Infinity](systems/battlefield-of-infinity.md) |
+| `320D`, `320E` | Skill bar of a transformation, and its end | [Transformations](systems/transformations.md) |
+| `366D`, `3120`, `3124`, `3611`, `305C`, `330F`, `3426` | News, effects and returned skill points | [News of the server](systems/announcements.md) |
+| `30DA`, `B0DB` | Collecting something in the world, and its end | [Gathering](systems/gathering.md) |
+| `3CA2`, `3567` | A scene starts and ends | [Test arena](systems/test-arena.md#the-scene-of-a-ritual) |
+
+## The server already does it
+
+| ID | Address | Layout | Instead |
+| --- | --- | --- | --- |
+| `B024` | `00DD0200` | u32 object, u16 heading. The own character is skipped | A turn goes to everybody in view with `B021` |
+| `B061`, `B063` | `00DBD8D0`, `00DB6920` | u8. 1: cannot leave the party in the dungeon. 2: cannot expel | `366A` prints the same two texts |
+| `34B1` | `00D9BB10` | See [capture the flag](systems/capture-the-flag.md) | Sent since that event was built |
+| `B680` | `00DCAB70` | See [boxes](systems/item-boxes.md) | Sent. The list missed it |
+| `3E6E` | `00DBFC00` | Part. u8 kind, member joined, left or expelled | The party messages of [party basics](systems/party-basics.md) |
+| `3E70`, `3E71` | `00DB9A50`, `00E00910` | Part. u8 kind, changes of a guild and of an academy | The guild and academy messages that the server sends |
+| `385E` | `00DE6FF0` | Part. u8 kind, state of the fortress war | See [fortress war](systems/fortress-war.md) |
+| `3070` to `3072`, `30C1` to `30C3`, `30E0` to `30E2`, `3C52` to `3C54` | `00DCC7B0`, `00DD6830`, `00DFE700`, `00DE6E40` | Start, parts and end of a long message | The short form of the same message. It has been enough so far |
+| `B04F` | `00DCC500` | u8 not 1, u16 code | Sitting down is refused without a text. The codes are not known |
+| `B0A7` | `00DD4BE0` | u8 not 1, u16 code of error table 19 | Berserk is refused without a text. The codes are not known. A 1 is an error in the client |
+
+## The client does nothing with it
+
+| ID | Address | Evidence |
+| --- | --- | --- |
+| `3076` | `00DD82C0` | Empty function |
+| `30A6` | `00DCCD90` | Stops at an assertion |
+| `30EB` | `00DB6EB0` | Reads a u32 and forgets it |
+| `30CF` | `00D9E240` | Reads u32 and u8 and forgets them |
+
+## It belongs to something that this server does not have
+
+| ID | Address | What | Missing |
+| --- | --- | --- | --- |
+| `30CC`, `30CD`, `30CE` | `00DC4AD0`, `00DC4B80`, `00DC4A20` | u16 murder level, u32 seconds of the penalty, u8 murders of the day | The server has no murderers. A rule for them is a decision of the owner |
+| `3405` | `00D96020` | A block of chat or trade until a time | No such punishment, and the texts are Korean |
+| `30E7` | `00DC87A0` | u8. 1: more than 100 m from the transport. 2: more than 30 m from a captured monster | "You cannot move" is a rule that the server does not apply. A captive that cannot follow appears again next to its captor, see [quests](npc-quests.md) |
+| `304D` | `00DDCEA0` | u32 item on the ground: the owner lock ends | The lock of an item never ends here before the item disappears |
+| `30DC` | `00DD9E30` | u32 unused, u8. 1 starts action `80000020` of the own character | Unknown whether it ends, see [gathering](systems/gathering.md) |
+| `315A`, `315C`, `315D`, `315E`, `3161`, `B160` | `00DF9D70`, `00DF9A90`, `00DF9B90`, `00DF9B20`, `00DF9E00`, `00DF94A0` | More about lent items | Only the use of one (`715F`) is known |
+| `325C`, `325D`, `325E` | `00DF9510`, `00DF9930`, `00DF96F0` | Items with a time in the bag of a pet | No such items in the bag of a pet |
+| `B259`, `B25A` | `00DE30A0`, `00DE6CF0` | Replies to `7259` and `725A` | Both requests are not accepted |
+| `B0C0`, `B0C7` | `00DB8990`, `00DD4B60` | Replies to `70C0` and `70C7` | The same |
+| `B03F`, `B0F6` | `00DC6230`, `00DB9630` | Replies to `703F` and `70F6` | The same |
+| `B121`, `3154` | `00E0A5B0`, `00DBEF30` | Item Mall, results of buying silk | Left for the last phase |
+| `B451` | `00DE6DE0` | Storage of a former server | One server never merges |
+| `B580`, `B581`, `B583` | `00DFD890`, `00E05C20`, `00DFA040` | Item lock | Not wanted by the owner |
+| `3587`, `B586` | `00E08F20`, `00E08C20` | Web pages and surveys | No such pages |
+| `B4F8`, `B58A` | `00DE4DE0`, `00DB97D0` | Replies to `74F8` and `758A` | Both requests are not accepted |
+| `B620` | `00E0B260` | u8 1, 2 or 3, after some a u8 level: an item as support for a level | No such support. The rewards are a decision of the owner |
+| `3607` | `00E0D8F0` | [Survival arena](systems/survival-arena.md) | Another task |
+| `34F2`, `3603`, `B4E3` | `00E067C0`, `00DFC5E0`, `00DFC570` | Moon event | Seasonal |
+| `34F3`, `34F4` | `00DFB980`, `00DFBE80` | Halloween | Seasonal |
+| `34FB`, `B4F9` | `00DFA6B0`, `00DFA4A0` | [Prize draw](systems/prize-draw.md) | Another task |
+
+## Read, but no reason to send it
+
+Nothing in the client says when the former server used these, and no part of this server waits for one.
+
+| ID | Address | What was read |
+| --- | --- | --- |
+| `3011`, `302D` | `00D9C770`, `00D9B4A0` | u8 |
+| `3055` | `00D96490` | Resets the client |
+| `3058` | `00D99C40` | HP as a number above an object |
+| `30CA` | `00DDC3C0` | u32 object, u8 bits |
+| `30D1` | `00DD01E0` | Hands the message on to `01053010`, which was not read |
+| `30EF` | `00DC32F0` | u8, u32 |
+| `3200` | `00DCCF00` | u32 object, u32 speed of its actions |
+| `3209`, `320A`, `320B`, `3530`, `3531`, `3532`, `3563`, `3596` | `00DFC6D0` to `00DF85B0` | Icons of further kinds beside the buffs |
+| `320C` | `00DEB610` | Remaining times of such icons |
+| `3486` | `00E028E0` | u32 minutes for a clock |
+| `3487` | `00E027C0` | Part. u32 minutes and a u32 for a clock |
+| `34BE` | `00DF5690` | u32 packed date |
+| `351E` | `00E05120` | u32, u8, u8 |
+| `3514`, `3548` | `00DCBE50`, `00DCBCB0` | Part. A window of the character list |
+| `354E` | `00DB88D0` | Part |
+| `3546`, `357F` | `00DD7950`, `00DD7E70` | Part. Pets |
+| `356B` | `00DE6D50` | Part |
+| `357D` | `00DFB790` | u32 object |
+| `3104` | `00DBC490` | Part |
+| `3123` | `00E04D50` | Part. A summary of a trade |
+| `3153` | `00DC4C30` | See [companions](systems/companions.md) |
+| `3C55` | `00DEB850` | Part. u8 count and a list, see [academy](systems/academy.md) |
+| `B030` | `00DE4CC0` | u8, u16 |
+| `B0BC` | `00DCE390` | Part. u8 kind 1 to 7, effects of skills. The fields depend on the kind |
+| `B0F8` | `00DBCE30` | Part. Alliance |
+| `B423`, `B424` | `00DD9B60`, `00DD99F0` | Part. Fellow pet: u32 pet, then u8 and u16, or u8 and u32 |

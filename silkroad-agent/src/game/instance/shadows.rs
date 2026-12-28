@@ -76,7 +76,7 @@ pub(crate) fn in_shadows(region: Region) -> bool {
 
 /// Nobody leaves the party in there, and nobody is put out of it.
 pub(crate) fn binds_party(position: &Position) -> bool {
-    position.copy_number() != 0 && in_shadows(position.position().region())
+    position.copy_number() != 0 && (in_shadows(position.position().region()) || super::on_battlefield(position))
 }
 
 /// Something that stands in every copy, with its options.
@@ -208,7 +208,7 @@ impl Run {
             party: Some(party),
             entered: Default::default(),
             anchor,
-            stage: Stage::Waiting,
+            stage: Stage::Waiting, news: Default::default(),
             // The time of play begins later, at the latest when the wait is over.
             closes_at: now + WAIT + PLAY,
             warned: u64::MAX,

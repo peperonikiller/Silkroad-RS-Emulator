@@ -3,6 +3,16 @@ use skrillax_packet::Packet;
 use skrillax_serde::*;
 use skrillax_stream::registry::PacketRegistryBuilder;
 
+/// A point in a region and the number of the world, which is 1 for the open one.
+#[derive(Serialize, Deserialize, ByteSize, Debug, Clone, Copy, PartialEq)]
+pub struct GmPlace {
+    pub region: u16,
+    pub x: f32,
+    pub y: f32,
+    pub z: f32,
+    pub world: u16,
+}
+
 #[derive(Packet, Debug, Clone)]
 #[packet(opcode = 0x7010)]
 pub enum GmCommand {
@@ -11,7 +21,16 @@ pub enum GmCommand {
     WorldStatus,
     MoveToUser { name: String },
     Ping,
-    BanUser { name: String },
+    /// The console calls it Ban.
+    Kick { name: String },
+    ToTown { name: String },
+    Stat { name: String },
+    /// PosTo and WP of the console.
+    MoveTo { place: GmPlace },
+    /// RecallUser. With a waypoint as third word the client adds its place (00A9BFF5).
+    Summon { name: String, place: Option<GmPlace> },
+    SummonGuild { name: String },
+    MoveToNpc { name: String },
     SpawnMonster {
         ref_id: u32,
         amount: u8,
@@ -35,7 +54,13 @@ impl GmCommand {
             Self::WorldStatus => 4,
             Self::MoveToUser { .. } => 8,
             Self::Ping => 0x48,
-            Self::BanUser { .. } => 0x0D,
+            Self::Kick { .. } => 0x0D,
+            Self::ToTown { .. } => 3,
+            Self::Stat { .. } => 5,
+            Self::MoveTo { .. } => 0x10,
+            Self::Summon { .. } => 0x11,
+            Self::SummonGuild { .. } => 0x12,
+            Self::MoveToNpc { .. } => 0x1F,
             Self::Invisible => 0x0E,
             Self::Invincible => 0x0F,
             Self::Unsupported { id, .. } => *id,
@@ -49,7 +74,10 @@ impl ByteSize for GmCommand {
             Self::SpawnMonster { .. } => 6,
             Self::MakeItem { .. } | Self::KillMonster { .. } => 5,
             Self::GoTown | Self::WorldStatus | Self::Ping => 0,
-            Self::MoveToUser { name } | Self::FindUser { name } | Self::BanUser { name } => 2 + name.len(),
+            Self::MoveToUser { name } | Self::FindUser { name } | Self::Kick { name } | Self::ToTown { name } | Self::Stat { name }
+            | Self::SummonGuild { name } | Self::MoveToNpc { name } => 2 + name.len(),
+            Self::MoveTo { place } => place.byte_size(),
+            Self::Summon { name, place } => 2 + name.len() + place.map_or(0, |place| place.byte_size()),
             Self::Invisible | Self::Invincible => 0,
             Self::Unsupported { payload, .. } => payload.len(),
         }
@@ -74,15 +102,38 @@ impl Serialize for GmCommand {
                 unknown.write_to(writer, ctx)?;
             },
             Self::GoTown | Self::WorldStatus | Self::Ping => {},
-            Self::MoveToUser { name } | Self::FindUser { name } | Self::BanUser { name } => {
+            Self::MoveToUser { name } | Self::FindUser { name } | Self::Kick { name } | Self::ToTown { name } | Self::Stat { name }
+            | Self::SummonGuild { name } | Self::MoveToNpc { name } => {
                 (name.len() as u16).write_to(writer, ctx)?;
                 writer.extend_from_slice(name.as_bytes());
+            },
+            Self::MoveTo { place } => place.write_to(writer, ctx)?,
+            Self::Summon { name, place } => {
+                (name.len() as u16).write_to(writer, ctx)?;
+                writer.extend_from_slice(name.as_bytes());
+                if let Some(place) = place {
+                    place.write_to(writer, ctx)?;
+                }
             },
             Self::Invisible | Self::Invincible => {},
             Self::Unsupported { payload, .. } => writer.extend_from_slice(payload),
         }
         Ok(())
     }
+}
+
+fn read_name<T: std::io::Read + skrillax_serde::__internal::byteorder::ReadBytesExt>(
+    reader: &mut T,
+    ctx: &SerdeContext,
+    longest: usize,
+) -> Result<String, SerializationError> {
+    let len = usize::from(u16::read_from(reader, ctx)?);
+    if !(1..=longest).contains(&len) {
+        return Err(std::io::Error::from(std::io::ErrorKind::InvalidData).into());
+    }
+    let mut name = vec![0; len];
+    reader.read_exact(&mut name)?;
+    Ok(String::from_utf8_lossy(&name).into_owned())
 }
 
 impl Deserialize for GmCommand {
@@ -107,22 +158,28 @@ impl Deserialize for GmCommand {
                 unique_id: u32::read_from(reader, ctx)?,
                 unknown: u8::read_from(reader, ctx)?,
             },
-            id @ (1 | 8) => {
-                let len = usize::from(u16::read_from(reader, ctx)?);
-                if !(1..=12).contains(&len) {
-                    return Err(std::io::Error::from(std::io::ErrorKind::InvalidData).into());
+            id @ (1 | 3 | 5 | 8 | 0x0D | 0x11) => {
+                let name = read_name(reader, ctx, 12)?;
+                match id {
+                    1 => Self::FindUser { name },
+                    3 => Self::ToTown { name },
+                    5 => Self::Stat { name },
+                    8 => Self::MoveToUser { name },
+                    0x0D => Self::Kick { name },
+                    _ => {
+                        let mut rest = Vec::new();
+                        reader.read_to_end(&mut rest)?;
+                        let place = match rest.as_slice() {
+                            [] => None,
+                            mut rest => Some(GmPlace::read_from(&mut rest, ctx)?),
+                        };
+                        Self::Summon { name, place }
+                    },
                 }
-                let mut name = vec![0; len];
-                reader.read_exact(&mut name)?;
-                let name = String::from_utf8_lossy(&name).into_owned();
-                if id == 1 { Self::FindUser { name } } else { Self::MoveToUser { name } }
             },
-            0x0D => {
-                let len = usize::from(u16::read_from(reader, ctx)?);
-                let mut name = vec![0; len];
-                reader.read_exact(&mut name)?;
-                Self::BanUser { name: String::from_utf8(name)? }
-            },
+            0x10 => Self::MoveTo { place: GmPlace::read_from(reader, ctx)? },
+            0x12 => Self::SummonGuild { name: read_name(reader, ctx, 16)? },
+            0x1F => Self::MoveToNpc { name: read_name(reader, ctx, 64)? },
             0x0E => Self::Invisible,
             0x0F => Self::Invincible,
             id => {
@@ -207,7 +264,10 @@ mod tests {
     #[test]
     fn staff_requests_round_trip_1696() {
         let ctx=SerdeContext::default();
-        for wire in [&[2u8,0][..], &[4,0], &[0x48,0], &[1,0,3,0,65,66,67], &[8,0,3,0,65,66,67], &[20,0,1,0,0,0,100]] {
+        for wire in [&[2u8,0][..], &[4,0], &[0x48,0], &[1,0,3,0,65,66,67], &[8,0,3,0,65,66,67], &[20,0,1,0,0,0,100],
+            &[3,0,3,0,65,66,67], &[5,0,3,0,65,66,67], &[13,0,3,0,65,66,67], &[17,0,3,0,65,66,67], &[18,0,3,0,65,66,67],
+            &[31,0,3,0,65,66,67], &[16,0, 0xa8,0x61, 0,0,128,63, 0,0,0,64, 0,0,64,64, 1,0],
+            &[17,0,3,0,65,66,67, 0xa8,0x61, 0,0,128,63, 0,0,0,64, 0,0,64,64, 1,0]] {
             let cmd=GmCommand::read_from(&mut Cursor::new(wire),&ctx).unwrap();
             assert!(!matches!(cmd,GmCommand::Unsupported{..}));
             let mut buf=bytes::BytesMut::new();

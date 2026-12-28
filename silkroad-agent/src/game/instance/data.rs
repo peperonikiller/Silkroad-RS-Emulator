@@ -9,7 +9,7 @@ use serde::Deserialize;
 use silkroad_data::DataEntry;
 use silkroad_definitions::rarity::EntityRarityType;
 use silkroad_definitions::Region;
-use silkroad_game_base::{GlobalLocation, Heading, LocalPosition};
+use silkroad_game_base::{GlobalLocation, GlobalPosition, Heading, LocalPosition};
 use std::collections::BTreeMap;
 use std::time::Duration;
 
@@ -66,6 +66,10 @@ const SHADOWS: [u16; 2] = [super::shadows::PRIEST_GATE, 341];
 /// A place that nobody may reach in the open world.
 pub(crate) fn separate_copy(gate: u16) -> bool {
     Arena::of_gate(gate.into()).is_some() || SHADOWS.contains(&gate)
+}
+
+pub(crate) fn on_battlefield(position: &Position) -> bool {
+    position.copy_number() != 0 && position.position().region().id() == REGION
 }
 
 impl Arena {
@@ -173,6 +177,17 @@ pub(crate) struct FightConfig {
     #[serde(default = "an_hour")]
     pub(crate) minutes: u64,
     pub(crate) waves: Vec<WaveConfig>,
+    /// The data has the stones, but not their places. Without a place there is none.
+    #[serde(default)]
+    pub(crate) morph_stones: Vec<StoneConfig>,
+}
+
+#[derive(Deserialize, Clone, Debug)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields)]
+pub(crate) struct StoneConfig {
+    pub(crate) code: String,
+    pub(crate) x: f32,
+    pub(crate) z: f32,
 }
 
 #[derive(Deserialize, Clone, Debug)]
@@ -201,10 +216,13 @@ fn an_hour() -> u64 {
 pub(super) const LONGEST_MINUTES: u64 = 180;
 const MOST_WAVES: usize = 50;
 const MOST_MONSTERS: usize = 100;
+const MOST_STONES: usize = 8;
 
 pub(super) struct Fight {
     pub(super) lifetime: Duration,
     pub(super) waves: Vec<Wave>,
+    /// Reference and place of each Morph Stone.
+    pub(super) morph_stones: Vec<(u32, GlobalPosition)>,
 }
 
 pub(super) struct Wave {
@@ -214,7 +232,7 @@ pub(super) struct Wave {
 }
 
 impl Fight {
-    pub(super) fn read(config: &FightConfig, navmesh: &Navmesh) -> Result<Self, String> {
+    pub(super) fn read(name: &str, config: &FightConfig, navmesh: &Navmesh) -> Result<Self, String> {
         if !(1..=LONGEST_MINUTES).contains(&config.minutes) {
             return Err(format!("minutes must be 1 to {LONGEST_MINUTES}"));
         }
@@ -222,7 +240,21 @@ impl Fight {
             return Err(format!("it needs 1 to {MOST_WAVES} waves"));
         }
         let waves = config.waves.iter().map(|wave| Wave::read(wave, navmesh)).collect::<Result<_, _>>()?;
-        Ok(Self { lifetime: Duration::from_secs(config.minutes * 60), waves })
+        if config.morph_stones.len() > MOST_STONES {
+            return Err(format!("it has at most {MOST_STONES} Morph Stones"));
+        }
+        // `solo-75` has the stones NPC_MUHAN_CHANGE_SOLO_75_A and _B. The skills fit its levels.
+        let family = format!("NPC_MUHAN_CHANGE_{}_", name.replace('-', "_").to_uppercase());
+        let morph_stones = config.morph_stones.iter().map(|stone| {
+            let reference = WorldData::characters().find_code(&stone.code)
+                .filter(|model| model.common.id.starts_with(&family))
+                .ok_or_else(|| format!("{} is no Morph Stone of {name}", stone.code))?;
+            let place = LocalPosition(Region::from(REGION), Vector3::new(stone.x, 0., stone.z)).to_global();
+            let height = navmesh.walkable_height(place.to_location()).filter(|_| place.region().id() == REGION)
+                .ok_or_else(|| format!("nothing can stand at {}, {}", stone.x, stone.z))?;
+            Ok((reference.ref_id(), place.to_location().with_y(height)))
+        }).collect::<Result<_, String>>()?;
+        Ok(Self { lifetime: Duration::from_secs(config.minutes * 60), waves, morph_stones })
     }
 }
 
@@ -256,7 +288,7 @@ pub(super) fn fights(config: &DungeonConfig, navmesh: &Navmesh) -> BTreeMap<u16,
     for (name, fight) in &config.battlefields {
         let arena = ARENAS.iter().find(|arena| arena.name == name);
         match arena.ok_or_else(|| "there is no such battlefield".to_owned()).and_then(|arena| {
-            Fight::read(fight, navmesh).map(|fight| (arena.gate, fight))
+            Fight::read(name, fight, navmesh).map(|fight| (arena.gate, fight))
         }) {
             Ok((gate, fight)) => {
                 open.insert(gate, fight);

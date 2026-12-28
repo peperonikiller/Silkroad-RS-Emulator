@@ -15,7 +15,7 @@ use bevy::prelude::*;
 use data::{Arena, Fight};
 use silkroad_definitions::Region;
 use silkroad_protocol::dungeon::{
-    menu, BattlefieldRequest, CallAnswer, CallListRequest, CallRequest, LeaveDungeonRequest, ShadowsRequest,
+    menu, BattlefieldRequest, MorphRequest, CallAnswer, CallListRequest, CallRequest, LeaveDungeonRequest, ShadowsRequest,
 };
 use silkroad_protocol::inventory::ItemUseRequest;
 use silkroad_protocol::world::{GateTravel, GateTravelTarget};
@@ -32,6 +32,7 @@ mod entries;
 mod fight;
 mod forgotten;
 mod keep;
+mod morph;
 mod scene;
 mod shadows;
 mod tomb;
@@ -44,7 +45,7 @@ mod tests;
 
 pub(crate) use cave::{in_cave, CaveCall, CaveFee, Caves};
 pub(crate) use clicks::{refuse, TombClicks};
-pub(crate) use data::{separate_copy, DungeonConfig};
+pub(crate) use data::{on_battlefield, separate_copy, DungeonConfig};
 pub(crate) use forgotten::{claims_item_use, in_forgotten, HoleGate};
 #[cfg(test)]
 pub(crate) use forgotten::is_ruler;
@@ -88,11 +89,13 @@ pub(super) fn install(app: &mut App) {
         .add_message::<PlayerInputEvent<CallAnswer>>()
         .add_message::<PlayerInputEvent<LeaveDungeonRequest>>()
         .add_message::<PlayerInputEvent<BattlefieldRequest>>()
+        .add_message::<PlayerInputEvent<MorphRequest>>()
+        .init_resource::<Time>()
         .add_message::<PlayerInputEvent<ShadowsRequest>>()
         .add_systems(
             Update,
             (
-                (prepare, advertise, fight::requests).chain().run_if(battlefields),
+                (prepare, advertise, fight::requests, morph::requests).chain().run_if(battlefields),
                 shadows::prepare.run_if(shadows),
                 (tomb::prepare, door::enter).chain().run_if(entered),
                 (shadows::pay, shadows::requests).chain().run_if(shadows),
@@ -103,7 +106,7 @@ pub(super) fn install(app: &mut App) {
                 (trial::prepare, trial::enter).chain().run_if(trials),
                 (cave::prepare, cave::run).chain().run_if(caves),
                 (vault::prepare, vault::enter, scene::prepare, scene::enter).chain().run_if(vaults),
-                (door::settle, fight::waves, trial::run, shadows::run, vault::run, scene::run, keep::keep, shadows::inform, shadows::desert, forgotten::close).chain(),
+                (door::settle, fight::waves, fight::inform, trial::run, shadows::run, vault::run, scene::run, keep::keep, shadows::inform, shadows::desert, forgotten::close).chain(),
             )
                 .chain()
                 .after(crate::game::inventory::checkout::finish),
@@ -201,6 +204,8 @@ struct MapCopy {
     /// A position in this copy, to put things beside it.
     anchor: Position,
     stage: Stage,
+    /// Only on a battlefield.
+    news: fight::News,
     closes_at: Duration,
     /// The last warning about the end, in minutes.
     warned: u64,

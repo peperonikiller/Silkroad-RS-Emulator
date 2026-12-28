@@ -80,6 +80,19 @@ fn the_vicious_shadows() {
     exact(0x366a, ShadowsNotice::Closed, &[0x17]);
     exact(0x366a, ShadowsNotice::CannotLeaveParty, &[0x21]);
     exact(0x366a, ShadowsNotice::CannotDismiss, &[0x22]);
+    exact(0x320e, FormEnded, &[]);
+    exact(0x759d, MorphRequest, &[]);
+    for (news, body) in [
+        (BattlefieldNews::Began, &[0, 0x40][..]),
+        (BattlefieldNews::Wave { number: 3 }, &[0, 0x41, 3]),
+        (BattlefieldNews::Ended(BattlefieldEnd::Won), &[0, 0x42, 1]),
+        (BattlefieldNews::Ended(BattlefieldEnd::StoneFell), &[0, 0x42, 2]),
+        (BattlefieldNews::Ended(BattlefieldEnd::NeverBegan), &[0, 0x42, 3]),
+        (BattlefieldNews::PartyIsFixed, &[0, 0x45]),
+        (BattlefieldNews::EntriesLeft { entries: 1 }, &[0, 0x46, 1]),
+    ] {
+        exact(0x3592, BattlefieldNotice::new(news), body);
+    }
 }
 
 #[test]

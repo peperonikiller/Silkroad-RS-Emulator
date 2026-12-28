@@ -32,7 +32,7 @@ The [triage](../official-request-triage.md) scans the client up to `754F` and le
 | `74E0` | Refreshes temple points | empty | temple window, `00D47C30` | `B4E0`: four u32. Built | See [Egypt temple](egypt-temple.md) |
 | `7581` | Locks or unlocks an item | u8 bag position | item lock tool, `00885220` | `B581`: u16 1, u8 position; or u16 2, u16 code | Not wanted by the owner, see [item-extras.md](item-extras.md) |
 | `7586` | Opens an information or survey page | empty | `00AA3630`, `00F57120` | `B586`: 1, text | Web pages. Nothing waits for it |
-| `759D` | Confirms a monster transformation | empty | message box, `00D49700` | no handler found | Transformation event |
+| `759D` | Confirms a monster transformation | empty | message box, `00D49700` | `320D`. Built | The Morph Stones in the [Battlefield of Infinity](battlefield-of-infinity.md), see [transformations](transformations.md) |
 | `766C` | Asks for a guild or alliance crest | u8 kind, u32 guild for both kinds | crest file missing, `009C2970` | `B66C`: u8 1, u8, u32, 256 bytes, text | Built. Guild crest, see [guild-crests.md](guild-crests.md) |
 | `7679` | Asks for the table of a seasonal event | empty | click on an NPC while event flag 40 is set, `0087EF60` | `B679` | Built. The offers of the [prize draw](prize-draw.md) |
 | `7680` | Opens a box | u8 kind, u8 bag position; three u8 from the exchange window | item use `00885220`, `00EC0260` | `B680`: u8 result, u8 kind, then u32 item or u16 code | [Boxes](item-boxes.md) |
@@ -48,9 +48,8 @@ The [triage](../official-request-triage.md) scans the client up to `754F` and le
 
 No request in the second table leaves the client stuck today. Most start from an NPC menu entry, and the entries come from the menu bits in `B045`. The server never sets those bits. The rest shows no waiting window.
 
-These four were looked at again. None of them is handled, and none needs a switch.
+These three were looked at again. None of them is handled, and none needs a switch.
 
 - **`7586`, information page.** `B586` (`00E08C20`) is u8 1 and a text. The client then opens a web page in its own window. The address is a host name from the client data, a question mark and the text. The page of the former operator is not part of this server, so there is no useful text to send.
-- **`759D`, monster transformation.** The message box sends it empty (`0087BDDF`, `00D49700`). The client registers no handler for `B59D` or `359D`. Missing: what opens the box, and the reply.
 - **`7450`, rename after a server merge.** The client registers no handler for `B450`. A single server never merges, so no character carries a name that must change. The ordinary name change is in [renaming](renaming.md).
 - **`7451`, storage of the former server.** It needs an NPC menu entry and a second server. `B451` (`00DE6DE0`) reads only a failure, u8 2 and a u16 code. There is nothing to open on a single server.

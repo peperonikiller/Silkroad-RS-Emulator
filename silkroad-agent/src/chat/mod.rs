@@ -3,6 +3,7 @@ mod system;
 mod channels;
 pub(crate) mod global_chat;
 mod mail;
+mod staff;
 mod attachment;
 pub(crate) mod limits;
 pub(crate) mod links;
@@ -32,6 +33,6 @@ impl Plugin for ChatPlugin {
         links::install(app);
         global_chat::install(app);
         app.add_systems(Update,web::dispatch.before(handle_chat).before(global_chat::use_scroll));
-        app.init_resource::<guild::Directory>().init_resource::<guild::Queue>().init_resource::<attachment::Pending>().add_systems(Update, (attachment::handle, mail::handle, handle_chat, handle_gm_commands, guild::handle.after(crate::game::party::invitations).after(crate::game::union::Invitations)));
+        app.add_message::<staff::Order>().init_resource::<guild::Directory>().init_resource::<guild::Queue>().init_resource::<attachment::Pending>().add_systems(Update, (attachment::handle, mail::handle, handle_chat, (handle_gm_commands, staff::carry_out).chain(), guild::handle.after(crate::game::party::invitations).after(crate::game::union::Invitations)));
     }
 }
