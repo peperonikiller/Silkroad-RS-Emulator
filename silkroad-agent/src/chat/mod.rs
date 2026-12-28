@@ -1,3 +1,4 @@
+pub(crate) mod web;
 mod system;
 mod channels;
 pub(crate) mod global_chat;
@@ -31,6 +32,7 @@ impl Plugin for ChatPlugin {
         guild_crests::install(app);
         links::install(app);
         global_chat::install(app);
+        app.add_systems(Update,web::dispatch.before(handle_chat).before(global_chat::use_scroll));
         app.add_message::<staff::Order>().init_resource::<guild::Directory>().init_resource::<guild::Queue>().init_resource::<attachment::Pending>().add_systems(Update, (attachment::handle, mail::handle, handle_chat, (handle_gm_commands, staff::carry_out).chain(), guild::handle.after(crate::game::party::invitations).after(crate::game::union::Invitations)));
     }
 }

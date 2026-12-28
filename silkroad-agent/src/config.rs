@@ -100,7 +100,7 @@ pub(crate) struct GameConfig {
     pub(crate) fortress: FortressConfig,
     #[serde(default)]
     pub(crate) egypt_temple: crate::game::egypt_temple::TempleConfig,
-    /// Which boxes can be opened. None until the owner lists them.
+    /// Which boxes can be opened. Only the recipe box, unless the owner lists others.
     #[serde(default)]
     pub(crate) boxes: crate::game::item_boxes::BoxConfig,
 }
@@ -232,7 +232,7 @@ pub(crate) struct SystemsConfig {
     pub(crate) companions: bool,
     pub(crate) jobs: bool,
     pub(crate) item_extras: bool,
-    /// Has no effect until `[game.boxes]` names a box.
+    /// Only the boxes that `[game.boxes]` names can be opened.
     pub(crate) item_boxes: bool,
     /// Rare finds, boxes, Magic POP wins and alchemy, told to everybody.
     pub(crate) announcements: bool,

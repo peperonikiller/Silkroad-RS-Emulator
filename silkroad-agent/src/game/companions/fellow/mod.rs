@@ -356,7 +356,7 @@ impl Act {
             },
             Self::Repair { payment } => {
                 if let Some(payment) = payment {
-                    *owner.gold = crate::comp::gold::GoldPouch::new(payment.after);
+                    owner.gold.payment(payment.after);
                 }
                 if let Some(companion) = shown {
                     client.send(CompanionUpdate { companion, change: gear::slots(pet) });

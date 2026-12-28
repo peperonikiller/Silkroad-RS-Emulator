@@ -2,7 +2,26 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
 import pg from "pg";
-import {botting,defaults,validate,checkGoods,outdoorTile} from "./botting.mjs";
+import {botting,defaults,validate,checkGoods,outdoorTile,checkChat,dungeonTile} from "./botting.mjs";
+
+test("portal chat validates the session, channels, recipient and send sequence",()=>{
+    const session="a".repeat(32), send={channel:"Whisper",text:" hello ",recipient:"Friend",sequence:1};
+    assert.deepEqual(checkChat({session,send}),{...send,text:"hello"});
+    assert.equal(checkChat({session}),null);
+    assert.throws(()=>checkChat({session:"",send}));
+    for(const bad of [{channel:"GM"},{recipient:" "},{sequence:0},{channel:"Log"},{text:" .admin"},{text:"/x"},{channel:"Global",text:"x".repeat(101)}])
+        assert.throws(()=>checkChat({session,send:{...send,...bad}}));
+});
+
+test("bounded private tiles and remote travel consent",()=>{
+    const tile=q=>dungeonTile(new URLSearchParams(q));
+    assert.equal(tile("map=2005&x=127&y=131"),"2005-127-131.png");
+    for(const q of ["map=../&x=127&y=130","map=2099&x=127&y=131","map=2005&x=0&y=131"])assert.equal(tile(q),null);
+    assert.equal(validate({}).allowKeys,false);
+    assert.equal(validate({townGates:true,goldReserve:25000}).goldReserve,25000);
+    for(const s of [{allowKeys:1},{townGates:"yes"},{goldReserve:-1},{goldReserve:0.2},{destination:"dungeon"},{destination:"world"}])
+        assert.throws(()=>validate(s));
+});
 
 test("web potions require assigned items, real switches and safe thresholds",()=>{
     const hpPotion={checked:true,item:7,percent:60};
@@ -130,7 +149,7 @@ test("planning allows outdoor terrain across tile boundaries for a live outdoor 
     const s={region:25000};
     for(const r of [25000,24743,25257,25002,24742])assert.ok(outdoorTile(s,r));
     for(const r of [0,32768,-1,25000.1])assert.ok(!outdoorTile(s,r));
-    assert.ok(!outdoorTile({...s,dungeon:true},25000));
+    assert.ok(outdoorTile({region:32775,dungeon:true},25000));
     assert.ok(!outdoorTile(null,25000));
     assert.deepEqual(validate({training:[6444.4,-521]}).training,[6444.4,-521]);
     for(const training of [[0],["1",2],[0,Infinity],[65535,2],[1,-30000],{x:1,y:2}])assert.throws(()=>validate({training}));

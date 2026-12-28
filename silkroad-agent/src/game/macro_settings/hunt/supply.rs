@@ -299,6 +299,12 @@ pub(super) struct Trip {
     moved: Duration,
     vehicle: Option<u32>,
     route: route::Route,
+    path: Vec<travel::Step>,
+    search: Option<Box<travel::Search>>,
+    pending_gate: Option<(Position,Position)>,
+    checked_town: bool,
+    entrance: Option<travel::Portal>,
+    selected: Option<Entity>,
 }
 impl Trip {
     pub fn new(now: Duration, at: Position) -> Self {
@@ -311,10 +317,12 @@ impl Trip {
             moved: now,
             vehicle: None,
             route: route::Route::default(),
+            path: vec![], search: None, pending_gate: None,
+            checked_town:false, entrance:None, selected:None,
         }
     }
     pub fn loading(&self) -> bool {
-        matches!(self.stage, Stage::WaitTown | Stage::WaitReverse)
+        self.pending_gate.is_some() || matches!(self.stage, Stage::WaitTown | Stage::WaitReverse)
     }
     fn go(&mut self, stage: Stage, now: Duration) {
         self.stage = stage;
@@ -356,6 +364,26 @@ pub(super) fn select_training(
     now: Duration,
 ) -> Result<(), &'static str> {
     let Some(plan) = &run.plan else { return Ok(()) };
+    if plan.destination.as_deref()==Some("dungeon") {
+        let nav=nav.ok_or("Dungeon navigation unavailable")?;
+        let center=travel::resolve(nav,from,plan)?;
+        let local=dungeon::same_map(&from,&center);
+        if !local && plan.offline {return Err("Reach the destination floor online before hunting offline")}
+        if !local || from.distance_to(&center)>(plan.radius as f32*10.).powi(2) || !nav.clear_segment(&from,&center,|_|true) {
+            let mut trip=Trip::new(now,from);
+            trip.deadline=now+Duration::from_secs(3600);
+            if is_town(from.location().region()) && plan.supply.enabled {
+                trip.go(Stage::Shop,now);
+            } else {trip.go(Stage::Approach,now)}
+            run.trip=Some(trip);
+            run.state="Planning dungeon route";
+        }
+        run.center=center;
+        return Ok(())
+    }
+    if from.location().region().is_dungeon() && plan.destination.as_deref()==Some("world") {
+        return Err("Leave the dungeon before starting an outdoor hunt")
+    }
     if from.location().region().is_dungeon() {
         let nav = nav.ok_or("Dungeon navigation unavailable")?;
         let center = dungeon::destination(from, nav, plan.dungeon_training.as_ref())?;
@@ -390,11 +418,11 @@ pub(super) fn select_training(
         return Err("Training center blocked");
     }
     if is_town(from.location().region()) {
-        if !plan.supply.enabled || plan.offline {
+        if (!plan.supply.enabled && plan.destination.is_none()) || plan.offline {
             return Err("Enable Loop for online town starts");
         }
         let mut trip = Trip::new(now, from);
-        trip.go(Stage::Shop, now);
+        trip.go(if plan.supply.enabled {Stage::Shop} else {Stage::Approach}, now);
         run.trip = Some(trip);
         run.state = "Starting town loop";
     } else if center.distance_to(&from) > (plan.radius as f32 * 10.).powi(2) {
@@ -410,6 +438,7 @@ pub(super) fn select_training(
 #[derive(bevy::ecs::system::SystemParam)]
 pub(crate) struct Requests<'w> {
     uses: MessageWriter<'w, PlayerInputEvent<ItemUseRequest>>,
+    gates: Option<ResMut<'w, Messages<PlayerInputEvent<silkroad_protocol::world::GateTravel>>>>,
     #[cfg(feature = "riding-horses")]
     ride: MessageWriter<'w, PlayerInputEvent<silkroad_protocol::mounts::RideRequest>>,
 }
@@ -427,6 +456,9 @@ pub(crate) fn drive(
         Has<crate::agent::state::Moving>,
     )>,
     npcs: Npcs,
+    settings: Option<Res<crate::config::GameConfig>>,
+    travelers: Query<(&crate::comp::exp::Leveled,&crate::comp::gold::GoldPouch,Option<&crate::game::target::Target>)>,
+    gates: Query<(Entity,&GameEntity,&Position,&crate::game::recovery::ReturnGate)>,
     nav: Option<Res<Navmesh>>,
     time: Res<Time>,
     #[cfg(feature = "riding-horses")] rides: Option<Res<crate::game::mounts::Rides>>,
@@ -436,6 +468,16 @@ pub(crate) fn drive(
     let mut route_budget = Duration::from_millis(3);
     for (e, mut run, p, bag, pos, actor, mut goal, scroll, moving) in &mut players {
         let Some(mut trip) = run.trip.take() else { continue };
+        // Only the instance handler can assign a party copy. Adopt its number
+        // after a requested admission, never a number supplied by the browser.
+        if pos.copy_number()!=0 && pos.location().region().id()==0x801a
+            && trip.selected.is_some() && trip.pending_gate.is_some_and(|(_,a)| a.location().region()==pos.location().region())
+            && run.center.location().region()==pos.location().region() {
+            run.center=pos.beside(run.center.position(),run.center.rotation());
+            if let Some((_,arrival))=&mut trip.pending_gate {
+                *arrival=pos.beside(arrival.position(),arrival.rotation());
+            }
+        }
         let Some(plan) = run.plan.as_ref() else {
             continue;
         };
@@ -466,6 +508,136 @@ pub(crate) fn drive(
             if now.saturating_sub(trip.moved) > Duration::from_secs(40) {
                 return Err("Supply trip stalled");
             }
+            if let Some((source,arrival))=trip.pending_gate {
+                if dungeon::same_map(pos,&arrival) && pos.gap_to(&arrival)<180f32.powi(2) {
+                    trip.pending_gate=None;
+                    trip.entrance=None;
+                    trip.route=default();
+                    trip.selected=None;
+                    trip.moved=now;
+                } else if !dungeon::same_map(pos,&source) || pos.distance_to(&source)>1200f32.powi(2) {
+                    return Err("Unexpected teleport. Check the route");
+                } else if trip.selected.is_some() || moving || pos.distance_to(&source)<10f32.powi(2) {
+                    return Ok(Some("Waiting for gate"));
+                } else {
+                    return Err("Entrance blocked or gate refused")
+                }
+            }
+            if matches!(trip.stage,Stage::Approach|Stage::Back|Stage::Depart)
+                && (plan.destination.is_some() && run.center.location().region().is_dungeon() || plan.town_gates && !trip.checked_town && is_town(pos.location().region())) {
+                use crate::comp::exp::Experienced;
+                use silkroad_protocol::world::{GateTravel,GateTravelTarget};
+                let (level,gold,target)=travelers.get(e).map_err(|_|"Travel unavailable")?;
+                let settings=settings.as_deref().ok_or("Travel unavailable")?;
+                let cap=settings.max_level;
+                if pos.location().region().is_dungeon() {
+                    if moving {return Ok(Some("Walking through dungeon"))}
+                    if dungeon::same_map(pos,&run.center) && pos.gap_to(&run.center)<=900. && nav.clear_segment(pos,&run.center,|_|true) {return Ok(None)}
+                    if trip.path.is_empty() {
+                        let search=trip.search.get_or_insert_with(||Box::new(travel::Search::new(*pos)));
+                        let Some(path)=search.advance(nav,&run.center,level.current_level(),cap,&mut route_budget)? else {
+                            trip.next=now;
+                            trip.moved=now;
+                            return Ok(Some("Planning floor route"))
+                        };
+                        trip.path=path;
+                        trip.search=None;
+                    }
+                    let mut leg=None;
+                    while let Some(step)=trip.path.last().copied(){
+                        if !dungeon::same_map(pos,&step.at) || pos.distance_to(&step.at)>800f32.powi(2) || !nav.clear_segment(pos,&step.at,|p|p.region()==pos.location().region()){break}
+                        trip.path.pop();
+                        leg=Some(step);
+                        if step.arrival.is_some(){break}
+                    }
+                    let step=leg.ok_or("Dungeon path blocked")?;
+                    if let Some(arrival)=step.arrival {
+                        if plan.offline || pos.copy_number()!=0 || settings.disabled_regions.contains(&arrival.location().region().id()){return Err("Floor change unavailable")}
+                        trip.pending_gate=Some((step.at,arrival));
+                    }
+                    goal.switch_goal(AgentGoal::moving_to(step.at.position()));
+                    return Ok(Some("Walking through dungeon"))
+                }
+                let mut aim=run.center;
+                let priest = if aim.location().region().id()==0x801a {
+                    if !plan.allow_keys || plan.offline {return Err("Enable ticket use and start online for Vicious Shadows")}
+                    let (npc,ge,at,_)=npcs.iter().find(|(_,ge,at,_)|
+                        crate::game::instance::guides_inside(ge.ref_id,settings) && dungeon::same_map(pos,at)
+                    ).ok_or("Vicious Shadows priest unavailable")?;
+                    aim=*at;
+                    Some((npc,ge.unique_id))
+                } else {None};
+                if priest.is_none() && aim.location().region().is_dungeon() {
+                    if !settings.systems.caves {return Err("Dungeon gates disabled")}
+                    if trip.entrance.is_none() {
+                        trip.entrance=Some(travel::entrance(nav,&aim,level.current_level(),cap)?);
+                    }
+                    aim=trip.entrance.unwrap().at;
+                }
+                if plan.town_gates && !plan.offline && !trip.checked_town && is_town(pos.location().region())
+                    && crate::game::jobs::side_of(bag).is_none()
+                    && !(matches!(trip.stage,Stage::Depart) && cfg.route=="reverse" && !aim.location().region().is_dungeon() && trip.entrance.is_none()
+                        && p.reverse.destination(ReverseTarget::Recall).is_some_and(|r|r.distance_to(&run.center)<=(plan.radius as f32*10.).powi(2))) {
+                    let mut best=None;
+                    for (gate,ge,at,info) in &gates {
+                        if !dungeon::same_map(pos,at) || pos.distance_to(at)>5000f32.powi(2) {continue}
+                        for link in WorldData::gate_links().iter().filter(|l|l.source_id==info.teleport_id && l.available(level.current_level(),cap)) {
+                            let Some((src,dst))=crate::game::caves::ends(link) else {continue};
+                            if !WorldData::city_gate(&src.code) || !WorldData::city_gate(&dst.code) || settings.disabled_regions.contains(&dst.spawn_region.id()) {continue}
+                            if link.key().is_some() && (!plan.allow_keys || !crate::game::recovery::has_key(link,bag)) {continue}
+                            let Some(arrival)=crate::game::recovery::gate_position(link.target_id,nav) else {continue};
+                            let portal=travel::Portal{at:*at,arrival};
+                            if travel::faster(pos,&aim,&portal,gold.amount(),link.fare(level.max_level_reached()),plan.gold_reserve) {
+                                let score=pos.distance_to(at).sqrt()+arrival.distance_to(&aim).sqrt();
+                                if best.as_ref().is_none_or(|(s,..):&(f32,Entity,u32,u16,travel::Portal)|score<*s) {best=Some((score,gate,ge.unique_id,link.target_id,portal))}
+                            }
+                        }
+                    }
+                    if let Some((_,gate,unique_id,id,port))=best{
+                        if moving {return Ok(Some("Walking to town gate"))}
+                        if pos.gap_to(&port.at)>250f32.powi(2) {
+                            if let Some(wp)=trip.route.next(nav,pos.position(),port.at.location(),&mut route_budget)? {goal.switch_goal(AgentGoal::moving_to(wp))}
+                            else {trip.next=now}
+                            return Ok(Some("Walking to town gate"))
+                        }
+                        if trip.selected!=Some(gate) || target.map(|t|t.entity())!=Some(gate) {
+                            commands.entity(e).try_insert(crate::game::target::Target::new(gate));
+                            trip.selected=Some(gate);
+                            return Ok(Some("Selecting town gate"))
+                        }
+                        req.gates.as_mut().ok_or("Town gates unavailable")?.write(PlayerInputEvent::new(e,GateTravel{unique_id,target:GateTravelTarget::City(id.into())}));
+                        trip.pending_gate=Some((port.at,port.arrival));
+                        trip.checked_town=true;
+                        return Ok(Some("Taking town gate"))
+                    }
+                    trip.checked_town=true;
+                }
+                if let Some((npc,unique_id))=priest {
+                    if moving {return Ok(Some("Walking to the priest"))}
+                    if pos.gap_to(&aim)>200f32.powi(2) {
+                        if let Some(wp)=trip.route.next(nav,pos.position(),aim.location(),&mut route_budget)? {goal.switch_goal(AgentGoal::moving_to(wp))}
+                        else {trip.next=now}
+                        return Ok(Some("Walking to the priest"))
+                    }
+                    if trip.selected!=Some(npc) || target.map(|t|t.entity())!=Some(npc) {
+                        commands.entity(e).try_insert(crate::game::target::Target::new(npc));
+                        trip.selected=Some(npc);
+                        return Ok(Some("Selecting the priest"))
+                    }
+                    let arrival=crate::game::recovery::gate_position(341,nav).ok_or("Vicious Shadows closed")?;
+                    req.gates.as_mut().ok_or("Gate unavailable")?.write(PlayerInputEvent::new(e,GateTravel{unique_id,target:GateTravelTarget::City(341)}));
+                    trip.pending_gate=Some((aim,arrival));
+                    return Ok(Some("Requesting party admission"))
+                }
+                if let Some(port)=trip.entrance {
+                    if moving {return Ok(Some("Walking to dungeon entrance"))}
+                    if let Some(wp)=trip.route.next(nav,pos.position(),port.at.location(),&mut route_budget)? {
+                        if wp.to_location().0==port.at.location().0 {trip.pending_gate=Some((port.at,port.arrival))}
+                        goal.switch_goal(AgentGoal::moving_to(wp));
+                    } else {trip.next=now}
+                    return Ok(Some("Walking to dungeon entrance"))
+                }
+            }
             let mut walk = |to: &Position, state: &'static str| -> Result<Option<&'static str>, &'static str> {
                 if !moving {
                     let Some(wp) = trip.route.next(nav, pos.position(), to.location(), &mut route_budget)? else {
@@ -494,7 +666,7 @@ pub(crate) fn drive(
                     }
                     if pos.copy_number() != 0
                         || pos.location().region().is_dungeon()
-                        || is_town(pos.location().region())
+                        || (is_town(pos.location().region()) && plan.destination.is_none())
                     {
                         return Err("Training route left the field");
                     }

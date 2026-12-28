@@ -156,7 +156,8 @@ pub(crate) fn handle_inventory_input(
         }
         inventory.quest_pending = false;
         if outcome == WriteOutcome::Stored {
-            gold.spend(request.amount);
+            let after = gold.amount().saturating_sub(request.amount);
+            gold.transfer(after);
             client.send(InventoryOperationResult::Success(InventoryOperationResponseData::dropgold(request.amount)));
         } else {
             client.send(InventoryOperationResult::Failure(InventoryOperationError::Busy));
@@ -1333,6 +1334,10 @@ pub(crate) fn handle_item_use_input(
                 }
                 let stats = points.map_or(player.character.stats, |points| {
                     super::combat_stats::effective_stats(points, Some(&inventory), Some(&status))
+                });
+                cmd.write_message(super::titles::Achieved {
+                    player: event.player,
+                    deed: super::titles::catalog::Deed::UseItem(reference.common.type_id.to_packed_le_bytes()),
                 });
                 let inverted = potions.drink(
                     time.elapsed(), params, level.current_level(), stats, &status, &mut health, &mut mana,

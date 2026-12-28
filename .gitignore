@@ -38,3 +38,5 @@ Thumbs.db
 .DS_Store
 /launcher-packs/
 /configs/local-honor-test.txt
+
+/tools/smc/community/dungeon-tiles/

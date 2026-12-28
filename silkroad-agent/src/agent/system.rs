@@ -209,7 +209,7 @@ pub(crate) fn pickup(
     mut query: Query<(Entity, &Client, &mut PickingUp, Option<&mut GoalTracker>)>,
     mut players: Query<(&Player, &Client, &Position, &Health, &mut PlayerInventory, &mut GoldPouch, &GameEntity)>,
     time: Res<Time>,
-    mut target_query: Query<(&mut drop::Drop, &Position)>,
+    mut target_query: Query<(&mut drop::Drop, &Position, Has<crate::game::drop::MonsterGold>)>,
     mut parties: ResMut<Parties>,
     mut quest_pickups: MessageWriter<QuestPickup>,
     learned: Query<(&Career, &SkillBook)>,
@@ -231,7 +231,7 @@ pub(crate) fn pickup(
                 cmd.entity(entity).remove::<PickingUp>().try_insert(Idle);
             }
         } else {
-            let (mut drop, position) = match target_query.get_mut(pickup.parameter.target) {
+            let (mut drop, position, monster_gold) = match target_query.get_mut(pickup.parameter.target) {
                 Ok(drop) => drop,
                 Err(e) => {
                     // Clients choose the target, so anything other than a drop is a
@@ -334,7 +334,7 @@ pub(crate) fn pickup(
                 for mate in mates {
                     let Ok((player, .., mut gold, _)) = players.get_mut(mate) else { continue };
                     let after = gold.amount().saturating_add(u64::from(part));
-                    if writes.ground_gold(&mut vitals, &tasks, &pool, player.user.id, player.character.id, &mut gold, after) {
+                    if writes.ground_gold(&mut vitals, &tasks, &pool, player.user.id, player.character.id, &mut gold, after, monster_gold) {
                         left -= part;
                         paid.push((mate, part));
                     }
@@ -342,7 +342,7 @@ pub(crate) fn pickup(
                 let Ok((player, client, .., mut gold, _)) = players.get_mut(entity) else { continue };
                 let after = gold.amount().saturating_add(u64::from(left));
                 if !writes.ground_gold(
-                    &mut vitals, &tasks, &pool, player.user.id, player.character.id, &mut gold, after,
+                    &mut vitals, &tasks, &pool, player.user.id, player.character.id, &mut gold, after, monster_gold,
                 ) {
                     client.send(InventoryOperationResult::Failure(InventoryOperationError::CannotBePicked));
                     continue;
@@ -420,6 +420,7 @@ pub(crate) fn may_pick_up(drop: &drop::Drop, entity: Entity, player: &GameEntity
 
 pub(crate) fn receive_pickup(client: &Client, inventory: &mut PlayerInventory, item: Item) -> bool {
     let Some(stacks) = inventory.add_pickup(item) else { return false };
+    crate::chat::web::picked(client,&item);
     for (slot, stack) in stacks {
         let content = crate::game::chest::build_item_content_data(&stack);
         tracing::info!(slot = u8::from(slot), item = content.res_id, total = stack.stack_size(), "B034 pickup");
