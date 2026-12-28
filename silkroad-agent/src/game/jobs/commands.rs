@@ -121,6 +121,7 @@ pub(super) fn settle(
                 // A death can have reserved the sack for scattering while the
                 // database write was in flight. Never restore its contents here.
                 if trade.consumes() {
+                    sack::clear_slots(worker.client, worker.career.boxes);
                     worker.career.boxes = 0;
                 }
                 if trade.target() {

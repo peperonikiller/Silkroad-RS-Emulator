@@ -305,6 +305,11 @@ pub enum InventoryOperationResponseData {
     #[cfg(feature = "v657")]
     #[silkroad(value = 0x36)]
     PickupSpecialty { slot: u8, item: ItemInfo },
+    // 1.696: 00876440 -> 00877140 reads slot and reason. 00D986B0 routes
+    // 33 from CD to 03 (00DB2EF2 clears the sack slot, not the backpack).
+    #[cfg(feature = "v657")]
+    #[silkroad(value = 0x33)]
+    RemoveSpecialty { slot: u8, reason: u8 },
     #[silkroad(value = 0x07)]
     DropItem { slot: u8 },
     #[silkroad(value = 0x08)]
@@ -1304,6 +1309,23 @@ mod tests {
             assert_eq!(decoded.magic_pop_prize, item.magic_pop_prize);
             assert_eq!(rest, &[0x11, 0, 1, 0xff]);
         }
+    }
+
+    #[test]
+    fn specialty_removal_uses_the_trade_inventory_and_a_reason() {
+        let ctx = SerdeContext::default();
+        let packet = InventoryOperationResult::Success(
+            InventoryOperationResponseData::RemoveSpecialty { slot: 1, reason: 0 },
+        );
+        let mut wire = bytes::BytesMut::new();
+        packet.write_to(&mut wire, &ctx).unwrap();
+        assert_eq!(&wire[..], &[1, 0x33, 1, 0]);
+        assert_eq!(packet.byte_size(), wire.len());
+        assert!(InventoryOperationResult::read_from(&mut &wire[..3], &ctx).is_err());
+        let mut rest = &wire[..];
+        assert!(matches!(InventoryOperationResult::read_from(&mut rest, &ctx).unwrap(),
+            InventoryOperationResult::Success(InventoryOperationResponseData::RemoveSpecialty { slot: 1, reason: 0 })));
+        assert!(rest.is_empty());
     }
 
     #[test]

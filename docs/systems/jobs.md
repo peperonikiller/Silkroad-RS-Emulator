@@ -26,7 +26,7 @@ See the dated task notes for the scope of official-client testing.
 | 2 | Create the alias | Alias, text | Alias, text | 00D413B0 | Built. Refused with 5 if there is an alias |
 | 3 | Promotion | None | New rank u8 | 00D412E0 | Built |
 | 4 | Open the investment window | None | None | 00D41050 | Matching commerce manager required |
-| 5 | Invest | Slot u8 | None | 00D41120 | Consign the entire sack |
+| 5 | Invest | Sack slot u8 | None | 00D41120 | Consign the entire sack in one transaction |
 | 6 | Settle the investment | None | None | 00D41210 | Collect matured proceeds |
 | 7 | Start a target trade | None | None | 00D415E0 | Seal the loaded sack at a departure manager |
 | 8 | Finish a target trade | None | None | 00D416B0 | Finish in Hotan |
@@ -258,6 +258,26 @@ Only ITEM_TRADE_SPECIAL_BOX (35024) goes here. The help describes collecting
 boxes while hunting in regular clothing or attacking opposing caravans in
 job clothing. Opening the sack works without a summoned transport.
 Town cargo and stolen cargo stay on transports.
+
+#### Consignment replies
+
+In 1.696, a successful B533 action 5 at 00DC8E8D scans inventory CD for
+the next occupied box slot. If it finds one, 00DC8FBF calls the action 5
+sender again. Only an empty scan shows the investment success text.
+The server accepts the all-box confirmation as a single batch. It must
+remove every consumed stack from the client before acknowledging success.
+
+For each occupied sack slot send B034 success, operation 33 hex, slot byte,
+reason byte 0. The shared reader at 00877140 reads both bytes. 00D986B0
+selects CD to 03 and 00DB2EF2 clears the slot. Never use operation 0F,
+which acts on the ordinary bag. The same removal applies to a completed
+target delivery. Opening, starting a target run and failed writes preserve
+the sack. Collecting a payout leaves any newly gathered boxes alone.
+
+The client error table at 00CDAB06 maps 9049 to pending settlement and
+905E to trade still in progress. 9018 refers to leaving a job. Verify with
+two stacks, then reopen the manager before and after maturity and collect
+once. Relogging should show the same empty sack and no duplicate payout.
 
 Apply 20261229000031_specialty_sack.sql before starting the agent. The
 character count survives job changes. Unavailable slots stay hidden and

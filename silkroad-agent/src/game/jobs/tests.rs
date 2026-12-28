@@ -219,6 +219,32 @@ fn leave() -> JobRequest {
 }
 
 #[test]
+fn consignment_clears_every_visible_stack_before_the_client_rescans() {
+    use super::runs::Trade;
+    use silkroad_protocol::inventory::{InventoryOperationResponseData as Reply, InventoryOperationResult as Packet};
+    let mut game = Game::new();
+    let (player, peer) = game.join(1, &[]);
+    let request = JobRequest::Invest { npc: NPC_UID, slot: 0 };
+    for (boxes, stacks) in [(1, 1), (5, 1), (7, 2), (120, 24)] {
+        game.app.world_mut().get_mut::<Career>(player).unwrap().boxes = boxes;
+        let write = Write::Trade(Trade::Invest(boxes));
+        game.answered(player, request.clone(), write.clone(), Outcome::Refused(JobError::SettlementPending));
+        assert_eq!(game.get::<Career>(player).boxes, boxes);
+        assert_eq!(peer.sent().unwrap().into_packet::<JobResponse>().unwrap(),
+            JobResponse::failure(&request, JobError::SettlementPending));
+        assert!(peer.sent().is_none());
+        game.answered(player, request.clone(), write, Outcome::Stored);
+        assert_eq!(game.get::<Career>(player).boxes, 0);
+        for expected in (0..stacks).rev() {
+            let packet = peer.sent().unwrap().into_packet::<Packet>().unwrap();
+            assert!(matches!(packet, Packet::Success(Reply::RemoveSpecialty { slot, reason: 0 }) if slot == expected));
+        }
+        assert_eq!(peer.sent().unwrap().into_packet::<JobResponse>().unwrap(), JobResponse::trade(&request));
+        assert!(peer.sent().is_none());
+    }
+}
+
+#[test]
 fn only_a_finished_trade_counts_for_a_title() {
     use crate::game::{jobs::runs::Trade, titles::{catalog::Deed, Achieved}};
     let mut game = Game::new();

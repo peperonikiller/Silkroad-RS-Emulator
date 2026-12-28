@@ -78,7 +78,7 @@ impl Trade {
         .fetch_one(&mut **tx)
         .await?;
         if invested > 0 && self != Self::Collect {
-            return Ok(Outcome::Refused(TradeUnfinished));
+            return Ok(Outcome::Refused(SettlementPending));
         }
         if active != matches!(self, Self::Deliver(_)) {
             return Ok(Outcome::Refused(if active { TradeUnfinished } else { NoTargetTrade }));
@@ -86,7 +86,7 @@ impl Trade {
         match self {
             Self::Open => return Ok(Outcome::Stored),
             Self::Collect if invested == 0 => return Ok(Outcome::Refused(NothingToSettle)),
-            Self::Collect if due > now => return Ok(Outcome::Refused(TradeUnfinished)),
+            Self::Collect if due > now => return Ok(Outcome::Refused(ConsignmentInProgress)),
             Self::Start(_) if rank < 2 => return Ok(Outcome::Refused(InvalidOperation)),
             Self::Invest(n) | Self::Start(n) | Self::Deliver(n) if n == 0 || n != boxes as u16 => {
                 return Ok(Outcome::Reload)
@@ -211,8 +211,10 @@ mod tests {
         assert_eq!(run(2, Trade::Open).await, Outcome::Stored);
         assert_eq!(run(2, Trade::Invest(12)).await, Outcome::Stored);
         assert_eq!(store::load(&pool, 2).await?.boxes, 0);
-        assert_ne!(run(2, Trade::Collect).await, Outcome::Stored);
-        assert_ne!(run(2, Trade::Invest(12)).await, Outcome::Stored);
+        assert_eq!(run(2, Trade::Collect).await, Outcome::Refused(JobError::ConsignmentInProgress));
+        for order in [Trade::Open, Trade::Invest(12), Trade::Start(12)] {
+            assert_eq!(run(2, order).await, Outcome::Refused(JobError::SettlementPending));
+        }
         sqlx::query("UPDATE characters SET job_consign_due=1 WHERE id=2")
             .execute(&pool)
             .await?;

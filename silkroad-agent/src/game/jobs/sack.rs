@@ -24,6 +24,14 @@ pub(crate) const SPECIAL_BOX: u32 = 35_024;
 const STACK: u16 = 5;
 const GROUP: u32 = 985;
 
+/// B533/5 scans the local sack and immediately sends another investment if
+/// any box is still visible. Clear committed stacks before acknowledging.
+pub(super) fn clear_slots(client: &Client, boxes: u16) {
+    for slot in (0..boxes.div_ceil(STACK) as u8).rev() {
+        client.send(ResultPacket::Success(Reply::RemoveSpecialty { slot, reason: 0 }));
+    }
+}
+
 impl Career {
     pub(super) fn capacity(&self, job: i16, mut skills: impl Iterator<Item = (u32, u8)>) -> u8 {
         if job_type(job) == JobType::None {
