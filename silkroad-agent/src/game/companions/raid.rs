@@ -1,6 +1,6 @@
 //! Transports in the job robbery. A shown transport gets an entity that can be
-//! hit. When it is destroyed, its goods fall to the ground, and whoever has a
-//! transport of their own may take them. Goods are always in exactly one stored
+//! hit. When it is destroyed, its goods fall to the ground, and only the original
+//! purchaser or a Thief can recover them. Goods are always in exactly one stored
 //! bag or in one drop, and a drop appears only after its bag was stored empty.
 //! See docs/systems/jobs.md.
 use super::cargo::TRADE_RANGE;
@@ -163,8 +163,29 @@ pub(crate) fn in_town(cart: &Position, owner: Option<&Position>) -> bool {
     town(cart) || owner.is_none_or(town)
 }
 
-/// A destroyed transport loses everything it carries, and leaves. Its scroll
-/// stays. If the owner logs out before the loss is stored, nothing was lost.
+pub(super) fn cargo_drop(mut item: Item, place: &Position, trader: &str, carrier: u32) -> SpawnDrop {
+    // Pre-tracking stacks have no purchaser. Attribute these once, at first loss.
+    if item.variance.unwrap_or_default() == 0 {
+        item.variance = Some(u64::from(carrier));
+    }
+    SpawnDrop {
+        fallback_y: place.position().y,
+        trader: Some(trader.to_owned()),
+        ..SpawnDrop::new(item, &scattered(place), None)
+    }
+}
+
+/// Stage the empty bag and the corresponding drops together. Only settlement
+/// publishes them, so neither a failed write nor a repeated request pays twice.
+pub(super) fn unload(pet: &mut Pet, place: &Position, owner: &OwnerItem) -> Vec<SpawnDrop> {
+    let goods: Vec<_> = pet.bag.items().map(|(slot, item)| (slot, *item)).collect();
+    goods.into_iter().map(|(slot, item)| {
+        pet.bag.set(slot, None);
+        cargo_drop(item, place, owner.shown_name(), owner.player.character.id)
+    }).collect()
+}
+
+/// A destroyed transport loses everything it carries, and leaves. Its scroll stays.
 pub(super) fn fall(mut companions: ResMut<Companions>, mut owners: Query<Owner>, mut store: Store, time: Res<Time>, settings: Res<GameConfig>) {
     for (&(entity, _), active) in companions.of_kind(Kind::Transport) {
         if active.raid.hp > 0 || active.ending || active.raid.retry.is_some_and(|retry| time.elapsed() < retry) {
@@ -177,22 +198,11 @@ pub(super) fn fall(mut companions: ResMut<Companions>, mut owners: Query<Owner>,
         }
         let Some(keeper) = owner.keeper.as_ref().filter(|keeper| !keeper.locked) else { continue };
         let Some(mut pet) = keeper.get(active.pet).cloned() else { continue };
-        let goods: Vec<(u8, Item)> = pet.bag.items().map(|(slot, item)| (slot, *item)).collect();
-        if goods.is_empty() {
+        let spoils = unload(&mut pet, &active.position, &owner);
+        if spoils.is_empty() {
             active.ending = true;
             continue;
         }
-        for (slot, _) in &goods {
-            pet.bag.set(*slot, None);
-        }
-        let trader = owner.shown_name().to_owned();
-        let place = active.position;
-        let spoils = goods.into_iter().map(|(_, item)| SpawnDrop {
-            fallback_y: active.position.position().y,
-            trader: Some(trader.clone()),
-            ..SpawnDrop::new(item, &scattered(&place), None)
-        });
-        let spoils = spoils.collect();
         active.raid.retry = Some(time.elapsed() + RETRY);
         let killer = active.raid.killer.filter(|_| settings.systems.jobs && settings.systems.job_progress);
         store.submit_raid(&mut owners, entity, killer, pet, spoils);
@@ -234,13 +244,19 @@ fn load(
     if !owner.may_change(exchanges.busy(player)) {
         return Err(Error::Busy);
     }
-    owner.side().ok_or(Error::NoTransport)?;
+    let side = owner.side().ok_or(Error::NoTransport)?;
     let (id, place) = companions.usable_transport(player).ok_or(Error::NoTransport)?;
     if owner.keeper.as_ref().is_some_and(|keeper| keeper.target_trade) {
         return Err(Error::Busy);
     }
     let (mut drop, position) = ground.get_mut(target).map_err(|_| Error::CannotBePicked)?;
     if drop.claimed || !is_trade_goods(drop.item.reference) {
+        return Err(Error::CannotBePicked);
+    }
+    use silkroad_protocol::world::JobType;
+    if !(side == JobType::Thief
+        || (side == JobType::Hunter && drop.item.variance == Some(u64::from(owner.player.character.id))))
+    {
         return Err(Error::CannotBePicked);
     }
     if apart(&place, position) > TRADE_RANGE {

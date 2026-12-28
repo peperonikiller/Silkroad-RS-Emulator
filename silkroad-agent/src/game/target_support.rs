@@ -1,4 +1,4 @@
-//! The "Target support" key: select the monster that the selected player has
+//! The "Target support" key: select the monster or player that the selected player has
 //! selected. The switch is `target-support`. See docs/systems/target-support.md.
 use super::target::{player_update_target, Target, MAX_TARGET_DISTANCE};
 use crate::comp::monster::Monster;
@@ -22,14 +22,14 @@ pub(super) fn install(app: &mut App) {
     );
 }
 
-/// Turns the request into an ordinary selection, which checks the monster again
-/// and answers with `B045`.
+/// Turns the request into an ordinary selection, which checks the target again,
+/// also whether the asker can see it, and answers with `B045`.
 fn follow_selection(
     mut requests: MessageReader<PlayerInputEvent<TargetSupport>>,
     mut selections: MessageWriter<PlayerInputEvent<TargetEntity>>,
     askers: Query<(&Position, &Health), With<Player>>,
     helped: Query<(&Position, &Target), (With<Player>, Without<Invisible>)>,
-    monsters: Query<(&GameEntity, &Health), With<Monster>>,
+    targets: Query<(&GameEntity, &Health), Or<(With<Monster>, With<Player>)>>,
     lookup: Res<EntityLookup>,
     sight: super::stealth::Sight,
 ) {
@@ -40,13 +40,16 @@ fn follow_selection(
         let (Ok((here, health)), Ok((there, target))) = (askers.get(request.player), helped.get(other)) else {
             continue;
         };
-        let Ok((monster, life)) = monsters.get(target.entity()) else {
+        let Ok((chosen, life)) = targets.get(target.entity()) else {
             continue;
         };
+        if target.entity() == request.player || !sight.can_see(request.player, target.entity()) {
+            continue;
+        }
         if health.is_dead() || life.is_dead() || there.gap_to(here) >= MAX_TARGET_DISTANCE {
             continue;
         }
-        selections.write(PlayerInputEvent::new(request.player, TargetEntity { unique_id: monster.unique_id }));
+        selections.write(PlayerInputEvent::new(request.player, TargetEntity { unique_id: chosen.unique_id }));
     }
 }
 
@@ -111,13 +114,22 @@ mod tests {
     }
 
     #[test]
-    fn a_player_is_never_handed_over_as_a_target() {
+    fn a_player_is_handed_over_unless_hidden_dead_or_the_asker() {
         let mut app = app(true);
         let asker = player(&mut app, 1, 100.);
         let friend = player(&mut app, 2, 200.);
         let victim = player(&mut app, 3, 300.);
+        app.world_mut().entity_mut(victim).insert(GameEntity { unique_id: 3, ref_id: 1907 });
+        app.world_mut().entity_mut(asker).insert(GameEntity { unique_id: 1, ref_id: 1907 });
         app.world_mut().entity_mut(friend).insert(Target::for_test(victim));
-        assert!(ask(&mut app, asker, 2).is_empty());
+        assert_eq!(ask(&mut app, asker, 2), [3]);
+        app.world_mut().entity_mut(victim).insert(Invisible::from_command());
+        assert!(ask(&mut app, asker, 2).is_empty(), "hidden");
+        app.world_mut().entity_mut(victim).remove::<Invisible>();
+        app.world_mut().get_mut::<Health>(victim).unwrap().current_health = 0;
+        assert!(ask(&mut app, asker, 2).is_empty(), "dead");
+        app.world_mut().entity_mut(friend).insert(Target::for_test(asker));
+        assert!(ask(&mut app, asker, 2).is_empty(), "the asker");
     }
 
     #[test]

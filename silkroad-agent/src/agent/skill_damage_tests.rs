@@ -234,3 +234,75 @@ fn some_skills_hit_harder_on_the_ground_and_curses_on_the_rates_shift_the_roll()
         assert!(hit[1] <= hit[0], "{hit:?}");
     }
 }
+
+#[test]
+#[ignore = "requires the local 1.696 Media pack"]
+fn critical_defence_leaves_fewer_critical_hits() {
+    let swing = skill("SKILL_EU_SWORD_BASE_01");
+    let (attacker, mut target) = (Fighter::new(80, 9), Fighter::new(80, 9));
+    let mut attacker_status = buffed(CombatStatModifiers { crit_flat: 38., ..Default::default() });
+    attacker_status.equipment = Default::default();
+    let mut criticals = |trained: f32| {
+        target.status = buffed(CombatStatModifiers { critical_evasion: trained, ..Default::default() });
+        let hits = (0..ROLLS).filter(|_| compute_combat_damage(
+            &attacker.id, swing, Some(&attacker.bag), None, Some(&attacker.level), Some(&attacker.points),
+            Some(&attacker.mastery), Some(&attacker_status), &GameEntity { unique_id: 2, ref_id: 14875 }, None,
+            Some(&target.level), Some(&target.points), Some(&target.bag), Some(&target.mastery), Some(&target.status),
+        ).is_crit).count();
+        hits as f64 / f64::from(ROLLS)
+    };
+    let (plain, half, none) = (criticals(0.), criticals(50.), criticals(100.));
+    assert!(plain > 0.3 && (half / plain - 0.5).abs() < 0.08 && none == 0., "{plain} {half} {none}");
+}
+
+#[test]
+#[ignore = "requires the local 1.696 Media pack"]
+fn attack_points_show_as_points_and_the_shield_stance_costs_the_shield_only() {
+    let mut fighter = Fighter::new(80, 9);
+    let stats = |fighter: &Fighter| crate::game::combat_stats::compute_player_combat_stats(
+        80, &fighter.points, Some(&fighter.bag), Some(&fighter.mastery), Some(&fighter.status));
+    let shield = packed_test_items().iter().find(|i| i.common.id == "ITEM_EU_SHIELD_09_A").unwrap();
+    let bare = stats(&fighter);
+    fighter.bag.set_item(MainInventorySlot::from_raw(7).unwrap(), Item {
+        magic: [0; 11], advanced: 0, sockets: [-1; 3], reference: shield, variance: None,
+        type_data: ItemTypeData::Equipment { upgrade_level: 0, durability: None },
+    }).unwrap();
+    let plain = stats(&fighter);
+    assert!(plain.phy_def > bare.phy_def + 1. && plain.block_ratio > bare.block_ratio);
+    let stance = |percent, points| buffed(crate::game::status::build_skill_buff(
+        &crate::game::status::tests::dummy_skill(silkroad_data::skilldata::SkillType::Action, vec![
+            silkroad_data::skilldata::SkillParam::Extension { tag: "spda".into(), values: vec![percent, points] }]), 1, 1, 1).mods);
+    fighter.status = stance(50, 76);
+    let half = stats(&fighter);
+    assert!((plain.phy_def - half.phy_def - (plain.phy_def - bare.phy_def) / 2.).abs() < 0.1, "{plain:?} {half:?}");
+    assert!((half.phy_atk_max - plain.phy_atk_max - 76.).abs() < 0.1 && (half.phy_atk_min - plain.phy_atk_min - 76.).abs() < 0.1);
+    assert_eq!((half.mag_def, half.block_ratio, half.mag_atk_max), (plain.mag_def, plain.block_ratio, plain.mag_atk_max));
+    fighter.status = stance(110, 176);
+    assert!((stats(&fighter).phy_def - bare.phy_def).abs() < 0.1, "never less than without a shield");
+}
+
+/// The strongest attack points of a rank up to 110 used to count as percent.
+#[test]
+#[ignore = "requires the local 1.696 Media pack"]
+fn states_and_attack_points_keep_fights_reasonable() {
+    let swing = skill("SKILL_EU_SWORD_BASE_01");
+    let none = ActiveStatusEffects::default();
+    for (level, degree, points) in [(20, 3, 18.), (101, 11, 265.)] {
+        let mob = mob(level);
+        let mut player = Fighter::new(level, degree);
+        let plain = player.hits(swing, mob, &none);
+        player.status = buffed(CombatStatModifiers { phy_atk_flat: points, ..Default::default() });
+        let strong = player.hits(swing, mob, &none);
+        player.status = Default::default();
+        let bleeding = player.hits(swing, mob, &cursed(BadStatusType::Bleed, 20));
+        let shocked = player.hits(swing, mob, &cursed(BadStatusType::ElectricShock, 0));
+        let taken = player.is_hit(swing, mob, &none);
+        let dark = player.is_hit(swing, mob, &cursed(BadStatusType::Darkness, 30));
+        println!("level {level}: plain, attack points, bleeding, shocked {:.0?}, hit by a monster in the light and in the dark {:.0?}",
+            [plain, strong, bleeding, shocked], [taken, dark]);
+        assert!(strong > plain && strong < plain * 1.6, "{plain} {strong}");
+        assert!(bleeding > plain && bleeding < plain * 1.4, "{plain} {bleeding}");
+        assert!(shocked > plain && shocked < plain * 1.4, "{plain} {shocked}");
+        assert!(dark < taken && dark > taken * 0.8, "{taken} {dark}");
+    }
+}

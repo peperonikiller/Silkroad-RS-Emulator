@@ -35,6 +35,9 @@ use skrillax_server::{Connection, DetachedPeer};
 use std::sync::Arc;
 use std::time::Duration;
 
+#[path = "two_player_skill_tests.rs"]
+mod two_players;
+
 /// Easy to find in the text of a packet.
 const ROGUE: u32 = 9_000_001;
 

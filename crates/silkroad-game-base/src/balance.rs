@@ -13,6 +13,14 @@ pub const CURSE_MAX_DEFENSE_SHARE: f32 = 0.3;
 /// "movement speed and attack speed will decrease", without a number.
 pub const SLOWED_SPEED_SHARE: f32 = 0.65;
 
+/// Parry rate that a shock takes, in percent. All ranks in the data hold 50 as
+/// the third number of `es`. The client text says only that it is reduced.
+pub const SHOCK_PARRY_LOSS_PCT: f32 = 50.0;
+
+/// Short sight never shortens a reach below this, so a blade loses nothing. The
+/// client text is about "long distance attacks". Unit of the weapon range.
+pub const SHORT_SIGHT_LEAVES: f32 = 60.0;
+
 /// The passives of European weapons and magic raise the attack by a percentage
 /// that equals their level. European skills never ask for the mastery value
 /// (MAAT), so in the original this probably stands in place of the mastery. Here

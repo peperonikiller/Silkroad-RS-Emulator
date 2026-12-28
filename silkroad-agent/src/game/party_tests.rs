@@ -281,3 +281,28 @@ fn appointing_a_leader_names_the_reason() {
         assert!(matches!(answers[..], [PartyAppointResponse::Failure { reason }] if reason == code), "{actor}");
     }
 }
+
+/// The client asks for neither in there, so the server decides it too.
+#[test]
+fn nobody_leaves_the_party_inside_the_dungeon_of_shadows() {
+    use silkroad_protocol::dungeon::ShadowsNotice;
+    let mut game = game();
+    game.form(&[0, 1, 2], 0);
+    let size = |game: &Game| game.app.world().resource::<Parties>().members(game.people[0].0).map_or(0, <[Entity]>::len);
+    let town = *game.app.world().get::<Position>(game.people[1].0).unwrap();
+    let there = silkroad_game_base::LocalPosition(0x801a.into(), cgmath::Vector3::new(958., -134., 1213.)).to_global();
+    let copy = crate::comp::pos::Copied::new(std::num::NonZeroU32::new(1).unwrap(), town.position());
+    let inside = Position::new(there, Heading(0.)).inside(copy);
+    game.app.world_mut().entity_mut(game.people[1].0).insert(inside);
+    game.send(1, PartyLeaveRequest);
+    assert_eq!(received::<ShadowsNotice>(&game.people[1].1), [ShadowsNotice::CannotLeaveParty]);
+    game.send(0, PartyKickRequest { target: 101 });
+    assert_eq!(received::<ShadowsNotice>(&game.people[0].1), [ShadowsNotice::CannotDismiss]);
+    assert_eq!(size(&game), 3);
+    // Outside everything is as before, and a lost connection always ends it.
+    game.send(2, PartyLeaveRequest);
+    assert_eq!(size(&game), 2);
+    game.app.world_mut().write_message(ClientDisconnectedEvent(game.people[1].0));
+    game.app.update();
+    assert_eq!(size(&game), 0);
+}
