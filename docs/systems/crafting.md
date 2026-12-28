@@ -69,6 +69,7 @@ The client data has no source for the last two rows. The pools `crafting-materia
 - Moving does not stop a series.
 - A crafted weapon has the lowest stats, no plus and no blue options, like equipment from a merchant. The original roll is unknown.
 - The level column of the scrolls has the type -1, which is read as no requirement. The recipes ask for level 1.
+- A lesson needs a teaching NPC in range, but no target. The recipe window hides the dialogue (`008913B0`), and the client then sends `704B`, which clears the target long before the player presses "Learn". Until 28 December the server asked for the target and refused every lesson.
 - The recipe list is sent after each loading screen and again when an NPC opens the window, because the client drops the list while it has no recipe window. A repeated entry changes nothing in the client.
 
 ## Not built
