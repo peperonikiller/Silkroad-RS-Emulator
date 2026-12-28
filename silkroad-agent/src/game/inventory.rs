@@ -1034,6 +1034,9 @@ pub(crate) fn handle_item_use_input(
         if settings.systems.fortress_war && super::fortress::sites::claims_item_use(&inventory, &event.input) {
             continue;
         }
+        if settings.systems.stalls && super::stall::claims_item_use(&inventory, &event.input) {
+            continue;
+        }
         if settings.systems.crafting && super::crafting::claims_item_use(&inventory, &event.input) {
             continue;
         }

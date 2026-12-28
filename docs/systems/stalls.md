@@ -70,8 +70,15 @@ Stall chat uses chat type 9. The server passes it to the owner and to the visito
 - Visitors enter within 10 m and are sent out beyond 20 m.
 - After an edit, buying starts two seconds after the stall opens again, because `70B4` names only the place.
 - A title has at most 64 UTF-16 units.
-- Decoration is always 0.
 - The stall is limited to towns. The client has a text only for the stall network that asks for a town.
+
+## Decorations
+
+The u32 in `30B8` and in the spawn is an item ID. The client loads the model of that item in place of the plain stall (`00D9C465`, `00A13BE8`). 0 is the plain stall. There are eight such items of type 3/3/3/4: 3847 to 3850 and 35482 to 35485. Their text says that the stall shows the decoration permanently after its use.
+
+- The player uses one from the bag with `704C`. The item and the entry in `character_stall_decorations` are one transaction (migration `20261231231000_stall_decorations.sql`).
+- A new decoration replaces the old one. The one that is shown already is refused and stays.
+- The bag is locked while the stall stands, so a stall never changes its look while it is open.
 
 ## Inferred
 
@@ -107,7 +114,7 @@ So these three belong to the server. They hold the ID of the owner, the place in
 
 ### Rules
 
-- Every open stall is listed. The client has texts that ask the owner, but no code uses them. Its writer for `70BA` knows kind 4, but no caller sends it. The owner therefore cannot choose.
+- Every open stall is listed. The client has texts that ask the owner, but no code uses them. Its writer for `70BA` knows kind 4, but none of its 14 callers sends it: they pass 1, 2, 3, 5, 6 and 7. The owner therefore cannot choose.
 - The server finds category and degree itself, with the table of the consignment. Items without a category are not listed.
 - Every offered or changed good gets a new offer number. `7463` must name the present number, price, quantity and level. After a change, even back to the same price, an old row buys nothing.
 - A purchase through the network and one at the stall use the same function and the same transaction. One purchase per stall runs at a time. The other buyer gets an error.
@@ -151,6 +158,7 @@ The client keeps pages it has already received. Turning to one of them sends not
 7. A tries to walk, drop an item and use a potion while the stall is open. Nothing happens.
 8. A closes the stall while B is inside. The window of B closes and the title disappears.
 9. Log in C near an open stall. C sees the title right away.
+10. Use a stall decoration, open a stall and compare its look for A, B and C. Log in again and open another stall.
 
 For the stall network:
 

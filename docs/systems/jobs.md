@@ -184,6 +184,28 @@ Local balance assumptions and shipment rules follow.
 * For actions 7–8, reach promotion rank 2, disable Safe Mode, call the Caravan Bugle and start at Jangan, Donwhang, Constantinople or Samarkand. Finish at the matching Hotan manager with the Bugle transport for two stones per box. The sack stays sealed while traveling. Reconnecting retains the shipment and requires calling the temporary transport again. With robbery enabled a wreck or player death spills the stored quantity once. The target run has no time limit.
 * Either path pays blue stones (35025) for Hunter or black stones (35026) for Thief to the account chest in stacks of up to 50. The shipment update and chest insertion commit together. Collect before leaving the career. Only one shipment of either type may be active per character.
 
+## Tickets for job equipment
+
+A commerce manager exchanges tickets for the bundles that the [job recipes](crafting.md#job-recipes) need. Not yet played in the official client.
+
+| Menu bit | Entry | Texts |
+| --- | --- | --- |
+| `2C` | Exchange Tickets | `SN_TALK_TRADE_A` to `_E` |
+| `30`, `31`, `32` | Exchange bundles of lowest, low and medium quality for tickets | `SN_TALK_TRADE_1_A` to `_E`, and the same with 2 and 3 |
+
+- Read: the client builds the entries from the mask of the NPC (`00D16A90`) and sends the bit as the option of `7046` (`00D2B060`). `B046` has no case for them (`00DBF370`). No code names the texts, so the server sends them in the quest dialogue.
+- The texts say that all tickets are exchanged "according to your job", what happens without space, and that bundles can go back. The help says that tickets come at random with successful trades. The amounts are not in the client.
+- The exchange is one transaction. The player must have the NPC selected, stand at it and be free. The offer ends after a minute and with the first answer.
+
+Local rules, as constants in `jobs/tickets.rs` and `jobs/runs.rs`:
+
+- A trade brings one ticket for each full 10 stones it pays, in the same transaction and to the same chest.
+- One ticket brings one bundle of the own job. The kind is random. The grades A to E have 35, 30, 20, 10 and 5 percent, the weights of the Shining Stone recipe.
+- Every bundle may need a slot of its own, and this is checked before the roll. With less space only as many tickets are used as surely fit.
+- Two bundles of the named grade bring one ticket. Those of the other job count too.
+
+The entries `2D` and `2E` for sealed runes are not built.
+
 ## Not built
 
 - **Class and tier in 3541.** Nothing says how a class is earned.

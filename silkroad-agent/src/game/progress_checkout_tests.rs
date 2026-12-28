@@ -118,11 +118,21 @@ fn progress_and_gold_are_stored_together_or_not_at_all() -> Result<(), sqlx::Err
         .await?;
         let schema = include_str!("../../../migrations/20261227000014_crafting.sql");
         sqlx::raw_sql(&schema.replace("CREATE TABLE", "CREATE TEMP TABLE")).execute(&pool).await?;
+        sqlx::raw_sql(include_str!("../../../migrations/20261231230000_recipe_cooldowns.sql")).execute(&pool).await?;
+        let schema = include_str!("../../../migrations/20261231231000_stall_decorations.sql");
+        sqlx::raw_sql(&schema.replace("CREATE TABLE", "CREATE TEMP TABLE")).execute(&pool).await?;
         let bag = PlayerInventory::for_test(20);
         let mut gold = 1000;
+        let later = chrono::Utc::now().timestamp() + 3600;
         for (progress, stored) in [
             (Progress::Recipe { recipe: 5 }, true),
             (Progress::Recipe { recipe: 5 }, false),
+            // The second use of one rest is refused, also when the first one is not known here.
+            (Progress::RecipeUsed { recipe: 5, ready_at: later }, true),
+            (Progress::RecipeUsed { recipe: 5, ready_at: later }, false),
+            (Progress::RecipeUsed { recipe: 6, ready_at: later }, false),
+            (Progress::StallDecoration(Decoration(3847)), true),
+            (Progress::StallDecoration(Decoration(3848)), true),
             (Progress::Skill { group: 10, from: 2, to: 1, refund: 1, sp: 6 }, false),
             (Progress::Skill { group: 10, from: 3, to: 1, refund: 1, sp: 6 }, true),
             (Progress::Skill { group: 10, from: 1, to: 0, refund: 1, sp: 7 }, true),
@@ -142,6 +152,9 @@ fn progress_and_gold_are_stored_together_or_not_at_all() -> Result<(), sqlx::Err
         let skills: i64 = sqlx::query_scalar("SELECT count(*) FROM character_skills").fetch_one(&pool).await?;
         let mastery: i16 = sqlx::query_scalar("SELECT level FROM character_masteries").fetch_one(&pool).await?;
         assert_eq!((sp, skills, mastery), (9, 0, 0));
+        let decorations: Vec<i32> =
+            sqlx::query_scalar("SELECT item_ref_id FROM character_stall_decorations").fetch_all(&pool).await?;
+        assert_eq!(decorations, [3848]);
         Ok(())
     })
 }

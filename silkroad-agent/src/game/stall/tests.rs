@@ -586,3 +586,24 @@ fn an_owner_cannot_walk_fight_or_open_other_windows() {
         assert!(!blocked_for_owner(allowed));
     }
 }
+
+/// Everybody nearby, and whoever arrives later, reads the item from the sign.
+#[test]
+fn a_decorated_stall_names_its_item_and_a_plain_one_names_none() {
+    for (decoration, shown) in [(None, 0), (Some(0), 0), (Some(3847), 3847)] {
+        let mut test = Fixture::new();
+        let (owner, owner_peer) = test.join(1, &[(17, 18)], 10);
+        let (_, watcher) = test.join(2, &[], 0);
+        if let Some(item) = decoration {
+            test.app.world_mut().entity_mut(owner).insert(super::Decoration(item));
+        }
+        test.send(owner, Command::Create(StallCreate { title: "Potions".into(), greeting: String::new() }));
+        for peer in [&owner_peer, &watcher] {
+            assert_eq!(received::<StallCreated>(peer)[0].sign.decoration, shown);
+        }
+        let banner = |test: &Fixture| test.app.world().get::<StallBanner>(owner).unwrap().0.decoration;
+        assert_eq!(banner(&test), shown);
+        test.send(owner, Command::Update(StallUpdate::Title { text: "Herbs".into() }));
+        assert_eq!(banner(&test), shown, "a new title keeps the decoration");
+    }
+}

@@ -2,7 +2,7 @@
 
 Switch: `crafting` under `[game.systems]`, on by default. While it is off, the requests on this page are ignored without a reply and the NPC menus look as before.
 
-It lets a player learn recipes at the accessory NPCs or from recipe scrolls and craft with them in the Craft window. It needs the migration `20261227000014_crafting.sql`. It has not been tested with the official client or against a database yet.
+It lets a player learn recipes at the accessory NPCs or from recipe scrolls and craft with them in the Craft window. It needs the migrations `20261227000014_crafting.sql` and `20261231230000_recipe_cooldowns.sql`. It has not been tested with the official client or against a database yet.
 
 ## Messages
 
@@ -38,6 +38,29 @@ The first list of a finished craft may only name slots that show an item already
 - The space for the best result is checked before the roll.
 - Death, a return scroll, casting, a teleport, an open exchange or stall, a stall or consignment purchase and a logout stop the series. A craft that is already being stored still completes.
 - A used pet scroll is never accepted as a material.
+- A result group of kind 2 brings exactly one of its rows, by weight. All job recipes have this kind. There must be room for each possible result before the roll.
+
+### Job recipes
+
+Recipes 29 to 32 and 137 to 139 make Shining Stones and take job equipment apart. Recipes 33 to 82 make the equipment of a hunter, 83 to 132 that of a thief. Each takes a bundle and Shining Stones of its grade. No NPC and no scroll teaches them (way 3 in column 12). The help of the client says that recipes "can be learned automatically as the character level or the profession level increases".
+
+- A character with a job knows the shared recipes and those of its own job. They are not stored, and `3535` names them. After a change of job the server refuses the old ones, but the client shows them until the next login.
+- Bundles come from [tickets](jobs.md#tickets-for-job-equipment), blue and black stones from job trades, and the destruction stones from the shops.
+
+### Fortress recipes
+
+Four scrolls from the shops teach recipes 133 to 136, two siege scrolls and two flags. Column 13 is a cooldown: 3 hours or 1 hour. The time at which a recipe can be used again is stored in the transaction of the craft. So neither a second request nor a new login shortens it, and a series ends after one craft. `3535` then names the recipe again with the seconds left, which starts the countdown of the client (`00EF0890`). The siege vehicles and flags themselves are not built in the [fortress war](fortress-war.md), so the products have no use yet.
+
+### Where materials come from
+
+| Item | Source |
+| --- | --- |
+| Elements, pieces and ruin elements | Dismantling |
+| Craft material, destruction stones, everything for the fortress recipes | Shops in the client data |
+| Roc's Heart, Shining Meteorite, Aurichalcum, Fairy Wing | Local rule: monsters above level 100 drop them |
+| The 24 recipe scrolls of the Ultra Smith | Local rule: monsters above level 100 drop them. 14 of them are also in the [recipe box](item-boxes.md) |
+
+The client data has no source for the last two rows. The pools `crafting-materials` and `crafting-recipes` are in `configs/loot/base.ron`. An ordinary monster drops one to three materials with a chance of 3 percent and a scroll with 0.05 percent.
 
 ## Local choices
 
@@ -50,9 +73,8 @@ The first list of a finished craft may only name slots that show an item already
 
 ## Not built
 
-- Trade and fortress recipes, and recipes with a cooldown. The four fortress scrolls are refused and stay in the bag.
-- A source for the recipe scrolls and their raw materials. No drop or shop was added.
-- Recipes that pick one result from a list, such as the holy relic.
+- Recipes 140 to 147, the "Middle" and "Highest" variants of the shared job recipes. They cost the same as the plain ones and bring much better results. When a character may use them is not in the data.
+- Recipe 172, the holy relic. No NPC and no scroll teaches it, and the client hides its category unless the server turns it on for the country.
 
 ## Test with the official client
 
@@ -64,3 +86,5 @@ The first list of a finished craft may only name slots that show an item already
 6. Use a recipe scroll for an Ultra Smith weapon. The scroll disappears and the recipe is in the Craft window. Use a second scroll of the same kind. It is refused and stays.
 7. Craft it with all four materials. Three materials must not start a craft.
 8. Log out and return. The recipe must still be there. Look at the Craft window before talking to an NPC.
+9. With a job, log in and open Craft. The job recipes must be listed. Make a Shining Stone from a blue and a black stone, then one piece of equipment from a bundle.
+10. Use a fortress scroll, craft once and try again. The window must show the countdown. Log in again. It must go on.
