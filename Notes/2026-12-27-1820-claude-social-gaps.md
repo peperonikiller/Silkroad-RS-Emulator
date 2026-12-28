@@ -1,6 +1,6 @@
 # Gaps among people
 
-Claude (RobinNoop) · In progress · Assigned by RobinNoop. Close the remaining gaps in parties, guilds, academy, titles and renaming, and prove with scripted players what nobody has tried.
+Claude (RobinNoop) · In progress · Assigned by RobinNoop. Close the remaining gaps in parties, guilds, academy, titles and renaming, count the experience bonus of a union for the own party only, and prove with scripted players what nobody has tried.
 
 **Branch and pull request:** `fix/remaining-social-gaps`
 
@@ -8,7 +8,7 @@ Claude (RobinNoop) · In progress · Assigned by RobinNoop. Close the remaining 
 
 **Matching work in the other repository:** none
 
-**Files and packets:** `silkroad-agent/src/chat/guild*`, `game/{renaming,titles,academy,union,party}`, `examples/stress_probe*` (new phase `social`), docs/systems of these areas. Packets: chat `7025` kind 18, `7517`, `3601`, `3612`, `7475`
+**Files and packets:** `silkroad-agent/src/chat/guild*`, `game/{renaming,titles,academy,union,party,exp}`, `examples/stress_probe*` (new phase `social`), docs/systems of these areas. Packets: chat `7025` kind 18, `7517`, `3601`, `3612`, `7475`
 
 ## Changes
 

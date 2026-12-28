@@ -2,7 +2,7 @@
 
 Switch: `guild-extras` under `[game.systems]`, on by default. While it is off, the requests on this page are ignored without a reply and rosters look as before.
 
-It adds the guild notice, guild points, guild levels, member titles, guild storage, alliances, guild names above characters, the history of spent points, the vote for a new master and the recall scroll. It has not been tested with the official client or against a database yet.
+It adds the guild notice, guild points, guild levels, member titles, guild storage, alliances, guild names above characters, the history of spent points, the vote for a new master and the recall scroll. The [social phase](../stress-test.md) of the stress test plays most of it with several connections. It has not been tested with the official client yet.
 
 ## Messages
 
