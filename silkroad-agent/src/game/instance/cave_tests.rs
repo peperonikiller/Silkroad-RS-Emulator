@@ -4,6 +4,7 @@ use crate::chat::guild::Directory;
 use crate::comp::spawner::Spawner;
 use crate::game::instance::cave;
 use crate::game::instance::cave::{in_cave, Ground, EXIT, MAX_COPIES, PLAYERS};
+use silkroad_cluster_proto::region_bind::{RegionBindAssocTable, RegionBindConfigFile};
 use silkroad_protocol::fortress::{codes, FortressNews, Manage, ManageReply, ManageRequest, NPC_MENU_BIT_LEAVE_CAVE};
 
 const HOUR: u64 = 60 * 60;
@@ -248,6 +249,20 @@ fn reached(navmesh: &Navmesh, start: Position, places: &[silkroad_game_base::Glo
     found
 }
 
+/// The shipped areas, read as at the start of the server.
+fn shipped_areas(media: &pk2_sync::sync::readonly::Pk2<impl std::io::Read + std::io::Seek>) -> RegionBindAssocTable {
+    use std::io::Read;
+    let shipped = include_str!("../../../../configs/cluster/region_bind_assoc.toml");
+    let shipped = config::File::from_str(shipped, config::FileFormat::Toml);
+    let shipped: RegionBindConfigFile = config::Config::builder().add_source(shipped).build().unwrap().try_deserialize().unwrap();
+    let mut raw = Vec::new();
+    media.open_file("/server_dep/silkroad/textdata/refregion.txt").unwrap().read_to_end(&mut raw).unwrap();
+    let wide: Vec<u16> = raw[2..].chunks_exact(2).map(|pair| u16::from_le_bytes([pair[0], pair[1]])).collect();
+    let mut areas = RegionBindAssocTable::from_config(&shipped);
+    areas.load_refregion_tsv(&String::from_utf16_lossy(&wide));
+    areas
+}
+
 #[test]
 #[ignore = "set SILKROAD_MEDIA_PK2 and SILKROAD_DATA_PK2 to local 1.696 archives"]
 fn the_real_cave_has_monsters_an_exit_and_ground() {
@@ -261,8 +276,10 @@ fn the_real_cave_has_monsters_an_exit_and_ground() {
     let npcs: NpcPositionList = silkroad_data::npc_pos::NpcPosition::from(&media).unwrap().into();
     let model = WorldData::characters().find_id(EXIT).unwrap();
     assert_eq!(model.common.id, "NPC_SIEGE_DUNGEON_TELEPORT");
-    let area = include_str!("../../../../configs/cluster/region_bind_assoc.toml");
-    assert!(area.lines().any(|line| line.trim() == "fortress_dungeon = 1"));
+    let areas = shipped_areas(&media);
+    assert!(areas.is_region_enabled(0x8011), "the shipped file does not load the cave");
+    let unknown: Vec<_> = areas.unknown_areas().collect();
+    assert!(unknown.is_empty(), "{unknown:?} are no areas of the client");
     for (level, count) in [(80, 24), (110, 86)] {
         let settings = GameConfig { max_level: level, ..default() };
         let ground = Ground::read(&settings, &npcs, &navmesh).unwrap();

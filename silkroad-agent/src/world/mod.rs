@@ -127,6 +127,9 @@ impl Plugin for WorldPlugin {
                             let mut bind_table =
                                 silkroad_cluster_proto::region_bind::RegionBindAssocTable::from_config(&bind_cfg);
                             let total_parsed = bind_table.load_refregion_tsv(&text);
+                            for area in bind_table.unknown_areas() {
+                                tracing::warn!(area, "region_bind_assoc.toml names an area that the client does not have");
+                            }
                             let mut disabled_by_bind = 0usize;
                             for line in text.lines() {
                                 let trimmed = line.trim();

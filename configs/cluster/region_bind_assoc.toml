@@ -23,7 +23,7 @@ DELTA = 1
 # Behind gate 357 in Samarkand, from level 91 on.
 DIMENSIONAL_DESERT_FIELD = 1
 # The Cave of Discipline of the fortresses. It is only there in copies.
-fortress_dungeon = 1
+SIEGE_DUNGEON = 1
 Pharaoh = 1
 # Home of the thieves, with the buyer of stolen goods.
 "Thief Village" = 1

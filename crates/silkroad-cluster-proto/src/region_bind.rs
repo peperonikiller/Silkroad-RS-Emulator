@@ -115,6 +115,13 @@ impl RegionBindAssocTable {
         self.owner_gs_id(region_id).is_some()
     }
 
+    /// Areas of the configuration without a region in the client's data. Most likely a wrong name,
+    /// and the area that was meant stays off.
+    pub fn unknown_areas(&self) -> impl Iterator<Item = &str> {
+        let known: HashSet<&String> = self.region_to_area.values().collect();
+        self.area_to_gs.keys().filter(move |area| !known.contains(area)).map(String::as_str)
+    }
+
     /// Exact set of RegionIDs that `GameServer #gs_id` MUST load (NavMesh + Spawners).
     /// All areas with `assoc_server == 0` are excluded completely to save RAM & CPU!
     pub fn regions_for_gs(&self, gs_id: u16) -> HashSet<u16> {
@@ -191,5 +198,9 @@ mod tests {
         assert_eq!(tbl.owner_gs_id(21850), None);
         assert!(!tbl.is_region_enabled(21850));
         assert!(tbl.regions_for_gs(0).is_empty());
+
+        assert_eq!(tbl.unknown_areas().count(), 0);
+        tbl.set_area_binding("china_town".into(), 1);
+        assert_eq!(tbl.unknown_areas().collect::<Vec<_>>(), ["china_town"]);
     }
 }
