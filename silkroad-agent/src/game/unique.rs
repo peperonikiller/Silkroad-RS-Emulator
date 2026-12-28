@@ -80,7 +80,7 @@ pub(super) fn initialize_summoners(
             .collect()
     });
     for (e, id, mob, parent) in &added {
-        if matches!(parent, SpawnedBy::Monster(_) | SpawnedBy::Player(_)) {
+        if super::statues::trap(id.ref_id) || matches!(parent, SpawnedBy::Monster(_) | SpawnedBy::Player(_)) {
             continue;
         }
         if matches!(mob.rarity.kind(), EntityRarityType::Unique | EntityRarityType::Unique2)
