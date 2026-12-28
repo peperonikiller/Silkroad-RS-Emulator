@@ -1,6 +1,6 @@
 # NPC quest coverage in 1.696
 
-The [quest index](quest-coverage.tsv) lists all 1,248 records by ID, title, level, NPCs and availability. The level 110 server offers **951 quests** across the two origins. A character sees a subset based on origin, prerequisites, level and completion history.
+The [quest index](quest-coverage.tsv) lists all 1,248 records by ID, title, level, NPCs and availability. The level 110 server offers **955 quests** across the two origins. A character sees a subset based on origin, prerequisites, level and completion history.
 
 The regional table uses the extracted Media data. Run `python tools/regional_quests.py PATH_TO_TEXTDATA --check` to validate the checked-in rules and print a route audit. Omit `--check` to regenerate after updating the extraction. The generator reads QuestData, QuestContentsData, Quest, CharacterData, ItemData, RefQuestReward, RefQuestRewardItems, NpcPos and the English quest text tables. The published client catalogue contains 1,248 active quest records.
 
@@ -16,7 +16,8 @@ The regional table uses the extracted Media data. Run `python tools/regional_que
 | Hunts, collections, deliveries and errands with limits, jobs or deeds | 423 |
 | Egypt temple | 27 |
 | Genie's Lamp, see [genie](systems/genie.md) | 35 |
-| **Total rules** | **969** |
+| Weekend gifts of Event So-Ok | 4 |
+| **Total rules** | **973** |
 
 The original regional records span CH, WC, EU, CA and KT. Of these, 108 records require at least one predecessor. A character must return to the specified NPC and complete the earlier quest to unlock the next step. The existing normal, non-party monster credit rule is retained. Media lists collection sources without disclosing server drop odds. The local policy is 100% for eligible kills, except for the existing 50% Movoi/Elemental Roots quest (1245). Earth Ghosts (1179) uses the monster named in the objective since its field marker includes three other enemy types.
 
@@ -102,6 +103,31 @@ The server offers five Chinese or nine European weapons. It resolves a six-piece
 - 418: within 300 units of the gate of the cave.
 - Job quests and quests with several givers have no marker on the map before they are taken.
 
+## Weekend gifts of Event So-Ok
+
+"The Golden Weekend for Beginners" is four quests of Event So-Ok (3861). Each is open for one hour on Friday, Saturday and Sunday and gives three scrolls.
+
+| Quest | Hour | Scroll | Key in the configuration |
+| --- | --- | --- | --- |
+| 420 | 11:00 to 12:00 | Instant Return Scroll (24640) | `return-scrolls` |
+| 421 | 15:00 to 16:00 | Beginner's Shift Scroll (24198) | `speed-scrolls` |
+| 422 | 19:00 to 20:00 | Skill experience, 10% (24641) | `skill-scrolls` |
+| 423 | 23:00 to 24:00 | Beginner Scroll of Experience, 100% (24196) | `experience-scrolls` |
+
+**From the client data.** The days, the hours, So-Ok as giver and receiver, the scrolls and their number. The quest text says "Can be performed once every Friday, Saturday and Sunday", so every character gets each gift once on each of the three days. The level in the quest table is 1 and there is no upper limit, although the title says "for Beginners".
+
+**Clock.** The hours use the clock of the machine that runs the agent, like the balloon event, the arenas and the fortress war (`game/events/schedule.rs`). `[game.events.weekend-gifts]` changes days and hours, and an empty list ends a gift. `weekend-gifts = false` under `[game.systems]` turns all of them off.
+
+**Local choices**
+
+- "11 o'clock" is the whole hour from 11:00 to 12:00.
+- The player accepts the quest and talks to So-Ok once more for the scrolls. A full bag refuses them, and they can be fetched later in the same hour.
+- A quest that is still open when its hour ends is removed. It does not count as taken.
+- The day is that on which the hour began. If the clock is set back, also at the end of daylight saving time, nobody gets a second gift for the same day.
+- The speeches of these quests exist in Korean only. The dialogue shows the name of the quest instead, and for a full bag a sentence of So-Ok from another event.
+
+While So-Ok holds a [seasonal event](systems/seasonal-events.md) or the [prize draw](systems/prize-draw.md), she talks about that only. The gifts of these hours are not offered then.
+
 ## The key of Mount Roc
 
 The gate to the peak asks for the Key of Bloodline (24164), see [caves and dungeons](systems/caves.md). There are two ways to get one:
@@ -150,14 +176,14 @@ Run the ignored `packed_quest_routes` test from the server project with `--nocap
 
 | Index status | Count | Meaning |
 | --- | ---: | --- |
-| AVAILABLE | 951 | The configured world has the required route, subject to individual eligibility. 15 lamp quests of the levels 71 to 100 count here, although the test itself asks at level 110 |
+| AVAILABLE | 955 | The configured world has the required route, subject to individual eligibility. 15 lamp quests of the levels 71 to 100 count here, although the test itself asks at level 110 |
 | ROUTE | 16 | Has a rule, but a target has no place (556), or it is a lamp quest above level 110. The last column has the reason |
 | REQUIRES | 2 | Has a rule, but the chain before it cannot be started. The last column has the reason |
-| NO_RULE | 279 | Catalogued without a server rule. The last column has the reason |
+| NO_RULE | 275 | Catalogued without a server rule. The last column has the reason |
 
 ## Quests that are not offered
 
-279 records have no rule. 237 of them are above level 110. The other 42 are listed below, with the 3 that have a rule and cannot be started. The [index](quest-coverage.tsv) has the reason for each quest, taken from `tools/unoffered_quests.py`.
+275 records have no rule. 237 of them are above level 110. The other 38 are listed below, with the 3 that have a rule and cannot be started. The [index](quest-coverage.tsv) has the reason for each quest, taken from `tools/unoffered_quests.py`.
 
 | Quests up to level 110 | Offered | Not offered | Main reasons |
 | --- | ---: | ---: | --- |
@@ -170,7 +196,7 @@ Run the ignored `packed_quest_routes` test from the server project with `--nocap
 | Tutorial | 0 | 6 | No reward, or free potions of unknown number |
 | Taklamakan | 9 | 0 | |
 | Job quests | 96 | 5 | Merchant job, places above level 110 |
-| Beginner support | 6 | 4 | The weekend gift of So-Ok, a decision of the owner |
+| Beginner support | 10 | 0 | |
 | Potion merchants | 0 | 3 | Premium items, marked as not available |
 | Guide entry | 0 | 1 | Not a quest |
 
@@ -191,3 +217,4 @@ Run the ignored `packed_quest_routes` test from the server project with `--nocap
 13. Take 298 from Leebaek at level 98. Select a Tomb Snake Master and use the powder. The caught snake must walk behind the character with the name of the character, also for a second player and for somebody who arrives later. Use a gate. Sign out: the snake is gone and the quest starts again.
 14. Take 39 from Mamoje and wait two hours, or bring the teeth in time.
 15. Take 137 from Bukra once with feathers. Read all pages of 138 to 140.
+16. Talk to Event So-Ok on a Friday, Saturday or Sunday at 11, 15, 19 or 23 o'clock. Accept the gift, talk to her again and take the three scrolls. She must not offer it again until the next day, also after signing in again. Accept one just before the hour ends and wait: the quest must leave the list. Outside of the hour there must be no offer and no marker. To try it on another day, change `[game.events.weekend-gifts]`.

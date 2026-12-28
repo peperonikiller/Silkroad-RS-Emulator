@@ -35,6 +35,11 @@ def export(directory, report, output):
         if quests[int(raw_id)][2] != code or int(raw_id) in supported:
             raise ValueError((raw_id, code))
         supported.add(int(raw_id))
+    gifts = (ROOT / "silkroad-agent/src/game/weekend_gifts.rs").read_text()
+    for raw_id, code in re.findall(r'gift!\((\d+), "([^"]+)"', gifts):
+        if quests[int(raw_id)][2] != code or int(raw_id) in supported:
+            raise ValueError((raw_id, code))
+        supported.add(int(raw_id))
     lamp_ids = {int(raw_id) for raw_id, _ in re.findall(r'lamp!\((\d+), "([^"]+)"', lamps)}
     log = report.read_text(encoding="utf-8-sig")
     reached = re.search(r"^REACHABLE (\d+) total", log, re.M)
