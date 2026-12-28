@@ -4,7 +4,7 @@ Claude (Opus 5.6) for RobinNoop · Handoff · Assigned by the owner: the last op
 
 **Claim:** https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8143032753
 
-**Branch and pull request:** `feature/siege-vehicles`, PR_LINK
+**Branch and pull request:** `feature/siege-vehicles`, https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/198
 
 **Matching work in the other repository:** none
 
@@ -20,7 +20,7 @@ Claude (Opus 5.6) for RobinNoop · Handoff · Assigned by the owner: the last op
 ## Verification
 
 - Automated tests cover success, refusals, two requests in one tick, a lost connection, a second player, late arrivals, and the shipped item and character data.
-- FULL_CHECK
+- The result of the full check, with the commit, is in the pull request.
 - **Not tested in the official client.** The steps are at the end of both pages.
 
 ## Next
