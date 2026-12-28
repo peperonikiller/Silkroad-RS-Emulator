@@ -34,6 +34,8 @@ mod trial_tests;
 mod forgotten_tests;
 #[path = "cave_tests.rs"]
 mod cave_tests;
+#[path = "shadows_tests.rs"]
+mod shadows_tests;
 
 const SOLO: usize = 0;
 const PARTY: usize = 2;
@@ -69,6 +71,7 @@ impl Game {
         settings.systems.dungeon_calls = true;
         settings.systems.battlefield_of_infinity = true;
         settings.systems.forgotten_world = false;
+        settings.systems.vicious_shadows = false;
         settings.client_timeout = 60;
         app.insert_resource(settings)
             .insert_resource(TaskCreator::from(runtime.clone()))

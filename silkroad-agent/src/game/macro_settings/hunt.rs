@@ -1,6 +1,7 @@
 //! Web starts are single-use, tied to a live character. Never create a second player.
 use super::*;
 mod drive;
+mod dungeon;
 mod protection;
 mod pursuit;
 mod route;
@@ -41,6 +42,8 @@ struct Plan {
     mp_potion: protection::Slot,
     #[serde(default)]
     training: Option<[f32;2]>,
+    dungeon_training: Option<dungeon::Center>,
+    web_dungeon: Option<String>,
     radius: u32,
     minutes: u32,
     min_hp: u32,
@@ -100,7 +103,7 @@ impl Plan {
             && (!party || self.party_mobs)
             && (!engaged || !self.avoid_busy)
             && !self.exclude.contains(&id)
-            && (self.monsters.is_empty() || self.monsters.contains(&id))
+            && (self.monsters.contains(&id) || (self.monsters.is_empty() && !crate::game::statues::trap(id)))
     }
     fn accepts_drop(&self, d: &Drop) -> bool {
         let item = d.item.reference;
@@ -161,6 +164,7 @@ pub(crate) fn retire(
 #[derive(Component)]
 pub(crate) struct Run {
     trip: Option<supply::Trip>,
+    radar: Option<dungeon::Radar>,
     catalog: web::Catalog,
     pending_stall: Option<web::Request>,
     retry: HashMap<u32, Duration>,
@@ -193,6 +197,7 @@ impl Run {
     fn new(center: Position) -> Self {
         Self {
             trip: None,
+            radar: None,
             catalog: Default::default(),
             pending_stall: None,
             retry: HashMap::new(),
@@ -219,6 +224,7 @@ impl Run {
             return;
         }
         self.seq = seq;
+        self.trip = None;
         self.plan = None;
         self.pursuit = default();
         if start.as_deref() != Some(&self.key) {
@@ -233,10 +239,18 @@ impl Run {
             }
         }
         self.retry.clear();
-        let Ok(plan) = serde_json::from_str::<Plan>(cfg) else {
+        let Ok(mut plan) = serde_json::from_str::<Plan>(cfg) else {
             self.state = "Invalid settings";
             return;
         };
+        if plan.web_dungeon != dungeon::key(&at) {
+            self.state = "Map changed. Refresh Botting";
+            return;
+        }
+        if plan.web_dungeon.is_some() {
+            // Keep outdoor shopping and sale preferences in the saved plan only.
+            plan.supply.enabled = false;
+        }
         if !plan.valid() {
             self.state = "Invalid settings";
             return;
@@ -408,7 +422,9 @@ pub(crate) fn tick(
         };
         if let Some(plan) = &run.plan {
             let stop = unsafe_state.or_else(|| {
-                if plan.offline && restarting {
+                if !dungeon::same_map(pos, &run.center) {
+                    Some("Left the training map")
+                } else if plan.offline && restarting {
                     Some("Offline hunting paused for restart")
                 } else if plan.offline && plus.is_none() {
                     Some("Premium PLUS required")
@@ -457,7 +473,9 @@ pub(crate) fn tick(
             let nearby: std::collections::BTreeSet<_> = vis
                 .entities_in_radius
                 .iter()
-                .filter_map(|r| mobs.get(r.0).ok())
+                .filter_map(|r| mobs.get(r.0).ok().filter(|(ge, at, _, _)| {
+                    ge.unique_id == r.1.unique_id && dungeon::visible(nav.as_deref(), pos, at)
+                }))
                 .map(|(ge, _, _, _)| {
                     (
                         ge.ref_id,
@@ -476,7 +494,7 @@ pub(crate) fn tick(
             for seen in &vis.entities_in_radius {
                 let e = seen.0;
                 if let Ok((ge, at, h, m)) = mobs.get(e) {
-                    if ge.unique_id == seen.1.unique_id && !h.is_dead() && pos.distance_to(at).is_finite() {
+                    if ge.unique_id == seen.1.unique_id && !h.is_dead() && dungeon::visible(nav.as_deref(), pos, at) {
                         points.push(json!([
                             xy(at),
                             "mob",
@@ -493,7 +511,7 @@ pub(crate) fn tick(
                         && !d.claimed
                         && d.trader.is_none()
                         && d.owned_by(actor, p.character.id)
-                        && pos.distance_to(at).is_finite()
+                        && dungeon::visible(nav.as_deref(), pos, at)
                     {
                         points.push(json!([xy(at), "drop", d.item.reference.common.ref_id]));
                     }
@@ -507,7 +525,8 @@ pub(crate) fn tick(
             let loc = pos.position().to_local();
             let effects: Vec<_> = status.buffs.iter().map(|b| (b.skill_id, b.remaining_ms)).collect();
             let active = quests.as_deref().zip(journal).map(|(q,j)|q.web_progress(j));
-            reports.push(json!({"quests":active,"bag":supply::inventory(bag),"location":xy(pos),"huntRadius":run.plan.as_ref().map(|p|p.radius),"center":xy(if run.plan.is_some(){&run.center}else{pos}),"region":loc.0.id(),"dungeon":loc.0.is_dungeon(),"town":is_town(loc.0),"points":points,"effects":effects,"rage":p.character.berserk_points,"spirit":crate::game::devil::auto_skill(bag),"speedDrugs":drive::drugs(bag),"stall":sale,"stallOffline":shop_offline,"stallMessage":shop_msg.map(|m|m.0),"inventory":items,"nearby":nearby,"learned":learned(book),"supplies":supplies,"plusUntil":plus,"offline":offline || detach,"active":run.plan.is_some(),"state":run.state,"seq":run.seq,"hp":hp.current_health,"maxHp":hp.max_health,"mp":mp.current_mana,"maxMp":mp.max_mana,"elapsed":now.saturating_sub(run.since).as_secs(),"attempts":run.attempts,"pickups":run.pickups,"native":mac.enabled,"attackIds":skills.attack.skills,"buffIds":skills.buff.skills}).to_string());
+            let floor = serde_json::to_value(run.radar(nav.as_deref(), pos)).unwrap_or_default();
+            reports.push(json!({"dungeonKey":dungeon::key(pos),"floor":floor,"height":loc.1.y/10.,"quests":active,"bag":supply::inventory(bag),"location":xy(pos),"huntRadius":run.plan.as_ref().map(|p|p.radius),"center":xy(if run.plan.is_some(){&run.center}else{pos}),"region":loc.0.id(),"dungeon":loc.0.is_dungeon(),"town":is_town(loc.0),"points":points,"effects":effects,"rage":p.character.berserk_points,"spirit":crate::game::devil::auto_skill(bag),"speedDrugs":drive::drugs(bag),"stall":sale,"stallOffline":shop_offline,"stallMessage":shop_msg.map(|m|m.0),"inventory":items,"nearby":nearby,"learned":learned(book),"supplies":supplies,"plusUntil":plus,"offline":offline || detach,"active":run.plan.is_some(),"state":run.state,"seq":run.seq,"hp":hp.current_health,"maxHp":hp.max_health,"mp":mp.current_mana,"maxMp":mp.max_mana,"elapsed":now.saturating_sub(run.since).as_secs(),"attempts":run.attempts,"pickups":run.pickups,"native":mac.enabled,"attackIds":skills.attack.skills,"buffIds":skills.buff.skills}).to_string());
         }
         if run.trip.is_some() || run.plan.is_none() || now < run.next || status.is_action_blocked() {
             continue;
@@ -648,6 +667,7 @@ pub(crate) fn tick(
                     || life.is_dead()
                     || home > radius
                     || !dist.is_finite()
+                    || !dungeon::visible(nav.as_deref(), pos, at)
                     || !plan.accepts(
                         ge.ref_id,
                         rank,
@@ -679,6 +699,7 @@ pub(crate) fn tick(
                     || item.claimed
                     || item.trader.is_some()
                     || !item.owned_by(actor, p.character.id)
+                    || !dungeon::visible(nav.as_deref(), pos, at)
                     || !plan.accepts_drop(item)
                     || dist > radius
                     || at.distance_to(&run.center) > radius
@@ -798,7 +819,7 @@ pub(crate) fn tick(
 mod tests {
     use super::*;
     use silkroad_game_base::{GlobalPosition, Heading};
-    const SETTINGS: &str = r#"{"radius":30,"minutes":15,"minHp":20,"minMp":0,"pace":1000,"priority":"nearest","avoidBusy":true,"partyMobs":false,"defend":true,"ranks":[0,1],"monsters":[],"exclude":[42],"loot":"allow","items":[15],"lootRadius":15,"fullStop":true,"attack":"basic","buffs":false,"skills":[],"buffSkills":[]}"#;
+    pub(super) const SETTINGS: &str = r#"{"radius":30,"minutes":15,"minHp":20,"minMp":0,"pace":1000,"priority":"nearest","avoidBusy":true,"partyMobs":false,"defend":true,"ranks":[0,1],"monsters":[],"exclude":[42],"loot":"allow","items":[15],"lootRadius":15,"fullStop":true,"attack":"basic","buffs":false,"skills":[],"buffSkills":[]}"#;
     #[test]
     fn offline_keeps_one_player_only_until_expiry_and_refuses_regular_tickets() {
         exercise(false, None)
@@ -1057,6 +1078,14 @@ mod tests {
         assert!(!plan.accepts(5, 4, false, false));
         assert!(!plan.accepts(5, 1, false, true));
         assert!(plan.pick(15) && !plan.pick(20));
+        for id in (14840..=14845).chain(14862..=14867) {
+            assert!(!plan.accepts(id, 0, false, false));
+            plan.monsters.push(id);
+            assert!(plan.accepts(id, 0, false, false));
+            plan.exclude.push(id);
+            assert!(!plan.accepts(id, 0, false, false));
+            plan.monsters.clear();
+        }
         plan.radius = 101;
         assert!(!plan.valid());
     }

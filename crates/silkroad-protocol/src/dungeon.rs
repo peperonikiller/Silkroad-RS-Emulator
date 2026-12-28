@@ -15,6 +15,10 @@ pub mod menu {
     pub const BATTLEFIELDS: u8 = 0x34;
     /// Entry 53, "Begin battle".
     pub const BEGIN_BATTLE: u8 = 0x35;
+    /// The three entries of the Dungeon of Vicious Shadows: start, release and return to the town.
+    pub const START_SHADOWS: u8 = 0x3b;
+    pub const RELEASE_SHADOW: u8 = 0x3c;
+    pub const LEAVE_SHADOWS: u8 = 0x3d;
 }
 
 /// Writer 00D48EF0. Asks for the window with the party members.
@@ -163,7 +167,6 @@ pub enum BattlefieldResult {
 }
 
 /// Dungeon of Vicious Shadows. Writers 00D2F365, 00D2F403 and 00866E6D.
-/// The server does not handle it yet, see docs/systems/vicious-shadows.md.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, ByteSize, Packet, PartialEq, Eq)]
 #[packet(opcode = 0x766a)]
 pub enum ShadowsRequest {
@@ -180,27 +183,55 @@ pub enum ShadowsRequest {
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, ByteSize, Packet, PartialEq, Eq)]
 #[packet(opcode = 0xb66a)]
 pub struct ShadowsReply {
+    /// First byte of the request.
     pub kind: u8,
     pub result: BattlefieldResult,
 }
 
-/// Reader 00E05E70. Kind 14 (a string and a u32) is left out, because the text
-/// that the client builds from it was not followed to the end.
-#[derive(Clone, Copy, Debug, Serialize, Deserialize, ByteSize, Packet, PartialEq, Eq)]
+impl ShadowsReply {
+    pub const START: u8 = 1;
+    pub const RELEASE: u8 = 2;
+    pub const LEAVE: u8 = 3;
+
+    pub fn success(kind: u8) -> Self {
+        Self { kind, result: BattlefieldResult::Success }
+    }
+
+    pub fn failure(kind: u8, code: u16) -> Self {
+        Self { kind, result: BattlefieldResult::Failure { code } }
+    }
+}
+
+/// Reader 00E05E70.
+#[derive(Clone, Debug, Serialize, Deserialize, ByteSize, Packet, PartialEq, Eq)]
 #[packet(opcode = 0x366a)]
 pub enum ShadowsNotice {
+    /// Opens the window. `seconds` is the time of play, also before the start: the client counts
+    /// down from it when `Started` comes.
     #[silkroad(value = 0x11)]
     State { seconds: u32, running: u8, max_releases: u8, released: u8 },
     #[silkroad(value = 0x12)]
     StartsIn { minutes: u32 },
     #[silkroad(value = 0x13)]
     Started,
+    /// "After five seconds, %s will appear by %s". The client looks the monster up by its
+    /// reference (008FD0B0) and adds one to its own count of releases (0102B280).
+    #[silkroad(value = 0x14)]
+    Released { player: String, monster: u32 },
+    /// Sets the time that is left (0102B930).
     #[silkroad(value = 0x15)]
     ClosesInSeconds { seconds: u32 },
     #[silkroad(value = 0x16)]
     ClosesIn { minutes: u32 },
+    /// Removes the window (0086A240). Without a window it does nothing.
     #[silkroad(value = 0x17)]
     Closed,
+    /// Nobody can leave the party inside.
+    #[silkroad(value = 0x21)]
+    CannotLeaveParty,
+    /// Nobody can be put out of the party inside.
+    #[silkroad(value = 0x22)]
+    CannotDismiss,
 }
 
 /// Texts of 00CD6ED0. The category belongs to the message that carries the code.
@@ -232,6 +263,8 @@ pub mod codes {
         /// "Unable to create instance dungeon now. Try later."
         pub const UNAVAILABLE: u16 = 0x1c29;
         pub const FULL: u16 = 0x1c25;
+        /// The job outfit is not allowed.
+        pub const JOB_OUTFIT: u16 = 0x1c2b;
         pub const LEVEL: u16 = 0x1c2c;
         pub const RIDING: u16 = 0x1c30;
         /// "Dimensions Holes can only be used in a party."
@@ -249,6 +282,8 @@ pub mod codes {
         pub const PARTY_MUST_SHARE: u16 = 0x1c3d;
         /// "Cannot enter the dungeon in the party status."
         pub const PARTY_NOT_ALLOWED: u16 = 0x1c42;
+        /// "Cannot enter because you don't have an entrance ticket."
+        pub const NO_TICKET: u16 = 0x1c44;
         /// "It is a completed dungeon."
         pub const OVER: u16 = 0x1c45;
     }
@@ -280,6 +315,17 @@ pub mod codes {
         pub const ALREADY_STARTED: u16 = 0xbc0c;
         pub const NOBODY_INSIDE: u16 = 0xbc0e;
     }
+
+    /// B66A (0102BA80).
+    pub mod shadows {
+        /// Only possible inside the dungeon.
+        pub const NOT_INSIDE: u16 = 0xd406;
+        pub const NO_WORLD: u16 = 0xd407;
+        pub const NO_MONSTER: u16 = 0xd408;
+        pub const CANNOT_START: u16 = 0xd409;
+        pub const NOT_PLAYING: u16 = 0xd40a;
+        pub const NO_RELEASE_LEFT: u16 = 0xd40b;
+    }
 }
 
 pub fn register_agent_packets(
@@ -291,10 +337,13 @@ pub fn register_agent_packets(
         .register_incoming::<CallAnswer>()
         .register_incoming::<LeaveDungeonRequest>()
         .register_incoming::<BattlefieldRequest>()
+        .register_incoming::<ShadowsRequest>()
         .register_outgoing::<CallListReply>()
         .register_outgoing::<CallReply>()
         .register_outgoing::<CallQuestion>()
         .register_outgoing::<CallAnswerReply>()
         .register_outgoing::<LeaveDungeonReply>()
         .register_outgoing::<BattlefieldReply>()
+        .register_outgoing::<ShadowsReply>()
+        .register_outgoing::<ShadowsNotice>()
 }

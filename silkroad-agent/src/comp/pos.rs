@@ -53,6 +53,7 @@ impl Copied {
 enum Displacement {
     None,
     Correction,
+    TownBoundary,
     /// At a wall. The client stopped there by itself.
     Wall,
     Dash,
@@ -201,7 +202,15 @@ impl Position {
     }
 
     pub fn needs_correction(&self) -> bool {
-        self.displacement == Displacement::Correction
+        matches!(self.displacement, Displacement::Correction | Displacement::TownBoundary)
+    }
+
+    pub(crate) fn stop_at_town(&mut self) {
+        self.displacement = Displacement::TownBoundary;
+    }
+
+    pub(crate) fn stopped_at_town(&self) -> bool {
+        self.displacement == Displacement::TownBoundary
     }
 }
 

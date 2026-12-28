@@ -72,7 +72,14 @@ fn the_vicious_shadows() {
     exact(0x366a, ShadowsNotice::Started, &[0x13]);
     exact(0x366a, ShadowsNotice::ClosesInSeconds { seconds: 300 }, &[0x15, 0x2c, 1, 0, 0]);
     exact(0x366a, ShadowsNotice::ClosesIn { minutes: 5 }, &[0x16, 5, 0, 0, 0]);
+    exact(
+        0x366a,
+        ShadowsNotice::Released { player: "Ann".into(), monster: 42388 },
+        &[0x14, 3, 0, b'A', b'n', b'n', 0x94, 0xa5, 0, 0],
+    );
     exact(0x366a, ShadowsNotice::Closed, &[0x17]);
+    exact(0x366a, ShadowsNotice::CannotLeaveParty, &[0x21]);
+    exact(0x366a, ShadowsNotice::CannotDismiss, &[0x22]);
 }
 
 #[test]

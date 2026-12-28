@@ -54,6 +54,8 @@ GOD_TOGUI = 1
 GOD_FLAME = 1
 GOD_WRECK_OUT = 1
 GOD_WRECK_IN = 1
+# Dungeon of Vicious Shadows. Without it the priest leads nowhere.
+BOSS_DUNGEON = 1
 
 # --- High-Cap / Unused Continents (0 = UNLOADED to save RAM & CPU!) ---
 ARABIA_TOWN = 0

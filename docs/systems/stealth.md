@@ -82,7 +82,7 @@ A potion is used up only when it works. It is refused, and kept, while a better 
 
 ## Not built
 
-- The meaning of `skc` is unknown. No use of it was found in the client.
+- `skc` on hiding skills and stones (`12 10 0`). Its use for songs, dances and transformations is known, for hiding it is not.
 
 ## Cost
 

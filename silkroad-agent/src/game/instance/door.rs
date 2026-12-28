@@ -1,7 +1,7 @@
 //! Who may enter a copy, and the way in and out.
 use super::data::{Arena, MAX_COPIES};
 use super::forgotten::HoleGate;
-use super::{cave, entries, forgotten, trial, Instances, MapCopy, Stage, TOMB_GATE, TOWN_MANAGER};
+use super::{cave, entries, forgotten, shadows, trial, Instances, MapCopy, Stage, TOMB_GATE, TOWN_MANAGER};
 use crate::agent::component::Agent;
 use crate::agent::goal::GoalTracker;
 use crate::agent::state::AgentStateQueue;
@@ -45,6 +45,8 @@ pub(super) enum Refusal {
     Busy,
     Level,
     JobOutfit,
+    /// The same, in the words of the Dungeon of Vicious Shadows.
+    OutfitForbidden,
     Riding,
     NotInTown,
     /// Already in a copy, or the party has one of another battlefield.
@@ -67,6 +69,8 @@ pub(super) enum Refusal {
     HoleNeedsParty,
     TooEarly,
     InvalidItem,
+    /// The Dungeon of Vicious Shadows costs a ticket.
+    NoTicket,
 }
 
 impl Refusal {
@@ -90,6 +94,8 @@ impl Refusal {
             Self::LeaderChooses => LEADER_CHOOSES,
             Self::TombEntriesUsed => TOMB_ENTRIES_USED,
             Self::HoleNeedsParty => HOLE_NEEDS_PARTY,
+            Self::OutfitForbidden => JOB_OUTFIT,
+            Self::NoTicket => NO_TICKET,
             Self::Busy | Self::JobOutfit | Self::NotInTown | Self::TooEarly | Self::InvalidItem => BUSY,
         }
     }
@@ -252,8 +258,8 @@ impl Door<'_, '_> {
         } else if riding || row.pets.is_some_and(|pets| pets.has_cargo() || pets.leads_transport()) {
             Some(Refusal::Riding)
         } else if side_of(row.bag).is_some() {
-            Some(Refusal::JobOutfit)
-        } else if arena.tomb.is_none() && arena.trial.is_none() && !arena.is_cave() && !crate::world::monster_data::is_town(row.position.location().region()) {
+            Some(if arena.shadows { Refusal::OutfitForbidden } else { Refusal::JobOutfit })
+        } else if arena.tomb.is_none() && arena.trial.is_none() && !arena.shadows && !arena.is_cave() && !crate::world::monster_data::is_town(row.position.location().region()) {
             Some(Refusal::NotInTown)
         } else if !arena.admits(row.level) {
             Some(Refusal::Level)
@@ -272,10 +278,10 @@ impl Door<'_, '_> {
             return Err(Refusal::Busy);
         }
         let party = self.parties.formed(player);
-        if arena.tomb.is_some() {
+        if arena.tomb.is_some() || arena.shadows {
             let (id, members, _) = party.ok_or(Refusal::NoParty)?;
             if let Some((&number, copy)) = instances.copies.iter().find(|(_, copy)| copy.party == Some(id)) {
-                return if copy.arena.tomb.is_none() {
+                return if (copy.arena.tomb.is_some(), copy.arena.shadows) != (arena.tomb.is_some(), arena.shadows) {
                     Err(Refusal::Elsewhere)
                 } else if copy.arena != arena {
                     Err(Refusal::LeaderChooses)
@@ -291,9 +297,12 @@ impl Door<'_, '_> {
             if members.first() != Some(&player) {
                 return Err(Refusal::LeaderChooses);
             }
-            let open = instances.tombs.as_ref().is_some_and(|tombs| tombs.contains_key(&arena.gate));
-            let copies = instances.copies.values().filter(|copy| copy.arena == arena).count();
-            return if open && copies < MAX_COPIES { Ok(None) } else { Err(Refusal::Closed) };
+            let (open, most) = if arena.shadows {
+                (matches!(instances.shadows, Some(Some(_))), shadows::MAX_COPIES)
+            } else {
+                (instances.tombs.as_ref().is_some_and(|tombs| tombs.contains_key(&arena.gate)), MAX_COPIES)
+            };
+            return if open && instances.copies_of(arena) < most { Ok(None) } else { Err(Refusal::Closed) };
         }
         if let Some(hole) = &arena.hole {
             let (id, members, _) = party.ok_or(Refusal::HoleNeedsParty)?;
@@ -358,6 +367,17 @@ impl Door<'_, '_> {
             self.instances.admissions.push(Admission { player, account, character, arena, origin, taken });
             return;
         }
+        if arena.shadows {
+            let taken = if self.instances.prepaid.remove(&character) {
+                at_once(true)
+            } else {
+                let (paid, taken) = tokio::sync::oneshot::channel();
+                self.instances.payments.push(shadows::Payment::new(player, paid));
+                taken
+            };
+            self.instances.admissions.push(Admission { player, account, character, arena, origin, taken });
+            return;
+        }
         let (pool, gate) = ((**self.pool).clone(), arena.gate);
         let taken = self.writes.enqueue(&self.tasks, account, async move { entries::take(&pool, character, gate).await });
         self.instances.admissions.push(Admission { player, account, character, arena, origin, taken });
@@ -379,6 +399,10 @@ impl Door<'_, '_> {
         if admission.arena.hole.is_some() {
             return;
         }
+        if admission.arena.shadows {
+            self.instances.prepaid.insert(admission.character);
+            return;
+        }
         let (pool, character, gate) = ((**self.pool).clone(), admission.character, admission.arena.gate);
         let _ = self.writes.enqueue(&self.tasks, admission.account, async move {
             if let Err(error) = entries::give_back(&pool, character, gate).await {
@@ -390,6 +414,9 @@ impl Door<'_, '_> {
     fn open(&mut self, player: Entity, arena: &'static Arena) -> Option<u32> {
         if arena.tomb.is_some() {
             return self.open_tomb(player, arena);
+        }
+        if arena.shadows {
+            return self.open_shadows(player);
         }
         if let Some(hole) = &arena.hole {
             return self.open_forgotten(player, arena, hole.item);
@@ -423,6 +450,7 @@ impl Door<'_, '_> {
             empty_since: None,
             fight: Some(fight),
             trial: None,
+            shadows: None,
         });
         Some(number.get())
     }
@@ -446,6 +474,7 @@ impl Door<'_, '_> {
             empty_since: None,
             fight: None,
             trial: None,
+            shadows: None,
         });
         // "Party master chooses %s difficulty."
         let world = arena.tomb.as_ref()?.world;
@@ -476,6 +505,7 @@ impl Door<'_, '_> {
             empty_since: None,
             fight: None,
             trial: None,
+            shadows: None,
         });
         Some(number.get())
     }
@@ -501,6 +531,7 @@ impl Door<'_, '_> {
             empty_since: None,
             fight: None,
             trial: None,
+            shadows: None,
         });
         Some(number.get())
     }
@@ -522,6 +553,23 @@ impl Door<'_, '_> {
             copy.entered.insert(character);
         }
         self.teleport(player, false, |place| cave::entrance().inside(Copied::new(number, place.position())), |_| {});
+    }
+
+    fn open_shadows(&mut self, player: Entity) -> Option<u32> {
+        let ground = self.instances.shadows.as_ref()?.clone()?;
+        let (party, members, _) = self.parties.formed(player)?;
+        let number = NonZeroU32::new(self.instances.last_number.checked_add(1)?)?;
+        let entrance = shadows::entrance();
+        let anchor = entrance.inside(Copied::new(number, entrance.position()));
+        let copy = shadows::Run::open(ground, party, anchor, self.time.elapsed(), &mut self.ids, &mut self.commands)?;
+        self.instances.last_number = number.get();
+        self.instances.copies.insert(number.get(), copy);
+        for &member in members.iter().filter(|&&member| member != player) {
+            if let Ok(row) = self.players.get(member) {
+                row.client.send(shadows::OPENED);
+            }
+        }
+        Some(number.get())
     }
 
     /// A copy of the Test Arena for this player alone. Nobody counts these entries.
@@ -547,6 +595,7 @@ impl Door<'_, '_> {
             arena,
             fight: None,
             trial: Some(trial::Run::new(player, ground, now)),
+            shadows: None,
             party: None,
             entered: BTreeSet::from([character]),
             anchor: arrival.inside(Copied::new(number, arrival.position())),
@@ -632,7 +681,7 @@ impl Door<'_, '_> {
     }
 }
 
-/// 705A from the window of the arena manager or the building in front of the tomb.
+/// 705A from the window of the arena manager, of the priest or the building in front of the tomb.
 pub(super) fn enter(mut requests: MessageReader<PlayerInputEvent<GateTravel>>, mut door: Door) {
     for request in requests.read() {
         let GateTravelTarget::City(gate) = request.input.target else { continue };
@@ -642,16 +691,19 @@ pub(super) fn enter(mut requests: MessageReader<PlayerInputEvent<GateTravel>>, m
             continue;
         }
         let uid = request.input.unique_id;
+        let keeper = if arena.shadows { shadows::PRIEST } else { TOWN_MANAGER };
         let checked = if arena.tomb.is_some() {
             if door.tomb_gate_near(request.player, uid) { Ok(()) } else { Err(Refusal::TooFar) }
         } else if door.npc_near(request.player, uid).is_some()
-            && door.npcs.iter().any(|(object, ..)| (object.unique_id, object.ref_id) == (uid, TOWN_MANAGER))
+            && door.npcs.iter().any(|(object, ..)| (object.unique_id, object.ref_id) == (uid, keeper))
         {
             Ok(())
         } else {
             Err(Refusal::Closed)
         };
-        let checked = checked.and_then(|()| door.admit(request.player, arena).map(|_| ()));
+        let checked = checked.and_then(|()| door.admit(request.player, arena)).and_then(|_| {
+            if arena.shadows { shadows::can_pay(&door.instances, row.player.character.id, row.bag) } else { Ok(()) }
+        });
         match checked {
             Ok(()) => door.count_entry(request.player, arena, Origin::Gate),
             Err(refusal) => row.client.send(GateTravelResult::Failure { code: refusal.enter_code() }),

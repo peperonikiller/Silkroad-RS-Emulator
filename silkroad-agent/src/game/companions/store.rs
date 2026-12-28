@@ -38,6 +38,54 @@ fn called_id(character: u32) -> i64 {
     CALLED_BASE + i64::from(character)
 }
 
+fn decode_item(row: ItemRow) -> Result<CharacterWorldItem, sqlx::Error> {
+    let (pet, slot, reference, upgrade, variance, amount, durability, magic, advanced, sockets) = row;
+    let invalid = || sqlx::Error::Decode(format!("invalid item in slot {slot} of pet {pet}").into());
+    Ok(CharacterWorldItem {
+        magic: std::array::from_fn(|i| magic.get(i).copied().unwrap_or_default() as u64),
+        advanced: advanced.try_into().map_err(|_| invalid())?,
+        sockets: sockets.try_into().map_err(|_| invalid())?,
+        durability: durability.map(|value| value.max(0) as u32),
+        reference_id: reference as u32,
+        upgrade_level: upgrade.try_into().map_err(|_| invalid())?,
+        variance: variance.map(|value| value as u64),
+        slot: slot.try_into().map_err(|_| invalid())?,
+        amount: amount.try_into().map_err(|_| invalid())?,
+    })
+}
+
+fn stored_id(character: u32, id: u64) -> i64 {
+    if id == super::summons::CALLED { called_id(character) } else { id as i64 }
+}
+
+// Run behind all accepted deals for this account. A sale or wreck may have
+// already removed some or all of the stacks still visible in the world.
+pub(super) async fn unload(pool: &PgPool, character: u32, pet: u64) -> Result<Vec<Item>, sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    let rows: Vec<ItemRow> = sqlx::query_as(
+        "WITH dismissed AS (
+            UPDATE character_pets SET summoned = false
+            WHERE character_id = $1 AND id = $2 RETURNING id
+         )
+         DELETE FROM character_pet_items i USING dismissed d WHERE i.pet_id = d.id
+         RETURNING i.pet_id, i.slot, i.item_obj_id, i.upgrade_level, i.variance, i.amount,
+                   i.durability, i.magic, i.advanced, i.sockets",
+    )
+    .bind(character as i32)
+    .bind(stored_id(character, pet))
+    .fetch_all(&mut *tx)
+    .await?;
+    let mut cargo = Vec::with_capacity(rows.len());
+    for row in rows {
+        let item = item_from_stored(&decode_item(row)?)
+            .filter(|item| super::is_trade_goods(item.reference) && item.stack_size() > 0)
+            .ok_or_else(|| sqlx::Error::Decode("invalid transport cargo".into()))?;
+        cargo.push(item);
+    }
+    tx.commit().await?;
+    Ok(cargo)
+}
+
 pub(crate) async fn load(pool: &PgPool, character: u32) -> Result<Vec<StoredPet>, sqlx::Error> {
     load_on(&mut *pool.acquire().await?, character).await
 }
@@ -60,19 +108,8 @@ pub(super) async fn load_on(conn: &mut sqlx::PgConnection, character: u32) -> Re
     .fetch_all(&mut *conn)
     .await?;
     let mut items = HashMap::<i64, Vec<CharacterWorldItem>>::new();
-    for (pet, slot, reference, upgrade, variance, amount, durability, magic, advanced, sockets) in rows {
-        let invalid = || sqlx::Error::Decode(format!("invalid item in slot {slot} of pet {pet}").into());
-        items.entry(pet).or_default().push(CharacterWorldItem {
-            magic: std::array::from_fn(|i| magic.get(i).copied().unwrap_or_default() as u64),
-            advanced: advanced.try_into().map_err(|_| invalid())?,
-            sockets: sockets.try_into().map_err(|_| invalid())?,
-            durability: durability.map(|value| value.max(0) as u32),
-            reference_id: reference as u32,
-            upgrade_level: upgrade.try_into().map_err(|_| invalid())?,
-            variance: variance.map(|value| value as u64),
-            slot: slot.try_into().map_err(|_| invalid())?,
-            amount: amount.try_into().map_err(|_| invalid())?,
-        });
+    for row in rows {
+        items.entry(row.0).or_default().push(decode_item(row)?);
     }
     let mut fellows = super::fellow::store::load(conn, character).await?;
     Ok(pets
@@ -169,7 +206,7 @@ impl PetWrite {
     pub fn of(character: u32, pet: &mut Pet) -> Self {
         Self {
             character,
-            id: if pet.id == super::summons::CALLED { called_id(character) } else { pet.id as i64 },
+            id: stored_id(character, pet.id),
             scroll_ref: pet.scroll_ref as i32,
             model_ref: pet.model.ref_id() as i32,
             name: pet.name.clone(),
@@ -388,12 +425,12 @@ async fn skill_cart_recovery_is_owner_local_across_reconnects() -> Result<(), sq
     for character in [1, 2] {
         let keeper = PetKeeper::from_stored(load(&pool, character).await?);
         assert!(keeper.resume.is_empty() && !keeper.leads_transport());
-        let mut pet = keeper.get(CALLED).unwrap().clone();
+        let pet = keeper.get(CALLED).unwrap();
         assert_eq!(pet.bag.get(1).unwrap().stack_size(), character as u16);
-        pet.bag.set(1, None);
-        let mut tx = pool.begin().await?;
-        PetWrite::of(character, &mut pet).apply(&mut tx).await?;
-        tx.commit().await?;
+        let cargo = unload(&pool, character, CALLED).await?;
+        assert_eq!(cargo.len(), 1);
+        assert_eq!(cargo[0].stack_size(), character as u16);
+        assert!(unload(&pool, character, CALLED).await?.is_empty());
         assert!(!PetKeeper::from_stored(load(&pool, character).await?).has_goods());
     }
     Ok(())

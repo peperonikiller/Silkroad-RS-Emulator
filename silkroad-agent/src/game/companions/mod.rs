@@ -11,6 +11,7 @@ mod defence;
 mod fellow;
 pub(crate) use fellow::growth::load as load_fellow_growth;
 mod health;
+mod logout;
 mod manage;
 pub(crate) use defence::PetDefence;
 mod pet;
@@ -78,6 +79,9 @@ pub(crate) fn install(app: &mut App) {
     app.init_resource::<world::Companions>()
         .add_message::<crate::event::EntityDeath>()
         .init_resource::<commands::Pending>()
+        .init_resource::<logout::Departures>()
+        .add_message::<crate::event::ClientDisconnectedEvent>()
+        .add_systems(Last, logout::dismiss.before(crate::net::despawn_disconnected).run_if(enabled))
         .add_message::<PlayerInputEvent<CompanionRequest>>()
         .add_message::<PlayerInputEvent<DismissPet>>()
         .add_message::<PlayerInputEvent<PetReleaseRequest>>()
@@ -87,7 +91,8 @@ pub(crate) fn install(app: &mut App) {
             Update,
             (
                 commands::settle,
-                raid::haul.run_if(robbery_enabled),
+                logout::publish,
+                raid::haul,
                 raid::fall.run_if(robbery_enabled),
                 commands::resume_pets,
                 commands::use_items,

@@ -168,7 +168,9 @@ pub(crate) fn mp_cost(status: &ActiveStatusEffects, skill: &RefSkillData, mp: u3
 /// HP that a heal of this size gives to somebody with these buffs.
 pub(super) fn heal_received(status: &ActiveStatusEffects, hp: u32) -> u32 {
     let more: f32 = status.buffs.iter().map(|buff| buff.mods.heal_received_pct).fold(0.0, f32::max);
-    (u64::from(hp) * (100 + u64::from(more as u32)) / 100).min(u32::MAX.into()) as u32
+    let whole = u64::from(hp) * (100 + u64::from(more as u32)) / 100;
+    // Whoever is in a panic receives only a part of it.
+    (whole as f64 * f64::from(status.bad_status.heal_share())).min(u32::MAX.into()) as u32
 }
 
 pub(super) fn ended(entity: Entity, tokens: impl IntoIterator<Item = u32>, collector: &SynchronizationCollector) {

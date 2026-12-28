@@ -17,7 +17,6 @@ Levels and monsters are **read** from the client's files: `npcpos.txt`, the char
 | Place | Gates and worlds | What the data has | Why it is closed |
 | --- | --- | --- | --- |
 | Tomb of Qin-Shi, levels 5 and 6 | Gates 131, 136 to 141. Worlds 14, 15 | 9 monsters, level 90 to 100 | No link leads in, see [below](#levels-5-and-6-of-the-tomb) |
-| Vicious Shadows | Gates 340, 341. World 128, region 801A | Six stones | Work of its own, see [its page](vicious-shadows.md) |
 | Battlefield of Infinity | Gates 228 to 235. Worlds 99 to 106, 108 to 111 | Rooms, no waves | Built. Each one opens when its waves are written into the configuration, see [its page](battlefield-of-infinity.md) |
 | Solo and party rooms | Worlds 95 to 98 | Names only | No gate, no monsters |
 | Low dimensional desert | World 145 | A name on the map, "LV 49~70" | Its guide is switched off in the character data, and it has no gate |
@@ -35,7 +34,7 @@ Levels and monsters are **read** from the client's files: `npcpos.txt`, the char
 | Donwhang, Samarkand, Heukmakdan and Evil Order fortress | Gates 142, 143, 150 to 152. Worlds 3, 6, 8, 9 | Places without an owner | Not active in `siegefortress.txt` |
 | GM room, prison, event cave | Regions 8017, 8018, 8009. Worlds 91, 92 | No monsters | Not for players |
 
-The battle arenas (182 to 199), the survival arenas (266 to 329), the Forgotten World, the Test Arena and the Pharaoh's Tomb are entered through their own systems and are open.
+The battle arenas (182 to 199), the survival arenas (266 to 329), the Forgotten World, the Test Arena, the Dungeon of Vicious Shadows (340, 341) and the Pharaoh's Tomb are entered through their own systems and are open.
 
 ## Closed because of the level
 

@@ -63,7 +63,18 @@ These effects were missing or wrong until December 25, 2026. "Read" means that t
 | `csmd` Weaken, state 18 | The same for the magical defence | As above |
 | `cssr` Impotent, state 19 | The victim deals 20 to 35% less damage, physical and magical | Stat read. Percent inferred: the number stays near 35 on every grade. Taken from the finished damage and not from the attack: a local decision |
 | `csit` Division, state 20 | The victim takes 30 to 35% more damage | The texts disagree. The state text says less defence, most skill texts say more damage taken. The second is used. Percent inferred |
-| `fb` Frostbite, `sl` Dull | Walking and running are 35% slower, for players and monsters. 30D0 tells everybody in sight | Slower movement is read. The 35% is a local decision, there is no number. Slower attacks are read too and still missing |
+| `fb` Frostbite, `sl` Dull | Walking, running and attacking are 35% slower, for players and monsters. 30D0 tells everybody in sight. An attack takes as much longer until the next one | Slower movement and attacks are read. The 35% is a local decision, there is no number |
+| `es` Shock, state 2 | Half of the parry rate. The chance is the one in the data | "Your parry rate will be reduced" read. All ranks hold 50 as the third number, percent inferred |
+| `dn` Darkness, state 13 | 30% less hit rate, also for monsters | Lower hit rate read. Percent inferred, the number is 30 on every rank |
+| `bl` Bleeding, state 11 | On top of the damage 10 to 20% less physical and magical defence | Read as "as well as your physical/magical defense power". Percent inferred: the number does not grow with the grade |
+| `ds` Disease, state 15 | Every other state has a 20% (from monsters 40%) higher chance, so 50% becomes 60% | "The chance of getting a bad status increases" read. That it multiplies the chance is inferred |
+| `my` Short sight, state 10 | A shot, a spell or a curse reaches 5 to 6.2 metres less. Nobody falls below 6 metres, so a blade loses nothing | "The range of long distance attacks will be reduced" read. The unit is taken from `ru`, inferred. The limit is a local decision |
+| `cshp` Panic, state 21 | Skills give half of their HP | "Only receive part of it" read. The part is the fifth number, 50 on every rank, inferred. The state also delays potions and stops the natural recovery of MP. It took 10% of the attack before, which no text says |
+| `fe` Fear, state 9 | A player can neither select nor attack nor curse whoever caused it. A monster stands still in front of that player | "You cannot select or attack the target you fear" read. An attack that already began lands, and area damage is not affected: local decisions |
+| `rt` Bind, state 7 | A magical hit ends it, a physical one does not | "A magical attack will release you" read |
+| `reat`, `bgra` | The states in the mask arrive with 18 to 272 points less strength, but never with less than 1 | "Effect reduced" read. Strength is the scale that cures are measured by, so a weaker pill ends the state. That chance and damage stay the same is a local decision, because no number says otherwise |
+| `apau` | Points on top of the physical or magical attack, 6 to 475 and 44 to 1,077 for the ranks up to level 110. They were added as percent before, which multiplied the damage of these stances | "Increase %d Phy./Mag. atk. pwr." read. They come after the mastery, inferred |
+| `spda` | The shield loses 17 to 90% of its physical defence, and the attack gains 27 to 145 points | "Reduce %d%% Phy. def. pwr. of shield, Increase %d Phy. atk. pwr." read |
 | `stri`, `inti` | A blessing adds STR or INT to fights, HP, MP and the character window | Points read. The second number is read as "maximum of target ability's %d%%". Applied to the points without equipment, which is inferred |
 | `hst2` | The rogue sprint adds 48 to 180% running speed. The better of skill and speed drug counts | Read |
 | `ru` | Extra reach. On an attack for that attack, on a buff for all shots with a bow or crossbow | Tenths of a metre read. The unit of the weapon range is the same, inferred |
@@ -79,10 +90,43 @@ These effects were missing or wrong until December 25, 2026. "Read" means that t
 
 Not built:
 
-- `reat` lowers the strength ("Effect reduced") of the states in its mask by 18 to 272 points. That is the scale of the strength that a state brings along and that cures are measured by. No number says what a freeze of 40 does less than one of 60, and `reat` never stands without `real`, which works. So it stays out.
-- `hwir` of the VIP buff 37576. Nothing on this server grants that buff.
+- `hwir`: the passive of the warlock with more Berserk (200 to 275%) and the VIP buff 37576. The existing odds stay, see the table.
+- Combustion wastes MP according to the text ("MP will be wasted for a fixed time"), and Panic takes HP. No number names an amount.
 - Kinds 5 to 7 of `msch` and the skills of a monster for a transformed player. Everything else about `hntp`, `msch` and `mcap` is in [transformations](systems/transformations.md).
 - `da` of the socket stones KDD, and `real` against being knocked down.
+
+### All effect codes of the player skills
+
+Counted over the 6,284 ranks of Chinese and European skills up to mastery level 110. The server reads the operands of all of them; no rank has a part that it cannot parse. **Works** means that the effect is applied and has a test. **Partly** and **open** name what is missing. **Marker** means that the client prints nothing for the code and no effect is known.
+
+| Codes | State |
+| --- | --- |
+| `att` `mc` `pdmg` `dmgt` `cr` `kb` `ko` `da` `atca` `cnsm` `ru` `efr` | Works. Damage, number of hits, fixed damage, damage as MP, critical hits, push, fall, down attack, against states, ammunition, range, area. `da` on socket stones is open |
+| `reqi` `reqn` `reqc` | Works. Weapon, armour of a passive, target on the ground, music |
+| `getv` `setv` | Works, except `BDMD` for Temptation and `MAAT`, which no passive sets. See the trained values |
+| `dura` `puls` `onff` `nbuf` `bbuf` | Works for the first three. The last two are markers |
+| `heal` `mwhh` `mwmh` `rhru` `eshp` `resu` `rmut` `irgc` | Works. Heals, resurrection, natural recovery |
+| `defp` `dru` `apau` `spda` `hr` `er` `br` `hpi` `mpi` `stri` `inti` `hste` `hst2` `dcri` | Works. `apau` and `spda` since December 27, 2026 |
+| `pmdg` `pmdp` `pmhp` `chcr` `cmcr` | Works. What a stance or a resurrection costs |
+| `dgmp` `odar` `pw` `dmgr` `dcmp` | Works. Absorption, walls, returned damage, less MP |
+| `fz` `fb` `es` `bu` `ps` `st` `se` `rt` `sl` `bl` `dn` `ds` `my` `fe` | Works. The states of the first and second kind. `es` `rt` `bl` `dn` `ds` `my` `fe` showed an icon and did little or nothing before |
+| `cspd` `csmd` `cssr` `csit` `terd` `thrd` | Works. Curses |
+| `cshp` `csmp` | Partly. Half of the heal, slower potions and no natural MP. The lost HP and MP have no number. The last three numbers of `csmp`, 50 50 5, are unknown |
+| `real` `reat` `bgra` `curl` `curt` `rcur` | Works. Resistance, weaker states and cures. How a weaker state differs apart from its cure is not known |
+| `tnt2` `pwtt` `tant` `dtnt` `mwdt` `pola` | Works. Hostility |
+| `lnks` `lkdd` `lkdr` `lkag` `lkdh` `abnb` | Works. Links. The third number of `lnks` (2 to 4) is not used for the party links and for the damage over time of the warlock, because its meaning there is unknown |
+| `lks2` | Marker, only next to `lnks` of the warlock and of Mana Switch |
+| `ca` `hitm` `tel3` `tele` `tel2` `tb` `trap` `summ` `lfst` `mwhs` | Works. Temptation, Scorn, Charge, dashes, Bloody Trap, fire trap, hawk, drain |
+| `hide` `dtt` `dttp` `hntp` `msch` `mcap` | Works for the kinds that players have. See [stealth](systems/stealth.md) and [transformations](systems/transformations.md) |
+| `ovl2` `ycdc` `rpcs` `repl` `skc` `efta` | Works. The rules of songs and dances, and what a hit ends |
+| `hwir` | Open, by decision. More Berserk of the Dark Mentalist |
+| `psog` `scls` | Marker |
+
+Zombie (`zb`) and petrify (`stns`) come only from monsters. The [checks with two connections](#checks-between-two-connections) cover the skills that had not been tried between players.
+
+### Checks between two connections
+
+`game/two_player_skill_tests.rs` sends the request of one client through whole frames of the server and reads what every client gets. It uses the real skills: heal and group heal, resurrection up to its level, the hawk, the damage over time of the warlock, the taunt, Charge, Scorn, Temptation, the down attack, fear, a state and a buff for somebody who arrives later, a hiding stone and a detection mark. `flat_buffs_pass_a_loading_screen_and_end_with_the_session` covers a gate and signing out. Flat buffs end when a character signs out, as before. None of this replaces a look at the official client.
 
 ### The buff after a special resurrection
 

@@ -131,9 +131,12 @@ pub(crate) fn spawn_npcs(
     let headings = npc_headings();
     let nests = nest_rules();
     let mut placed: Vec<&silkroad_data::npc_pos::NpcPosition> = Vec::new();
-    // The Forgotten World and the Cave of Discipline are only there in copies.
-    let apart = |region| instance::in_forgotten(region) || instance::in_cave(region);
-    for spawn in npc_spawns.iter().filter(|spawn| !apart(spawn.region.into())) {
+    // These maps are only there in copies.
+    let copied = |region: u16| {
+        let region = region.into();
+        instance::in_forgotten(region) || instance::in_shadows(region) || instance::in_cave(region)
+    };
+    for spawn in npc_spawns.iter().filter(|spawn| !copied(spawn.region)) {
         let character_data = WorldData::characters()
             .find_id(spawn.npc_id)
             .expect("Could not find character data for NPC to spawn.");
@@ -197,7 +200,8 @@ pub(crate) fn spawn_npcs(
                 option_mask,
                 Agent::from_character_data(character_data),
             ));
-        } else if is_nest(spawn, character_data)
+        } else if !crate::game::statues::trap(spawn.npc_id)
+            && is_nest(spawn, character_data)
             && !instance::in_tomb(spawn.region.into())
             && desert::belongs(spawn.region.into(), character_data.level, settings.max_level)
         {
