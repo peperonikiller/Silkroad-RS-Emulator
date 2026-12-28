@@ -118,6 +118,7 @@ pub(super) struct Fit {
 }
 
 fn min_level(game: Game, settings: &GameConfig) -> u8 {
+    if game == Game::STYRIA { return 70; }
     if game == Game::Capture { settings.capture_the_flag.min_level } else { settings.arena.min_level }
 }
 
@@ -175,7 +176,7 @@ impl Guests<'_, '_> {
         let riding = false;
         let level = guest.level.current_level();
         let outfit = guest.bag.and_then(|bag| side_of(bag));
-        let for_job = matches!(game, Game::Battle(ArenaType::Job, _));
+        let for_job = game == Game::STYRIA || matches!(game, Game::Battle(ArenaType::Job, _));
         // Local choice: hunters are red.
         let side = match outfit {
             Some(JobType::Hunter) => Some(0),
@@ -192,6 +193,7 @@ impl Guests<'_, '_> {
             (riding || guest.pets.is_some_and(PetKeeper::has_cargo), Obstacle::Riding),
             (guest.stall || self.exchanges.busy(player), Obstacle::Trading),
             (guest.bag.is_some_and(|bag| bag.busy()), Obstacle::Trading),
+            (game == Game::STYRIA && guest.bag.is_none_or(|bag| bag.empty_slot().is_none()), Obstacle::Situation),
             (guest.scroll || guest.logout || guest.pvp.team() != 0, Obstacle::Situation),
             // Nobody is pulled out of a hunt by the leader of the party.
             (!is_town(guest.position.location().region()) || guest.position.copy_number() != 0, Obstacle::Situation),
@@ -243,6 +245,8 @@ pub(super) fn run(
     mut contestants: Query<&mut Contestant>,
     mut contests: Query<&mut Contests>,
     mut deaths: MessageReader<EntityDeath>,
+    mut hits: MessageReader<crate::event::DamageReceiveEvent>,
+    carts: Query<(&GameEntity, &crate::game::companions::raid::Cart, &Health)>,
     (mut clicks, objects, guards, positions): (
         MessageReader<field::FlagClick>, Query<(&field::FlagObject, &Position)>, field::Guards, Query<&Position>,
     ),
@@ -260,11 +264,26 @@ pub(super) fn run(
             }
         }
     }
+    for hit in hits.read() {
+        if hit.hits.iter().any(|h| !h.is_blocked && h.amount > 0) {
+            for clash in arena.matches.iter_mut().filter_map(|m| m.clash.as_mut()) {
+                clash.disrupt(hit.target.0);
+            }
+        }
+    }
     field::click(arena, &mut clicks, &objects, &positions, now, &mut acts);
     for death in deaths.read() {
         field::guard_fell(arena, death.died.0, &guards);
         let killer = death.killer.map(|killer| killer.0);
         for current in &mut arena.matches {
+            if current.game == Game::STYRIA {
+                if let Ok((object, cart, hp)) = carts.get(death.died.0) {
+                    if *object == death.died.1 && hp.is_dead() && !cart.in_town {
+                        current.transport_fell(death.died.0, cart.owner, killer, &mut acts);
+                    }
+                    continue;
+                }
+            }
             current.fell(death.died.0, killer, now, &mut acts);
         }
     }
@@ -301,7 +320,9 @@ pub(super) fn run(
         let fighting = CONTESTS_OPEN && current.is_fighting() && !over.contains(&current.id);
         for member in &current.members {
             let Ok(mut contests) = contests.get_mut(member.player) else { continue };
-            if fighting {
+            let safe = current.game == Game::STYRIA && (!member.loaded || !member.alive ||
+                positions.get(member.player).map_or(true, |p| super::styria::safe(p.location())));
+            if fighting && !safe {
                 contests.join(Side { kind: contest(current.game), id: current.id, side: current.side(member) });
             } else {
                 contests.leave_all(contest(current.game));
@@ -340,6 +361,16 @@ fn perform(
             Act::Battle(player, event) => send(clients, player, |client| client.send(event.clone())),
             Act::Survival(player, event) => send(clients, player, |client| client.send(event.clone())),
             Act::Capture(player, event) => send(clients, player, |client| client.send(event.clone())),
+            Act::Jar(player) => { commands.entity(player).try_insert(super::styria::Jar); },
+            Act::Comeback(game, side) => {
+                let at = maps::ground(super::styria::CAMPS[side], navmesh);
+                commands.write_message(SpawnMonster {
+                    ref_id: [40461, 40462][side],
+                    location: at.location(), beside: Some(at),
+                    spawner: Some(crate::comp::monster::SpawnedBy::Styria { game, team: side as u8 }),
+                    rarity: None,
+                });
+            }
             Act::Guards => {
                 let Some(current) = current.as_deref() else { continue };
                 for guard in field::guards(current.id, current.level, navmesh) {
@@ -381,6 +412,12 @@ fn perform(
             },
             Act::Finished { member, outcome, rounds, place, quit } => {
                 let Some(current) = current.as_deref() else { continue };
+                if current.game == Game::STYRIA {
+                    if !quit && member.loaded {
+                        commands.entity(member.player).try_insert(super::styria::Prize { outcome, team: member.team });
+                    }
+                    continue;
+                }
                 if current.game.is_battle() && outcome == Outcome::Win {
                     commands.write_message(Achieved { player: member.player, deed: Deed::BattleArenaWin });
                 }
