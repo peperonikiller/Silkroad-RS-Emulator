@@ -34,7 +34,7 @@ Levels and monsters are **read** from the client's files: `npcpos.txt`, the char
 | Donwhang, Samarkand, Heukmakdan and Evil Order fortress | Gates 142, 143, 150 to 152. Worlds 3, 6, 8, 9 | Places without an owner | Not active in `siegefortress.txt` |
 | GM room, prison | Regions 8017, 8018. Worlds 91, 92 | No monsters | Not for players |
 
-The battle arenas (182 to 199), the survival arenas (266 to 329), the Forgotten World, the Test Arena, the Dungeon of Vicious Shadows (340, 341) the Pharaoh's Tomb and the event cave of [Capture the Flag](capture-the-flag.md) (region 8009) are entered through their own systems and are open.
+The battle arenas (182 to 199), the survival arenas (266 to 329), the Forgotten World, the Test Arena, the Dungeon of Vicious Shadows (340, 341), the Pharaoh's Tomb and the event cave of [Capture the Flag](capture-the-flag.md) (region 8009) are entered through their own systems and are open.
 
 ## Closed because of the level
 
