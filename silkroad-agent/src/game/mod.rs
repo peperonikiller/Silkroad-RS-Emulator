@@ -47,6 +47,7 @@ pub(crate) mod attendance;
 pub(crate) mod avatars;
 pub(crate) mod attack;
 pub(crate) mod chest;
+pub(crate) mod collection;
 pub(crate) mod combat_stats;
 mod damage;
 pub(crate) mod consignment;
@@ -105,6 +106,7 @@ mod pace_tests;
 mod pulses;
 pub(crate) mod player_activity;
 pub(crate) mod quest;
+pub(crate) mod quest_places;
 #[cfg(test)]
 mod race_gear_tests;
 pub(crate) mod recovery;
@@ -173,6 +175,7 @@ impl Plugin for GamePlugin {
         caves::install(app);
         egypt_temple::install(app);
         stall::install(app);
+        collection::install(app);
         consignment::install(app);
         party_guide::install(app);
         target_support::install(app);

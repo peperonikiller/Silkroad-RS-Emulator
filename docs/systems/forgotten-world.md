@@ -57,6 +57,7 @@ Codes in `B04C` (hexadecimal): `C006` no party, `184F` not the leader, `1851` le
 minutes = 120
 gate-minutes = 10
 pillar-chance = 0.002
+talisman-rate = 1.0
 ```
 
 - **Time.** The data has the warnings, but not the time. 1 to 180 minutes are possible.
@@ -71,15 +72,35 @@ pillar-chance = 0.002
 
 - The doors inside the maps. The data has no places for them, and no door belongs to these maps: the only characters with `DOOR` in their code are 24143 and 24144 of the flag war.
 - The end of a hole after 24 hours. The data of the hole items (33214 to 33235) gives difficulty, levels, players and the 30 minutes until the next one, but no such time. The client texts were searched for it too, without a result. An empty copy closes after 5 minutes, so nothing stays open for a day.
-- The collection of talismans and its book, and the four quests about it.
 - The notices of the places inside the maps. Their texts were not found in the client program.
-- The Ghost Curse. It has no place in the data, so quest 806 stays out.
+
+## Talismans and the collection book
+
+The client has a book with four themes of eight pages: Phantom of the Crimson Blood, The Burning Abyss, The Green Abyss and The Sea of Resentment. The talismans are the items 32944 to 32975, in the order of the themes and pages.
+
+- **Use.** `704C` with the slot and the item type, and nothing behind it (`00E4EE60`, `00885220`). The server takes one talisman and stores the page in the same transaction, in `character_collections`.
+- **Success.** `B04C`. The client sets the page itself (`00C87CF0`, `007077C0`), so nothing else follows.
+- **Twice the same page.** `B04C` with error `1818`, "already registered" (`00CDF747`). The talisman stays.
+- **After a login.** The character data has a count, and for each theme u32 theme, u32 time and u32 pages (`009F736F`). The client does not use the time.
+
+Where the talismans come from is a local choice. The numbers are those of a site of players, see [the notes](../../Notes/SROCODEX-MECHANICS.md). Only the last boss of a dungeon and its two treasure boxes leave them. In Togui Village and Flame Mountain a drop has as many talismans as the dungeon has stars.
+
+| Dungeon | 1 or 2 stars | 3 or 4 stars |
+| --- | ---: | ---: |
+| Togui Village, level 35 / 51 / 61 | 15 / 30 / 60 % | |
+| Flame Mountain, level 71 | 7 % | 14 % |
+| Flame Mountain, level 81 | 15 % | 28 % |
+
+For those two dungeons, the first three pages of a theme come with 20 % each, the next three with 10 % and the last two with 5 %. `talisman-rate` under `[game.dungeons.forgotten-world]` multiplies the chances. 0 turns the drops off, and `[game.systems] collection-book = false` turns off the book, these drops and the four quests.
+
+Both Shipwreck themes keep their independent [progression loot table](../../configs/loot/progression.ron). Each treasure box and final boss rolls once for a single card at 15%, 20%, 30% or 35% for one through four stars. The book switch and talisman multiplier leave this existing loot unchanged.
 
 ## Quests
 
-93 of the 98 quests are offered: the five messengers from before and 88 new ones.
+All 98 quests are offered.
 
-- **Not offered:** 717, 757, 784 and 799 need the talisman book, 806 the Ghost Curse.
+- 717, 757, 784 and 799 are done as soon as the book has all eight pages of their theme, also if they were filled before.
+- 806 hunts the Ghost Curse. The client data has no place for it, so ours is the nest of a Ghost Beast in each Shipwreck of level 101 to 110.
 - The marker of a hunt points at the person who takes the quest back, because the way in is a gate of the player's own.
 - 726, 731, 738 and 764 let the player choose one weapon. The server lists only those of the own origin and gives the chosen one in the transaction that ends the quest.
 - "Togui" in 720, 732, 741 and 753 means only the monster of that name.
@@ -94,6 +115,8 @@ pillar-chance = 0.002
 - The arrival points. A test shows that they have a floor, not that they are the official ones.
 
 ## Test with the official client
+
+For the book: take 717 from Asaman, kill Togui Elder and open the treasure boxes. Use a talisman and look at the collection window. Use the same one again: a text says that it is registered, and it stays in the bag. Reconnect: the page must still be there.
 
 1. Give a character of level 40 the hole 33214. Use it without a party, outside a town, and as a member. Each time a text explains the refusal and the hole stays.
 2. Form a party of two and use the hole as the leader in Jangan. The hole goes and a gate stands there. The other player does not see it.

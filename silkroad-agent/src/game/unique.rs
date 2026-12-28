@@ -404,7 +404,11 @@ impl UniqueTimers {
         let haroeris = config.egypt_temple.haroeris_row().filter(|_| temple);
         let packed = include_str!("../../data/world-uniques-1696.tsv").lines();
         let packed = packed.filter(|line| haroeris.is_none() || !line.starts_with("26681\t"));
-        for line in packed.chain(haroeris.as_deref()) {
+        let mut lines: Vec<&str> = packed.chain(haroeris.as_deref()).collect();
+        if config.systems.quest_places {
+            super::quest_places::bosses().for_each(|line| lines.push(line));
+        }
+        for line in lines {
             let row: Vec<_> = line.split('\t').collect();
             let id = row[0].parse().unwrap();
             let region = silkroad_definitions::Region::new(row[1].parse().unwrap());

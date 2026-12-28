@@ -830,6 +830,7 @@ pub(crate) fn send_spawn(
     let markers = starter_quests.markers(
         character_data.race, character_data.level, journal, position.as_protocol().region,
     );
+    spawn.collection_book = journal.book.themes();
     spawn.attendance_events = crate::game::attendance::active_events(now.date_naive());
     let (snapshot, additional) = spawn_marker_batches(&markers);
     spawn.quest_markers = snapshot.to_vec();
