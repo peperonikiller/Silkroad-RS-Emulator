@@ -20,6 +20,19 @@ test("public world hides unavailable and stale reports and exposes anonymous pop
     const offline=world({query},1,async()=>null,{call(){assert.fail()}});
     assert.equal((await offline.read("world",null,new URLSearchParams())).report,null);
 });
+test("public events keep the displayed prizes and timers without agent diagnostics",async()=>{
+    const sampled=Date.now(),internal="operator-only";
+    const report={sampled,internal,uniques:[{id:12,alive:1,killer:"Example",internal}],
+        seasonal:{error:internal,revision:internal,events:[{key:"winter",start:sampled,internal}]},
+        carnival:{gifts:[[{item:"Sample",internal}]],chances:[0.5],internal}};
+    const game=world({query:async()=>({rows:[{}]})},1,async()=>live(),{call:async()=>[200,report]});
+    const out=(await game.read("world",null,new URLSearchParams())).report;
+    assert.equal(out.jobs,null);
+    assert.equal(out.uniques[0].killer,"Example");
+    assert.equal(out.seasonal.events[0].key,"winter");
+    assert.equal(out.carnival.gifts[0][0].item,"Sample");
+    assert.ok(!JSON.stringify(out).includes(internal));
+});
 const url=process.env.RUSTY_PORTAL_TEST_DATABASE;
 test("public world counts are readable under the website role",{skip:!url},async t=>{
     assert.equal(new URL(url).hostname,"127.0.0.1");
