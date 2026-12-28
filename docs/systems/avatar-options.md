@@ -60,7 +60,7 @@ The amounts are game data. The meaning comes from the client's own names for the
 
 ## Not built
 
-- Attachments of kind 4 (`avatar_extra`). Their options come from a gacha machine.
+- Adding options to attachments of kind 4 (`avatar_extra`) at a blacksmith. They get STR and INT from Magic POP, and those count while worn.
 - Removing an option. The client window has no such action.
 
 ## Unknown
