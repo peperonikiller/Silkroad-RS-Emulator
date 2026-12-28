@@ -14,6 +14,9 @@ pub const NPC_MENU_BIT_MANAGER: u8 = 0x33;
 pub const NPC_MENU_BIT_OFFICIAL: u8 = 0x34;
 /// The gate pulleys (00D2F7E0).
 pub const NPC_MENU_BIT_PULLEY: u8 = 0x35;
+/// "Item production" of the smith (00D2F7E0).
+pub const NPC_MENU_BIT_SMITH: u8 = 0x36;
+
 /// Bits of `FortressNews::List::state` for the war and the time of application.
 pub const WAR_PERIOD: u8 = 1;
 pub const APPLICATION_PERIOD: u8 = 2;
@@ -81,6 +84,16 @@ pub enum Manage {
     Upgrade { fortress: u32, structure: u32, branch: u8 },
     #[silkroad(value = 0x0c)]
     Repair { fortress: u32, structure: u32 },
+    /// What the smith makes now. The trainer has the same four as 11 to 14, but the
+    /// shipped goods have nothing to train, so the client never offers them.
+    #[silkroad(value = 0x0d)]
+    Goods { fortress: u32 },
+    #[silkroad(value = 0x0e)]
+    Produce { fortress: u32, item: u32, count: u16 },
+    #[silkroad(value = 0x0f)]
+    StopProduction { fortress: u32, item: u32 },
+    #[silkroad(value = 0x10)]
+    Collect { fortress: u32, item: u32, count: u16 },
     /// The wanted state of the gate.
     #[silkroad(value = 0x15)]
     Gate { fortress: u32, state: u16 },
@@ -126,6 +139,10 @@ impl Manage {
             Self::CancelApplication { .. } => 8,
             Self::Upgrade { .. } => 0x0b,
             Self::Repair { .. } => 0x0c,
+            Self::Goods { .. } => 0x0d,
+            Self::Produce { .. } => 0x0e,
+            Self::StopProduction { .. } => 0x0f,
+            Self::Collect { .. } => 0x10,
             Self::Gate { .. } => 0x15,
             Self::Dismiss { .. } => 0x16,
             Self::Remove { .. } => 0x17,
@@ -153,6 +170,10 @@ impl Manage {
             | Self::CancelApplication { fortress, .. }
             | Self::Upgrade { fortress, .. }
             | Self::Repair { fortress, .. }
+            | Self::Goods { fortress }
+            | Self::Produce { fortress, .. }
+            | Self::StopProduction { fortress, .. }
+            | Self::Collect { fortress, .. }
             | Self::Gate { fortress, .. }
             | Self::Dismiss { fortress }
             | Self::Remove { fortress }
@@ -186,6 +207,16 @@ pub struct WarTime {
     pub minute: u8,
 }
 
+/// What the smith makes. `elapsed` are the seconds since the beginning: the client
+/// takes them from the time that it works out itself (00B0B2C0).
+#[derive(Clone, Copy, Debug, Serialize, ByteSize, PartialEq, Eq)]
+pub struct Goods {
+    pub item: u32,
+    pub count: u16,
+    pub finished: bool,
+    pub elapsed: u64,
+}
+
 /// Reader 00DA3E40: u8 kind, u8 result, then the body of that kind.
 #[derive(Clone, Debug, Packet, PartialEq, Eq)]
 #[packet(opcode = 0xb05e)]
@@ -199,6 +230,10 @@ pub enum ManageReply {
     Hired { mask: u8 },
     Upgraded { fortress: u32, structure: u32, branch: u8 },
     Repaired { fortress: u32, structure: u32, health: u32 },
+    Goods { fortress: u32, goods: Option<Goods> },
+    ProductionStarted { fortress: u32, item: u32, count: u16, elapsed: u64 },
+    ProductionStopped { fortress: u32, item: u32 },
+    Collected { fortress: u32, item: u32, count: u16 },
     /// The structure and the minutes until its next upgrade (00DA4AE6).
     StructureTimes { fortress: u32, times: Vec<(u32, u32)> },
     Schedule { previous: WarDay, next: WarDay, applied: bool },
@@ -215,6 +250,8 @@ pub enum ManageReply {
     IntroductionSaved,
     /// Spent guild points. Each row is read like those of B501 (00DA4DB3).
     Spending(Vec<HistoryRow>),
+    /// The client says that the blessing was received.
+    Blessed,
     Refused { kind: u8, error: u16 },
 }
 
@@ -234,6 +271,10 @@ impl ByteSize for ManageReply {
             Self::Employed { .. } | Self::Hired { .. } => 1,
             Self::Upgraded { .. } => 9,
             Self::Repaired { .. } => 12,
+            Self::Goods { goods, .. } => 5 + goods.map_or(0, |goods| goods.byte_size()),
+            Self::ProductionStarted { .. } => 18,
+            Self::ProductionStopped { .. } => 8,
+            Self::Collected { .. } => 10,
             Self::StructureTimes { times, .. } => 5 + 8 * times.len(),
             Self::Schedule { .. } => 11,
             Self::Applications { applied, .. } => 17 + if applied.is_some() { 5 } else { 0 },
@@ -242,7 +283,7 @@ impl ByteSize for ManageReply {
             Self::Introduction { fortress, text } => {
                 WireIntroduction { fortress: *fortress, text: text.clone() }.byte_size()
             },
-            Self::IntroductionSaved => 0,
+            Self::IntroductionSaved | Self::Blessed => 0,
             Self::Spending(rows) => 1 + rows.iter().map(ByteSize::byte_size).sum::<usize>(),
         }
     }
@@ -278,6 +319,30 @@ impl Serialize for ManageReply {
                 fortress.write_to(writer, ctx)?;
                 structure.write_to(writer, ctx)?;
                 health.write_to(writer, ctx)
+            },
+            Self::Goods { fortress, goods } => {
+                [0x0du8, 1].write_to(writer, ctx)?;
+                fortress.write_to(writer, ctx)?;
+                goods.is_some().write_to(writer, ctx)?;
+                goods.map_or(Ok(()), |goods| goods.write_to(writer, ctx))
+            },
+            Self::ProductionStarted { fortress, item, count, elapsed } => {
+                [0x0eu8, 1].write_to(writer, ctx)?;
+                fortress.write_to(writer, ctx)?;
+                item.write_to(writer, ctx)?;
+                count.write_to(writer, ctx)?;
+                elapsed.write_to(writer, ctx)
+            },
+            Self::ProductionStopped { fortress, item } => {
+                [0x0fu8, 1].write_to(writer, ctx)?;
+                fortress.write_to(writer, ctx)?;
+                item.write_to(writer, ctx)
+            },
+            Self::Collected { fortress, item, count } => {
+                [0x10u8, 1].write_to(writer, ctx)?;
+                fortress.write_to(writer, ctx)?;
+                item.write_to(writer, ctx)?;
+                count.write_to(writer, ctx)
             },
             Self::StructureTimes { fortress, times } => {
                 [0x18u8, 1].write_to(writer, ctx)?;
@@ -325,6 +390,7 @@ impl Serialize for ManageReply {
                 WireIntroduction { fortress: *fortress, text: text.clone() }.write_to(writer, ctx)
             },
             Self::IntroductionSaved => [0x1au8, 1].write_to(writer, ctx),
+            Self::Blessed => [0x1cu8, 1].write_to(writer, ctx),
             Self::Spending(rows) => {
                 [0x1bu8, 1, rows.len() as u8].write_to(writer, ctx)?;
                 rows.iter().try_for_each(|row| row.write_to(writer, ctx))
@@ -503,6 +569,7 @@ pub mod codes {
     pub const NOT_MASTER: u16 = 0x2807;
     pub const NOT_THIS_PERIOD: u16 = 0x2808;
     pub const ALREADY_EMPLOYED: u16 = 0x2809;
+    pub const ALREADY_PRODUCING: u16 = 0x280a;
     pub const NO_GUILD: u16 = 0x280b;
     pub const GUILD_LEVEL: u16 = 0x280c;
     pub const TOO_FEW_MEMBERS: u16 = 0x280d;
@@ -513,8 +580,14 @@ pub mod codes {
     pub const ALLIANCE: u16 = 0x2812;
     pub const NOT_APPLICATION_PERIOD: u16 = 0x2814;
     pub const RATE_NOT_ALLOWED: u16 = 0x2815;
+    pub const TOO_MANY_GOODS: u16 = 0x2816;
     pub const NO_PERMISSION: u16 = 0x2817;
     pub const NOT_DURING_WAR: u16 = 0x2818;
+    pub const NO_GOODS: u16 = 0x2819;
+    pub const GOODS_NOT_FINISHED: u16 = 0x281a;
+    pub const TOO_MANY_COLLECTED: u16 = 0x281b;
+    pub const GOODS_BAG_FULL: u16 = 0x281c;
+    pub const GOODS_NOT_RECEIVED: u16 = 0x281d;
     pub const MAY_NOT_OPERATE: u16 = 0x2827;
     pub const REPAIR_GOLD: u16 = 0x2830;
     pub const UPGRADE_LEVEL: u16 = 0x2833;
@@ -524,6 +597,9 @@ pub mod codes {
     pub const SAME_RATE: u16 = 0x2838;
     pub const WRONG_STATE: u16 = 0x2839;
     pub const INTRODUCTION_TOO_LONG: u16 = 0x283f;
+    pub const NO_BLESSING: u16 = 0x2840;
+    pub const BLESSING_FAILED: u16 = 0x2841;
+    pub const BLESSING_TOO_EARLY: u16 = 0x284a;
 
     pub const GATE_JOB_UNIFORM: u16 = 0x1c1a;
     pub const GATE_NOT_IN_WAR: u16 = 0x1c1c;
@@ -611,6 +687,12 @@ mod tests {
         let upgrade = Manage::Upgrade { fortress: 1, structure: 138, branch: 2 };
         assert_eq!(action(&[0x0b, 1, 0, 0, 0, 138, 0, 0, 0, 2]), upgrade);
         assert_eq!(action(&[0x0c, 1, 0, 0, 0, 138, 0, 0, 0]), Manage::Repair { fortress: 1, structure: 138 });
+        // 00D3F1E0, the smith
+        assert_eq!(action(&[0x0d, 1, 0, 0, 0]), Manage::Goods { fortress: 1 });
+        let (item, count) = (19233, 10);
+        assert_eq!(action(&[0x0e, 1, 0, 0, 0, 0x21, 0x4b, 0, 0, 10, 0]), Manage::Produce { fortress: 1, item, count });
+        assert_eq!(action(&[0x0f, 1, 0, 0, 0, 0x21, 0x4b, 0, 0]), Manage::StopProduction { fortress: 1, item });
+        assert_eq!(action(&[0x10, 1, 0, 0, 0, 0x21, 0x4b, 0, 0, 10, 0]), Manage::Collect { fortress: 1, item, count });
         action(&[0x16, 1, 0, 0, 0]);
         action(&[0x17, 1, 0, 0, 0]);
         action(&[0x18, 1, 0, 0, 0]);
@@ -642,6 +724,19 @@ mod tests {
         // 00DA4AE6 to 00DA4BCA
         let times = ManageReply::StructureTimes { fortress: 6, times: vec![(137, 0), (138, 10_080)] };
         assert_eq!(wire(&times), [0x18, 1, 6, 0, 0, 0, 2, 137, 0, 0, 0, 0, 0, 0, 0, 138, 0, 0, 0, 0x60, 0x27, 0, 0]);
+        // 00DA5EEC, the smith
+        let (fortress, item, count) = (6, 19233, 10);
+        assert_eq!(wire(&ManageReply::Goods { fortress, goods: None }), [0x0d, 1, 6, 0, 0, 0, 0]);
+        let goods = Some(Goods { item, count, finished: true, elapsed: 258 });
+        let working = [0x0d, 1, 6, 0, 0, 0, 1, 0x21, 0x4b, 0, 0, 10, 0, 1, 2, 1, 0, 0, 0, 0, 0, 0];
+        assert_eq!(wire(&ManageReply::Goods { fortress, goods }), working);
+        let started = [0x0e, 1, 6, 0, 0, 0, 0x21, 0x4b, 0, 0, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+        assert_eq!(wire(&ManageReply::ProductionStarted { fortress, item, count, elapsed: 0 }), started);
+        let stopped = ManageReply::ProductionStopped { fortress, item };
+        assert_eq!(wire(&stopped), [0x0f, 1, 6, 0, 0, 0, 0x21, 0x4b, 0, 0]);
+        let collected = ManageReply::Collected { fortress, item, count };
+        assert_eq!(wire(&collected), [0x10, 1, 6, 0, 0, 0, 0x21, 0x4b, 0, 0, 10, 0]);
+        assert_eq!(wire(&ManageReply::Blessed), [0x1c, 1]);
         let text = ManageReply::Introduction { fortress: 1, text: "h\u{e9}".into() };
         assert_eq!(wire(&text), [0x19, 1, 1, 0, 0, 0, 2, 0, b'h', 0, 0xe9, 0]);
         // 00DA4DB3 to 00DA4E1D

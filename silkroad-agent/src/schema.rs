@@ -69,9 +69,13 @@ const NEEDED: &[(&str, &str, &str)] = &[
     ("20261231200000_egypt_temple", "local_temple_period", "entrants"),
     ("20261231210000_character_hunt", "character_hunt", "offline"),
     ("20261231230000_recipe_cooldowns", "character_recipes", "ready_at"),
+    ("20261231230500_fortress_defences", "local_fortress", "employed"),
+    ("20261231230500_fortress_defences", "local_fortress_structure", "ready_at"),
+    ("20261231230500_fortress_defences", "local_fortress_guard", "region"),
     ("20261231231500_stall_decorations", "character_stall_decorations", "item_ref_id"),
     ("20261231234000_quest_times", "character_quests", "due_at"),
     ("20261231234000_quest_times", "character_quests", "supplied_day"),
+    ("20261231238000_fortress_production", "local_fortress_production", "started_at"),
 ];
 
 pub(crate) async fn missing_migrations(pool: &PgPool) -> Result<Vec<&'static str>, sqlx::Error> {
@@ -122,8 +126,10 @@ mod tests {
                     || name == "20261231200000_egypt_temple"
                     || name == "20261231210000_character_hunt"
                     || name == "20261231230000_recipe_cooldowns"
+                    || name == "20261231230500_fortress_defences"
                     || name == "20261231231500_stall_decorations"
                     || name == "20261231234000_quest_times"
+                    || name == "20261231238000_fortress_production"
                     || ("20261229000001".."20261229000030").contains(&name.as_str())
             })
             .collect();
