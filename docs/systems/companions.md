@@ -125,6 +125,31 @@ More about kits, cures and states:
 - Only the robbery between jobs can hurt a transport, see [jobs](jobs.md). With `job_robbery = false` nothing can. Then thieves trade at the normal merchants.
 - With `pet_extras` on a kit heals a transport that was hit. At full health it is refused with `187A`. States never stay on a transport, so there is nothing to cure. It starts with full health each time it is called.
 
+## How a pet walks in a dungeon
+
+Pickup, attack and fellow pets go one straight leg (`B021`) after the other. Each leg is free of walls and stays on the floor, so the client, which also walks straight, draws the same way. Everybody who sees the pet gets the same legs, and somebody who arrives later gets the current one in the spawn. The search is that of the monsters (`Navmesh::layer_waypoint`). The code is in `companions/way.rs`. Outdoors nothing changed.
+
+- **Following.** Around corners to the owner, up to 20 units before them. Without any way for 2 seconds (closed wall, another floor) the pet leaves its place and appears beside the owner, as at the 700 units of the leash.
+- **Attack.** The pet goes around the wall to its target. Without a way it gives the target up and returns.
+- **Pickup.** The same. The drop is refused with reason 1. A pet takes nothing through a wall or from another floor.
+- **Another room, copy or the way out.** The pet appears beside its owner there.
+- **Transports** cannot be called in a dungeon. One that is there anyway follows by the same rule.
+
+Local choices, all in `companions/way.rs`:
+
+| Choice | Value |
+| --- | --- |
+| Path searches of all pets together | 2 in one frame. Whoever waits longest is next. A goal in view needs no search |
+| Pause of one pet between searches | 0.25 seconds while it walks, 0.5 seconds after a search without a way |
+| Placed beside the owner without a way | after 2 seconds |
+| Legs in a row without a view of the goal | 40, then it counts as without a way |
+| Room that a leg keeps from the end of a wall | 2 units (0.2 m) |
+| Stops at a wall in a row, for example at a gate that closed | 8, then it counts as without a way |
+
+The search has the limits of the monsters: 1024 tiles of 20 units. It can also miss a goal that shares a tile with the other side of a thin wall. Then the rules for "without a way" count.
+
+Measured with an unoptimized test build in the real caves: 200 pets at once, each out of sight of its owner, took 2 ms in the median frame, 18 ms in the 99th percentile and 21 ms at worst, for 30 seconds. The longest search took 14 ms. No step crossed a wall. 149 pets arrived on foot and 51 were placed beside their owner. Of 842 pairs of spawn points within 60 m but out of sight, the search finds no way for 254.
+
 ## Specialty prices
 
 REA and Ghidra identified the same x86 1.696 executable (SHA-256 prefix 52118aaf07587785).
@@ -233,7 +258,7 @@ With `pet_extras` on, these are added:
 | Follow distance | Starts at 50 units and stops at 20 |
 | Left behind | At 700 units (70 m) or more in Follow mode, pickup pets, attack pets and unmounted Fellows reappear at the owner. The 1,000-unit safety limit remains during combat. Trade transports keep their separate tether |
 | Pickup | The drop is within 500 units of the pet and the owner. 500 is the client's own search range. The pet gives up after 10 seconds |
-| Path | Outdoor followers and pickup pets check the straight leg against the navigation mesh. They wait and retry blocked legs. They can still recall while blocked. Long trips refresh idle followers when the owner travels beyond the tiles adjacent to their spawn tile |
+| Path | Outdoor followers and pickup pets check the straight leg against the navigation mesh. They wait and retry blocked legs. They can still recall while blocked. Long trips refresh idle followers when the owner travels beyond the tiles adjacent to their spawn tile. Dungeons have [their own rule](#how-a-pet-walks-in-a-dungeon) |
 | Party share of an item to its owner | Into the pet's bag |
 | Lifetime of a transport | None. The scroll data says 4320 minutes, and no message tells the client about it |
 | Distance in a goods trade | The transport within 200 units of its owner |

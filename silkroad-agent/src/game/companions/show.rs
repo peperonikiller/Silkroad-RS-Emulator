@@ -149,6 +149,7 @@ impl Active {
         }
         self.job = None;
         self.destination = None;
+        self.way = Default::default();
         self.hidden = true;
     }
 
