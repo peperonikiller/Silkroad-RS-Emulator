@@ -603,7 +603,7 @@ mod tests {
                 (277, Some(0)),
                 (277, Some(1)),
                 (277, Some(2)),
-                (267, None),
+                (276, None), // Recovery
             ]
         );
         assert_eq!(

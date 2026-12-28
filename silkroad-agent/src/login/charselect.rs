@@ -1113,12 +1113,12 @@ mod tests {
             mastery(277, Some(1)),
             mastery(277, Some(2)),
             mastery(277, Some(3)),
-            mastery(267, None),
+            mastery(276, None),
             mastery(513, None),
         ];
 
         let config = mastery_config(
-            &[(267, None), (277, Some(2)), (257, None), (277, Some(0))],
+            &[(276, None), (277, Some(2)), (257, None), (277, Some(0))],
             &[(513, None)],
         );
         let actual = mastery_levels(mastery_data_for_spawn(
@@ -1128,7 +1128,10 @@ mod tests {
             &config,
         ));
 
-        assert_eq!(actual, vec![(267, 0), (277, 7), (257, 4), (277, 7)]);
+        assert_eq!(actual, vec![(276, 0), (277, 7), (257, 4), (277, 7)]);
+
+        let trained = mastery_data_for_spawn(Race::Chinese, &[(276, 17)], &references, &config);
+        assert_eq!(mastery_levels(trained), vec![(276, 17), (277, 0), (257, 0), (277, 0)]);
     }
 
     #[test]
