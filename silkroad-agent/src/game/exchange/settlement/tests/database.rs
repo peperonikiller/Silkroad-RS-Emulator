@@ -371,12 +371,12 @@ async fn queued_gold(db: &PgPool, tasks: &TaskCreator, ids: [Entity; 2], applied
     // other immediately before trading. No intervening periodic saves.
     let mut a = GoldPouch::new(400);
     let mut b = GoldPouch::new(250);
-    assert!(writes.ground_gold(&mut vitals, tasks, db, 102, 11, &mut b, 225));
-    assert!(writes.ground_gold(&mut vitals, tasks, db, 101, 22, &mut a, 425));
+    assert!(writes.ground_gold(&mut vitals, tasks, db, 102, 11, &mut b, 225, true));
+    assert!(writes.ground_gold(&mut vitals, tasks, db, 101, 22, &mut a, 425, true));
     assert_eq!((a.amount(), b.amount()), (425, 225));
-    assert!(!writes.ground_gold(&mut vitals, tasks, db, 101, 22, &mut a, u64::MAX));
+    assert!(!writes.ground_gold(&mut vitals, tasks, db, 101, 22, &mut a, u64::MAX, true));
     let mut operation = plan.enqueue(db, tasks, &mut writes, &mut vitals).unwrap();
-    assert!(!writes.ground_gold(&mut vitals, tasks, db, 102, 11, &mut b, 1));
+    assert!(!writes.ground_gold(&mut vitals, tasks, db, 102, 11, &mut b, 1, true));
     assert_eq!((a.amount(), b.amount()), (425, 225));
     // Simulate logout now and a periodic snapshot after the transaction
     // finished but before the world has consumed its result.
