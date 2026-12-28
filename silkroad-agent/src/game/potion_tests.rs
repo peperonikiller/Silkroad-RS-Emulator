@@ -34,6 +34,7 @@ fn setup() -> (Game, Entity, DetachedPeer) {
         .init_resource::<SynchronizationCollector>()
         .init_resource::<checkout::Pending>()
         .init_resource::<Time<Real>>()
+        .add_message::<crate::game::titles::Achieved>()
         .add_message::<EntityDeath>()
         .add_systems(Update, (tick, handle_item_use_input).chain());
     crate::sync::install_bar_sync(&mut game.app);
@@ -106,6 +107,9 @@ fn auto_mp_refill_follows_last_receipt_and_keeps_the_cooldown() {
         let request = || ItemUseRequest { slot: 25, type_id: kind.to_packed_le_bytes(), extra: vec![] };
         game.send(who, request());
         game.send(who, request());
+        let deeds = game.app.world_mut().resource_mut::<Messages<crate::game::titles::Achieved>>()
+            .drain().map(|event| (event.player, event.deed)).collect::<Vec<_>>();
+        assert_eq!(deeds, [(who, crate::game::titles::catalog::Deed::UseItem(kind.to_packed_le_bytes()))]);
         let mut replies = Vec::new();
         while let Some(packet) = own.sent() {
             if let Some(reply) = packet.as_packet::<ItemUseResponse>() {

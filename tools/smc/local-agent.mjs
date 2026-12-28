@@ -99,7 +99,7 @@ export function localAgent(key, status, audit, restart = restartAgent, request =
                     return error(409, "Restart blocked or unconfirmed. Check the service status and local agent logs.");
                 } finally { restarting = false; }
             }
-            if (!["players", "items", "change", "crest", "portraits", "map-tile", "world-report"].includes(action)) return error(404, "Unknown operation.");
+            if (!["players", "items", "change", "crest", "portraits", "map-tile", "world-report", "bot-chat", "bot-maps"].includes(action)) return error(404, "Unknown operation.");
             const write = action === "change" || action === "crest";
             if (write) changes++;
             try {
@@ -110,6 +110,7 @@ export function localAgent(key, status, audit, restart = restartAgent, request =
                 });
                 if (res.status === 422) return error(400, "Check the submitted values.");
                 if (![200, 400, 409, 503].includes(res.status)) throw new Error();
+                if(action==="bot-chat" && !res.ok)return error(res.status,"Chat unavailable. Refresh and check the current session.");
                 const data = await res.json();
                 if (write && res.ok) audit(action==="crest"?"guild-crest":"player-change", { character: data.id, request: body.request });
                 return [res.status, data];

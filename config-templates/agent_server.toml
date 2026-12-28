@@ -86,10 +86,12 @@ data-location = "./Silkroad"
 # [game.arena]
 # schedule = [{ from = "19:00", to = "22:00" }]
 # min-level = 20
+# teams = ["random", "party", "guild", "job"]
 # registration-minutes = 10
 # battle-minutes = 10
 # round-minutes = 5
 # party-size = 4
+# guild-size = 9
 # fill-seconds = 120
 # daily-rewards = 5
 # win-rewards = [
@@ -105,12 +107,36 @@ data-location = "./Silkroad"
 # ]
 # End of the arena example.
 
+# Capture the Flag. Players register with So-Ok in a town while a window of the
+# schedule is open. The match begins when the window ends and lasts 20 minutes at
+# most. Rewards work as in the arenas, with a limit of their own. See
+# docs/systems/capture-the-flag.md.
+# [game.capture-the-flag]
+# schedule = [{ every-minutes = 120, for-minutes = 10 }]
+# min-level = 20
+# match-minutes = 20
+# min-players = 2
+# daily-rewards = 3
+# win-rewards = [
+#     { gold = 10000, chance = 0.3 },
+#     { item = "ITEM_ETC_HP_POTION_03", amount = 20, chance = 0.25 },
+#     { item = "ITEM_ETC_MP_POTION_03", amount = 20, chance = 0.25 },
+#     { item = "ITEM_ETC_SCROLL_RETURN_02", amount = 2, chance = 0.2 },
+# ]
+# other-rewards = [
+#     { gold = 3000, chance = 0.4 },
+#     { item = "ITEM_ETC_HP_POTION_03", amount = 10, chance = 0.3 },
+#     { item = "ITEM_ETC_MP_POTION_03", amount = 10, chance = 0.3 },
+# ]
+# End of the capture example.
+
 # Events. All values are optional. Times are the local time of this computer.
 # Carnival runs all day by default. Free pairs run from :50 to the hour. The
 # prize draw stays closed until both a schedule and offers are set. A wrong item
 # code, amount or chance stops the start. The chances of one list may add up to
 # less than 1. The rest gives nothing. See docs/systems/balloon-event.md and
 # prize-draw.md.
+# The weekend gifts of Event So-Ok go by the clock of this machine. These are the defaults.
 # [game.events]
 # [game.events.balloon]
 # schedule = [{ from = "00:00", to = "24:00" }]
@@ -138,6 +164,11 @@ data-location = "./Silkroad"
 # daily-limit = 3
 # costs = [{ item = "ITEM_ETC_HP_POTION_03", amount = 20 }]
 # prize = { item = "ITEM_ETC_HP_POTION_05", amount = 20, chance = 0.2 }
+# [game.events.weekend-gifts]
+# return-scrolls = [{ days = ["friday", "saturday", "sunday"], from = "11:00", to = "12:00" }]
+# speed-scrolls = [{ days = ["friday", "saturday", "sunday"], from = "15:00", to = "16:00" }]
+# skill-scrolls = [{ days = ["friday", "saturday", "sunday"], from = "19:00", to = "20:00" }]
+# experience-scrolls = [{ days = ["friday", "saturday", "sunday"], from = "23:00", to = "24:00" }]
 # End of the events example.
 
 # Fortresses without an owner go to these guilds when the agent starts. A
@@ -221,6 +252,7 @@ data-location = "./Silkroad"
 # prize-draw = false
 # survival-arena = false
 # battle-arena = false
+# capture-the-flag = false
 # battlefield-of-infinity = false
 # dungeon-calls = false
 # pharaoh-tomb = false
@@ -228,6 +260,7 @@ data-location = "./Silkroad"
 # vicious-shadows = false
 # test-arena = false
 # quest-fights = false
+# weekend-gifts = false
 # fortress-war = false
 # egypt-temple = false
 # caves = false

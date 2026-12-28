@@ -1,14 +1,13 @@
 use super::store::{credit, wear};
 use super::*;
 use crate::chat::fixture::{join, received};
-use crate::comp::EntityReference;
-use crate::game::stall::tests::database::on_test_schema;
-use crate::comp::{inventory::PlayerInventory, Health};
+use crate::comp::{inventory::PlayerInventory, EntityReference, Health};
 use crate::game::spend_item::{bag, ticket, Spend};
+use crate::game::stall::tests::database::on_test_schema;
+use silkroad_definitions::rarity::{EntityRarity, EntityRarityType};
 use silkroad_definitions::TypeId;
 use silkroad_protocol::chat::ChatTarget;
 use silkroad_protocol::inventory::{ItemUseRequest, ItemUseResponse};
-use silkroad_definitions::rarity::{EntityRarity, EntityRarityType};
 use skrillax_packet::Packet;
 use skrillax_server::DetachedPeer;
 use tokio::runtime::Runtime;
@@ -26,8 +25,10 @@ fn rules() -> Catalog {
          3\tD\t1\t0\t0\ta\tb\t0\t1\r\n20\tE\t1\t0\t0\ta\tb\t0\t0\r\n21\tF\t1\t0\t0\ta\tb\t0\t1\r\n",
         "13\t5\r\n18\t8\r\n19\t9\r\n3\t1\r\n20\t5\r\n",
         "26\t13\t1\t10\t1\r\n44\t18\t1\t10\t1\r\n45\t18\t2\t10\t1\r\n46\t18\t1\t1\t0\r\n\
-         50\t19\t1\t10\t1\r\n1\t3\t100000000\t1\t1\r\n51\t20\t1\t10\t1\r\n",
+         50\t19\t1\t10\t1\r\n1\t3\t100000000\t99\t1\r\n51\t20\t1\t10\t1\r\n",
         "26\t14839\t255\r\n44\t32767\t255\r\n45\t32768\t255\r\n50\t1\t255\r\n51\t1\t255\r\n",
+        "",
+        "",
     )
 }
 
@@ -36,11 +37,21 @@ fn only_achievements_with_understood_conditions_count() {
     let rules = rules();
     assert_eq!(rules.timed, [("TITLE_TIMED".to_owned(), HOUR)].into());
     let rules = rules.achievements;
-    let kept: Vec<_> = rules.iter().map(|a| (a.id, a.title, a.level, a.conditions.len())).collect();
-    // Out: a title that ends, one for spent gold, one that is switched off and
+    let kept: Vec<_> = rules
+        .iter()
+        .map(|a| (a.id, a.title, a.level, a.conditions.len()))
+        .collect();
+    // Out: a title that ends, an unknown kind, one that is switched off and
     // one without a title.
-    assert_eq!(kept, [(13, 5, 70, 1), (18, 8, 95, 2)]);
-    assert_eq!(rules[1].conditions[1], catalog::Condition { id: 45, deed: Deed::Slay(32768), amount: 2 });
+    assert_eq!(kept, [(13, Some(5), 70, 1), (18, Some(8), 95, 2)]);
+    assert_eq!(
+        rules[1].conditions[1],
+        catalog::Condition {
+            id: 45,
+            deed: Deed::Slay(32768),
+            amount: 2
+        }
+    );
 }
 
 struct Game {
@@ -79,7 +90,10 @@ impl Game {
         let (entity, peer) = join(&mut self.app, id, &format!("P{id}"));
         let mut player = self.app.world_mut().entity_mut(entity);
         player.insert((
-            GameEntity { unique_id: id, ref_id: 1907 },
+            GameEntity {
+                unique_id: id,
+                ref_id: 1907,
+            },
             Leveled::new(level, level),
             Visibility::with_radius(100.0),
         ));
@@ -91,7 +105,12 @@ impl Game {
 
     fn see(&mut self, watcher: Entity, seen: Entity) {
         let reference = self.reference(seen);
-        self.app.world_mut().get_mut::<Visibility>(watcher).unwrap().entities_in_radius.insert(reference);
+        self.app
+            .world_mut()
+            .get_mut::<Visibility>(watcher)
+            .unwrap()
+            .entities_in_radius
+            .insert(reference);
     }
 
     fn reference(&self, entity: Entity) -> EntityReference {
@@ -111,14 +130,22 @@ impl Game {
     }
 
     fn send(&mut self, player: Entity, request: TitleRequest) {
-        self.app.world_mut().write_message(PlayerInputEvent::new(player, request));
+        self.app
+            .world_mut()
+            .write_message(PlayerInputEvent::new(player, request));
         self.app.update();
     }
 
     /// Puts the answer of a working database in place of the real one.
     fn answer_wear(&mut self, title: u32) {
         let mut pending = self.app.world_mut().resource_mut::<Pending>();
-        let [Waiting { change: Change::Wear { title: asked, result }, .. }] = &mut pending.0[..] else { panic!() };
+        let [Waiting {
+            change: Change::Wear { title: asked, result },
+            ..
+        }] = &mut pending.0[..]
+        else {
+            panic!()
+        };
         assert_eq!(*asked, title);
         let (send, receive) = oneshot::channel();
         send.send(Ok(())).unwrap();
@@ -128,7 +155,13 @@ impl Game {
 
     fn answer_kill(&mut self, credit: Credit) {
         let mut pending = self.app.world_mut().resource_mut::<Pending>();
-        let [Waiting { change: Change::Count { result, .. }, .. }] = &mut pending.0[..] else { panic!() };
+        let [Waiting {
+            change: Change::Count { result, .. },
+            ..
+        }] = &mut pending.0[..]
+        else {
+            panic!()
+        };
         let (send, receive) = oneshot::channel();
         send.send(Ok(credit)).unwrap();
         *result = receive;
@@ -145,12 +178,18 @@ impl Game {
 }
 
 fn owning(owned: &[u32], worn: u32) -> Option<Titles> {
-    let stored = Stored { owned: owned.iter().copied().collect(), worn, ..default() };
+    let stored = Stored {
+        owned: owned.iter().copied().collect(),
+        worn,
+        ..default()
+    };
     Some(Titles { stored, ..default() })
 }
 
 fn opcodes(peer: &DetachedPeer) -> Vec<u16> {
-    std::iter::from_fn(|| peer.sent()).map(|packet| packet.opcode()).collect()
+    std::iter::from_fn(|| peer.sent())
+        .map(|packet| packet.opcode())
+        .collect()
 }
 
 #[test]
@@ -160,8 +199,14 @@ fn the_lists_come_once_per_world() {
     let (watcher, other) = game.join(2, 1, owning(&[], 0));
     game.see(watcher, player);
     game.app.update();
-    assert_eq!(opcodes(&peer), [AchievementUpdate::ID, TitleUpdate::ID, TitleResponse::ID]);
-    assert_eq!(received::<TitleResponse>(&other), [TitleResponse::Worn { unique_id: 1, title: 5 }]);
+    assert_eq!(
+        opcodes(&peer),
+        [AchievementUpdate::ID, TitleUpdate::ID, TitleResponse::ID]
+    );
+    assert_eq!(
+        received::<TitleResponse>(&other),
+        [TitleResponse::Worn { unique_id: 1, title: 5 }]
+    );
     game.app.update();
     assert!(opcodes(&peer).is_empty());
 
@@ -170,24 +215,45 @@ fn the_lists_come_once_per_world() {
         game.app.world_mut().get_mut::<Player>(player).unwrap().character.state = state;
         game.app.update();
     }
-    assert_eq!(opcodes(&peer), [AchievementUpdate::ID, TitleUpdate::ID, TitleResponse::ID]);
+    assert_eq!(
+        opcodes(&peer),
+        [AchievementUpdate::ID, TitleUpdate::ID, TitleResponse::ID]
+    );
     assert!(opcodes(&other).is_empty());
 
     // Level 95 opens the second achievement.
     game.app.world_mut().entity_mut(player).insert(Leveled::new(95, 95));
     game.app.update();
-    let conditions =
-        [44, 45].map(|condition| AchievementCondition { achievement: 18, condition }).to_vec();
-    assert_eq!(received::<AchievementUpdate>(&peer), [AchievementUpdate::Opened { conditions }]);
+    let conditions = [44, 45]
+        .map(|condition| AchievementCondition {
+            achievement: 18,
+            condition,
+        })
+        .to_vec();
+    assert_eq!(
+        received::<AchievementUpdate>(&peer),
+        [AchievementUpdate::Opened { conditions }]
+    );
 }
 
 #[test]
 fn the_list_shows_progress_and_finished_achievements() {
-    let stored = Stored { owned: [8].into(), progress: [(45, 2)].into(), ..Default::default() };
+    let stored = Stored {
+        owned: [8].into(),
+        worn: 0,
+        progress: [(45, 2)].into(),
+        ..default()
+    };
     let state = |level| {
         rows(&rules(), &stored, level)
             .iter()
-            .map(|row| (row.achievement, row.state, row.progress.iter().map(|p| p.amount).collect::<Vec<_>>()))
+            .map(|row| {
+                (
+                    row.achievement,
+                    row.state,
+                    row.progress.iter().map(|p| p.amount).collect::<Vec<_>>(),
+                )
+            })
             .collect::<Vec<_>>()
     };
     assert_eq!(state(1), [(18, AchievementState::Complete, vec![0, 2])]);
@@ -219,7 +285,10 @@ fn only_an_owned_title_is_worn_and_everybody_sees_it() {
     game.send(player, TitleRequest::Wear { title: 0 });
     game.answer_wear(0);
     assert_eq!(game.worn(player), 0);
-    assert_eq!(received::<TitleResponse>(&near), [TitleResponse::Worn { unique_id: 1, title: 0 }]);
+    assert_eq!(
+        received::<TitleResponse>(&near),
+        [TitleResponse::Worn { unique_id: 1, title: 0 }]
+    );
 }
 
 #[test]
@@ -238,8 +307,14 @@ fn a_kill_counts_only_for_an_open_achievement() {
     game.kill(player, SNAKE);
     assert_eq!(game.waiting(), 1, "one kill is enough, so the second is not stored");
     assert!(opcodes(&peer).is_empty());
-    game.answer_kill(Credit { amount: 1, gained: true });
-    assert_eq!(opcodes(&peer), [AchievementUpdate::ID, AchievementUpdate::ID, TitleUpdate::ID]);
+    game.answer_kill(Credit {
+        amount: 1,
+        gained: true,
+    });
+    assert_eq!(
+        opcodes(&peer),
+        [AchievementUpdate::ID, AchievementUpdate::ID, TitleUpdate::ID]
+    );
     game.kill(player, SNAKE);
     assert_eq!(game.waiting(), 0);
 }
@@ -253,19 +328,27 @@ fn trades_and_arena_wins_count_for_their_own_title() {
         "7\t2\r\n10\t3\r\n25\t11\r\n",
         "14\t7\t100\t21\t1\r\n17\t10\t100\t22\t1\r\n5\t25\t200\t17\t1\r\n",
         "",
+        "",
+        "",
     );
     game.app.insert_resource(Rules(Arc::new(rules)));
     let (player, _peer) = game.join(1, 20, owning(&[], 0));
     let (low, _low) = game.join(2, 19, owning(&[], 0));
     game.app.update();
-    for (deed, condition) in [(Deed::Consignment, 14), (Deed::TargetTrade, 17), (Deed::BattleArenaWin, 5)] {
+    for (deed, condition) in [
+        (Deed::Consignment, 14),
+        (Deed::TargetTrade, 17),
+        (Deed::BattleArenaWin, 5),
+    ] {
         for player in [player, low] {
             game.app.world_mut().write_message(Achieved { player, deed });
         }
         game.app.update();
         let waiting = std::mem::take(&mut game.app.world_mut().resource_mut::<Pending>().0);
-        assert!(matches!(&waiting[..], [Waiting { player: who, change: Change::Count { condition: id, .. } }]
-            if *who == player && *id == condition));
+        assert!(
+            matches!(&waiting[..], [Waiting { player: who, change: Change::Count { condition: id, .. } }]
+            if *who == player && *id == condition)
+        );
     }
 }
 
@@ -300,8 +383,20 @@ fn foreign_titles_are_not_announced_for_a_chat_line() {
         recipient: None,
         message: "\u{2}5\u{3}".into(),
     };
-    for (titles, linked) in [(vec![5, 8], false), (vec![5; 4], false), (vec![], false), (vec![5], true)] {
-        game.send(player, TitleRequest::Link { target: ChatTarget::All, recipient: None, titles });
+    for (titles, linked) in [
+        (vec![5, 8], false),
+        (vec![5; 4], false),
+        (vec![], false),
+        (vec![5], true),
+    ] {
+        game.send(
+            player,
+            TitleRequest::Link {
+                target: ChatTarget::All,
+                recipient: None,
+                titles,
+            },
+        );
         let claimed = game.app.world_mut().resource_mut::<ItemLinks>().claim(player, &line);
         assert_eq!(claimed.is_some(), linked);
     }
@@ -317,12 +412,22 @@ fn a_kill_stored_during_a_teleport_shows_in_the_next_list() {
     game.kill(player, SNAKE);
     opcodes(&peer);
     game.app.world_mut().get_mut::<Player>(player).unwrap().character.state = SpawningState::Loading;
-    game.answer_kill(Credit { amount: 1, gained: true });
+    game.answer_kill(Credit {
+        amount: 1,
+        gained: true,
+    });
     assert!(opcodes(&peer).is_empty());
     game.app.world_mut().get_mut::<Player>(player).unwrap().character.state = SpawningState::Finished;
     game.app.update();
-    let progress = vec![AchievementProgress { condition: 26, amount: 1 }];
-    let rows = vec![AchievementRow { achievement: 13, state: AchievementState::Complete, progress }];
+    let progress = vec![AchievementProgress {
+        condition: 26,
+        amount: 1,
+    }];
+    let rows = vec![AchievementRow {
+        achievement: 13,
+        state: AchievementState::Complete,
+        progress,
+    }];
     assert_eq!(received::<AchievementUpdate>(&peer), [AchievementUpdate::List { rows }]);
     assert!(game.app.world().get::<Titles>(player).unwrap().owns(5));
 }
@@ -336,15 +441,37 @@ fn a_kill_that_raises_the_level_opens_the_achievement_first() {
     // The new level and the stored kill arrive in the same tick.
     game.app.world_mut().entity_mut(player).insert(Leveled::new(70, 70));
     let (send, result) = oneshot::channel();
-    send.send(Ok(Credit { amount: 1, gained: true })).unwrap();
-    let change = Change::Count { achievement: 0, condition: 26, result };
-    game.app.world_mut().resource_mut::<Pending>().0.push(Waiting { player, change });
+    send.send(Ok(Credit {
+        amount: 1,
+        gained: true,
+    }))
+    .unwrap();
+    let change = Change::Count {
+        achievement: 0,
+        condition: 26,
+        result,
+    };
+    game.app
+        .world_mut()
+        .resource_mut::<Pending>()
+        .0
+        .push(Waiting { player, change });
     game.app.update();
     assert_eq!(
         received::<AchievementUpdate>(&peer),
         [
-            AchievementUpdate::Opened { conditions: vec![AchievementCondition { achievement: 13, condition: 26 }] },
-            AchievementUpdate::Progress { progress: AchievementProgress { condition: 26, amount: 1 } },
+            AchievementUpdate::Opened {
+                conditions: vec![AchievementCondition {
+                    achievement: 13,
+                    condition: 26
+                }]
+            },
+            AchievementUpdate::Progress {
+                progress: AchievementProgress {
+                    condition: 26,
+                    amount: 1
+                }
+            },
             AchievementUpdate::Completed { achievement: 13 },
         ]
     );
@@ -362,9 +489,13 @@ fn a_title_taken_off_during_a_teleport_is_off_afterwards() {
     assert!(opcodes(&peer).is_empty());
     game.app.world_mut().get_mut::<Player>(player).unwrap().character.state = SpawningState::Finished;
     game.app.update();
-    assert_eq!(received::<TitleResponse>(&peer), [TitleResponse::Worn { unique_id: 1, title: 0 }]);
+    assert_eq!(
+        received::<TitleResponse>(&peer),
+        [TitleResponse::Worn { unique_id: 1, title: 0 }]
+    );
 }
 
+/// Needs a disposable database with all migrations. Nothing here ran it.
 fn crest_item(amount: u32) -> silkroad_game_base::Item {
     let mut item = ticket(41315, "ITEM_ETC_TITLE_SURVIVALARENA", amount);
     let mut reference = item.reference.clone();
@@ -451,10 +582,34 @@ fn stored_kills_give_one_title() {
         let rules = rules();
         let temple = &rules.achievements[1];
         assert!(wear(&pool, 11, 8).await.is_err(), "not owned");
-        assert_eq!(credit(&pool, 11, temple, 45).await.unwrap(), Credit { amount: 1, gained: false });
-        assert_eq!(credit(&pool, 11, temple, 44).await.unwrap(), Credit { amount: 1, gained: false });
-        assert_eq!(credit(&pool, 11, temple, 45).await.unwrap(), Credit { amount: 2, gained: true });
-        assert_eq!(credit(&pool, 11, temple, 45).await.unwrap(), Credit { amount: 2, gained: true });
+        assert_eq!(
+            credit(&pool, 11, temple, 45, 1).await.unwrap(),
+            Credit {
+                amount: 1,
+                gained: false
+            }
+        );
+        assert_eq!(
+            credit(&pool, 11, temple, 44, 1).await.unwrap(),
+            Credit {
+                amount: 1,
+                gained: false
+            }
+        );
+        assert_eq!(
+            credit(&pool, 11, temple, 45, 1).await.unwrap(),
+            Credit {
+                amount: 2,
+                gained: true
+            }
+        );
+        assert_eq!(
+            credit(&pool, 11, temple, 45, 1).await.unwrap(),
+            Credit {
+                amount: 2,
+                gained: true
+            }
+        );
         wear(&pool, 11, 8).await.unwrap();
         let stored = store::load(&pool, 11).await.unwrap();
         assert_eq!((stored.owned, stored.worn), ([8].into(), 8));
@@ -462,12 +617,48 @@ fn stored_kills_give_one_title() {
         wear(&pool, 11, 0).await.unwrap();
         assert_eq!(store::load(&pool, 11).await.unwrap().worn, 0);
         assert_eq!(store::load(&pool, 22).await.unwrap(), Stored::default());
+        let mut goal = Achievement {
+            id: 4,
+            title: None,
+            level: 1,
+            conditions: vec![catalog::Condition {
+                id: 2,
+                deed: Deed::EarnGold,
+                amount: 100_000_000,
+            }],
+        };
+        assert_eq!(
+            credit(&pool, 22, &goal, 2, 99_999_999).await.unwrap().amount,
+            99_999_999
+        );
+        assert!(!store::load(&pool, 22).await.unwrap().completed(&goal));
+        assert_eq!(
+            credit(&pool, 22, &goal, 2, 6).await.unwrap(),
+            Credit {
+                amount: 100_000_000,
+                gained: true
+            }
+        );
+        let reloaded = store::load(&pool, 22).await.unwrap();
+        assert!(reloaded.completed(&goal) && reloaded.owned.is_empty());
+        assert!(!store::load(&pool, 11).await.unwrap().completed(&goal));
+        goal.title = Some(1);
+        goal.id = 3;
+        goal.conditions[0] = catalog::Condition {
+            id: 1,
+            deed: Deed::SpendGold,
+            amount: 100_000_000,
+        };
+        assert!(credit(&pool, 22, &goal, 1, 100_000_000).await.unwrap().gained);
+        wear(&pool, 22, 1).await.unwrap();
+        assert_eq!(store::load(&pool, 22).await.unwrap().worn, 1);
+        assert!(wear(&pool, 11, 1).await.is_err());
 
         // A crest and its item go together, and the time ends in the database too.
         sqlx::raw_sql(
             "DROP TABLE character_items CASCADE;
              CREATE TABLE character_items(character_id int,slot smallint,item_obj_id int,amount smallint);
-             INSERT INTO character_items VALUES(22,20,41315,2);
+             INSERT INTO character_items VALUES(33,20,41315,2);
              ALTER TABLE character_worn_title DROP CONSTRAINT character_worn_title_character_id_title_id_fkey;
              ALTER TABLE character_worn_title ADD FOREIGN KEY (character_id, title_id)
                  REFERENCES character_titles(character_id, title_id) ON DELETE CASCADE",
@@ -479,20 +670,20 @@ fn stored_kills_give_one_title() {
         let use_one = async |amount| {
             let item = Spend::at(&inventory(amount), 20, |_| true).unwrap();
             let mut tx = pool.begin().await.unwrap();
-            let outcome = crest::write(&mut tx, 22, HOUR, item).await.unwrap();
+            let outcome = crest::write(&mut tx, 33, HOUR, item).await.unwrap();
             if outcome == crest::Outcome::Done { tx.commit().await.unwrap() } else { tx.rollback().await.unwrap() }
             outcome
         };
         assert_eq!(use_one(1).await, crest::Outcome::Reload, "the stored stack is another one");
-        assert!(store::load(&pool, 22).await.unwrap().owned.is_empty());
+        assert!(store::load(&pool, 33).await.unwrap().owned.is_empty());
         assert_eq!(use_one(2).await, crest::Outcome::Done);
         assert_eq!(use_one(1).await, crest::Outcome::Refused, "it still has the title");
-        wear(&pool, 22, 9).await.unwrap();
-        let stored = store::load(&pool, 22).await.unwrap();
+        wear(&pool, 33, 9).await.unwrap();
+        let stored = store::load(&pool, 33).await.unwrap();
         assert_eq!((stored.owned.clone(), stored.worn), ([9].into(), 9));
         assert!((3590..=3600).contains(&stored.shown(9).remaining.unwrap()));
-        sqlx::query("UPDATE character_titles SET expires_at=now() WHERE character_id=22").execute(&pool).await.unwrap();
-        assert_eq!(store::load(&pool, 22).await.unwrap(), Stored::default());
+        sqlx::query("UPDATE character_titles SET expires_at=now() WHERE character_id=33").execute(&pool).await.unwrap();
+        assert_eq!(store::load(&pool, 33).await.unwrap(), Stored::default());
         assert_eq!(use_one(1).await, crest::Outcome::Done, "the last one, after the time");
         let left: i64 = sqlx::query_scalar("SELECT count(*) FROM character_items").fetch_one(&pool).await.unwrap();
         assert_eq!(left, 0);
@@ -501,7 +692,7 @@ fn stored_kills_give_one_title() {
 
 #[test]
 #[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 Media.pk2"]
-fn the_client_tables_tie_seventeen_titles_to_deeds_and_items() {
+fn active_client_achievements_and_title_rewards() {
     let path = std::env::var_os("SILKROAD_MEDIA_PK2").unwrap();
     let media = pk2_sync::sync::readonly::Pk2::open_readonly(path, "169841").unwrap();
     let rules = catalog::read(&media).unwrap();
@@ -514,11 +705,129 @@ fn the_client_tables_tie_seventeen_titles_to_deeds_and_items() {
         assert_eq!(rules.timed[named], Timed { id: title, lasts }, "{item}");
     }
     let rules = rules.achievements;
-    for (title, deed, amount) in [(2, Deed::Consignment, 100), (3, Deed::TargetTrade, 100), (11, Deed::BattleArenaWin, 200), (12, Deed::FortressWin, 50)] {
-        let achievement = rules.iter().find(|a| a.title == title).unwrap();
+    for (title, deed, amount) in [
+        (2, Deed::Consignment, 100),
+        (3, Deed::TargetTrade, 100),
+        (11, Deed::BattleArenaWin, 200),
+    ] {
+        let achievement = rules.iter().find(|a| a.title == Some(title)).unwrap();
         assert!(matches!(&achievement.conditions[..], [only] if only.deed == deed && only.amount == amount));
     }
-    let mut titles: Vec<_> = rules.iter().map(|a| a.title).collect();
+    let mut titles: Vec<_> = rules.iter().filter_map(|a| a.title).collect();
     titles.sort_unstable();
-    assert_eq!(titles, [2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 136, 137]);
+    assert_eq!(titles, [1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 136, 137]);
+    assert_eq!(rules.len(), 32);
+    assert_eq!(rules.iter().map(|a| a.conditions.len()).sum::<usize>(), 62);
+    assert!(rules.iter().all(|a| !a.conditions.is_empty() && a.id != 12));
+    assert_eq!(
+        rules[0].conditions[0].deed,
+        Deed::UseItem(silkroad_definitions::TypeId(3, 3, 1, 1).to_packed_le_bytes())
+    );
+    assert_eq!(
+        rules.iter().find(|a| a.id == 11).unwrap().conditions[0].deed,
+        Deed::ReachLevel(120)
+    );
+}
+
+#[test]
+fn real_level_and_consumption_finish_without_fake_titles() {
+    let mut game = Game::new();
+    let mut rules = Catalog::default();
+    for (id, deed) in [
+        (11, Deed::ReachLevel(120)),
+        (1, Deed::UseItem(TypeId(3, 3, 1, 1).to_packed_le_bytes())),
+        (31, Deed::StyriaWin),
+    ] {
+        rules.achievements.push(Achievement {
+            id,
+            title: None,
+            level: 1,
+            conditions: vec![catalog::Condition { id, deed, amount: 1 }],
+        });
+    }
+    game.app.insert_resource(Rules(Arc::new(rules)));
+    let (player, peer) = game.join(1, 120, owning(&[], 0));
+    game.app.update();
+    opcodes(&peer);
+    assert_eq!(game.waiting(), 1);
+    game.answer_kill(Credit {
+        amount: 1,
+        gained: true,
+    });
+    assert_eq!(opcodes(&peer), [AchievementUpdate::ID, AchievementUpdate::ID]);
+    for deed in [
+        Deed::BattleArenaWin,
+        Deed::UseItem(TypeId(3, 3, 1, 2).to_packed_le_bytes()),
+        Deed::UseItem(TypeId(3, 3, 1, 1).to_packed_le_bytes()),
+    ] {
+        game.app.world_mut().write_message(Achieved { player, deed });
+    }
+    game.app.update();
+    assert_eq!(game.waiting(), 1);
+    game.answer_kill(Credit {
+        amount: 1,
+        gained: true,
+    });
+    assert_eq!(opcodes(&peer), [AchievementUpdate::ID, AchievementUpdate::ID]);
+    let stored = &game.app.world().get::<Titles>(player).unwrap().stored;
+    assert_eq!(stored.progress, [(1, 1), (11, 1)].into());
+    assert!(stored.owned.is_empty());
+}
+
+#[test]
+fn a_returning_players_saved_title_reaches_early_observers() {
+    let mut game = Game::new();
+    let (player, own) = game.join(1, 70, owning(&[5], 5));
+    let (watcher, near) = game.join(2, 1, owning(&[], 0));
+    game.see(watcher, player);
+    game.app.update();
+    let worn = [TitleResponse::Worn { unique_id: 1, title: 5 }];
+    assert_eq!(received::<TitleResponse>(&own), worn);
+    assert_eq!(received::<TitleResponse>(&near), worn);
+    game.app.update();
+    assert!(opcodes(&near).is_empty());
+}
+
+#[test]
+fn login_balance_and_transfers_do_not_earn_a_spending_title() {
+    use crate::comp::gold::GoldPouch;
+    let mut game = Game::new();
+    game.app.insert_resource(Rules(Arc::new(Catalog {
+        achievements: vec![Achievement {
+            id: 3,
+            title: Some(1),
+            level: 1,
+            conditions: vec![catalog::Condition {
+                id: 1,
+                deed: Deed::SpendGold,
+                amount: 100_000_000,
+            }],
+        }],
+        ..default()
+    })));
+    let (player, _peer) = game.join(1, 90, owning(&[], 0));
+    game.app
+        .world_mut()
+        .entity_mut(player)
+        .insert(GoldPouch::new(300_000_000));
+    game.app.update();
+    game.app
+        .world_mut()
+        .get_mut::<GoldPouch>(player)
+        .unwrap()
+        .transfer(200_000_000);
+    game.app.update();
+    assert_eq!(game.waiting(), 0);
+    game.app
+        .world_mut()
+        .get_mut::<GoldPouch>(player)
+        .unwrap()
+        .spend(100_000_000);
+    game.app.update();
+    assert_eq!(game.waiting(), 1);
+    game.answer_kill(Credit {
+        amount: 100_000_000,
+        gained: true,
+    });
+    assert!(game.app.world().get::<Titles>(player).unwrap().owns(1));
 }

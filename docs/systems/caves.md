@@ -89,7 +89,7 @@ A field region keeps its short coordinates. All of these bytes are unchanged. A 
 
 ## What the server does
 
-- **Floors.** All rooms of a dungeon are loaded with their triangles, walls and one-way ledges. Several floors can lie above each other. A height always belongs to the floor within 50 units.
+- **Floors.** All rooms of a dungeon are loaded with their triangles, walls and one-way ledges. Only the camps of the event cave have such a line. It lets people out. Several floors can lie above each other. A height always belongs to the floor within 50 units.
 - **Walking.** Players, monsters and drops stay on their floor. A step without a floor or through a wall stops the walk, and the player gets the server's place with `B023`.
 - **Monsters.** They spawn on the floor of their spawn point, see nobody through a wall and find the way around corners. Attacks and skills do not pass walls or floors.
 - **Death.** A dead player can return to the town. The choice to rise on the spot exists only up to level 10, as outside, so in a cave it takes the resurrection skill of another player.

@@ -616,6 +616,7 @@ pub(crate) struct RecoveringPlayer {
     pets: Option<&'static super::companions::PetKeeper>,
     career: Option<&'static super::jobs::Career>,
     pvp: &'static super::free_pvp::FreePvp,
+    contestant: Option<&'static super::arena::Contestant>,
     berserk: Option<&'static super::hwan::BerserkLevel>,
 }
 
@@ -719,6 +720,7 @@ pub(crate) fn finish_reset(
             player.berserk.copied().unwrap_or_default(),
             super::stealth::body_state(&player.status),
             player.pvp.team(),
+            super::arena::TeamMarks::of(player.contestant),
             player.inventory,
             &player.position,
             &player.agent,

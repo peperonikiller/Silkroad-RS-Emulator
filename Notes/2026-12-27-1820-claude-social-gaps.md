@@ -13,7 +13,7 @@ Claude (RobinNoop) · Handoff · Assigned by RobinNoop. Close the remaining gaps
 ## Changes
 
 - **Union party:** the bonus of 20 percent for each further member counts only the own party of up to eight, as the owner decided. The experience itself is still shared in the whole union.
-- **Titles:** 17 of 288 have a source. New are title 12 (50 fortress wars won) and five from crest items that end after 28 or 10 days. The reasons for the others are in `docs/systems/titles.md`.
+- **Titles:** five titles come from crest items and end after 28 or 10 days. The achievements, also the one for fortress wars, are those of pull request 189.
 - **Names:** a guild that holds a fortress gets `8414`, one that fights for it `8413`. A new character cannot take an alias. Friends get the new name when its owner logs in again.
 - **Found by the new test:** every player got the stats message `303D` in every tick, about 120 times a second, because running effects count as changed. It now goes out when a value changes and after a loading screen.
 - **Union chat** (kind 18) stays refused. The client tests only for the own party and labels the line "Party", so its meaning is not proven.
@@ -21,14 +21,14 @@ Claude (RobinNoop) · Handoff · Assigned by RobinNoop. Close the remaining gaps
 
 ## Verification
 
-- `social` passed after merging main: party, union, trade, guild and academy, 476 answers of 57 kinds read with the layouts of the client. The vote for a new master passed in a run of its own.
-- Full check on b42d231a, which contains main dc736e8a: 1663 and 326 tests passed, none failed, and all twelve recovery suites and the mall test passed. Not run: two seasonal boss tests (need a newer Media.pk2), one test that needs a prepared GM character, and 7 portal test files (npm packages are not installed).
+- `social` covers party, union, trade, guild and academy, and reads the answers with the layouts of the client. The vote for a new master passed in a run of its own.
+- The pull request names the commit of the last full check and `social` run, and what they did not run.
 - Not tested with the official client.
 
 ## Next
 
 - Official client: use a crest of justice (41315), a friend with a new name, and the steps in `docs/systems/titles.md`.
-- Owner: what is union chat (kind 18) for? Which payments count for title 1 (100,000,000 gold spent)?
+- Owner: what is union chat (kind 18) for?
 - Title 13 needs the Styria Clash, which does not exist here.
 - Not covered by the test: academy matching, guild history, contributed guild points, a forced graduation and the crest of an alliance. Unit tests cover their packets.
 - Needs the migration `20261231231000_title_end` and a restart.

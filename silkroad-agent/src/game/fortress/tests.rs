@@ -46,7 +46,6 @@ pub(super) fn game(on: bool) -> (App, Arc<Runtime>) {
         .init_resource::<crate::sync::SynchronizationCollector>()
         .init_resource::<Time>()
         .init_resource::<Time<Real>>()
-        .add_message::<crate::game::titles::Achieved>()
         .add_message::<ClientDisconnectedEvent>();
     install(&mut app);
     app.insert_resource(Fortresses { owned: Some(BTreeMap::from([(1, holding(7, 10))])), next: Duration::MAX, ..default() });

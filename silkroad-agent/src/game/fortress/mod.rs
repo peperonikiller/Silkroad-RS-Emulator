@@ -86,7 +86,6 @@ pub(super) fn install(app: &mut App) {
         .add_message::<CaveCall>()
         .add_message::<CaveFee>()
         .add_message::<crate::event::EntityDeath>()
-        .add_message::<crate::game::titles::Achieved>()
         .add_systems(
             Update,
             (refresh, settle, cave::collect, cave::watch, requests, give_back, return_home)
@@ -589,7 +588,11 @@ fn settle(
         if let (true, Some((_, _, _, gold, bag, _))) = (wallet, &mut player) {
             bag.quest_pending = false;
             match settled {
-                Settled::Levied(amount) | Settled::Refunded { fee: amount, .. } => gold.gain(amount),
+                Settled::Levied(amount) => gold.gain(amount),
+                Settled::Refunded { fee, .. } => {
+                    let after = gold.amount().saturating_add(fee);
+                    gold.transfer(after);
+                },
                 Settled::Enrolled { paid, .. } | Settled::Employed { paid, .. } | Settled::Improved { paid, .. } => {
                     gold.spend(paid)
                 },

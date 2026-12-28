@@ -16,13 +16,6 @@ pub(super) struct Stored {
     pub ends: HashMap<u32, Instant>,
 }
 
-impl Stored {
-    pub fn shown(&self, title: u32) -> OwnedTitle {
-        let left = |end: &Instant| end.saturating_duration_since(Instant::now()).as_secs().max(1) as u32;
-        OwnedTitle { title, remaining: self.ends.get(&title).map(left) }
-    }
-}
-
 pub(super) async fn load(pool: &PgPool, character: i32) -> Result<Stored, sqlx::Error> {
     // This also takes a worn title off.
     sqlx::query("DELETE FROM character_titles WHERE character_id=$1 AND expires_at<=now()")
@@ -51,7 +44,10 @@ pub(super) async fn load(pool: &PgPool, character: i32) -> Result<Stored, sqlx::
             .collect(),
         owned: owned.into_iter().map(|(title, _)| title as u32).collect(),
         worn: worn.unwrap_or(0) as u32,
-        progress: progress.into_iter().map(|(condition, amount)| (condition as u32, amount as u64)).collect(),
+        progress: progress
+            .into_iter()
+            .map(|(condition, amount)| (condition as u32, amount as u64))
+            .collect(),
     })
 }
 
@@ -91,22 +87,40 @@ pub(super) async fn lend(db: &mut PgConnection, character: i32, title: Timed) ->
     Ok(given.rows_affected() == 1)
 }
 
-/// What one kill has changed.
+impl Stored {
+    pub(super) fn shown(&self, title: u32) -> OwnedTitle {
+        let left = |end: &Instant| end.saturating_duration_since(Instant::now()).as_secs().max(1) as u32;
+        OwnedTitle { title, remaining: self.ends.get(&title).map(left) }
+    }
+
+    pub(super) fn completed(&self, achievement: &Achievement) -> bool {
+        match achievement.title {
+            Some(title) => self.owned.contains(&title),
+            None => achievement
+                .conditions
+                .iter()
+                .all(|c| self.progress.get(&c.id).copied().unwrap_or(0) >= c.amount),
+        }
+    }
+}
+
+/// What a confirmed deed has changed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Credit {
     pub amount: u64,
     pub gained: bool,
 }
 
-/// Counts one kill for a condition, and gives the title with the last one.
+/// Cap each condition independently and grant a configured reward in the same commit.
 pub(super) async fn credit(
     pool: &PgPool,
     character: i32,
     achievement: &Achievement,
     condition: u32,
+    units: u64,
 ) -> Result<Credit, sqlx::Error> {
     let mut tx = pool.begin().await?;
-    let credit = count(&mut tx, character, achievement, condition).await?;
+    let credit = count(&mut tx, character, achievement, condition, units).await?;
     tx.commit().await?;
     Ok(credit)
 }
@@ -116,19 +130,35 @@ async fn count(
     character: i32,
     achievement: &Achievement,
     condition: u32,
+    units: u64,
 ) -> Result<Credit, sqlx::Error> {
-    let needed = |id: u32| achievement.conditions.iter().find(|other| other.id == id).map_or(0, |other| other.amount);
+    let needed = |id: u32| {
+        achievement
+            .conditions
+            .iter()
+            .find(|other| other.id == id)
+            .map_or(0, |other| other.amount)
+    };
+    let limit = needed(condition);
+    if units == 0 || limit == 0 || limit > i64::MAX as u64 {
+        return Err(sqlx::Error::Protocol("Invalid achievement credit".into()));
+    }
     let amount: i64 = sqlx::query_scalar(
-        "INSERT INTO character_title_progress AS p (character_id,condition_id,amount) VALUES($1,$2,1)
-         ON CONFLICT (character_id,condition_id) DO UPDATE SET amount=GREATEST(p.amount,LEAST(p.amount+1,$3))
+        "INSERT INTO character_title_progress AS p (character_id,condition_id,amount) VALUES($1,$2,$4)
+         ON CONFLICT (character_id,condition_id) DO UPDATE SET amount=GREATEST(p.amount,LEAST(p.amount,$3-EXCLUDED.amount)+EXCLUDED.amount)
          RETURNING amount",
     )
     .bind(character)
     .bind(condition as i32)
-    .bind(needed(condition) as i64)
+    .bind(limit as i64)
+    .bind(units.min(limit) as i64)
     .fetch_one(&mut *db)
     .await?;
-    let ids: Vec<i32> = achievement.conditions.iter().map(|condition| condition.id as i32).collect();
+    let ids: Vec<i32> = achievement
+        .conditions
+        .iter()
+        .map(|condition| condition.id as i32)
+        .collect();
     let progress: Vec<(i32, i64)> = sqlx::query_as(
         "SELECT condition_id,amount FROM character_title_progress WHERE character_id=$1 AND condition_id=ANY($2)",
     )
@@ -138,12 +168,15 @@ async fn count(
     .await?;
     let complete =
         progress.len() == ids.len() && progress.iter().all(|&(id, amount)| amount as u64 >= needed(id as u32));
-    if complete {
+    if let Some(title) = achievement.title.filter(|_| complete) {
         sqlx::query("INSERT INTO character_titles(character_id,title_id) VALUES($1,$2) ON CONFLICT DO NOTHING")
             .bind(character)
-            .bind(achievement.title as i32)
+            .bind(title as i32)
             .execute(&mut *db)
             .await?;
     }
-    Ok(Credit { amount: amount as u64, gained: complete })
+    Ok(Credit {
+        amount: amount as u64,
+        gained: complete,
+    })
 }

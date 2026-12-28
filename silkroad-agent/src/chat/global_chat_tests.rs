@@ -83,6 +83,45 @@ impl Game {
     }
 }
 
+#[tokio::test]
+async fn portal_global_spends_one_scroll_and_rejects_replay_and_other_accounts() {
+    use crate::chat::web;
+    use crate::comp::pos::Position;
+    use crate::game::macro_settings::hunt::Run;
+    use silkroad_game_base::{GlobalPosition, Heading};
+    let mut game = game(2);
+    game.app.add_systems(Update, web::dispatch.before(use_scroll));
+    let sender = game.people[0].0;
+    let run = Run::new(Position::new(GlobalPosition(cgmath::Vector3::new(0., 0., 0.)), Heading(0.)));
+    let player = game.app.world().get::<Player>(sender).unwrap();
+    let (owner, id) = (player.user.id, player.character.id as i32);
+    web::attach(&run.mail, game.app.world().get::<Client>(sender).unwrap(), "test-session", owner, id);
+    let client = game.app.world().get::<Client>(sender).unwrap();
+    let mut rare = ticket(9, "RARE", 1);
+    let mut reference = rare.reference.clone();
+    reference.rarity = silkroad_data::itemdata::RefItemRarity::Seal;
+    rare.reference = Box::leak(Box::new(reference));
+    web::picked(client, &rare);
+    assert!(run.mail.lock().unwrap().rares.is_empty());
+    run.mail.lock().unwrap().active = true;
+    web::picked(client, &rare);
+    web::picked(client, &rare);
+    assert_eq!(run.mail.lock().unwrap().rares[0].2, 2);
+    game.app.world_mut().entity_mut(sender).insert(run);
+    game.app.update();
+    let request = |account| axum::Json(serde_json::from_value(serde_json::json!({
+        "owner": account, "character": id, "session": "test-session",
+        "send":{"channel":"Global","text":"hello","recipient":"","sequence":1}
+    })).unwrap());
+    assert!(web::endpoint(request(owner + 1)).await.is_err());
+    assert!(web::endpoint(request(owner)).await.is_ok());
+    std::thread::sleep(Duration::from_millis(300));
+    game.app.update();
+    assert!(web::endpoint(request(owner)).await.is_err());
+    assert_eq!(game.heard(1)[0].message, "hello");
+    assert_eq!((game.left(0, 20), game.left(0, 21)), (1, 2));
+}
+
 #[test]
 fn one_scroll_reaches_every_player_who_is_in_the_world() {
     let mut game = game(2);
