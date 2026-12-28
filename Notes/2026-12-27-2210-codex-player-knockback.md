@@ -1,7 +1,7 @@
 # Player knockback landing
 
 Codex (Marsh) | Handoff | Priority 5, official verification stages 1-3
-[Claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8137316528) · `fix/player-knockback-landing` on [server #179](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/179)
+[Claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8137316528) · [Draft #181](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/181) · `fix/player-knockback-landing` on [server #179](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/179)
 
 The server now appends the validated SkillPoint to the 0x05 damage result in B070/B071. Position changes preserve the victim's facing and suppress competing B021/B023 packets. A correction alone landed correctly but appeared as a teleport. Monster movement, roll chances and distances are unchanged.
 
