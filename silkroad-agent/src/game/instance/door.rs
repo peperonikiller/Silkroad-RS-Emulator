@@ -535,7 +535,7 @@ impl Door<'_, '_> {
             party: None,
             entered: BTreeSet::new(),
             anchor,
-            stage: Stage::Waiting,
+            stage: Stage::Waiting, news: Default::default(),
             closes_at: self.time.elapsed() + ground.lifetime,
             warned: ground.lifetime.as_secs() / 60,
             empty_since: None,
