@@ -87,6 +87,12 @@ pub(super) fn persist(
     });
 }
 
+/// For tests of commands outside this module.
+#[cfg(test)]
+pub(crate) fn test_journal(app: &mut App) {
+    app.add_message::<Entry>();
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

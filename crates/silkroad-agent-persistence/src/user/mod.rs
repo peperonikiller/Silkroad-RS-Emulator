@@ -61,6 +61,12 @@ pub struct GamePermissions {
 }
 
 impl GamePermissions {
+    /// A game master with these commands. Only tests build one, everybody else comes from the database.
+    #[doc(hidden)]
+    pub fn game_master_for_tests(command_grants: &[i16]) -> Self {
+        Self { role: GameRole::GameMaster, command_grants: command_grants.to_vec() }
+    }
+
     /// Apply only to the world session's copy, after loading the character by owner.
     /// A display name or web role alone must never authorize staff operations.
     pub fn for_character(&self, flagged: bool, name: &str) -> Self {

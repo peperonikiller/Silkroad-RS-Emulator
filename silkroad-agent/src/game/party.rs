@@ -15,7 +15,7 @@ use bevy::ecs::query::QueryData;
 use bevy::prelude::*;
 use silkroad_game_base::{Item, ItemTypeData, SpawningState};
 use silkroad_protocol::block_list::BlockKind;
-use silkroad_protocol::dungeon::ShadowsNotice;
+use silkroad_protocol::dungeon::{BattlefieldNews, BattlefieldNotice, ShadowsNotice};
 use silkroad_protocol::party::*;
 use silkroad_protocol::union_party::GroupUpdate;
 use std::cmp::Reverse;
@@ -1139,12 +1139,20 @@ pub(crate) fn departures(
     mut kicks: MessageReader<PlayerInputEvent<PartyKickRequest>>,
     mut disconnects: MessageReader<ClientDisconnectedEvent>,
 ) {
-    // The client asks for neither inside the Dungeon of Vicious Shadows.
+    // The client has a text for both in the Dungeon of Vicious Shadows and on a battlefield.
     let bound = |player: Entity| players.get(player).is_ok_and(|peer| super::instance::binds_party(peer.position));
+    // `inside` is the member in the dungeon. Its leader may stand somewhere else.
+    let refuse = |peer: &PartyPeerItem, inside: Entity, notice: ShadowsNotice| {
+        if players.get(inside).is_ok_and(|member| super::instance::on_battlefield(member.position)) {
+            peer.client.send(BattlefieldNotice::new(BattlefieldNews::PartyIsFixed));
+        } else {
+            peer.client.send(notice);
+        }
+    };
     for event in leaves.read() {
         if bound(event.player) && parties.members(event.player).is_some() {
             if let Ok(peer) = players.get(event.player) {
-                peer.client.send(ShadowsNotice::CannotLeaveParty);
+                refuse(&peer, event.player, ShadowsNotice::CannotLeaveParty);
             }
             continue;
         }
@@ -1161,9 +1169,9 @@ pub(crate) fn departures(
             .get_entity_for_id(event.input.target)
             .filter(|target| *target != event.player && members.contains(target))
         {
-            if bound(event.player) || bound(target) {
+            if let Some(inside) = [event.player, target].into_iter().find(|&member| bound(member)) {
                 if let Ok(peer) = players.get(event.player) {
-                    peer.client.send(ShadowsNotice::CannotDismiss);
+                    refuse(&peer, inside, ShadowsNotice::CannotDismiss);
                 }
                 continue;
             }

@@ -194,7 +194,7 @@ impl Catalog {
         // both on pickup and when the bag is sent again on login.
         coupon.variance = Some((u64::from(set) << 32) | u64::from(id));
         replace(draft, req.card_slot, coupon)?;
-        Some(Reply::Play(win))
+        Some(Reply::Play { won: win.then_some(id) })
     }
 
     fn redeem(&self, draft: &mut Draft, items: Items) -> Option<Reply> {
@@ -278,16 +278,17 @@ pub(crate) fn load(media: &Pk2<impl Read + Seek>) -> Result<(), FileError> {
 }
 
 pub(in crate::game) enum Reply {
-    Play(bool),
+    /// The item behind the red coupon.
+    Play { won: Option<u32> },
     Exchange,
 }
 impl Reply {
     pub(in crate::game) fn send(&self, client: &Client, ok: bool) {
-        tracing::info!(play = matches!(self, Self::Play(_)), ok, "Magic POP reply");
+        tracing::info!(play = matches!(self, Self::Play { .. }), ok, "Magic POP reply");
         match self {
-            Self::Play(win) => client.send(if ok {
+            Self::Play { won } => client.send(if ok {
                 MagicPopPlayResponse::Success {
-                    win_result: if *win { 1 } else { 2 },
+                    win_result: if won.is_some() { 1 } else { 2 },
                 }
             } else {
                 MagicPopPlayResponse::Failure { error_code: 0x1803 }
@@ -395,7 +396,7 @@ pub(crate) fn handle_magic_pop_play(
                 ?card,
                 "Magic POP play declined"
             );
-            Reply::Play(false).send(client, false)
+            Reply::Play { won: None }.send(client, false)
         } else {
             Reply::Exchange.send(client, false)
         }
@@ -494,7 +495,7 @@ async fn magic_pop_packed() -> Result<(), sqlx::Error> {
                     0
                 )
                 .is_none());
-            assert!(matches!(catalog.play(&mut draft,items,&req,110,roll,9999),Some(Reply::Play(v)) if v==win));
+            assert!(matches!(catalog.play(&mut draft,items,&req,110,roll,9999),Some(Reply::Play { won }) if won.is_some()==win));
             let coupon = draft.inventory.get_item_at(slot).unwrap();
             assert_eq!(coupon.reference.common.ref_id, if win { RED } else { GREEN });
             let expected = coupon.variance.unwrap() as u32;
