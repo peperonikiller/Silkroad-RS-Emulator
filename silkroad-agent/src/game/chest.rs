@@ -784,7 +784,7 @@ impl AccountChest {
         if new_chest_gold > i64::MAX as u64 {
             return Err(InventoryOperationError::NotEnoughGold);
         }
-        pouch.spend(amount);
+        pouch.transfer(pouch.amount().saturating_sub(amount));
         self.gold = new_chest_gold;
         Ok(new_chest_gold)
     }
@@ -805,7 +805,7 @@ impl AccountChest {
             return Err(InventoryOperationError::NotEnoughGold);
         }
         self.gold -= amount;
-        pouch.gain(amount);
+        pouch.transfer(pouch.amount().saturating_add(amount));
         Ok(self.gold)
     }
 

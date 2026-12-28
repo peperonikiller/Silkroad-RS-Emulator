@@ -22,32 +22,27 @@ A character earns a title with an achievement and wears one title in front of th
 
 The spawn of a player carries the worn title as the last u32 before the two final bytes (`00A12129`). `3601` kind 3 is kind 1 without a new name plate. `3612` kinds 2, 4 and 6 (condition done, expired, reset) are not used. `B602` has no layout for a refusal of a worn title.
 
-## Which titles exist
+## Achievement catalog
 
-`reftitle.txt` in Media.pk2 has 288 titles. Only 14 of them are the reward of an achievement (`refachievementrewardtitle.txt`). The server reads the tables at the start. It grants a title when it can check every active condition of its achievement. The kinds are those of the client texts `UIIT_STT_ACHIEVE_TYPE_*`: 10 kills of one certain monster, 17 battle arena wins, 21 consignments and 22 target trades.
+The 1.696 pack enables 32 achievements with 62 active conditions. Only 14 grant a title, including one reserved for Styria Clash. The other 18 still need progress, a completion notification and a completed state on the next login. Keep disabled rows out, including the level 130 condition. The 288 entries in the title catalog alone grant no ownership.
 
-| Title | Achievement | From level | Condition |
-| --- | --- | --- | --- |
-| 2 | `NORMAL_INVESTMENT_TRADE_03` | 20 | 100 consignments settled |
-| 3 | `NORMAL_TARGET_TRADE_03` | 20 | 100 target trades delivered |
-| 5 | `UNIQUE_MOB_SNAKE_SLAYER` | 70 | monster 14839 once |
-| 6 | `UNIQUE_MOB_ROC_HUNTER` | 80 | monster 3877 once |
-| 7 | `UNIQUE_MOB_PHARAO_03` | 95 | five monsters, each once |
-| 8 | `UNIQUE_MOB_TEMPLE` | 95 | six monsters, each once |
-| 9, 10 | `UNIQUE_MOB_JUPITER_01`, `_02` | 105 | three monsters, each once |
-| 11 | `MATCH_BATTLE_ARENA_03` | 20 | 200 battle arena matches won |
-| 136, 137 | `REQ_BOSS_DUNGEON_01`, `_02` | 1 | five monsters, each once, or each ten times |
+| Achievement IDs | Minimum level | Requirement | Title ID |
+| --- | ---: | --- | --- |
+| 1, 2 | 1 | Use 20 HP or 20 MP potions, tracked separately by item type | None |
+| 3, 4 | 1 | Spend or earn 100 million gold, tracked separately | 1 for spending only |
+| 5–7 | 20 | Settle 10, 50, 100 consignments | 2 at 100 |
+| 8–10 | 20 | Deliver 10, 50, 100 Target Trades | 3 at 100 |
+| 11 | 1 | Reach level 120 | None |
+| 13, 14 | 70, 80 | Kill BeakYung or Roc respectively | 5, 6 |
+| 15–17 | 95 | Defeat the required Pharaoh bosses at each difficulty | 7 for advanced |
+| 18 | 95 | Defeat all six Temple bosses | 8 |
+| 19–22 | 105 | Complete the two Jupiter boss groups by difficulty | 9 for 20, 10 for 22 |
+| 23–25 | 20 | Win 30, 100, 200 Battle Arena matches | 11 at 200 |
+| 26–28 | 1 | Win 10, 30, 50 Fortress Wars | 12 at 50 |
+| 29–31 | 20 | Win 30, 100, 200 Styria Clashes | 13 at 200, pending event support |
+| 91, 92 | 1 | Defeat each of the five Vicious Shadows bosses once, then ten times | 136, 137 |
 
-A title can only be earned where its monsters appear in the world of this server.
-
-Not granted:
-
-| Title | Condition in the data | Why |
-| --- | --- | --- |
-| 1 | 100,000,000 gold spent | The data does not say which payments count |
-| 12 | 50 wins in the fortress war | The war is not finished |
-| 13 | 200 wins in the Styria Clash | It does not exist here |
-| all others | none | No condition in the data |
+The agent reads requirements and rewards at startup. A kill needs the exact monster ID for the difficulty, so only encounters available in the world can be credited. Only Styria Clash can emit its win event. The list keeps these goals visible while the mode is unavailable.
 
 ## Rules
 
@@ -64,7 +59,10 @@ Not granted:
 ## Local choices
 
 - All conditions of an achievement are needed.
-- Kills in the first moment after login, before the titles are read, do not count. The same goes for the moment after a failed write.
+- While the initial read is pending, group deeds by character entity and event type. Check level milestones on login and level changes. Other events count going forward from saved progress.
+- Count successful gameplay purchases, fees, NPC sales, rewards and monster gold pickups. Count receipts and payments independently even in one tick. Exclude starting balances, bank moves, GM changes, transfers, player sales, refunds and player-dropped gold.
+- A Fortress War win goes to participating members of the victorious guild still present when settlement succeeds. Conquests, allies and aborted wars give no credit.
+- Only accepted doses of the configured HP and MP item types count. A refill, rejected use or later healing tick gives no additional credit.
 - At most four selections of a player wait for the database. Titles that could not be read are read again after ten seconds.
 
 ## Inferred
@@ -76,11 +74,6 @@ Not granted:
 
 - Whether other party members should get the kill. The client data does not say.
 - `refmagicoptbytitle.txt` names a bonus for some titles. Of the titles that can be earned, only 137 has one (option 644, value 5). The server gives no bonus.
-
-## Owner decisions
-
-- Titles 1, 12 and 13. Recommended: leave them out until the matching systems count these events.
-- A command for staff that gives a title. Recommended: none for now.
 
 ## Migration
 

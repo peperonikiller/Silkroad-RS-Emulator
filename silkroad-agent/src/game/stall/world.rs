@@ -610,7 +610,7 @@ pub(super) fn reconcile(
                     for (player, outcome) in pair.into_iter().zip(outcomes) {
                         if let Ok((mut bag, mut wallet)) = players.get_mut(player) {
                             bag.apply_quest_inventory(outcome.inventory);
-                            *wallet = GoldPouch::new(outcome.gold);
+                            wallet.transfer(outcome.gold);
                         }
                     }
                     if let Ok((mut bag, _)) = players.get_mut(job.buyer) {
