@@ -5,6 +5,7 @@ use silkroad_definitions::rarity::EntityRarityType;
 /// Pre-resolved execution plan for a single monster species.
 pub(crate) struct CompiledMonsterPlan {
     pub(crate) monster_level: u8,
+    pub(crate) rewards: Vec<ExtraReward>,
     /// Resolved gold amount range for the monster's level, when any executed
     /// profile can generate gold.
     pub(crate) gold_range: Option<(u32, u32)>,
@@ -42,24 +43,20 @@ pub(crate) enum CompiledGenerator {
         amount: CompiledDistribution<u16>,
     },
     Equipment(EquipmentCandidates),
+    BossAccessory(&'static RefItemData),
 }
 
-/// Equipment items grouped by their required level, restricted to a single
-/// selector. Selection walks applicable level buckets proportionally to
-/// their size.
+pub(crate) struct ExtraReward {
+    pub(crate) profile: std::sync::Arc<CompiledProfile>,
+    pub(crate) min: u8,
+    pub(crate) max: u8,
+}
+
+/// Immutable, shared by every monster using the same selector.
 #[derive(Clone)]
 pub(crate) struct EquipmentCandidates {
-    /// Inclusive required-level window relative to the killed monster.
-    window: (i16, i16),
-    /// Buckets sorted ascending by required level.
-    by_level: Vec<EquipmentLevelBucket>,
-    upgrade: CompiledDistribution<u8>,
-}
-
-#[derive(Clone)]
-pub(crate) struct EquipmentLevelBucket {
-    pub(crate) level: u8,
-    pub(crate) items: Vec<&'static RefItemData>,
+    pub(crate) by_class: std::sync::Arc<std::collections::HashMap<u8, Vec<&'static RefItemData>>>,
+    pub(crate) upgrade: CompiledDistribution<u8>,
 }
 
 #[derive(Clone)]
@@ -160,61 +157,55 @@ impl WorstCaseFactors {
     }
 }
 
+// Local class weights by monster level. Each occupied class has one
+// ticket within a degree. Border encounters split equally across degrees.
+// The pack has only class 31 for 11D, including Nova.
+fn world_classes(level: u8) -> &'static [(u8, u32)] {
+    match level {
+        0..=7 => &[(1, 1), (2, 1), (3, 1)],
+        8..=15 => &[(4, 1), (5, 1), (6, 1)],
+        16..=23 => &[(7, 1), (8, 1), (9, 1)],
+        24 => &[(7, 1), (8, 1), (9, 1), (10, 1), (11, 1), (12, 1)],
+        25..=31 => &[(10, 1), (11, 1), (12, 1)],
+        32..=41 => &[(13, 1), (14, 1), (15, 1)],
+        42..=51 => &[(16, 1), (17, 1), (18, 1)],
+        52..=63 => &[(19, 1), (20, 1), (21, 1)],
+        64..=75 => &[(22, 1), (23, 1), (24, 1)],
+        76..=89 => &[(25, 1), (26, 1), (27, 1)],
+        90..=99 => &[(28, 1), (29, 1), (30, 1)],
+        100 => &[(28, 1), (29, 1), (30, 1), (31, 3), (32, 1), (33, 1)],
+        _ => &[(31, 1), (32, 1), (33, 1)],
+    }
+}
+
 impl EquipmentCandidates {
-    pub(crate) fn new(
-        window: (i16, i16),
-        mut by_level: Vec<EquipmentLevelBucket>,
-        upgrade: CompiledDistribution<u8>,
-    ) -> Self {
-        by_level.sort_by_key(|bucket| bucket.level);
-        Self {
-            window,
-            by_level,
-            upgrade,
-        }
+    fn buckets(&self, level: u8) -> impl Iterator<Item = (u64, &[&'static RefItemData])> {
+        world_classes(level).iter().filter_map(|&(class, weight)| {
+            self.by_class
+                .get(&class)
+                .map(|items| (u64::from(weight), items.as_slice()))
+        })
     }
 
-    /// Whether any candidate's required level lies within the window for the
-    /// given monster level. Used during compilation validation.
-    pub(crate) fn has_match(&self, monster_level: u8) -> bool {
-        let min_level = (i16::from(monster_level) + self.window.0).clamp(0, i16::from(u8::MAX)) as u8;
-        let max_level = (i16::from(monster_level) + self.window.1).clamp(0, i16::from(u8::MAX)) as u8;
-        self.by_level
-            .iter()
-            .any(|bucket| bucket.level >= min_level && bucket.level <= max_level)
+    pub(crate) fn has_match(&self, level: u8) -> bool {
+        self.buckets(level).next().is_some()
     }
 
     pub(crate) fn sample_upgrade(&self, rng: &mut impl LootRandom) -> u8 {
         self.upgrade.sample(rng)
     }
 
-    /// Selects an equipment item whose required level lies within the
-    /// selector window relative to the killed monster's level. Buckets are
-    /// weighted proportionally to their item count.
-    pub(crate) fn select(&self, monster_level: u8, rng: &mut impl LootRandom) -> Option<&'static RefItemData> {
-        let min_level = (i16::from(monster_level) + self.window.0).clamp(0, i16::from(u8::MAX)) as u8;
-        let max_level = (i16::from(monster_level) + self.window.1).clamp(0, i16::from(u8::MAX)) as u8;
-        let total: u64 = self
-            .by_level
-            .iter()
-            .filter(|bucket| bucket.level >= min_level && bucket.level <= max_level)
-            .map(|bucket| bucket.items.len() as u64)
-            .sum();
+    pub(crate) fn select(&self, level: u8, rng: &mut impl LootRandom) -> Option<&'static RefItemData> {
+        let total = self.buckets(level).map(|(weight, _)| weight).sum();
         if total == 0 {
             return None;
         }
-
-        let mut remaining = rng.below(total);
-        for bucket in &self.by_level {
-            if bucket.level < min_level || bucket.level > max_level {
-                continue;
+        let mut ticket = rng.below(total);
+        for (weight, items) in self.buckets(level) {
+            if ticket < weight {
+                return Some(items[rng.below(items.len() as u64) as usize]);
             }
-            let count = bucket.items.len() as u64;
-            if remaining < count {
-                let index = rng.below(count) as usize;
-                return Some(bucket.items[index]);
-            }
-            remaining -= count;
+            ticket -= weight;
         }
         None
     }

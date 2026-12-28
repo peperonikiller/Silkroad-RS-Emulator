@@ -61,7 +61,7 @@ fn unique_drop_audit() {
         let named = match id {
             1954 | 5871 | 14778 | 1982 | 2002 | 3810 | 3875 | 14839 | 3877 => true, // field & raid
             32767..=32770 | 26681 | 26683 | 32816 | 32817 => true,                  // temple and treasure boxes
-            33648..=33655 => true,                                                  // Ghost Sereness
+            33626..=33633 | 33648..=33655 => true,                                  // Ghost Sereness
             42389 | 40779 => true,                                                  // Shadow Cerberus and Special Roc
             _ => false,
         };
@@ -98,10 +98,16 @@ fn unique_drop_audit() {
                 probe.seal = i % 2 != 0;
                 let drops = tables.0.generate(id, rarity, &mut probe);
                 let mut gold_count = 0;
+                let mut silver = 0;
+                let mut gold_coins = 0;
+                let mut cards = 0;
                 for item in drops {
                     let code = &item.reference.common.id;
                     match item.type_data {
                         ItemTypeData::Equipment { .. } => {
+                            assert!((1..=33).contains(&item.reference.combat.item_class));
+                            assert_eq!(item.reference.combat.set_id, 0);
+                            assert!(!code.contains("_SET_"));
                             let seal = matches!(item.reference.rarity, RefItemRarity::Seal);
                             degrees[usize::from(seal)].insert(item.reference.combat.degree());
                             plus.insert(item.upgrade_level());
@@ -112,10 +118,32 @@ fn unique_drop_audit() {
                         },
                         ItemTypeData::Gold { .. } => gold_count += 1,
                         _ => {
+                            match code.as_str() {
+                                "ITEM_ETC_SD_TOKEN_03" => {
+                                    silver += 1;
+                                    assert_eq!(item.stack_size(), 1);
+                                },
+                                "ITEM_ETC_SD_TOKEN_04" => {
+                                    gold_coins += 1;
+                                    assert_eq!(item.stack_size(), 1);
+                                },
+                                _ if code.starts_with("ITEM_TALISMAN_WRECK_") => {
+                                    cards += 1;
+                                    assert_eq!(item.stack_size(), 1);
+                                },
+                                _ => {},
+                            }
+                            assert!(!code.contains("MALL_SPECIAL_AWAKEN"));
                             other.insert(code);
                         },
                     }
                 }
+                match id {
+                    32767..=32770 => assert!((15..=25).contains(&silver) && gold_coins == 0),
+                    26681 | 26683 => assert!((30..=40).contains(&silver) && (5..=15).contains(&gold_coins)),
+                    _ => assert_eq!((silver, gold_coins), (0, 0)),
+                }
+                assert_eq!(cards, usize::from(matches!(id,33626..=33633|33648..=33655)));
                 bundles = bundles.max(gold_count);
             }
             if unique && degrees[0].is_empty() {
@@ -136,7 +164,7 @@ fn unique_drop_audit() {
                 }
             }
             if named
-                && m.level <= 110
+                && m.level <= 140
                 && !matches!(id, 32816 | 32817)
                 && (!tables.has_plan(id) || degrees.iter().any(BTreeSet::is_empty))
             {
@@ -145,7 +173,7 @@ fn unique_drop_audit() {
         }
     }
     eprintln!("Unique templates={total} no plan={no_plan} no normal gear observed={no_gear}, named={checked}");
-    assert_eq!(checked, 27);
+    assert_eq!(checked, 35);
     assert!(missing.is_empty(), "missing general or Seal gear: {missing:?}");
 
     // Optional unforced production rolls. Keep rates out of the assertions:
@@ -175,6 +203,7 @@ fn unique_drop_audit() {
                 }
             }
         }
+        assert_eq!(above_eleven, 0);
         eprintln!("Natural {id} kills={samples} gear={gear} D12+={above_eleven} variance={variance} blues={blues} example={example:?}");
     }
 }

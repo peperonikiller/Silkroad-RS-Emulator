@@ -24,6 +24,8 @@ pub(crate) struct LootFileV1 {
     #[serde(default)]
     pub(crate) monster_assignments: Vec<MonsterAssignmentDef>,
     #[serde(default)]
+    pub(crate) extra_rewards: Vec<RewardDef>,
+    #[serde(default)]
     pub(crate) rarity_modifiers: Vec<RarityModifierDef>,
     #[serde(default)]
     pub(crate) party_modifier: Option<PartyModifierDef>,
@@ -120,20 +122,26 @@ pub(crate) enum RarityKindDef {
 
 #[derive(Deserialize, Debug)]
 pub(crate) struct EquipmentSelectorDef {
-    /// Required level window relative to the killed monster's level, inclusive
-    /// on both ends. May be negative to select lower-level equipment.
-    pub(crate) required_level: AroundMonsterDef,
     pub(crate) origins: Vec<OriginDef>,
     pub(crate) kinds: Vec<EquipmentKindDef>,
     pub(crate) item_rarities: Vec<ItemRarityDef>,
     pub(crate) upgrade: DistributionDef<u8>,
 }
 
-#[derive(Copy, Clone, Deserialize, Debug)]
-#[serde(rename = "AroundMonster")]
-pub(crate) struct AroundMonsterDef {
-    pub(crate) min: i16,
-    pub(crate) max: i16,
+/// One independent probability check per roll. Each successful check
+/// emits the requested number of individual drops, without rarity scaling.
+#[derive(Deserialize, Debug)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RewardDef {
+    pub(crate) source: RewardSource,
+    pub(crate) profile: String,
+    pub(crate) copies: InclusiveRangeDef<u8>,
+}
+
+#[derive(Deserialize, Debug)]
+pub(crate) enum RewardSource {
+    Monsters(Vec<String>),
+    Levels { min: u8, max: u8, unique: bool },
 }
 
 #[derive(Copy, Clone, Deserialize, Debug, Eq, PartialEq)]
@@ -213,6 +221,7 @@ pub(crate) struct MergedDefinitions {
     pub(crate) profiles: Vec<NamedDefinition<NamedProfileDef>>,
     pub(crate) level_assignments: Vec<NamedDefinition<LevelAssignmentDef>>,
     pub(crate) monster_assignments: Vec<NamedDefinition<MonsterAssignmentDef>>,
+    pub(crate) extra_rewards: Vec<NamedDefinition<RewardDef>>,
     pub(crate) rarity_modifiers: Vec<NamedDefinition<RarityModifierDef>>,
     pub(crate) party_modifier: Option<NamedDefinition<PartyModifierDef>>,
 }
@@ -389,6 +398,10 @@ fn merge_file(path: &Path, file: LootFileV1, merged: &mut MergedDefinitions, iss
                 .monster_assignments
                 .push(NamedDefinition::new(path, index, assignment));
         }
+    }
+
+    for (index, reward) in file.extra_rewards.into_iter().enumerate() {
+        merged.extra_rewards.push(NamedDefinition::new(path, index, reward));
     }
 
     for (index, modifier) in file.rarity_modifiers.into_iter().enumerate() {
