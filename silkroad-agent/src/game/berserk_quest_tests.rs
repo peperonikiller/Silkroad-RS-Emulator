@@ -4,12 +4,17 @@ use super::*;
 use crate::comp::monster::SpawnedBy;
 use crate::comp::pos::Copied;
 use crate::event::SpawnMonster;
+use crate::game::gathering::{self, Gathered, Gathering, Pace};
 use crate::game::ground::{Plant, Sprung};
 use crate::game::hwan::BerserkLevel;
 use crate::game::instance::{EnterTrial, FoeFell, TrialSurvived};
 use silkroad_data::skilldata::RefSkillData;
 use silkroad_definitions::Region;
 use silkroad_protocol::inventory::ItemUseRequest;
+use silkroad_protocol::quest::{CancelGathering, GatheringStarted, GatheringStopped};
+
+#[path = "gathering_tests.rs"]
+mod bar;
 
 pub(super) fn register(app: &mut App) {
     app.init_resource::<crate::sync::SynchronizationCollector>()
@@ -22,9 +27,11 @@ pub(super) fn register(app: &mut App) {
         .add_message::<EnterTrial>()
         .add_message::<TrialSurvived>()
         .add_message::<FoeFell>()
+        .add_message::<Gathered>()
+        .add_message::<PlayerInputEvent<CancelGathering>>()
         .add_systems(
             Update,
-            (credit_survivors, credit_fights, drop_supplies, spring_traps, use_item, follow_up, send_away).chain().after(credit_deeds),
+            (credit_survivors, credit_fights, drop_supplies, spring_traps, gathering::cancel, gathering::watch, use_item, follow_up, send_away).chain().after(credit_deeds),
         );
 }
 
@@ -59,6 +66,10 @@ impl Game {
     /// Whether this use has to be stored.
     pub(super) fn use_up(&mut self, id: u32) -> bool {
         self.wait(120);
+        self.use_up_at_once(id)
+    }
+
+    fn use_up_at_once(&mut self, id: u32) -> bool {
         let slot = *self.stored.bag.iter().find(|(_, held)| held.0 == id).expect("the item is in the bag").0;
         let type_id = quest_item(id, 1).unwrap().reference.common.type_id.to_packed_le_bytes();
         self.send(ItemUseRequest { slot, type_id, extra: vec![] });

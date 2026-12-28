@@ -12,6 +12,23 @@ Claude (RobinNoop) · In progress · Assigned by the owner. Find and build what 
 
 ## Changes
 
+- **Gathering.** The crystals of 357 and 371, the essence of 140 and the pickaxes of 286 show the client's bar and can be cancelled (`30DA`, `70DB`, `B0DB`). [Page](../docs/systems/gathering.md)
+- **Scenes.** The four summoning rituals begin with their scene (`3CA2`, `3567`). [Page](../docs/systems/test-arena.md#the-scene-of-a-ritual)
+- **Treasure boxes** on level 2 of the Tomb of Qin-Shi can be opened with their keys. [Page](../docs/systems/treasure-boxes.md)
+- Switches `gathering`, `scenes` and `treasure-boxes`, all on. No migration.
+- Corrected pages: `70C7` sells the own transport, the waiting time `1C32` belongs to the Forgotten World, gods and generals are announced already, pets have no skill with knockback, the socket skills are test data.
+
+## Findings without a change
+
+- **Titles** (work of Pepkilz). `refmagicoptbytitle.txt` has 196 rows of title, option and value, so 1.696 does give bonuses. Of the titles that achievements give (1, 2, 3, 5 to 13, 136, 137) only 137 has one: option 644, REGENHPMP, 5.
+- **Jobs** (work of Pepkilz). `3541` (`00DC9270`) form 2 is u32 player, u8 class, u8 tier. Classes 1 to 7 have names for hunters and thieves (`UIIT_STT_CLASS_HUNTER_%d` and others, `0085E5A0`). 0 shows nothing. The client says "promoted" when the class rises and names the tier when its number falls. How a class is earned is not in the client.
+- **Scenes** for the quests 304, 307, 308, 309 and 310 exist and start with the same message. That fits pull request 191. Nothing starts the two scenes of Roc.
+
 ## Verification
 
+- Pending.
+
 ## Next
+
+- Try all three with the official client. Each page ends with the steps.
+- The owner decides: contents, chances and source of the keys of the boxes, length of the bar, and whether transports can be sold.

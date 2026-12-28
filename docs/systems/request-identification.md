@@ -22,9 +22,9 @@ The [triage](../official-request-triage.md) scans the client up to `754F` and le
 
 | ID | Purpose | Layout | Trigger | Reply | System |
 | --- | --- | --- | --- | --- | --- |
-| `3567` | Skips a scripted scene | empty | Escape during a scene, `009A4CE0` | none | Scenes. The server starts none |
+| `3567` | Skips a scripted scene | empty | Escape during a scene, `009A4CE0` | `3567`, empty | Built for the rituals. See [Test Arena](test-arena.md#the-scene-of-a-ritual) |
 | `705D` | Return to an owned fortress | u32 fortress ID | command in the main window, `00D3F980` | `B05D`: 2, u16 code. A success is only the teleport | Built. See [fortress war](fortress-war.md) |
-| `70DB` | Cancels collecting a quest item | u32 | cancel of the progress bar, `00D3CE20` | `B0DB`: 1, u32; or u16 code | Quest collection. The start is not built |
+| `70DB` | Cancels gathering with a quest item | u32 quest | cancel of the progress bar, `00D3CE20` | `B0DB`: 1, u32 quest; or 2, u16 code | Built. See [gathering](gathering.md) |
 | `7450` | Rename after a server merge | u8 1 or 2, text old, text new; or u8 3, text to check | character selection, `00FE6800`, `00FE8BE0` | `B450` | Server merge. Not useful on one server |
 | `7451` | Opens the storage of the former server | u32 NPC, text server name | NPC menu, `00D2BBE5` | `B451`: 2, u16 code | Server merge. Not useful on one server |
 | `74B2` | Capture the flag, register or cancel | empty | NPC menu entry 38, `00D2E18E` | `34B1`. See [capture the flag](capture-the-flag.md) | Flag event |
@@ -48,10 +48,8 @@ The [triage](../official-request-triage.md) scans the client up to `754F` and le
 
 No request in the second table leaves the client stuck today. Most start from an NPC menu entry, and the entries come from the menu bits in `B045`. The server never sets those bits. The rest shows no waiting window.
 
-These six were looked at again. None of them is handled, and none needs a switch.
+These four were looked at again. None of them is handled, and none needs a switch.
 
-- **`3567`, skip a scene.** The client sends it only while a scene plays, and the server starts none. The server could end a scene with an empty `3567` (`00DFC860` calls `009997A0`). Missing: how a scene starts, and which scenes a server may start.
-- **`70DB`, cancel collecting.** The server starts a collection with `30DA` (`00DE61B0`: u32, u8), which opens the progress bar (`00ADBD40`). `30DC` (`00DD9E30`: u32 object, u8) shows an effect at an object. `B0DB` (`00DE6090`) is u8 1 and the u32 of the running collection, or another u8 and a u16 code. `game/quest.rs` knows hunts, items that monsters drop, and deliveries. It has no objects in the world that a player gathers, so nothing starts the bar and nothing can be cancelled. Missing: the request that starts gathering, the meaning of the u32 and the u8 in `30DA`, and the objects with their quests.
 - **`7586`, information page.** `B586` (`00E08C20`) is u8 1 and a text. The client then opens a web page in its own window. The address is a host name from the client data, a question mark and the text. The page of the former operator is not part of this server, so there is no useful text to send.
 - **`759D`, monster transformation.** The message box sends it empty (`0087BDDF`, `00D49700`). The client registers no handler for `B59D` or `359D`. Missing: what opens the box, and the reply.
 - **`7450`, rename after a server merge.** The client registers no handler for `B450`. A single server never merges, so no character carries a name that must change. The ordinary name change is in [renaming](renaming.md).
