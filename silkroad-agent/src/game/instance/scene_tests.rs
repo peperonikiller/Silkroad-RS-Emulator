@@ -379,6 +379,31 @@ fn walyoung_finds_shinmoo_and_they_talk() {
     assert!(game.is_home(a) && game.credits().is_empty());
 }
 
+#[test]
+fn a_companion_is_never_slower_than_its_player() {
+    use crate::agent::component::Agent;
+    let mut app = App::new();
+    app.init_resource::<crate::sync::SynchronizationCollector>().add_systems(Update, super::super::scene::keep_pace);
+    let body = |id| GameEntity { unique_id: id, ref_id: 1 };
+    let owner = app.world_mut().spawn((body(1), Agent::new(16., 50., 100.))).id();
+    // The walking and running speeds of 22658 and 22657 in the client data.
+    let [walyoung, shinmoo] = [(2, 20., 20.), (3, 46., 55.)].map(|(id, walk, run)| {
+        let escort = Escort { owner: EntityReference(owner, body(1)) };
+        app.world_mut().spawn((body(id), Agent::new(walk, run, 100.), escort)).id()
+    });
+    let speeds = |app: &App| [walyoung, shinmoo].map(|entity| app.world().get::<Agent>(entity).unwrap().running_speed);
+    app.update();
+    assert!(speeds(&app).iter().all(|&speed| speed > 50. && speed < 60.), "{:?}", speeds(&app));
+    app.world_mut().get_mut::<Agent>(owner).unwrap().running_speed = 100.;
+    app.update();
+    assert!(speeds(&app).iter().all(|&speed| speed > 100.));
+    app.world_mut().get_mut::<Agent>(owner).unwrap().running_speed = 30.;
+    app.update();
+    assert_eq!(speeds(&app)[1], 55., "never slower than the client data says");
+    app.world_mut().despawn(owner);
+    app.update();
+}
+
 /// What a player is told, in order: lines, the names of films, and "end".
 fn told(peer: &DetachedPeer) -> Vec<String> {
     std::iter::from_fn(|| peer.sent()).filter_map(|packet| {

@@ -22,12 +22,14 @@ use crate::ext::{EntityIdPool, Navmesh};
 use crate::game::cutscene::{self, Cutscene, Film};
 use crate::game::quest::{QuestJournal, QuestSession};
 use crate::input::PlayerInputEvent;
+use crate::sync::{SynchronizationCollector, Update};
 use crate::world::WorldData;
 use bevy::prelude::*;
 use cgmath::Vector3;
 use silkroad_agent_persistence::QuestState;
 use silkroad_definitions::Region;
 use silkroad_game_base::{Heading, LocalPosition, SpawningState};
+use silkroad_protocol::movement::ChangeSpeed;
 use silkroad_protocol::quest::{EndScene, QuestNotice};
 use silkroad_protocol::world::{GateTravelResult, NPC_MENU_BIT_TALK_START};
 use std::collections::BTreeSet;
@@ -329,6 +331,32 @@ fn follow(commands: &mut Commands, ids: &mut EntityIdPool, model: u32, owner: En
         MovementState::default_player(), goal, Escort { owner },
     );
     Some(commands.spawn(body).id())
+}
+
+/// The client data gives WalYoung a running speed of 20 and ShinMoo one of 55, and a player has 50
+/// without a speed potion. So whoever goes along is at least this much faster than the player.
+/// Local choice.
+const HURRY: f32 = 1.1;
+
+pub(crate) fn keep_pace(
+    mut escorts: Query<(Entity, &GameEntity, Ref<Escort>, &mut Agent)>,
+    owners: Query<&Agent, Without<Escort>>,
+    collector: Res<SynchronizationCollector>,
+) {
+    for (entity, body, escort, mut agent) in &mut escorts {
+        let Ok(owner) = owners.get(escort.owner.0) else { continue };
+        let speed = agent.base_run_speed.max(owner.running_speed * HURRY);
+        if speed == agent.running_speed {
+            continue;
+        }
+        agent.running_speed = speed;
+        // The spawn message of a new companion already carries it.
+        if !escort.is_added() {
+            collector.send_update(Update::update_all(entity, ChangeSpeed {
+                entity: body.unique_id, walk_speed: agent.walking_speed, running_speed: speed,
+            }));
+        }
+    }
 }
 
 type Others = (With<Monster>, Without<Player>, Without<Escort>);

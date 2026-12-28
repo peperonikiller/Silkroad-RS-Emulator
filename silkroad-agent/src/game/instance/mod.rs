@@ -54,7 +54,7 @@ pub(crate) use shadows::{binds_party, in_shadows};
 pub(in crate::game) use shadows::Reply as TicketReply;
 pub(crate) use trial::{EnterTrial, TrialSurvived, Warded};
 pub(crate) use vault::FoeFell;
-pub(crate) use scene::Escort;
+pub(crate) use scene::{keep_pace, Escort};
 pub(in crate::game) use scene::SHINMOO;
 pub(crate) use tomb::{buildings, in_tomb, is_god, TOMB_GATE};
 

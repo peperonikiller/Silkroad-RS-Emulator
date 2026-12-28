@@ -27,6 +27,7 @@ use silkroad_game_base::{EquipmentSlot, GlobalPosition, Heading};
 use silkroad_protocol::combat::{
     ActionTarget, DoActionResponseCode, DoActionType, PerformAction, PerformActionError, PerformActionResponse,
 };
+use std::time::Duration;
 
 pub struct AttackingGoal {
     pub(crate) target: Entity,
@@ -53,7 +54,12 @@ pub struct ActionGoal {
 pub struct FollowingGoal {
     pub(crate) target: Entity,
     pub(crate) distance_squared: f32,
+    /// No search for a way around a wall before this time.
+    search_at: Duration,
 }
+
+/// Local choice: the pause after each search for a way around a wall.
+const SEARCH_PAUSE: Duration = Duration::from_millis(500);
 
 /// Walk until a debuff reaches its target, then request the skill again.
 pub struct CastingGoal {
@@ -109,6 +115,7 @@ impl AgentGoal {
         Self::Following(FollowingGoal {
             target,
             distance_squared: distance * distance,
+            search_at: Duration::ZERO,
         })
     }
 
@@ -532,10 +539,23 @@ pub(crate) fn apply_goal(
                 if distance_to_target > settings.max_follow_distance.pow(2) {
                     goal.reset();
                 } else if !rooted && distance_to_target > args.distance_squared {
-                    let target_location = position.location().point_in_line_with_range(
+                    let mut target_location = position.location().point_in_line_with_range(
                         target_pos.location(),
                         args.distance_squared.sqrt(),
                     );
+                    // Nobody else leads those without a client around the walls of a dungeon.
+                    if client.is_none() && position.location().region().is_dungeon() && navmesh.separated(position, target_pos) {
+                        let now = time.elapsed();
+                        if idle.is_none() || now < args.search_at {
+                            continue;
+                        }
+                        let corner = navmesh.next_waypoint(position, target_pos, |_| true);
+                        if let AgentGoal::Following(args) = &mut goal.goal {
+                            args.search_at = now + SEARCH_PAUSE;
+                        }
+                        let Some(corner) = corner else { continue };
+                        target_location = corner;
+                    }
                     let height = match navmesh.footing(position.position(), target_location) {
                         Some(terrain_y) => target_pos.position().y.max(terrain_y),
                         None => target_pos.position().y,
