@@ -35,9 +35,9 @@ test("botting owner, agent and PLUS contract", {skip:!process.env.BOTTING_TEST_U
         const rust=await readFile(new URL("../../../silkroad-agent/src/game/macro_settings/hunt.rs",import.meta.url),"utf8");
         const pulse=rust.match(/const PULSE: &str = "([^"]+)"/)[1];
         const key="a".repeat(32);
-        const report=async(seq,plusUntil,uid=10)=>{
+        const report=async(seq,plusUntil,uid=10,extra={})=>{
             await c.query("RESET ROLE");
-            const result=await c.query(pulse,[[1],[uid],[key],[JSON.stringify({active:false,seq,plusUntil,town:true})],1]);
+            const result=await c.query(pulse,[[1],[uid],[key],[JSON.stringify({active:false,seq,plusUntil,town:true,...extra})],1]);
             await c.query("SET LOCAL ROLE rusty_website");
             return result.rows;
         };
@@ -93,6 +93,26 @@ test("botting owner, agent and PLUS contract", {skip:!process.env.BOTTING_TEST_U
         await assert.rejects(request("start",{...sales,confirmFinalSales:"true"}));
         await request("start",{...sales,confirmFinalSales:true});
         await assert.rejects(request("start",{...sales,confirmFinalSales:true}));
+        await request("stop");
+        const cave={town:false,dungeon:true,dungeonKey:"32775:3"};
+        const command={...sales,command:8,dungeonKey:cave.dungeonKey};
+        await report(8,null,10,cave);
+        await assert.rejects(request("offline",command));
+        await assert.rejects(request("start",{...command,dungeonKey:"32775:4"}));
+        await assert.rejects(request("start",{...command,dungeonKey:null,confirmFinalSales:true}));
+        await request("start",command);
+        const [pulseRow]=await report(9,null,10,cave);
+        assert.equal(JSON.parse(Object.values(pulseRow)[4]).webDungeon,cave.dungeonKey);
+        const saved=(await request("view")).settings;
+        assert.equal(saved.webDungeon,undefined);
+        assert.equal(saved.supply.enabled,true);
+        await request("stop");
+        await report(10,Date.now()+60000,10,cave);
+        await request("offline",{...command,command:10});
+        await request("stop");
+        await report(12,Date.now()+60000);
+        await assert.rejects(request("start",{...command,command:12}));
+        await assert.rejects(request("start",{...sales,command:12}));
         await assert.rejects(c.query("UPDATE character_hunt SET status='{}'"));
     }finally{await c.query("ROLLBACK");await c.end()}
 });
@@ -114,4 +134,14 @@ test("planning allows outdoor terrain across tile boundaries for a live outdoor 
     assert.ok(!outdoorTile(null,25000));
     assert.deepEqual(validate({training:[6444.4,-521]}).training,[6444.4,-521]);
     for(const training of [[0],["1",2],[0,Infinity],[65535,2],[1,-30000],{x:1,y:2}])assert.throws(()=>validate({training}));
+});
+
+test("dungeon centers stay separate from outdoor settings and command metadata",()=>{
+    const d={region:32775,point:[-125.5,62.4],height:-240};
+    const v=validate({training:[100,50],dungeonTraining:d});
+    assert.deepEqual(v.dungeonTraining,d);
+    assert.deepEqual(v.training,[100,50]);
+    for(const patch of [{region:25000},{region:32800},{point:[0]},{point:[5000,2]},{height:NaN},{copy:1}])
+        assert.throws(()=>validate({dungeonTraining:{...d,...patch}}));
+    assert.throws(()=>validate({webDungeon:"32775:1"}));
 });

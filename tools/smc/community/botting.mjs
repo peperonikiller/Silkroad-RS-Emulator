@@ -2,7 +2,7 @@ import {requireThat} from "./accounts.mjs";
 
 export const defaults={
     hpPotion:{item:0,percent:70,checked:false},mpPotion:{item:0,percent:40,checked:false},
-    training:null,sellIds:[],
+    training:null,dungeonTraining:null,sellIds:[],
     supply:{enabled:false,hp:5,mp:12,pill:40652,hpQty:0,mpQty:0,pillQty:0,arrows:0,returns:0,horses:0,route:"walk"},
     radius:30,minutes:45,pace:1200,minHp:30,minMp:0,fullStop:true,
     priority:"nearest",avoidBusy:true,defend:true,partyMobs:false,ranks:[0,1],
@@ -26,6 +26,11 @@ export function validate(raw){
     requireThat(s.training===null || (Array.isArray(s.training)&&s.training.length===2&&s.training.every(Number.isFinite)
         && s.training[0]>=-135*192 && s.training[0]<121*192 && s.training[1]>=-92*192 && s.training[1]<36*192),
         "Choose an outdoor training area.");
+    const d=s.dungeonTraining;
+    requireThat(d===null||(typeof d==="object" && !Array.isArray(d) && Object.keys(d).length===3 &&
+        Number.isInteger(d.region)&&d.region>=32768&&d.region<32800 &&
+        Array.isArray(d.point)&&d.point.length===2&&d.point.every(v=>Number.isFinite(v)&&Math.abs(v)<2457.6) &&
+        Number.isFinite(d.height)&&Math.abs(d.height)<32768),"Choose a valid dungeon center.");
     requireThat(s.ranks.length,"Select at least one monster rank.");
     requireThat(!s.monsters.some(n=>s.exclude.includes(n)),"A monster cannot be on both lists.");
     requireThat(["nearest","weak","rare","center"].includes(s.priority)&&["basic","macro","custom"].includes(s.attack)
@@ -72,18 +77,24 @@ export async function botting(pool,server,u,b){
         const start=op!=="stop",stall=op==="stall";
         if(stall)checkGoods(b.stall);
         if(start)requireThat(typeof b.session==="string"&&/^[0-9a-f]{32}$/.test(b.session)&&Number.isSafeInteger(b.revision)&&Number.isSafeInteger(b.command));
+        const hunt=start&&!stall;
+        const cave=hunt&&b.dungeonKey!=null;
+        if(cave) requireThat(typeof b.dungeonKey==="string" && /^\d{5}:\d{1,10}$/.test(b.dungeonKey));
         const r=await pool.query(`UPDATE character_hunt h SET command=command+1,
-            settings=${stall?"jsonb_set(h.settings,'{webStall}',$7::jsonb)":"h.settings - 'webStall'"},offline=${op==="offline"?"true":"false"},run_session=${start?"h.session_key":"NULL"}
+            settings=${stall?"jsonb_set(h.settings - 'webDungeon','{webStall}',$7::jsonb)":cave?
+                "jsonb_set(h.settings - 'webStall','{webDungeon}',h.status->'dungeonKey')":"h.settings - 'webStall' - 'webDungeon'"},offline=${op==="offline"?"true":"false"},run_session=${start?"h.session_key":"NULL"}
             FROM characters c WHERE h.character_id=c.id AND ${owner}
-            ${op==="offline"?"AND coalesce(h.settings->'supply'->>'enabled','false')='false' AND (h.status->>'plusUntil')::bigint > extract(epoch from now())*1000":""}
-            ${op==="start"&&b.confirmFinalSales!==true?"AND (coalesce(h.settings->'supply'->>'enabled','false')='false' OR coalesce(h.settings->'sellIds','[]'::jsonb)='[]'::jsonb)":""}
+            ${hunt?(cave?"AND h.status->>'dungeon'='true' AND h.status->>'dungeonKey'=$7":"AND coalesce(h.status->>'dungeon','false')='false'"):""}
+            ${op==="offline"&&!cave?"AND coalesce(h.settings->'supply'->>'enabled','false')='false'":""}
+            ${op==="offline"?"AND (h.status->>'plusUntil')::bigint > extract(epoch from now())*1000":""}
+            ${op==="start"&&!cave&&b.confirmFinalSales!==true?"AND (coalesce(h.settings->'supply'->>'enabled','false')='false' OR coalesce(h.settings->'sellIds','[]'::jsonb)='[]'::jsonb)":""}
             ${stall?"AND h.status->>'town'='true'":""}
             ${start?"AND coalesce(h.status->>'stall','')='' AND h.session_key=$4 AND h.revision=$5 AND h.command=$6 AND h.heartbeat>now()-interval '5 seconds' AND h.status->>'active'='false' AND (h.status->>'seq')::bigint=h.command":""}`,
-            start?[...args,b.session,b.revision,b.command,...(stall?[JSON.stringify(b.stall)]:[])]:args);
+            start?[...args,b.session,b.revision,b.command,...(stall?[JSON.stringify(b.stall)]:cave?[b.dungeonKey]:[])]:args);
         requireThat(r.rowCount===1,"The game session changed. Refresh and try again.",409);
     }
     const {rows:[r]}=await pool.query(`SELECT c.charname AS name,c.level,c.character_type AS model,
-        h.settings - 'webStall' - 'lootRadius' AS settings,h.revision,h.command,h.status,h.session_key, (h.status->>'plusUntil')::bigint>extract(epoch from now())*1000 AS plus,h.heartbeat>now()-interval '5 seconds' AS live
+        h.settings - 'webStall' - 'webDungeon' - 'lootRadius' AS settings,h.revision,h.command,h.status,h.session_key, (h.status->>'plusUntil')::bigint>extract(epoch from now())*1000 AS plus,h.heartbeat>now()-interval '5 seconds' AS live
         FROM characters c LEFT JOIN character_hunt h ON h.character_id=c.id WHERE ${owner}`,args);
     requireThat(r,"Character unavailable.",404);
     const saleNames={};

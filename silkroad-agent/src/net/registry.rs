@@ -31,6 +31,7 @@ pub(crate) fn agent_packet_registry() -> PacketRegistry {
     let packets = silkroad_protocol::withdrawal::register_agent_packets(packets);
     let packets = silkroad_protocol::crafting::register_agent_packets(packets);
     let packets = silkroad_protocol::item_exchange::register_agent_packets(packets);
+    let packets = silkroad_protocol::item_box::register_agent_packets(packets);
     let packets = silkroad_protocol::boosters::register_agent_packets(packets);
     let packets = silkroad_protocol::dungeon::register_agent_packets(packets);
     let packets = silkroad_protocol::balloon::register_agent_packets(packets);
@@ -110,8 +111,6 @@ mod tests {
     /// that. `300C` was lost this way for as long as the server existed.
     #[test]
     fn every_message_of_the_server_has_an_encoder() {
-        // Written down for later, sent by nothing.
-        const UNUSED: [u16; 2] = [0x366a, 0xb66a];
         const FROM_THE_CLIENT: [u16; 5] = [0x308d, 0x30c4, 0x3303, 0x347f, 0x34a9];
         let registry = agent_packet_registry();
         let mut paths = vec![std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../crates/silkroad-protocol/src"))];
@@ -125,7 +124,7 @@ mod tests {
             let text = std::fs::read_to_string(path).unwrap();
             for part in text.split("#[packet(opcode = 0x").skip(1) {
                 let opcode = u16::from_str_radix(&part[..4], 16).unwrap();
-                if !matches!(opcode >> 12, 0x3 | 0xb) || UNUSED.contains(&opcode) || FROM_THE_CLIENT.contains(&opcode)
+                if !matches!(opcode >> 12, 0x3 | 0xb) || FROM_THE_CLIENT.contains(&opcode)
                 {
                     continue;
                 }

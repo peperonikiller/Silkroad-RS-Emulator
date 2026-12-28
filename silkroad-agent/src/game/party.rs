@@ -15,6 +15,7 @@ use bevy::ecs::query::QueryData;
 use bevy::prelude::*;
 use silkroad_game_base::{Item, ItemTypeData, SpawningState};
 use silkroad_protocol::block_list::BlockKind;
+use silkroad_protocol::dungeon::ShadowsNotice;
 use silkroad_protocol::party::*;
 use silkroad_protocol::union_party::GroupUpdate;
 use std::cmp::Reverse;
@@ -1073,7 +1074,7 @@ pub(crate) fn appoint(
     }
 }
 
-fn remove(parties: &mut Parties, players: &Query<PartyPeer>, removed: Entity, reason: u8) {
+pub(super) fn remove(parties: &mut Parties, players: &Query<PartyPeer>, removed: Entity, reason: u8) {
     let Some(id) = parties.memberships.remove(&removed) else {
         return;
     };
@@ -1138,7 +1139,15 @@ pub(crate) fn departures(
     mut kicks: MessageReader<PlayerInputEvent<PartyKickRequest>>,
     mut disconnects: MessageReader<ClientDisconnectedEvent>,
 ) {
+    // The client asks for neither inside the Dungeon of Vicious Shadows.
+    let bound = |player: Entity| players.get(player).is_ok_and(|peer| super::instance::binds_party(peer.position));
     for event in leaves.read() {
+        if bound(event.player) && parties.members(event.player).is_some() {
+            if let Ok(peer) = players.get(event.player) {
+                peer.client.send(ShadowsNotice::CannotLeaveParty);
+            }
+            continue;
+        }
         remove(&mut parties, &players, event.player, 2);
     }
     for event in kicks.read() {
@@ -1152,6 +1161,12 @@ pub(crate) fn departures(
             .get_entity_for_id(event.input.target)
             .filter(|target| *target != event.player && members.contains(target))
         {
+            if bound(event.player) || bound(target) {
+                if let Ok(peer) = players.get(event.player) {
+                    peer.client.send(ShadowsNotice::CannotDismiss);
+                }
+                continue;
+            }
             remove(&mut parties, &players, target, 4);
         }
     }

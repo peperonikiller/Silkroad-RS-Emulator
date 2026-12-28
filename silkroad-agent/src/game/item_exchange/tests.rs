@@ -1,4 +1,4 @@
-use super::catalog::{parse, Coupon};
+use super::catalog::{add_options, parse, Coupon, Options};
 use super::*;
 use crate::ext::DbPool;
 use crate::persistence::{ProgressionWrites, VitalWrites};
@@ -49,7 +49,14 @@ const GIFTS: &str = "10\t3\t1\t0\t75.0\t0\txxx\txxx\r\n10\t4\t1\t0\t25.0\t0\txxx
     20\t5\t1\t1\t100.0\t2\t[BIIV]<O:7>\txxx\r\n20\t6\t1\t1\t100.0\t0\txxx\txxx\r\n";
 
 fn tables() -> Catalog {
-    parse(COUPONS, GIFTS, items())
+    parse(COUPONS, GIFTS, &options(), items())
+}
+
+/// "strv" at level 1 from 1 to 9.
+fn options() -> Options {
+    let mut options = Options::new();
+    add_options(&mut options, "1\t232\tMATTR_STR_AVATAR\t+\t1\t1.0\t0\t1937011318\t1\t1\t9\t0\n0\t9\tOFF\t+\t1\t1.0\t0\t1768846454\t1\t1\t9\t0");
+    options
 }
 
 fn put(bag: &mut Inventory, raw: u8, id: u32, amount: u16) {
@@ -87,12 +94,13 @@ fn tried(bag: &PlayerInventory, request: ItemExchangeRequest) -> Result<(Draft, 
 #[test]
 fn a_group_with_one_unknown_row_is_left_out() {
     let catalog = tables();
-    let bow = Gift { item: BOW, weight: 100.0, upgrade: 7 };
-    let wing = Gift { item: WING, weight: 100.0, upgrade: 0 };
+    let bow = Gift { item: BOW, weight: 100.0, upgrade: 7, magic: vec![] };
+    let wing = Gift { item: WING, weight: 100.0, upgrade: 0, magic: vec![] };
     assert_eq!(catalog[&CHOSEN], Coupon { group: 20, choice: true, gifts: vec![bow, wing] });
     assert!(!catalog[&DRAWN].choice);
     let bad = [
-        ("kind 1 is unknown", "10\t3\t1\t0\t50.0\t1\txxx\txxx"),
+        ("kind 1 is for equipment", "10\t3\t1\t0\t50.0\t1\txxx\txxx"),
+        ("kind 3", "10\t5\t1\t0\t50.0\t3\txxx\txxx"),
         ("more than one", "10\t3\t2\t0\t50.0\t0\txxx\txxx"),
         ("never drawn", "10\t3\t1\t0\t0\t0\txxx\txxx"),
         ("no number", "10\t3\t1\t0\tNaN\t0\txxx\txxx"),
@@ -100,14 +108,17 @@ fn a_group_with_one_unknown_row_is_left_out() {
         ("twice", "10\t4\t1\t0\t50.0\t0\txxx\txxx"),
         ("an elixir with a plus", "10\t3\t1\t0\t50.0\t2\t[BIIV]<O:7>\txxx"),
         ("too high", "10\t5\t1\t0\t50.0\t2\t[BIIV]<O:13>\txxx"),
-        ("magic options", "10\t5\t1\t0\t50.0\t2\t[BIIV]<M:strv,1,9><O:0>\txxx"),
+        ("an unused option", "10\t5\t1\t0\t50.0\t2\t[BIIV]<M:intv,1,9><O:0>\txxx"),
+        ("a level that does not exist", "10\t5\t1\t0\t50.0\t2\t[BIIV]<M:strv,9,1><O:0>\txxx"),
+        ("a value that is too high", "10\t5\t1\t0\t50.0\t2\t[BIIV]<M:strv,1,10><O:0>\txxx"),
+        ("options without a plus", "10\t5\t1\t0\t50.0\t2\t[BIIV]<M:strv,1,9>\txxx"),
     ];
     for (why, row) in bad {
         let gifts = format!("10\t4\t1\t0\t50.0\t0\txxx\txxx\n{row}");
-        assert!(parse(COUPONS, &gifts, items()).is_empty(), "{why}");
+        assert!(parse(COUPONS, &gifts, &options(), items()).is_empty(), "{why}");
     }
     for (why, row) in [("not in use", "0\t10\t1\t2"), ("mode 1", "1\t10\t1\t1"), ("no coupon", "1\t10\t7\t2")] {
-        assert!(parse(row, GIFTS, items()).is_empty(), "{why}");
+        assert!(parse(row, GIFTS, &options(), items()).is_empty(), "{why}");
     }
 }
 
@@ -290,14 +301,15 @@ fn coupons_of_the_client_data() {
     let media = pk2_sync::sync::readonly::Pk2::open_readonly(path, crate::world::BLOWFISH_KEY).unwrap();
     let read = |name| crate::game::alchemy::stones::catalog::table(&media, name).unwrap();
     let items = crate::world::packed_test_items();
-    let catalog = parse(&read("refgift_exchangecoupon.txt"), &read("refgift_exchangeitem.txt"), items);
+    let mut options = Options::new();
+    let files = read("magicoption.txt");
+    for name in files.lines().map(str::trim).filter(|name| !name.is_empty()) {
+        add_options(&mut options, &read(name));
+    }
+    let catalog = parse(&read("refgift_exchangecoupon.txt"), &read("refgift_exchangeitem.txt"), &options, items);
     let groups: BTreeSet<u32> = catalog.values().map(|coupon| coupon.group).collect();
     println!("{} coupons, groups {groups:?}", catalog.len());
-    // Kind 1 and magic options stay out.
-    for group in [19, 20, 21, 22, 25, 26, 27, 28, 39, 40] {
-        assert!(!groups.contains(&group), "{group}");
-    }
-    for group in [1, 9, 23, 24, 37] {
+    for group in [1, 9, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 37, 39, 40] {
         assert!(groups.contains(&group), "{group}");
     }
     for coupon in catalog.values().filter(|coupon| !coupon.choice) {
@@ -306,4 +318,25 @@ fn coupons_of_the_client_data() {
     }
     let weapons = catalog.values().find(|coupon| coupon.group == 37).unwrap();
     assert!(weapons.choice && weapons.gifts.iter().all(|gift| gift.upgrade == 7));
+    // Strength and intelligence at level 1, 9 each.
+    for group in [39, 40] {
+        let coupon = catalog.values().find(|coupon| coupon.group == group).unwrap();
+        assert_eq!(coupon.gifts[0].magic, [9 << 32 | 232, 9 << 32 | 233]);
+    }
+    let plain = catalog.values().find(|coupon| coupon.group == 19).unwrap();
+    assert!(plain.choice && plain.gifts.iter().all(|gift| gift.upgrade == 0 && gift.magic.is_empty()));
+}
+
+#[test]
+fn stated_options_are_on_the_item_and_unstated_ones_are_not() {
+    let gifts = "20\t5\t1\t1\t100.0\t1\txxx\txxx\n20\t6\t1\t1\t100.0\t2\t[BIIV]<M:strv,1,9><O:0>\txxx";
+    let catalog = parse(COUPONS, gifts, &options(), items());
+    for (wanted, expected) in [(BOW, vec![]), (WING, vec![9 << 32 | 232])] {
+        let mut draft = Draft::new(&stocked(40), GoldPouch::new(0));
+        redeem(&mut draft, &catalog, &ask(20, 18, Some(wanted)), items(), &mut rand::rng()).unwrap();
+        let slot = draft.inventory.slot_from_raw(20).unwrap();
+        let item = draft.inventory.get_item_at(slot).unwrap();
+        assert_eq!((item.reference.common.ref_id, item.magic_options()), (wanted, &expected[..]));
+        assert_eq!(item.upgrade_level(), 0);
+    }
 }

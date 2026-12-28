@@ -23,7 +23,7 @@ A dungeon is one region with bit 15 set in its number. `dungeon/dungeoninfo.txt`
 | 8011 | Cave of Discipline | `fortress_dungeon` | 86 | 60 to 106 | none | Closed. A fortress creates it as an instance |
 | 8009 | Event cave | `event` | 0 | | none | Closed, no gate and no monsters |
 | 8017, 8018 | GM room, prison | `gm_event`, `prison` | 0 | | none | Closed, no gate |
-| 801A | Vicious Shadows | `boss_dungeon` | 6 stones | | none | Not built, see [its page](vicious-shadows.md) |
+| 801A | Vicious Shadows | `boss_dungeon` | 6 stones | | none | Only in copies, see [its page](vicious-shadows.md) |
 | 8013 to 8016 | Jupiter | | 1061 | 113 to 120 | | Off, above level 110 |
 | 8019 | Kalia Hideout | `bagh_mong_boss` | 27 | 123 to 125 | | Off, above level 110 |
 | 801B, 801C | Secret tomb | | 46 | 150 to 170 | | Not enterable at the level cap of 110 |

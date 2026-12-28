@@ -3,8 +3,8 @@
 //!
 //! The client prints what each name means, see "Trained values" in docs/skill-parity.md.
 use crate::comp::status::{ActiveSkillBuff, ActiveStatusEffects};
-use silkroad_data::skilldata::{RefSkillData, SkillParam};
-use silkroad_game_base::BadStatusType;
+use silkroad_data::{itemdata::RefItemData, skilldata::{RefSkillData, SkillParam}};
+use silkroad_game_base::{AttackSkill, BadStatusType};
 use std::collections::HashMap;
 
 /// Names besides the attack values, the bard values and those of stealth.
@@ -47,6 +47,18 @@ pub(super) fn saved_mp(status: &ActiveStatusEffects, skill: &RefSkillData) -> u3
 /// Extra reach in tenths of a metre, the unit of the skill range.
 pub(crate) fn reach(status: Option<&ActiveStatusEffects>, skill: &RefSkillData) -> f32 {
     status.map_or(0, |status| any(status, skill, &["WIRU", "CBRA"])) as f32
+}
+
+/// How far an attack with this weapon goes, as far as the attacker can see.
+pub(crate) fn attack_reach(status: Option<&ActiveStatusEffects>, skill: &RefSkillData, weapon: Option<&RefItemData>) -> f32 {
+    let reach = AttackSkill::get_range_for_attack(skill, weapon) + reach(status, skill);
+    status.map_or(reach, |status| status.bad_status.reach(reach + status.shot_range(weapon)))
+}
+
+/// The same for a skill without damage, which gains nothing from a longer shot.
+pub(crate) fn curse_reach(status: Option<&ActiveStatusEffects>, skill: &RefSkillData, weapon: Option<&RefItemData>) -> f32 {
+    let reach = AttackSkill::get_range_for_attack(skill, weapon) + reach(status, skill);
+    status.map_or(reach, |status| status.bad_status.reach(reach))
 }
 
 /// Points of hit rate for axe and dagger skills.

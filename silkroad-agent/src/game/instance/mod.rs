@@ -1,10 +1,10 @@
 //! Copies of a map for one player or party, and the calls into them (7519,
-//! 751A, 751C and 751D): the Battlefield of Infinity, the Pharaoh's Tomb, the Test Arena and
-//! the Forgotten World.
+//! 751A, 751C and 751D): the Battlefield of Infinity, the Pharaoh's Tomb, the Test Arena,
+//! the Forgotten World and the Dungeon of Vicious Shadows.
 //! The number of a copy is part of `Position`, so nothing in one copy is near
 //! anything in another. See docs/systems/dungeon-calls.md,
 //! docs/systems/battlefield-of-infinity.md, docs/systems/pharaoh-tomb.md,
-//! docs/systems/test-arena.md and docs/systems/forgotten-world.md.
+//! docs/systems/test-arena.md, docs/systems/forgotten-world.md and docs/systems/vicious-shadows.md.
 use crate::comp::pos::Position;
 use crate::comp::npc::NPC;
 use crate::comp::GameEntity;
@@ -15,7 +15,7 @@ use bevy::prelude::*;
 use data::{Arena, Fight};
 use silkroad_definitions::Region;
 use silkroad_protocol::dungeon::{
-    menu, BattlefieldRequest, CallAnswer, CallListRequest, CallRequest, LeaveDungeonRequest,
+    menu, BattlefieldRequest, CallAnswer, CallListRequest, CallRequest, LeaveDungeonRequest, ShadowsRequest,
 };
 use silkroad_protocol::inventory::ItemUseRequest;
 use silkroad_protocol::world::{GateTravel, GateTravelTarget};
@@ -31,8 +31,10 @@ mod entries;
 mod fight;
 mod forgotten;
 mod keep;
+mod shadows;
 mod tomb;
 mod trial;
+mod vault;
 #[cfg(test)]
 mod apart_tests;
 #[cfg(test)]
@@ -44,7 +46,10 @@ pub(crate) use forgotten::{claims_item_use, in_forgotten, HoleGate};
 #[cfg(test)]
 pub(crate) use forgotten::is_ruler;
 pub(in crate::game) use forgotten::Reply as HoleReply;
+pub(crate) use shadows::{binds_party, in_shadows};
+pub(in crate::game) use shadows::Reply as TicketReply;
 pub(crate) use trial::{EnterTrial, TrialSurvived, Warded};
+pub(crate) use vault::FoeFell;
 pub(crate) use tomb::{buildings, in_tomb, is_god, TOMB_GATE};
 
 /// The arena manager in the towns (NPC_BATTLE_ARENA_MANAGER, gate 227).
@@ -52,31 +57,41 @@ const TOWN_MANAGER: u32 = 26790;
 
 pub(super) fn install(app: &mut App) {
     let battlefields = |settings: Res<GameConfig>| settings.systems.battlefield_of_infinity;
-    let entered = |settings: Res<GameConfig>| settings.systems.battlefield_of_infinity || settings.systems.pharaoh_tomb;
+    let entered = |settings: Res<GameConfig>| {
+        let systems = &settings.systems;
+        systems.battlefield_of_infinity || systems.pharaoh_tomb || systems.vicious_shadows
+    };
+    let shadows = |settings: Res<GameConfig>| settings.systems.vicious_shadows;
     let forgotten = |settings: Res<GameConfig>| settings.systems.forgotten_world;
     let trials = |settings: Res<GameConfig>| settings.systems.test_arena;
+    let vaults = |settings: Res<GameConfig>| settings.systems.quest_fights;
     let calls = |settings: Res<GameConfig>| settings.systems.dungeon_calls;
     app.init_resource::<Instances>()
         .init_resource::<clicks::Clicks>()
         .add_systems(Update, clicks::answer_clicks.before(crate::game::target::player_update_target))
         .add_message::<EnterTrial>()
         .add_message::<TrialSurvived>()
+        .add_message::<FoeFell>()
         .add_message::<PlayerInputEvent<CallListRequest>>()
         .add_message::<PlayerInputEvent<CallRequest>>()
         .add_message::<PlayerInputEvent<CallAnswer>>()
         .add_message::<PlayerInputEvent<LeaveDungeonRequest>>()
         .add_message::<PlayerInputEvent<BattlefieldRequest>>()
+        .add_message::<PlayerInputEvent<ShadowsRequest>>()
         .add_systems(
             Update,
             (
                 (prepare, advertise, fight::requests).chain().run_if(battlefields),
+                shadows::prepare.run_if(shadows),
                 (tomb::prepare, door::enter).chain().run_if(entered),
+                (shadows::pay, shadows::requests).chain().run_if(shadows),
                 (forgotten::prepare, forgotten::ask, forgotten::pay, forgotten::raise, forgotten::enter)
                     .chain()
                     .run_if(forgotten),
                 (calls::list, calls::call, calls::answer, calls::leave).chain().run_if(calls),
                 (trial::prepare, trial::enter).chain().run_if(trials),
-                (door::settle, fight::waves, trial::run, keep::keep, forgotten::close).chain(),
+                (vault::prepare, vault::enter).chain().run_if(vaults),
+                (door::settle, fight::waves, trial::run, shadows::run, vault::run, keep::keep, shadows::inform, shadows::desert, forgotten::close).chain(),
             )
                 .chain()
                 .after(crate::game::inventory::checkout::finish),
@@ -100,7 +115,13 @@ pub(crate) fn claims_travel(settings: &GameConfig, request: &GateTravel) -> bool
 impl Arena {
     fn enabled(&self, settings: &GameConfig) -> bool {
         let systems = &settings.systems;
-        if self.tomb.is_some() { systems.pharaoh_tomb } else { systems.battlefield_of_infinity }
+        if self.shadows {
+            systems.vicious_shadows
+        } else if self.tomb.is_some() {
+            systems.pharaoh_tomb
+        } else {
+            systems.battlefield_of_infinity
+        }
     }
 }
 
@@ -114,6 +135,12 @@ pub(crate) fn leads_inside(gate: u16, settings: &GameConfig) -> bool {
     gate == TOMB_GATE && settings.systems.pharaoh_tomb
 }
 
+/// The same for a person in a town. The gate of the priest has its place inside the dungeon, so
+/// `NPC::travel` does not know it.
+pub(crate) fn guides_inside(npc: u32, settings: &GameConfig) -> bool {
+    npc == shadows::PRIEST && settings.systems.vicious_shadows
+}
+
 #[derive(Resource, Default)]
 pub(crate) struct Instances {
     /// By gate. None until the config was read against the map.
@@ -124,6 +151,16 @@ pub(crate) struct Instances {
     grounds: Option<BTreeMap<u32, Arc<forgotten::Ground>>>,
     /// By quest, for the Test Arena.
     trials: Option<BTreeMap<u32, Arc<trial::Ground>>>,
+    /// By quest, for the fights of a party.
+    vaults: Option<BTreeMap<u32, Arc<vault::Ground>>>,
+    /// None until the map was read, and nothing in it if the Dungeon of Vicious Shadows is closed.
+    shadows: Option<Option<Arc<shadows::Ground>>>,
+    payments: Vec<shadows::Payment>,
+    /// Characters whose ticket is gone, but who could not go in. A restart of the server forgets it.
+    prepaid: BTreeSet<u32>,
+    windows: HashMap<Entity, shadows::Window>,
+    /// Who chose the way back to the town, and leaves the party with it.
+    deserters: Vec<Entity>,
     last_number: u32,
     copies: BTreeMap<u32, MapCopy>,
     admissions: Vec<door::Admission>,
@@ -139,6 +176,9 @@ struct MapCopy {
     /// None in the tomb and the Forgotten World, where the monsters stand from the start, and in the Test Arena.
     fight: Option<Arc<Fight>>,
     trial: Option<trial::Run>,
+    vault: Option<vault::Run>,
+    /// Only in the Dungeon of Vicious Shadows.
+    shadows: Option<shadows::Run>,
     /// None on a battlefield for one player.
     party: Option<u32>,
     /// Characters that entered. Nobody enters the same battlefield twice.

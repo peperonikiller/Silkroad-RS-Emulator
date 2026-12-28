@@ -11,7 +11,7 @@ Trading between players (`player-exchange`) and riding horses (`riding-horses`) 
 | Area | Pages |
 | --- | --- |
 | Pets and trade | [Companions](companions.md), [fellow pets](fellow-pets.md), [jobs](jobs.md) |
-| Items | [Cures](cures.md), [item extras](item-extras.md), [energy of life](energy-of-life.md), [item exchange](item-exchange.md), [avatar clothes](avatars.md), [avatar options](avatar-options.md), [crafting](crafting.md), [item links](item-links.md), [experience and resurrection scrolls](boosters.md), [flowers](flowers.md) |
+| Items | [Cures](cures.md), [item extras](item-extras.md), [energy of life](energy-of-life.md), [item exchange](item-exchange.md), [boxes](item-boxes.md), [avatar clothes](avatars.md), [avatar options](avatar-options.md), [crafting](crafting.md), [item links](item-links.md), [experience and resurrection scrolls](boosters.md), [flowers](flowers.md) |
 | Movement | [Walls outdoors](walls-outdoors.md) |
 | World | [Weather](weather.md) |
 | Health | [Natural recovery](natural-recovery.md), [experience loss on death](death.md) |
@@ -19,9 +19,9 @@ Trading between players (`player-exchange`) and riding horses (`riding-horses`) 
 | Guilds | [Guild extras](guild-extras.md), [guild wars](guild-wars.md), [guild roles](guild-roles.md), [guild crests](guild-crests.md), [fortress war](fortress-war.md) |
 | Parties and people | [Party basics](party-basics.md), [party extras](party_extras.md), [party guide](party-guide.md), [party proximity](party-proximity.md), [academy](academy.md), [block list](block_list.md), [name changes](renaming.md), [titles](titles.md), [target support](target-support.md), [global chat](global-chat.md) |
 | Fights between players | [Free PvP](free-pvp.md), [battle arena](battle-arena.md), [survival arena](survival-arena.md), [stealth and detection](stealth.md), [trace mark and transformations](transformations.md) |
-| Dungeons | [Caves and dungeons](caves.md), [Dungeon calls](dungeon-calls.md), [Battlefield of Infinity](battlefield-of-infinity.md), [Pharaoh's Tomb](pharaoh-tomb.md), [Forgotten World](forgotten-world.md), [Test Arena and berserk level](test-arena.md), [Egypt temple](egypt-temple.md) |
+| Dungeons | [Caves and dungeons](caves.md), [Dungeon calls](dungeon-calls.md), [Battlefield of Infinity](battlefield-of-infinity.md), [Pharaoh's Tomb](pharaoh-tomb.md), [Forgotten World](forgotten-world.md), [Vicious Shadows](vicious-shadows.md), [Test Arena and berserk level](test-arena.md), [Fights of a party for a quest](quest-fights.md), [Egypt temple](egypt-temple.md) |
 | Events | [Overview](events.md) |
-| Not built, layouts only | [Mercenaries](mercenaries.md), [capture the flag](capture-the-flag.md), [Vicious Shadows](vicious-shadows.md) |
+| Not built, layouts only | [Mercenaries](mercenaries.md), [capture the flag](capture-the-flag.md) |
 | Single requests | [Request identification](request-identification.md) |
 | Item effects | [Set effects](set-effects.md), [Devil's Spirit and its scrolls](../devil-spirit.md) |
 

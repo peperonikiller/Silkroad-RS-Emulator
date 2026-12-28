@@ -130,8 +130,9 @@ pub(crate) fn spawn_npcs(
     let headings = npc_headings();
     let nests = nest_rules();
     let mut placed: Vec<&silkroad_data::npc_pos::NpcPosition> = Vec::new();
-    // The Forgotten World is only there in copies.
-    for spawn in npc_spawns.iter().filter(|spawn| !instance::in_forgotten(spawn.region.into())) {
+    // These maps are only there in copies.
+    let copied = |region: u16| instance::in_forgotten(region.into()) || instance::in_shadows(region.into());
+    for spawn in npc_spawns.iter().filter(|spawn| !copied(spawn.region)) {
         let character_data = WorldData::characters()
             .find_id(spawn.npc_id)
             .expect("Could not find character data for NPC to spawn.");
@@ -195,7 +196,7 @@ pub(crate) fn spawn_npcs(
                 option_mask,
                 Agent::from_character_data(character_data),
             ));
-        } else if is_nest(spawn, character_data) && !instance::in_tomb(spawn.region.into()) {
+        } else if !crate::game::statues::trap(spawn.npc_id) && is_nest(spawn, character_data) && !instance::in_tomb(spawn.region.into()) {
             // The monsters of the tomb only stand in its copies.
             let pos = LocalPosition(spawn.region.into(), Vector3::new(spawn.x, spawn.y, spawn.z)).to_global();
             let position = Position::new(pos, Heading(0.0));

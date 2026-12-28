@@ -399,7 +399,7 @@ pub(crate) fn handle_gm_commands(
                     view.entities_in_radius.iter().find(|r|r.0==target.entity() && r.1.unique_id==*unique_id)
                 }).map(|r|r.0);
                 if let Some(mob) = target.filter(|_| *unknown<=100 || *unknown==255)
-                    .filter(|t| matches!(mobs.get(*t),Ok(SpawnedBy::Player(owner)) if *owner==entity)) {
+                    .filter(|t| matches!(mobs.get(*t),Ok(SpawnedBy::Player(owner) | SpawnedBy::Test(owner)) if *owner==entity)) {
                     commands.entity(mob).try_insert(crate::comp::Despawn::despawn_after_seconds(0));
                     audit("Queued", &format!("Monster instance #{unique_id}"), false);
                     client.send(GmResponse::success_message("Removed summoned monster without rewards.".into()));
@@ -429,12 +429,19 @@ pub(crate) fn handle_gm_commands(
                 let name = WorldData::characters().find_id(*ref_id)
                     .map(|m| crate::management::admin::catalogue::label(&m.common.id).to_owned()).unwrap_or_else(|| "Monster".into());
                 audit("Queued", &format!("{amount} × {name} (#{ref_id}, rarity {})", u8::from(*rarity)), *amount >= 10);
+                let origin = if WorldData::characters().find_id(*ref_id).is_some_and(|entry| {
+                    crate::game::spawn::is_rusty_rat(*ref_id, &entry.common.id)
+                }) {
+                    SpawnedBy::Test(entity)
+                } else {
+                    SpawnedBy::Player(entity)
+                };
                 for _ in 0..*amount {
                     monster_spawn.write(SpawnMonster {
                         ref_id: *ref_id,
                         location: position.location(),
                         beside: Some(*position),
-                        spawner: Some(SpawnedBy::Player(entity)),
+                        spawner: Some(origin),
                         rarity: (u8::from(*rarity) != 0).then_some(*rarity),
                     });
                 }

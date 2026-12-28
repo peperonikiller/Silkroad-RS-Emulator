@@ -356,8 +356,23 @@ pub(super) fn select_training(
     now: Duration,
 ) -> Result<(), &'static str> {
     let Some(plan) = &run.plan else { return Ok(()) };
+    if from.location().region().is_dungeon() {
+        let nav = nav.ok_or("Dungeon navigation unavailable")?;
+        let center = dungeon::destination(from, nav, plan.dungeon_training.as_ref())?;
+        if center.distance_to(&from) > (plan.radius as f32 * 10.).powi(2)
+            || !nav.clear_segment(&from, &center, |_| true)
+        {
+            dungeon::step(nav, &from, &center).ok_or("Dungeon center unreachable. Try Follow me")?;
+            let mut trip = Trip::new(now, from);
+            trip.go(Stage::Approach, now);
+            run.trip = Some(trip);
+            run.state = "Walking to dungeon center";
+        }
+        run.center = center;
+        return Ok(());
+    }
     let Some([x, y]) = plan.training else { return Ok(()) };
-    if from.copy_number() != 0 || from.location().region().is_dungeon() {
+    if from.copy_number() != 0 {
         return Err("Start in the open field");
     }
     let target = GlobalLocation(Vector2::new((x + 135. * 192.) * 10., (y + 92. * 192.) * 10.));
@@ -463,6 +478,20 @@ pub(crate) fn drive(
             };
             match trip.stage {
                 Stage::Approach => {
+                    if !dungeon::same_map(pos, &run.center) {
+                        return Err("Left the training map");
+                    }
+                    if pos.location().region().is_dungeon() {
+                        if moving { return Ok(Some("Walking to dungeon center")); }
+                        if pos.gap_to(&run.center) <= 30_f32.powi(2)
+                            && nav.clear_segment(pos, &run.center, |_| true)
+                        {
+                            return Ok(None);
+                        }
+                        let step = dungeon::step(nav, pos, &run.center).ok_or("Dungeon path blocked")?;
+                        goal.switch_goal(AgentGoal::moving_to(step));
+                        return Ok(Some("Walking to dungeon center"));
+                    }
                     if pos.copy_number() != 0
                         || pos.location().region().is_dungeon()
                         || is_town(pos.location().region())

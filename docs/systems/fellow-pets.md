@@ -60,7 +60,7 @@ The optional `[game]` setting `fellow-local-rates = true` enables the estimated 
 - The pet loses the amount of column 8 of `chargrowdata.txt` (300 of 36000) every five minutes. The meaning of that column is not known. At zero satiety it neither fights nor earns.
 - It earns from kills of its master and itself, by their share of the damage, with the rates of the server. Its level stops at the level of its master. There it still stores skill points. The window shows them when it opens the next time, because the message for them needs a gain in experience.
 - It uses a skill by itself when the switch is on, the condition holds, the chance hits and the skill is ready. Buffs and heals come first, then the attack of the highest rank, then the default attack. It checks buffs once per second. Cast duration and next delay determine the pause.
-- `apru` raises the attack of the master in percent. The points of `apau` are compared with the weapon in hand.
+- `apru` raises the attack of the master in percent. The points of `apau` are added to the attack.
 - The protective line takes a part of the damage of its master for a number of hits, as `lkdr` says. Other pets take a direct hit of a monster that they fight, like attack pets.
 - **PvP.** Heals and attack buffs for the master, and the damage that a protective pet takes, also work in free PvP, arenas and other fights between players. The pet itself never hits a player. A pet that dies this way gives nobody experience, loot or a kill.
 - An attack of a fellow pet ends the stealth or invisibility of its master, like the master's own attack. Its heals and buffs do not. The attack of an attack pet does not either, as before.

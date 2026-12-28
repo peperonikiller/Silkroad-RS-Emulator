@@ -17,7 +17,7 @@ async fn wang_pai_hunts() -> Result<(), Box<dyn std::error::Error>> {
         .await?;
     sqlx::raw_sql("CREATE TEMP TABLE characters(id int primary key,user_id int,server_id int,deletion_end timestamp,level smallint,max_level smallint,exp bigint,sp_exp int,sp int,strength smallint,intelligence smallint,stat_points smallint);
  INSERT INTO characters (id,user_id,server_id) VALUES (1,1,1);
- CREATE TEMP TABLE character_quests(character_id int,quest_id int,state smallint,reward_pending boolean default false,objective_counts smallint[] default '{}',completions int not null default 0,completed_day int,safe_mode boolean not null default false,primary key(character_id,quest_id))").execute(&db).await?;
+ CREATE TEMP TABLE character_quests(character_id int,quest_id int,state smallint,reward_pending boolean default false,objective_counts smallint[] default '{}',completions int not null default 0,completed_day int,safe_mode boolean not null default false,due_at bigint,supplied_day int,primary key(character_id,quest_id))").execute(&db).await?;
     let repo = CharacterPersistence::new(db.clone());
     sqlx::query("CREATE TEMP TABLE character_items(character_id int, slot smallint,item_obj_id int,amount smallint,upgrade_level smallint,variance bigint, primary key(character_id,slot))").execute(&db).await?;
     let advance=|id,action,items| repo.transition_quest(CharacterOwner{user_id:1,server_id:1},1,id,action,items);
@@ -191,7 +191,7 @@ async fn hotan_expansion_fee_is_atomic() -> Result<(), Box<dyn std::error::Error
     sqlx::raw_sql(
         "CREATE TEMP TABLE characters(id int primary key, user_id int, server_id int, deletion_end timestamp, gold bigint);
          CREATE TEMP TABLE character_quests(character_id int, quest_id int, state smallint,
-            reward_pending boolean default false, objective_counts smallint[] default '{}',completions int not null default 0,completed_day int,safe_mode boolean not null default false,
+            reward_pending boolean default false, objective_counts smallint[] default '{}',completions int not null default 0,completed_day int,safe_mode boolean not null default false,due_at bigint,supplied_day int,
             PRIMARY KEY(character_id,quest_id));
          CREATE TEMP TABLE character_items(character_id int, slot smallint, item_obj_id int, amount smallint,
             upgrade_level smallint, variance bigint, PRIMARY KEY(character_id, slot));
@@ -247,7 +247,7 @@ async fn supplier_bundle_is_atomic_and_unique() -> Result<(), Box<dyn std::error
         .await?;
     sqlx::raw_sql("CREATE TEMP TABLE characters(id int primary key,user_id int,server_id int,deletion_end timestamp,level smallint,max_level smallint,exp bigint,sp_exp int,sp int);
  INSERT INTO characters (id,user_id,server_id) VALUES (1,1,1);
- CREATE TEMP TABLE character_quests(character_id int,quest_id int,state smallint,reward_pending boolean default false,objective_counts smallint[] default '{}',completions int not null default 0,completed_day int,safe_mode boolean not null default false,primary key(character_id,quest_id))").execute(&db).await?;
+ CREATE TEMP TABLE character_quests(character_id int,quest_id int,state smallint,reward_pending boolean default false,objective_counts smallint[] default '{}',completions int not null default 0,completed_day int,safe_mode boolean not null default false,due_at bigint,supplied_day int,primary key(character_id,quest_id))").execute(&db).await?;
     let repo = CharacterPersistence::new(db.clone());
     sqlx::query("CREATE TEMP TABLE character_items(character_id int, slot smallint,item_obj_id int,amount smallint,upgrade_level smallint,variance bigint, primary key(character_id,slot))").execute(&db).await?;
     let advance=|id,action,items| repo.transition_quest(CharacterOwner{user_id:1,server_id:1},1,id,action,items);

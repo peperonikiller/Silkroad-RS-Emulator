@@ -35,7 +35,7 @@ use silkroad_data::skilldata::{RefSkillData, SkillParam};
 use crate::game::attack::{check_hands, Cost};
 use silkroad_game_base::{
     calc_attack_parry_ratio, calc_mag_int_balance, calc_ordinary_magical_damage, calc_ordinary_physical_damage,
-    calc_phy_str_balance, cursed_defense, AttackSkill, EquipmentSlot, GlobalLocation, Heading, Item, ItemTypeData, LocalLocation,
+    calc_phy_str_balance, cursed_defense, EquipmentSlot, GlobalLocation, Heading, Item, ItemTypeData, LocalLocation,
     OrdinaryDamageInput, SpawningState, Vector3Ext, HIT_FLAG_BERSERK, HIT_FLAG_CRITICAL, HIT_FLAG_NONE,
     HIT_FLAG_SKILL_FLAT_ADD,
 };
@@ -432,6 +432,7 @@ pub(crate) fn action(
             Option<&ActiveStatusEffects>,
             Option<&mut GoalTracker>,
             Option<&Client>,
+            Option<&mut crate::game::spawn::RatCombo>,
         ),
         Without<Dead>,
     >,
@@ -471,6 +472,7 @@ pub(crate) fn action(
         attacker_status,
         mut goal_tracker,
         client,
+        mut combo,
     ) in query.iter_mut()
     {
         let transformed = players.contains(entity)
@@ -597,9 +599,7 @@ pub(crate) fn action(
                 }
                 let weapon = inventory.and_then(|inv| inv.get_equipment_item(EquipmentSlot::Weapon));
                 let range =
-                    AttackSkill::get_range_for_attack(action.parameter.skill, weapon.map(|item| item.reference))
-                        + attacker_status.map_or(0.0, |s| s.shot_range(weapon.map(|item| item.reference)))
-                        + crate::game::training::reach(attacker_status, skill) + 20.0
+                    crate::game::training::attack_reach(attacker_status, skill, weapon.map(|item| item.reference)) + 20.0
                         + fighters.structure(target).map_or(0.0, |structure| structure.bulk());
                 let monster_combat = monster || target_monster;
                 let aim = fighters.aim(target, position, target_pos);
@@ -722,6 +722,9 @@ pub(crate) fn action(
                 // Read official Silkroad `mc` (Multi-Hit Count) from RefSkill params (e.g. SKILL_CH_SWORD_BASE_01 = 2 hits,
                 // SKILL_EU_AXE_BASE_01 = 2 hits, SKILL_EU_DAGGER_BASE_01 = 2 hits) so 2nd/3rd swings play sound & deal damage.
                 let hit_count = hit_count(action.parameter.skill);
+                if let Some(combo) = combo.as_deref_mut() {
+                    combo.executed(skill.ref_id);
+                }
                 if action.chain_depth == 0 && skill.mastery.is_some(){
                     if let Ok(mut player)=players.get_mut(entity){
                         player.timers.cast(skill.group,skill.timings.cooldown,skill.timings.next_delay,time.elapsed());
@@ -735,7 +738,7 @@ pub(crate) fn action(
                         for reference in &visible.entities_in_radius {
                             if reference.0 == target || reference.0 == entity { continue; }
                             let Ok((identity,pos,mob,..)) = target_query.get(reference.0) else { continue; };
-                            if mob.is_none() && !fighters.splash_allowed(entity, reference.0) { continue; }
+                            if if mob.is_some() { fighters.spares(entity, reference.0) } else { !fighters.splash_allowed(entity, reference.0) } { continue; }
                             if *identity != reference.1 || pos.copy_number() != position.copy_number() || is_town(pos.location().region()) { continue; }
                             if let Some(score) = area.score(position.location().0, target_pos.location().0, pos.location().0) {
                                 if nav.clear_segment(position, pos, |_| true) {
@@ -802,6 +805,9 @@ pub(crate) fn action(
                 let exec_ms = super::chain::recovery_ms(
                     skill.ref_id, skill.next_in_chain.is_some(), cast_ms.saturating_add(step_ms),
                 );
+                // "Movement speed and attack speed will decrease": Frostbite and Dull.
+                let pace = attacker_status.map_or(1.0, |status| status.bad_status.speed_share());
+                let exec_ms = (exec_ms as f64 / f64::from(pace)).round() as u64;
                 action.timer = Timer::new(Duration::from_millis(exec_ms), TimerMode::Once);
                 if let Ok(mut player) = players.get_mut(entity) {
                     player.timers.swing(Duration::from_millis(exec_ms), time.elapsed());
@@ -1079,10 +1085,11 @@ fn compute_combat_damage(
             let a_mods = attacker_status
                 .map(ActiveStatusEffects::aggregate_modifiers)
                 .unwrap_or_default();
-            let hit_rate = (hit_rate + a_mods.hit_rate_flat).max(1.0);
+            let hit_rate = ((hit_rate + a_mods.hit_rate_flat) * (1.0 + a_mods.hit_rate_pct / 100.0)).max(1.0);
             let ratio = calc_attack_parry_ratio(hit_rate, target_parry, i32::from(lvl), target_lvl);
             let atk_pct = if is_magical { a_mods.mag_atk_pct } else { a_mods.phy_atk_pct };
-            let rolled = (min_atk + (max_atk - min_atk) * ratio) * (1.0 + atk_pct / 100.0).max(0.1);
+            let atk_flat = if is_magical { a_mods.mag_atk_flat } else { a_mods.phy_atk_flat };
+            let rolled = (min_atk + (max_atk - min_atk) * ratio + atk_flat) * (1.0 + atk_pct / 100.0).max(0.1);
             (i32::from(lvl), rolled, 0u32, 0.85f32, 3.0f32, false, 0.0f32)
         } else {
             let lvl = attacker_level.map_or(1, Leveled::current_level);
@@ -1324,8 +1331,15 @@ pub(crate) fn movement(
         let tethered = is_player && !rides.on_transport(entity);
         #[cfg(not(feature = "riding-horses"))]
         let tethered = is_player;
-        let edge = companions.as_deref().filter(|_| tethered)
-            .and_then(|pets| pets.tether_limit(entity, &pos, next_location));
+        let edge = companions.as_deref().filter(|_| is_player).and_then(|pets| {
+            if tethered {
+                pets.tether_limit(entity, &pos, next_location)
+            } else {
+                pets.town_blocked(entity, &pos, next_location).then(|| pos.location())
+            }
+        });
+        let town_stop = edge.is_some() && companions.as_deref()
+            .is_some_and(|pets| pets.town_blocked(entity, &pos, next_location));
         let next_location = edge.unwrap_or(next_location);
         let target_y = if edge.is_some() { None } else { target_y };
         let mut blocked = settings.disabled_regions.contains(&next_location.to_local().0.id())
@@ -1373,8 +1387,12 @@ pub(crate) fn movement(
 
         if edge.is_some() && !blocked {
             // The client already predicted the longer leg. Correct the owner too.
-            let here = pos.position();
-            pos.move_to(here);
+            if town_stop {
+                pos.stop_at_town();
+            } else {
+                let here = pos.position();
+                pos.move_to(here);
+            }
             blocked = true;
         }
         if finished || blocked {

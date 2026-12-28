@@ -45,8 +45,8 @@ The column names are inferred from the values and from how the client uses them.
 | 23 | Enhancers | Works |
 | 24 | Avatar dresses | Works |
 | 37 | Weapons of degree 9 with +7 (`<O:7>`) | Works |
-| 19 to 22, 25 to 28 | Equipment of degree 12, kind 1 | Refused. The meaning of kind 1 is not known. It may stand for other stats or blue options |
-| 39, 40 | Dragon flags with `<M:strv,1,9><M:intv,1,9>` | Refused. It is not known which of the numbers is the option and which its value |
+| 19 to 22, 25 to 28 | Equipment of degree 12 to choose, kind 1 | Works. The coupon texts promise only the item itself, and all 188 rows of kind 1 are equipment without properties. So it comes without a plus and without blue options (local) |
+| 39, 40 | Dragon flags with `<M:strv,1,9><M:intv,1,9>` | Works. `strv` is the short name in column 7 of the magic option table, then level and value: options 232 and 233, 9 strength and 9 intelligence. No option has level 9, which settles the order |
 | 13, 18, 38 | No items in the table | Refused, as in the client |
 
 ## Local choices

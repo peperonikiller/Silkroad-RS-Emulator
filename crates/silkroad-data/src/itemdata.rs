@@ -487,9 +487,9 @@ impl FromStr for RefItemData {
             ],
             linked_skill: elements
                 .get(119)
-                // Pet, riding and transport scrolls name their companion model and recipe scrolls their recipe here instead. A manual of a fortress names what it builds, a crest its title.
+                // Pet, riding and transport scrolls name their companion model and recipe scrolls their recipe here instead. A manual of a fortress names what it builds, a guard scroll its guard and a crest its title.
                 .filter(|value| {
-                    ["SKILL_", "P2SKILL_", "COS_P_", "COS_PET2_", "COS_C_", "CART_COS_", "MK_RC_", "STRUCTURE_", "TITLE_", "MK_HIGH_ACM_TITLE_"].iter().any(|prefix| value.starts_with(prefix))
+                    ["SKILL_", "P2SKILL_", "COS_P_", "COS_PET2_", "COS_C_", "CART_COS_", "MK_RC_", "STRUCTURE_", "COS_GUARD_", "TITLE_", "MK_HIGH_ACM_TITLE_"].iter().any(|prefix| value.starts_with(prefix))
                 })
                 .map(|value| (*value).to_owned()),
             extra_params: [126, 128, 130, 132].map(|i| {

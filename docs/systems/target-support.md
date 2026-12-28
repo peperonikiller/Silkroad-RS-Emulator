@@ -10,7 +10,8 @@ Switch: `target-support` under `[game.systems]`, on by default. The key "Target 
 ## Rules
 
 - The other player must be a visible player within the distance for selecting. The player who asks must be alive.
-- The target must be a living monster. The server then handles the request like an ordinary selection of that monster, with all its checks.
+- The target must be a living monster, or a living player whom the asking player can see. The server then handles the request like an ordinary selection, with all its checks. Attacking a player still needs a fight that allows it.
+- If the other player has selected the one who asks, nothing happens.
 - Pets and transports are never handed over, and asking about one does nothing. A monster that an attack pet fights can be handed over like any other.
 - Otherwise nothing happens and nothing is sent.
 
@@ -20,10 +21,11 @@ Switch: `target-support` under `[game.systems]`, on by default. The key "Target 
 
 ## Local choices
 
-- A selected player is not handed over. The server does not answer an ordinary selection of a player either, so the right reply for that case is not established.
+- A selected player is handed over with the same `B045` that a click on that player gets. Until December 27, 2026 only monsters were.
 
 ## Test with the official client
 
 1. Assign a key to "Target support" if there is none.
 2. B selects a monster. A selects B and presses the key. A now has the monster selected and can attack it.
-3. B selects nothing or a player. The key does nothing.
+3. B selects a third player. A presses the key and has the third player selected.
+4. B selects nothing, or A. The key does nothing.

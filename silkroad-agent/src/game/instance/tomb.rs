@@ -50,7 +50,7 @@ const LEVELS: (u8, u8) = (100, u8::MAX);
 
 const fn depth(name: &'static str, gate: u16, tomb: Depth) -> Arena {
     // No manager: the monsters stand there from the start, and the gates out are buildings.
-    Arena { name, gate, manager: 0, party: true, levels: LEVELS, tomb: Some(tomb), trial: None, hole: None }
+    Arena { name, gate, manager: 0, party: true, levels: LEVELS, tomb: Some(tomb), trial: None, hole: None, vault: None, shadows: false }
 }
 
 /// teleportdata.txt, teleportbuilding.txt, gameworlddata.txt, gameworldconfigdata.txt and

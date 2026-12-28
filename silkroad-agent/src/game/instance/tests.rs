@@ -30,8 +30,12 @@ use tokio::runtime::Runtime;
 mod tomb_tests;
 #[path = "trial_tests.rs"]
 mod trial_tests;
+#[path = "vault_tests.rs"]
+mod vault_tests;
 #[path = "forgotten_tests.rs"]
 mod forgotten_tests;
+#[path = "shadows_tests.rs"]
+mod shadows_tests;
 
 const SOLO: usize = 0;
 const PARTY: usize = 2;
@@ -67,6 +71,7 @@ impl Game {
         settings.systems.dungeon_calls = true;
         settings.systems.battlefield_of_infinity = true;
         settings.systems.forgotten_world = false;
+        settings.systems.vicious_shadows = false;
         settings.client_timeout = 60;
         app.insert_resource(settings)
             .insert_resource(TaskCreator::from(runtime.clone()))

@@ -252,7 +252,7 @@ pub(super) fn fight(
             };
             tell(&|client| client.send(cast.clone()));
             if itself {
-                let buff = buff(skill, next_token(&tools.ids), uid, &active.fellow.status, (pet.full_hp(), 0));
+                let buff = buff(skill, next_token(&tools.ids), uid, (pet.full_hp(), 0));
                 let added = buff.added(uid);
                 for token in active.fellow.status.add_or_replace_buff(buff) {
                     tell(&|client| client.send(SingleBuffRemoved { count: 1, token }));
@@ -402,7 +402,7 @@ fn support_master(skill: &'static RefSkillData, uid: u32, entity: Entity, master
     }
     let token = next_token(&tools.ids);
     let limits = (master.health.max_health, master.mana.max_mana);
-    let buff = buff(skill, token, uid, master.status, limits);
+    let buff = buff(skill, token, uid, limits);
     apply_buff(entity, master.object.unique_id, master.status, buff, &tools.collector);
     // `lnks 17 ... lkdr mask percent hits`
     live.guard = skill.params.iter().find_map(|param| match param {
@@ -414,8 +414,8 @@ fn support_master(skill: &'static RefSkillData, uid: u32, entity: Entity, master
     }).or(live.guard.take());
 }
 
-/// `build_skill_buff` with the two effects that only fellow pets have.
-fn buff(skill: &RefSkillData, token: u32, caster: u32, bearer: &ActiveStatusEffects, limits: (u32, u32)) -> ActiveSkillBuff {
+/// `build_skill_buff` with the effect that only fellow pets have.
+fn buff(skill: &RefSkillData, token: u32, caster: u32, limits: (u32, u32)) -> ActiveSkillBuff {
     let mut buff = build_skill_buff(skill, token, limits.0, limits.1);
     buff.origin.caster = caster;
     for param in &skill.params {
@@ -426,12 +426,6 @@ fn buff(skill: &RefSkillData, token: u32, caster: u32, bearer: &ActiveStatusEffe
                     buff.mods.phy_atk_pct += physical as f32;
                     buff.mods.mag_atk_pct += magical as f32;
                 }
-            },
-            // Here these are points. Compare them with the weapon in hand.
-            SkillParam::IncreaseAttackPower { physical, magical } => {
-                let share = |points: u16, attack: f32| if attack > 0.0 { f32::from(points) * 100.0 / attack } else { 0.0 };
-                buff.mods.phy_atk_pct += share(*physical, bearer.weapon_attack[0]) - f32::from(*physical);
-                buff.mods.mag_atk_pct += share(*magical, bearer.weapon_attack[1]) - f32::from(*magical);
             },
             _ => {},
         }
@@ -526,15 +520,16 @@ impl Side {
         let steps = f32::from(level);
         let or = |value: Option<f32>, other: f32| value.filter(|&value| value > 0.0).unwrap_or(other);
         let lowest = (12.0 + steps * 6.0 + steps * steps * 0.12) * attack;
-        let strength = |percent: f32| [1.0, 1.25].map(|part| lowest * part * (1.0 + percent / 100.0).max(0.1));
+        let strength = |percent: f32, flat: f32| [1.0, 1.25].map(|part| (lowest * part + flat) * (1.0 + percent / 100.0).max(0.1));
         let armor = |value: Option<f32>, flat: f32, percent: f32, curse: f32| {
             let whole = or(value, 6.0 + steps * 3.0) * defense + flat;
             cursed_defense((whole * (1.0 + percent / 100.0)).max(0.0), curse)
         };
         Self {
             level,
-            attack: [strength(mods.phy_atk_pct), strength(mods.mag_atk_pct)],
-            hit: (or(model.map(|model| model.hit_rate), 10.0 + steps) + mods.hit_rate_flat).max(1.0),
+            attack: [strength(mods.phy_atk_pct, mods.phy_atk_flat), strength(mods.mag_atk_pct, mods.mag_atk_flat)],
+            hit: ((or(model.map(|model| model.hit_rate), 10.0 + steps) + mods.hit_rate_flat)
+                * (1.0 + mods.hit_rate_pct / 100.0).max(0.0)).max(1.0),
             critical: 3.0,
             defense: [
                 armor(model.map(|model| model.phy_def), mods.phy_def_flat, mods.phy_def_pct, mods.phy_def_curse),

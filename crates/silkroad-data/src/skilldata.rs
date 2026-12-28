@@ -1212,8 +1212,8 @@ fn parse_param(params: &[u32]) -> Option<(&[u32], SkillParam)> {
                     chance: param_data[1] as u8,
                     level: param_data[2] as u8,
                     min: param_data[3] as u8,
-                    max: param_data[3] as u8,
-                    unknown: param_data[3] as u8,
+                    max: param_data[4] as u8,
+                    unknown: param_data[5] as u8,
                 },
             ))
         },

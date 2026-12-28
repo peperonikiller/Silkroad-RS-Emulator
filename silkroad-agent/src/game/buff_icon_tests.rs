@@ -433,3 +433,46 @@ fn an_arriving_viewer_sees_the_look_as_long_as_its_buff_runs() {
     assert!(looks(&peer).contains(&(None, "Somebody".to_string())));
     assert!(looks(&peer).iter().all(|(look, _)| look.is_none()));
 }
+
+/// A gate keeps the buff and its points. Signing out ends it, as every buff without a price.
+#[test]
+fn flat_buffs_pass_a_loading_screen_and_end_with_the_session() {
+    use crate::event::ClientDisconnectedEvent;
+    use crate::game::combat_stats::build_character_stats_message;
+    use crate::game::revival::{keep, Kept};
+    let (mut app, player, peer) = loading();
+    app.init_resource::<Kept>()
+        .insert_resource(crate::ext::ActionIdCounter::default())
+        .add_message::<ClientDisconnectedEvent>()
+        .add_systems(Last, keep);
+    let window = |app: &App| {
+        let points = StatPoints::new(silkroad_game_base::Stats::default(), 0);
+        let stats = build_character_stats_message(1, &points, None, None, app.world().get::<ActiveStatusEffects>(player));
+        [stats.phys_attack_max, stats.phys_defense.into(), stats.hit_rate.into(), stats.parry_rate.into(), stats.max_hp]
+    };
+    let plain = window(&app);
+    let mut skill = dummy_skill(SkillType::Action, vec![
+        SkillParam::Duration(60_000),
+        SkillParam::IncreaseAttackPower { physical: 40, magical: 0 },
+        SkillParam::IncreaseDefense { phys: 30, mag: 0, unknown: 0 },
+        SkillParam::IncreaseHitRate { attack_rate: 5, hit_rate: 5 },
+        SkillParam::IncreaseEvasion { evasion: 6, parry: 6 },
+        SkillParam::IncreaseHP { absolute: 70, percent: 0 },
+    ]);
+    (skill.ref_id, skill.group) = (7008, 8);
+    let buff = build_skill_buff(&skill, 7008, 100, 100);
+    app.world_mut().get_mut::<ActiveStatusEffects>(player).unwrap().buffs.push(buff);
+    let buffed = window(&app);
+    assert_eq!(std::array::from_fn(|i| buffed[i] - plain[i]), [40, 30, 5, 6, 70]);
+    app.world_mut().write_message(PlayerInputEvent::new(player, FinishLoading));
+    app.update();
+    assert_eq!(seen(&peer), [Seen::Start(7008)]);
+    assert_eq!(window(&app), buffed);
+    app.world_mut().write_message(ClientDisconnectedEvent(player));
+    app.update();
+    app.world_mut().get_mut::<ActiveStatusEffects>(player).unwrap().buffs.clear();
+    app.world_mut().get_mut::<Player>(player).unwrap().character.state = SpawningState::Loading;
+    app.world_mut().write_message(PlayerInputEvent::new(player, FinishLoading));
+    app.update();
+    assert_eq!((seen(&peer), window(&app)), (vec![], plain));
+}
