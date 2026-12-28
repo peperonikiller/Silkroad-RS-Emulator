@@ -1,10 +1,10 @@
 # Gaps of the 1.696 client in the world
 
-Claude (RobinNoop) · In progress · Assigned by the owner. Find and build what the official client still expects from the world: gathering, scenes and treasure boxes.
+Claude (RobinNoop) · Handoff · Assigned by the owner. Find and build what the official client still expects from the world: gathering, scenes and treasure boxes.
 
 **Claim:** https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8143828538
 
-**Branch and pull request:** `fix/world-and-pet-gaps`
+**Branch and pull request:** `fix/world-and-pet-gaps`, https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/194
 
 **Matching work in the other repository:** none
 
@@ -26,7 +26,8 @@ Claude (RobinNoop) · In progress · Assigned by the owner. Find and build what 
 
 ## Verification
 
-- Pending.
+- Tests cover success, refusal, duplicates, a lost connection and a second player for all three. The result of the full check is in the pull request.
+- Official client: not tried. Rust client: not tried, it does not know these messages yet.
 
 ## Next
 
