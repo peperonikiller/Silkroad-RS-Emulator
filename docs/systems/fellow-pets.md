@@ -40,7 +40,7 @@ Addresses are in the 1.696 client.
 - A level transfer writes both pets in one transaction. An evolution deletes the attack pet, writes the fellow pet and replaces the scroll in one transaction. The attack pet must rest in its scroll, be alive and not have a higher level than its master. The two pets of a transfer must rest and be alive, and the source must have the higher level.
 - Only a saddle from the Item Mall can be ridden, as in the client (00742070 asks for the cash flag, column 7). With the simple saddle of a new pet the mount button does nothing.
 - Gear needs the right line, slot and level, and must not be broken. Nobody can change gear while riding.
-- A pet attacks only monsters, outside towns, in sight and near its master. Damage and kills count for the master. The pet never hits a player.
+- A pet attacks monsters outside towns, in sight and near its master, and the players whom its master may attack at that moment. Damage and kills count for the master.
 - Skill points on their way to the master are held like those of a guild contribution: a save meanwhile only adds what was gained since. It holds through a loading screen, a disconnect and a commit without an answer.
 - A pet in the saddle keeps its skill points (`4417`). If a pet has to disappear for any reason, everybody gets the end of the ride before the pet leaves.
 - Nobody mounts it in a dungeon or a copy of a map, as with horses. B0CB has no text for `1879`, so the answer is `E408`, "cannot ride it". On its back the owner is not on a job transport: the distance to the own cart and the ban on picking up goods stay.
@@ -62,7 +62,7 @@ The optional `[game]` setting `fellow-local-rates = true` enables the estimated 
 - It uses a skill by itself when the switch is on, the condition holds, the chance hits and the skill is ready. Buffs and heals come first, then the attack of the highest rank, then the default attack. It checks buffs once per second. Cast duration and next delay determine the pause.
 - `apru` raises the attack of the master in percent. The points of `apau` are added to the attack.
 - The protective line takes a part of the damage of its master for a number of hits, as `lkdr` says. Other pets take a direct hit of a monster that they fight, like attack pets.
-- **PvP.** Heals and attack buffs for the master, and the damage that a protective pet takes, also work in free PvP, arenas and other fights between players. The pet itself never hits a player. A pet that dies this way gives nobody experience, loot or a kill.
+- **PvP.** Heals and attack buffs for the master, and the damage that a protective pet takes, also work in free PvP, arenas and other fights between players. The pet strikes a player exactly when its master may ([free PvP](free-pvp.md)): not in a town, not a member of the own team, not somebody hidden. Its area skills spare the party. If the cape goes, the pet stops at once. It does not attack transports in the job robbery. That the client sends the ordinary order `70C5` with a player as the target was not seen. A pet that dies this way gives nobody experience, loot or a kill.
 - An attack of a fellow pet ends the stealth or invisibility of its master, like the master's own attack. Its heals and buffs do not. The attack of an attack pet does not either, as before.
 - Only charms, scales and tattoos have durability in the client data. A tattoo loses one point after 100 hits given, a charm or scale after 100 hits taken, like the gear of a player. A smith repairs one worn piece at the price of player gear.
 - The five pieces of a new pet are worth nothing at an NPC: their sell price (column 31) is 0. No NPC in the client data sells the scrolls. So a scroll is no source of gold, and the pieces need no mark.
@@ -76,7 +76,6 @@ The optional `[game]` setting `fellow-local-rates = true` enables the estimated 
 - **Removing a book (7425).** No item in the client data does this, so every request answers `4418`.
 - **Skills of sockets** and the condition `mdie`. No layout for sockets in gear of a pet was found.
 - **Knockback and knockdown** from skills of a pet.
-- **Attacks on players** in any kind of PvP.
 
 ## Test in the official client
 

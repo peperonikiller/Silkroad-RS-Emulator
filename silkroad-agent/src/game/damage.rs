@@ -163,8 +163,9 @@ pub(crate) fn handle_damage(
             continue;
         }
         // Last line of defence for area effects, pulses and summons.
-        // The source of a pet's hit is its owner, but a pet never hurts players.
-        let pet = matches!(damage_event.attack.origin, DamageOrigin::Companion(_));
+        // The source of a pet's hit is its owner, but only a fellow pet hurts players.
+        let pet = matches!(damage_event.attack.origin,
+            DamageOrigin::Companion(uid) if !pets.may_strike_players(damage_event.source.0, uid));
         if !fighters.allowed(damage_event.source.0, damage_event.target.0) || (pet && target_player.is_some()) {
             continue;
         }

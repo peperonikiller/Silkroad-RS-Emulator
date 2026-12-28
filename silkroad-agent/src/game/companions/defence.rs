@@ -32,6 +32,11 @@ pub(crate) struct PetDefence<'w, 's> {
 }
 
 impl PetDefence<'_, '_> {
+    /// Fellow pets fight players like their masters. Attack pets never do.
+    pub(in crate::game) fn may_strike_players(&self, owner: Entity, uid: u32) -> bool {
+        self.active.as_deref().is_some_and(|pets| pets.is_fellow(owner, uid))
+    }
+
     pub(in crate::game) fn charge_in_range(&self, owner: Entity, from: &Position, end: silkroad_game_base::GlobalLocation) -> bool {
         self.active.as_deref().is_none_or(|pets| pets.tether_limit(owner, from, end).is_none())
     }

@@ -7,6 +7,7 @@ use super::super::world::{beside, flat, Companions, LOST};
 use super::super::{store as pets, COMPANION_ATTACK};
 use super::growth;
 use super::skills::{self, Moment};
+use super::rivals::Rivals;
 use super::*;
 use crate::agent::area::Area;
 use crate::agent::state::Dead;
@@ -82,12 +83,23 @@ pub(super) fn refusal(operation: u8, vehicle: u32, reason: u16) -> CompanionResp
     CompanionResponse::Failure { operation, reason, vehicle, item: None }
 }
 
-/// The monster that an order names, if the pet may attack it.
-fn prey(uid: u32, master: &MasterReadOnlyItem, lookup: &EntityLookup, monsters: &Monsters) -> Result<EntityReference, u16> {
+/// A monster or a rival: identity, place, HP and full HP.
+fn foe(owner: Entity, target: Entity, monsters: &Monsters, rivals: &Rivals) -> Option<(GameEntity, Position, (u32, u32))> {
+    if let Ok((_, (object, place, health, ..))) = monsters.get(target) {
+        return Some((*object, *place, (health.current_health, health.max_health)));
+    }
+    rivals.get(owner, target).map(|rival| (rival.object, rival.place, rival.health))
+}
+
+/// The monster or player that an order names, if the pet may attack it.
+fn prey(
+    owner: Entity, uid: u32, master: &MasterReadOnlyItem, lookup: &EntityLookup, monsters: &Monsters, rivals: &Rivals,
+) -> Result<EntityReference, u16> {
     let entity = lookup.get_entity_for_id(uid).ok_or(WRONG_TARGET)?;
-    let (_, (object, place, health, ..)) = monsters.get(entity).map_err(|_| WRONG_TARGET)?;
-    let reference = EntityReference(entity, *object);
-    let allowed = object.unique_id == uid && !health.is_dead() && master.view.entities_in_radius.contains(&reference)
+    let (object, place, (health, _)) = foe(owner, entity, monsters, rivals).ok_or(WRONG_TARGET)?;
+    let place = &place;
+    let reference = EntityReference(entity, object);
+    let allowed = object.unique_id == uid && health > 0 && master.view.entities_in_radius.contains(&reference)
         && !is_town(place.location().region()) && !is_town(master.position.location().region());
     if !allowed {
         return Err(WRONG_TARGET);
@@ -102,6 +114,7 @@ pub(super) fn fight(
     mut monsters: Monsters,
     clients: Query<&Client, Without<Recovery>>,
     lookup: Res<EntityLookup>,
+    rivals: Res<Rivals>,
     mut tools: Tools,
     mut damage: MessageWriter<DamageReceiveEvent>,
 ) {
@@ -131,7 +144,7 @@ pub(super) fn fight(
         if operation == COMPANION_ATTACK {
             let Some(target) = event.input.attack() else { continue };
             let starving = pet.fellow.as_ref().is_none_or(|fellow| fellow.satiety == 0);
-            let target = prey(target, &master, &lookup, &monsters).and_then(|prey| {
+            let target = prey(event.player, target, &master, &lookup, &monsters, &rivals).and_then(|prey| {
                 if weak || starving || active.fellow.ridden { Err(WRONG_TARGET) } else { Ok(prey) }
             });
             match target {
@@ -152,7 +165,7 @@ pub(super) fn fight(
                 } else if !affordable(pet, skill) {
                     Err(TOO_HUNGRY)
                 } else if skills::attacks(skill) {
-                    prey(target, &master, &lookup, &monsters)
+                    prey(event.player, target, &master, &lookup, &monsters, &rivals)
                         .map(|prey| {
                             active.fight.prey = Some(prey);
                             active.fellow.order = Some(skill);
@@ -175,6 +188,8 @@ pub(super) fn fight(
         });
     }
 
+    // States on a player wait until no master is borrowed any more.
+    let mut states = Vec::new();
     for (&(entity, _), active) in companions.of_kind(Kind::Fellow) {
         let Ok(mut master) = masters.get_mut(entity) else {
             (active.fight.prey, active.fight.engaged, active.fellow.order) = (None, None, None);
@@ -198,8 +213,9 @@ pub(super) fn fight(
         let able = !locked && !pet.is_dead() && !active.fellow.ridden && !master.health.is_dead();
         let starving = pet.fellow.as_ref().is_none_or(|fellow| fellow.satiety == 0);
         let target = active.fight.prey.filter(|_| able && !starving).filter(|prey| {
-            monsters.get(prey.0).is_ok_and(|(_, (object, place, health, ..))| {
-                *object == prey.1 && !health.is_dead() && master.view.entities_in_radius.contains(prey)
+            foe(entity, prey.0, &monsters, &rivals).is_some_and(|(object, place, (health, _))| {
+                let place = &place;
+                object == prey.1 && health > 0 && master.view.entities_in_radius.contains(prey)
                     && !is_town(place.location().region()) && !is_town(active.position.location().region())
                     && !is_town(master.position.location().region()) && apart(place, master.position) <= LOST
             })
@@ -213,9 +229,8 @@ pub(super) fn fight(
         }
 
         // Buffs and heals first, those of the owner before its own ideas.
-        let target_hp = target.and_then(|prey| monsters.get(prey.0).ok()).map(|(_, (_, _, health, ..))| {
-            percent(health.current_health, health.max_health)
-        });
+        let target_hp = target.and_then(|prey| foe(entity, prey.0, &monsters, &rivals))
+            .map(|(_, _, (health, full))| percent(health, full));
         let ordered = support.iter().find(|(player, _)| *player == entity).map(|&(_, skill)| skill);
         let chosen = ordered.or_else(|| {
             if now < active.fellow.next_look {
@@ -269,7 +284,8 @@ pub(super) fn fight(
 
         let Some(prey) = target else { continue };
         let Some(skill) = attack_skill(active, pet, now, target_hp) else { continue };
-        let Ok((_, (_, place, ..))) = monsters.get(prey.0) else { continue };
+        let Some((_, place, _)) = foe(entity, prey.0, &monsters, &rivals) else { continue };
+        let place = &place;
         let reach = AttackSkill::get_range_for_attack(skill, None) + SPARE_RANGE;
         let near = apart(place, &active.position) <= reach;
         if !near || !tools.nav.clear_segment(&active.position, place, |_| true) {
@@ -294,6 +310,12 @@ pub(super) fn fight(
                 let score = area.score(from, first, flat_place(at)).filter(|_| allowed)?;
                 Some((score, (reference, *at, area.multiplier)))
             }).collect();
+            others.extend(rivals.of(entity).filter_map(|(reference, rival)| {
+                let at = &rival.place;
+                let allowed = reference.0 != prey.0 && rival.splash && !is_town(at.location().region()) && apart(at, place).is_finite();
+                let score = area.score(from, first, flat_place(at)).filter(|_| allowed)?;
+                Some((score, (reference, *at, area.multiplier)))
+            }));
             others.sort_by(|a, b| a.0.total_cmp(&b.0));
             targets.splice(0..0, others.into_iter().take(area.limit).map(|(_, other)| other));
         }
@@ -304,8 +326,12 @@ pub(super) fn fight(
             if !tools.nav.clear_segment(&active.position, &at, |_| true) {
                 continue;
             }
-            let Ok((_, (object, _, _, monster, status))) = monsters.get_mut(reference.0) else { continue };
-            let other = Side::of_monster(object, monster, status.as_deref());
+            let mut found = monsters.get_mut(reference.0).ok();
+            let other = match (&found, rivals.get(entity, reference.0)) {
+                (Some((_, (object, _, _, monster, status))), _) => Side::of_monster(object, monster, status.as_deref()),
+                (None, Some(rival)) => rival.side,
+                (None, None) => continue,
+            };
             let hits: Vec<_> = (0..hit_count(skill)).map(|_| {
                 let mut hit = strike(&own, &other, skill, true);
                 hit.amount = (u64::from(hit.amount) * u64::from(share) / 100) as u32;
@@ -313,9 +339,13 @@ pub(super) fn fight(
             }).collect();
             if hits.iter().any(|hit| !hit.is_blocked && hit.amount > 0) {
                 landed |= reference == prey;
-                if let Some(mut status) = status {
-                    // The states count as those of the owner, like the damage.
-                    roll_and_apply_debuffs(skill, None, active.owner.unique_id, &mut status);
+                // The states count as those of the owner, like the damage.
+                match found.as_mut() {
+                    Some((_, (.., Some(status)))) => {
+                        roll_and_apply_debuffs(skill, None, active.owner.unique_id, status);
+                    },
+                    Some(_) => {},
+                    None => states.push((reference.0, skill, active.owner.unique_id)),
                 }
             }
             damage.write(DamageReceiveEvent {
@@ -336,6 +366,11 @@ pub(super) fn fight(
         active.fellow.used(skill, now, pet, master.client, uid);
         if tools.settings.fellow_local_rates && gear::wear(uid, pet, true, Some(master.client)) {
             pets::save(&mut tools.writes, &tools.tasks, &tools.pool, master.player, pet);
+        }
+    }
+    for (rival, skill, owner) in states {
+        if let Ok(mut rival) = masters.get_mut(rival) {
+            roll_and_apply_debuffs(skill, None, owner, &mut rival.status);
         }
     }
 }
@@ -473,7 +508,8 @@ impl Live {
 }
 
 /// One side of a blow. Pairs hold the physical and the magical value.
-struct Side {
+#[derive(Clone, Copy)]
+pub(super) struct Side {
     level: u8,
     /// Lowest and highest.
     attack: [[f32; 2]; 2],
@@ -503,6 +539,17 @@ impl Side {
             balance: 1.0,
             exposed: 0.0,
         }
+    }
+
+    /// The defence of a player, as in `agent::system::compute_combat_damage`. Nobody strikes with it.
+    pub(super) fn of_player(level: u8, stats: Option<ComputedCombatStats>, status: Option<&ActiveStatusEffects>) -> Self {
+        let plain = f32::from(level);
+        let (defense, absorption, parry, block) = stats.map_or(
+            ([10.0 + plain * 2.0; 2], [0.0; 2], 10.0 + plain, 0.0),
+            |stats| ([stats.phy_def, stats.mag_def], [stats.phy_abs, stats.mag_abs], stats.parry_rate, stats.block_ratio),
+        );
+        let exposed = status.map_or(0.0, |status| status.aggregate_modifiers().damage_taken_pct);
+        Self { level, attack: [[0.0; 2]; 2], hit: 0.0, critical: 0.0, defense, absorption, parry, block, balance: 1.0, exposed }
     }
 
     /// The same values as in `agent::system::compute_combat_damage`.

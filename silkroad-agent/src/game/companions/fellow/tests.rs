@@ -903,6 +903,53 @@ fn a_fellow_pet_fights_grows_and_dies() {
     assert!(answers(&peer).iter().any(|m| matches!(m, Got::Used(Some(PET_IS_DEAD)))));
 }
 
+/// The rule itself is tested in `free_pvp_tests.rs`. The pet follows its master in it.
+#[test]
+#[ignore = "set SILKROAD_MEDIA_PK2 and SILKROAD_DATA_PK2 to local 1.696 archives"]
+fn a_fellow_pet_strikes_only_whom_its_master_may_strike() {
+    use crate::game::free_pvp::FreePvp;
+    load();
+    let (nav, home, field) = open_ground(200.0);
+    let mut game = kennel();
+    game.app.insert_resource(nav);
+    let (scroll, model) = of_line(RefBiologicalType::Pet1);
+    let item = Item { variance: Some(DINO), ..real(scroll, 1) };
+    let (owner, peer) = game.master(vec![fellow(DINO, 1, model, scroll.ref_id())], &[(17, item)], home);
+    let (rival, _screen) = game.master(vec![], &[], field);
+    let uid = game.call(owner);
+    let rival_uid = game.app.world().get::<GameEntity>(rival).unwrap().unique_id;
+    let reference = EntityReference(rival, *game.app.world().get::<GameEntity>(rival).unwrap());
+    let full = 100_000;
+    let cases = [(1, 2, true), (0, 2, false), (1, 0, false), (1, 1, false), (0, 0, false)];
+    for (own, other, allowed) in cases {
+        for (player, team) in [(owner, own), (rival, other)] {
+            game.app.world_mut().entity_mut(player).insert((FreePvp::in_team(team), Health::new(full)));
+        }
+        game.app.world_mut().get_mut::<Visibility>(owner).unwrap().entities_in_radius.insert(reference);
+        game.wait(100);
+        answers(&peer);
+        game.send(owner, command(uid, COMPANION_ATTACK, Some(rival_uid)));
+        let refused = answers(&peer).iter().any(|m| matches!(m, Got::Order(Some(0x3006))));
+        assert_eq!(refused, !allowed, "{own} against {other}");
+        for _ in 0..100 {
+            game.wait(100);
+        }
+        let left = game.app.world().get::<Health>(rival).unwrap().current_health;
+        assert_eq!(left < full, allowed, "{own} against {other}: {left}");
+        assert_eq!(game.app.world().get::<Health>(owner).unwrap().current_health, full);
+    }
+    // The fight ends with the cape, without a new order.
+    game.app.world_mut().entity_mut(owner).insert(FreePvp::in_team(1));
+    game.app.world_mut().entity_mut(rival).insert((FreePvp::in_team(2), Health::new(full)));
+    game.wait(100);
+    game.send(owner, command(uid, COMPANION_ATTACK, Some(rival_uid)));
+    game.app.world_mut().entity_mut(rival).insert((FreePvp::in_team(0), Health::new(full)));
+    for _ in 0..50 {
+        game.wait(100);
+    }
+    assert_eq!(game.app.world().get::<Health>(rival).unwrap().current_health, full);
+}
+
 #[test]
 #[ignore = "set SILKROAD_MEDIA_PK2 and SILKROAD_DATA_PK2 to local 1.696 archives"]
 fn a_fellow_pet_supports_its_master() {
