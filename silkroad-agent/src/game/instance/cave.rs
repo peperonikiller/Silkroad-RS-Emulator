@@ -29,7 +29,7 @@ pub(super) const MAX_COPIES: usize = 8;
 pub(super) const PLAYERS: usize = 30;
 /// NPC_SIEGE_DUNGEON_TELEPORT.
 pub(super) const EXIT: u32 = 33344;
-/// Area fortress_dungeon of refregion.txt.
+/// Area SIEGE_DUNGEON of refregion.txt.
 const REGION: u16 = 0x8011;
 /// ENTER_GATE_TARGAET_* of GROUP_SIEGE_DUNGEON in gameworldconfigdata.txt.
 const ENTRANCE: Vector3<f32> = Vector3::new(1011., 0., -862.);
