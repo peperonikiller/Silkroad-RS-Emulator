@@ -89,6 +89,7 @@ fn only_job_traders_get_a_job_menu() {
         ("NPC_AR_COMMERCE2", 1 << 19 | 0x7_1000_0000_0000),
         ("NPC_SD_M_AREA_HUNTER", 1 << 20),
         ("NPC_SD_T_AREA_THIEF", 1 << 19),
+        ("NPC_TD_THIEF_BUY", 1 << 19),
         ("NPC_CH_SMITH", 0),
     ] {
         assert_eq!(npc_options(code), mask, "{code}");

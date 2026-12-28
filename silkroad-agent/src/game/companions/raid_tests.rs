@@ -224,7 +224,7 @@ fn walking_and_running_stop_at_transport_boundary_and_reset_prediction() {
 }
 
 #[test]
-fn town_blocks_a_loaded_thief_and_following_cart_but_not_unloaded_or_hunter() {
+fn thief_walks_on_without_cart_loaded_or_empty_hunter_keeps_riding() {
     use crate::agent::component::{Agent, MovementState};
     use crate::agent::state::{Idle, MovementTarget, Moving, StateTransitionEvent};
     use silkroad_game_base::LocalLocation;
@@ -234,7 +234,7 @@ fn town_blocks_a_loaded_thief_and_following_cart_but_not_unloaded_or_hunter() {
     let road_side = place(0.0).beside((edge + Vector2::new(-1.0, 0.0)).with_y(0.0), place(0.0).rotation());
     let town = edge + Vector2::new(100.0, 0.0);
     assert!(!crate::world::monster_data::is_town(road_side.location().region()));
-    for (kind, loaded, blocked) in [(THIEF, true, true), (THIEF, false, false), (HUNTER, true, false)] {
+    for (kind, loaded, blocked) in [(THIEF, true, true), (THIEF, false, true), (HUNTER, true, false)] {
         let mut game = road(true);
         let cargo = load();
         // The empty mesh used by combat tests rejects every cross-region step.
@@ -249,19 +249,35 @@ fn town_blocks_a_loaded_thief_and_following_cart_but_not_unloaded_or_hunter() {
             cart.position = road_side;
             cart.destination = Some(town.with_y(0.0));
             assert_eq!(pets.town_blocked(owner, &road_side, town), blocked);
-            assert_eq!(pets.tether_limit(owner, &road_side, town).is_some(), blocked);
+            assert!(pets.tether_limit(owner, &road_side, town).is_none());
+            #[cfg(feature="riding-horses")]
+            if blocked {
+                let inside=road_side.beside((edge + Vector2::new(1.,0.)).with_y(0.),road_side.rotation());
+                let uid=pets.active(owner, Kind::Transport).unwrap();
+                let object=pets.get_mut(owner,Kind::Transport).unwrap().object;
+                assert!(pets.rideable(owner,object.unique_id,Some(&inside)).is_none(),"{uid}");
+            }
         }
         world.entity_mut(owner).remove::<Idle>().insert((
             road_side, Agent::default(), MovementState::default_player(),
             Moving::new(MovementTarget::Location(town.with_y(0.0))),
         ));
+        #[cfg(feature="riding-horses")]
+        {
+            world.resource_mut::<crate::game::mounts::Rides>().mount_transport_for_test(owner);
+            world.run_system_once(crate::agent::system::movement).unwrap();
+            assert_eq!(world.resource::<crate::game::mounts::Rides>().on_transport(owner),!blocked);
+            if blocked {
+                assert!(world.get::<Moving>(owner).is_some());
+                world.run_system_once(crate::agent::system::movement).unwrap();
+            }
+        }
+        #[cfg(not(feature="riding-horses"))]
         world.run_system_once(crate::agent::system::movement).unwrap();
         let position = world.get::<crate::comp::pos::Position>(owner).unwrap();
-        assert_eq!(position.location().0 == road_side.location().0, blocked);
+        assert_ne!(position.location().0,road_side.location().0);
         if blocked {
-            assert!(position.needs_correction());
-            assert!(position.stopped_at_town());
-            assert!(world.get::<Moving>(owner).is_none());
+            assert_eq!(position.location().region(),town.region());
             game.app.update();
             let mut pets = game.app.world_mut().resource_mut::<Companions>();
             let cart = pets.get_mut(owner, Kind::Transport).unwrap();
@@ -269,6 +285,47 @@ fn town_blocks_a_loaded_thief_and_following_cart_but_not_unloaded_or_hunter() {
             assert!(cart.destination.is_none());
         }
     }
+}
+
+#[test]
+fn thief_cart_returns_or_spills_only_beyond_the_gate_leash() {
+    use silkroad_game_base::LocalLocation;
+    use cgmath::Vector2;
+    let edge = LocalLocation(24999u16.into(), Vector2::new(0., 500.)).to_global();
+    let at = |distance| place(0.).beside((edge + Vector2::new(distance,0.)).with_y(0.),place(0.).rotation());
+    let mut game = road(true);
+    let (owner,_peer) = game.leader(1, THIEF, &load());
+    let goods = game.cargo(owner);
+    let uid = game.cart(owner).unwrap();
+    let set = |game:&mut Game, x| {
+        game.app.world_mut().entity_mut(owner).insert(at(x));
+        game.app.update();
+    };
+    {
+        let mut pets = game.app.world_mut().resource_mut::<Companions>();
+        let cart = pets.get_mut(owner,Kind::Transport).unwrap();
+        cart.position = at(-1.);
+        cart.destination = None;
+    }
+    set(&mut game,999.);
+    assert_eq!(game.cart(owner),Some(uid));
+    assert_eq!(game.cargo(owner),goods);
+    set(&mut game,-300.);
+    {
+        let mut pets = game.app.world_mut().resource_mut::<Companions>();
+        let cart = pets.get_mut(owner,Kind::Transport).unwrap();
+        assert!(cart.destination.is_some());
+        cart.position = at(-1.);
+        cart.destination = None;
+    }
+    set(&mut game,1001.);
+    game.app.update();
+    assert!(game.ground().is_empty());
+    assert_eq!(game.pending(),1);
+    game.answer(WriteOutcome::Stored);
+    game.app.update();
+    assert!(game.cart(owner).is_none());
+    assert_eq!(game.ground(),[(30,40,false),(31,7,false)]);
 }
 
 fn named(errors: &[Error]) -> Vec<String> {

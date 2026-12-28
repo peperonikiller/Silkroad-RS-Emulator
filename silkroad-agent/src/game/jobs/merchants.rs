@@ -81,6 +81,14 @@ mod tests {
         ).unwrap();
         WorldData::load_data_from(&media).unwrap();
         let positions = NpcPosition::from(&media).unwrap();
+        for (id, region) in [(2046,24999), (7522,26704), (2177,24758)] {
+            assert!(positions.iter().any(|p| p.npc_id == id && p.region == region));
+        }
+        assert_eq!(WorldData::teleports()[&34].travel_npc(), Some(7522));
+        assert_eq!(WorldData::teleports()[&8].spawn_region.id(), 24758);
+        assert!(WorldData::gate_links().iter().any(|l| l.source_id == 34 && l.target_id == 8
+            && l.in_service(140) && l.forbids_transport() && !l.forbids_suit()));
+        assert_eq!(WorldData::items().find_id(2128).unwrap().common.id, "ITEM_ETC_SCROLL_RETURN_THIEFDEN_01");
         // Hotan and Jangan each contain one trader, one smuggler and
         // one specialty seller. Catalog models have no town placement.
         for (id, region) in [(35148,25000), (35153,24999), (2010,25000),

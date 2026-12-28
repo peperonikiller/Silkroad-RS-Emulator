@@ -1,8 +1,8 @@
 //! 1.696 carries trade boxes in the specialty sack. A direct run seals
 //! the sack until delivery or death. Consignments leave the sack at once.
 use super::{
-    Career,
     store::{Actor, Outcome},
+    Career,
 };
 use silkroad_protocol::{
     item_chest::ITEM_CHEST_SOURCE_EVENT,
@@ -16,6 +16,13 @@ use sqlx::{Postgres, Transaction};
 pub(crate) struct Rates {
     pub(super) threshold: i32,
     pub(super) countdown: i32,
+    pub(crate) vehicles: i32,
+    pub(crate) shield: i32,
+    pub(crate) exposure: i32,
+    pub(crate) wave: i32,
+    pub(crate) factor: i32,
+    pub(crate) double: i32,
+
     pub(super) drop: i32,
     pub(super) outfit_drop: i32,
     pub(super) consign_exp: i32,
@@ -29,8 +36,15 @@ pub(crate) struct Rates {
 impl Default for Rates {
     fn default() -> Self {
         Self {
-            threshold: 40,
-            countdown: 60,
+            threshold: 1000,
+            countdown: 600,
+            vehicles: 3,
+            shield: 60,
+            exposure: 120,
+            wave: 60,
+            factor: 24,
+            double: 10,
+
             drop: 1,
             outfit_drop: 2,
             consign_exp: 4200,
@@ -43,11 +57,18 @@ impl Default for Rates {
     }
 }
 pub(super) static RATES: std::sync::OnceLock<Rates> = std::sync::OnceLock::new();
-pub(super) fn rates() -> Rates {
+pub(crate) fn rates() -> Rates {
     let r = RATES.get().copied().unwrap_or_default();
     Rates {
         threshold: r.threshold.clamp(1, 1000),
         countdown: r.countdown.clamp(10, 600),
+        vehicles: r.vehicles.clamp(2, 6),
+        shield: r.shield.clamp(1, 600),
+        exposure: r.exposure.clamp(1, 900),
+        wave: r.wave.clamp(10, 600),
+        factor: r.factor.clamp(1, 120),
+        double: r.double.clamp(0, 100),
+
         drop: r.drop.clamp(0, 100),
         outfit_drop: r.outfit_drop.clamp(0, 100),
         consign_exp: r.consign_exp.clamp(0, 100000),
@@ -78,6 +99,16 @@ pub(super) fn plan(
 ) -> Result<Trade, JobError> {
     use JobRequest::*;
     let boxes = career.boxes;
+    // Rusty routes Thief target runs to the Den buyer. He cannot
+    // register a shipment, accept investments or settle consignments.
+    if job == 2 && npc == Some(2177) {
+        return match request {
+            FinishTargetTrade { .. } if career.target_trade && career.alias.is_some() && boxes > 0 => {
+                Ok(Trade::Deliver(boxes))
+            },
+            _ => Err(JobError::InvalidOperation),
+        };
+    }
     let town = match (job, npc) {
         (1, Some(id @ 35148..=35152)) => Some(id - 35148),
         (2, Some(id @ 35153..=35157)) => Some(id - 35153),
@@ -89,9 +120,11 @@ pub(super) fn plan(
         SettleInvestment { .. } if town.is_none() => Err(JobError::NothingToSettle),
         OpenInvestment { .. } | Invest { .. } if town.is_none() => Err(JobError::InvestmentClosed),
         _ if town.is_none() || career.alias.is_none() => Err(JobError::InvalidOperation),
-        FinishTargetTrade { .. } if town == Some(4) && cart && boxes > 0 => Ok(Trade::Deliver(boxes)),
+        FinishTargetTrade { .. } if job == 1 && town == Some(4) && cart && boxes > 0 => Ok(Trade::Deliver(boxes)),
         _ if career.target_trade => Err(JobError::TradeUnfinished),
-        StartTargetTrade { .. } if town != Some(4) && career.rank >= 2 && cart && !safe => Ok(Trade::Start(boxes)),
+        StartTargetTrade { .. } if town != Some(4) && career.rank >= 2 && career.level >= 71 && (job == 2 || cart) && !safe => {
+            Ok(Trade::Start(boxes))
+        },
         OpenInvestment { .. } => Ok(Trade::Open),
         // The prompt confirms all boxes. The extra byte never names an ordinary bag item.
         Invest { .. } if boxes > 0 => Ok(Trade::Invest(boxes)),
@@ -119,7 +152,7 @@ impl Trade {
         let (boxes, active, invested, due, now, rank, server, run, level, exp, cap): (
             i16,
             bool,
-            i16,
+            i32,
             i64,
             i64,
             i16,
@@ -153,7 +186,9 @@ impl Trade {
         } else {
             None
         };
-        let loading = pending.as_ref().is_some_and(|p| p.0 == "loading");
+        let loading = pending
+            .as_ref()
+            .is_some_and(|p| matches!(p.0.as_str(), "loading" | "waiting"));
         if invested > 0 && self != Self::Collect && !(loading && matches!(self, Self::Open | Self::Invest(_))) {
             return Ok(Outcome::Refused(SettlementPending));
         }
@@ -178,7 +213,7 @@ impl Trade {
                 .bind(actor.job)
                 .fetch_optional(&mut **tx)
                 .await?;
-                if current.as_ref().is_some_and(|r| r.1 != "loading") {
+                if current.as_ref().is_some_and(|r| r.1 == "moving") {
                     return Ok(Outcome::Refused(InvestmentClosed));
                 }
                 let Self::Invest(n) = self else {
@@ -187,15 +222,26 @@ impl Trade {
                 if n == 0 || n != boxes as u16 {
                     return Ok(Outcome::Reload);
                 }
-                if invested + boxes > 120 {
+                if current
+                    .as_ref()
+                    .is_some_and(|r| r.2.checked_add(i32::from(boxes)).is_none())
+                {
                     return Ok(Outcome::Refused(InvestmentClosed));
                 }
                 let key = if let Some((key, _, _)) = current {
-                    sqlx::query("UPDATE job_caravans SET boxes=boxes+$1 WHERE id=$2")
-                        .bind(i32::from(boxes))
-                        .bind(key)
-                        .execute(&mut **tx)
-                        .await?;
+                    // The row lock orders registration against the departure transaction.
+                    // clock_timestamp() checks the deadline even after a lock wait.
+                    let result = sqlx::query(
+                        "UPDATE job_caravans SET boxes=boxes+$1 WHERE id=$2
+                        AND (phase='loading' OR (phase='waiting' AND departure>extract(epoch FROM clock_timestamp())))",
+                    )
+                    .bind(i32::from(boxes))
+                    .bind(key)
+                    .execute(&mut **tx)
+                    .await?;
+                    if result.rows_affected() != 1 {
+                        return Ok(Outcome::Refused(InvestmentClosed));
+                    }
                     key
                 } else {
                     sqlx::query_scalar(
@@ -211,20 +257,22 @@ impl Trade {
                     .fetch_one(&mut **tx)
                     .await?
                 };
-                sqlx::query("UPDATE job_caravans SET phase='waiting',departure=$1 WHERE id=$2 AND boxes>=$3")
+                sqlx::query("UPDATE job_caravans SET phase='waiting',departure=$1,origin=$4,animals=LEAST(boxes,$5)::smallint WHERE id=$2 AND phase='loading' AND boxes>=$3")
                     .bind(now + i64::from(rate.countdown))
                     .bind(key)
                     .bind(rate.threshold)
+                    .bind(rand::random_range(1i16..=4))
+                    .bind(rate.vehicles)
                     .execute(&mut **tx)
                     .await?;
                 // Legacy due remains positive for the existing balance constraint.
                 // A linked batch can only be paid against an arrived caravan.
                 sqlx::query("UPDATE characters SET specialty_boxes=0,job_consign_count=$2,job_caravan_id=$3,job_consign_due=1 WHERE id=$1")
-                    .bind(id).bind(invested+boxes).bind(key).execute(&mut **tx).await?;
+                    .bind(id).bind(invested+i32::from(boxes)).bind(key).execute(&mut **tx).await?;
                 return Ok(Outcome::Stored);
             },
             Self::Start(n) => {
-                if rank < 2 || invested > 0 {
+                if rank < 2 || level < 71 || invested > 0 {
                     return Ok(Outcome::Refused(InvalidOperation));
                 }
                 if n == 0 || n != boxes as u16 {
@@ -249,9 +297,14 @@ impl Trade {
                 _ => return Ok(Outcome::Refused(ConsignmentInProgress)),
             }
         } else {
-            (boxes, rate.target_exp, rate.target_stones, rate.target_tickets)
+            (
+                i32::from(boxes),
+                rate.target_exp,
+                rate.target_stones,
+                rate.target_tickets,
+            )
         };
-        let delivered = i32::from(count);
+        let delivered = count;
         if xp > 0 {
             let career = Career {
                 level: level as u8,
@@ -262,7 +315,7 @@ impl Trade {
             let Some(tables) = super::TABLES.get() else {
                 return Ok(Outcome::Refused(InvalidOperation));
             };
-            gain = tables.grow(&career, (xp * delivered) as u64, cap as u8);
+            gain = tables.grow(&career, xp as u64 * delivered as u64, cap as u8);
             if let Some(g) = gain {
                 sqlx::query("UPDATE character_jobs SET level=$2,exp=$3 WHERE character_id=$1")
                     .bind(id)
@@ -287,8 +340,8 @@ impl Trade {
             _ => return Ok(Outcome::Refused(NoJob)),
         };
         for (reference, name, total) in [
-            (item, code, delivered * multiplier),
-            (35027, super::tickets::TICKET, tickets),
+            (item, code, i64::from(delivered) * i64::from(multiplier)),
+            (35027, super::tickets::TICKET, i64::from(tickets)),
         ] {
             for offset in (0..total).step_by(50) {
                 sqlx::query(
@@ -298,7 +351,7 @@ impl Trade {
                 .bind(actor.account)
                 .bind(reference)
                 .bind(name)
-                .bind((total - offset).min(50))
+                .bind((total - offset).min(50) as i32)
                 .bind(ITEM_CHEST_SOURCE_EVENT as i32)
                 .execute(&mut **tx)
                 .await?;
@@ -312,25 +365,29 @@ mod tests {
     use super::*;
 
     #[test]
-    fn both_sides_must_load_at_an_origin_and_deliver_only_in_hotan() {
+    fn target_deliveries_require_the_right_buyer_and_vehicle() {
         use JobRequest::*;
         let start = StartTargetTrade { npc: 1 };
         let finish = FinishTargetTrade { npc: 1 };
         for (job, first) in [(1, 35148), (2, 35153)] {
             let mut c = Career {
                 boxes: 10,
+                level: 71,
                 alias: Some("Worker".into()),
                 rank: 2,
                 ..Career::default()
             };
             for npc in first..first + 4 {
                 assert_eq!(plan(&start, job, &c, Some(npc), true, false), Ok(Trade::Start(10)));
-                assert!(plan(&start, job, &c, Some(npc), false, false).is_err());
+                assert_eq!(plan(&start, job, &c, Some(npc), false, false).is_ok(), job == 2);
                 assert!(plan(&start, job, &c, Some(npc), true, true).is_err());
                 assert!(plan(&start, 3 - job, &c, Some(npc), true, false).is_err());
             }
             let hotan = Some(first + 4);
             assert!(plan(&start, job, &c, hotan, true, false).is_err());
+            c.level = 70;
+            assert!(plan(&start, job, &c, Some(first), true, false).is_err());
+            c.level = 71;
             c.rank = 1;
             assert!(plan(&start, job, &c, Some(first), true, false).is_err());
             c.rank = 2;
@@ -338,7 +395,11 @@ mod tests {
             assert!(plan(&start, job, &c, Some(first), true, false).is_err());
             assert!(plan(&finish, job, &c, Some(first), true, false).is_err());
             assert!(plan(&finish, job, &c, hotan, false, false).is_err());
-            assert_eq!(plan(&finish, job, &c, hotan, true, false), Ok(Trade::Deliver(10)));
+            let den = Some(2177);
+            assert_eq!(plan(&finish, job, &c, hotan, true, false).is_ok(), job == 1);
+            assert_eq!(plan(&finish, job, &c, den, true, false).is_ok(), job == 2);
+            assert_eq!(plan(&finish, job, &c, den, false, false).is_ok(), job == 2);
+            assert!(plan(&start, job, &c, den, true, false).is_err());
         }
     }
 
@@ -373,6 +434,7 @@ mod tests {
         sqlx::raw_sql(
             "CREATE TEMP TABLE characters (LIKE public.characters INCLUDING ALL);
             CREATE TEMP TABLE job_caravans (LIKE public.job_caravans INCLUDING ALL);
+            CREATE TEMP TABLE job_caravan_carts (LIKE public.job_caravan_carts INCLUDING ALL);
             CREATE TEMP TABLE user_servers (LIKE public.user_servers INCLUDING ALL);
             CREATE TEMP TABLE character_jobs (LIKE public.character_jobs INCLUDING ALL);
             CREATE TEMP TABLE account_item_chest (LIKE public.account_item_chest INCLUDING ALL);
@@ -380,6 +442,7 @@ mod tests {
                 VALUES(1,1,1,'One',1907,34,60),(2,2,1,'Two',1907,34,12),(3,3,1,'Three',1907,34,28);
             UPDATE characters SET level=100;
             INSERT INTO character_jobs(character_id,server_id,alias,rank) VALUES(1,1,'Trader',2),(2,1,'Rogue',2),(3,1,'Other',2);
+            UPDATE character_jobs SET level=71 WHERE character_id=1;
             INSERT INTO user_servers(user_id,server_id,job) VALUES(1,1,1),(2,1,2),(3,1,2);",
         )
         .execute(&pool)
@@ -404,7 +467,7 @@ mod tests {
             .unwrap()
             .grow(
                 &Career {
-                    level: 1,
+                    level: 71,
                     rank: 2,
                     ..Default::default()
                 },
@@ -425,11 +488,29 @@ mod tests {
             Outcome::Refused(JobError::ConsignmentInProgress)
         );
         assert_eq!(run(3, Trade::Invest(28)).await, Outcome::Stored);
-        assert_eq!(run(2, Trade::Open).await, Outcome::Refused(JobError::SettlementPending));
+        // Fill to the real threshold with repeated deposits and keep the
+        // announcement, origin and scheduled departure stable after crossing.
+        for _ in 0..16 {
+            sqlx::query("UPDATE characters SET specialty_boxes=60 WHERE id=3")
+                .execute(&pool)
+                .await?;
+            assert_eq!(run(3, Trade::Invest(60)).await, Outcome::Stored);
+        }
+        let departure = || {
+            sqlx::query_as::<_, (i64, i16)>("SELECT departure,origin FROM job_caravans WHERE phase='waiting'")
+                .fetch_one(&pool)
+        };
+        let announced = departure().await?;
+        sqlx::query("UPDATE characters SET specialty_boxes=1 WHERE id=3")
+            .execute(&pool)
+            .await?;
+        assert_eq!(run(3, Trade::Invest(1)).await, Outcome::Stored);
+        assert_eq!(departure().await?, announced);
+        assert_eq!(run(2, Trade::Open).await, Outcome::Stored);
         let (id, n, phase): (i64, i32, String) = sqlx::query_as("SELECT id,boxes,phase FROM job_caravans")
             .fetch_one(&pool)
             .await?;
-        assert_eq!((n, phase.as_str()), (40, "waiting"));
+        assert_eq!((n, phase.as_str()), (1001, "waiting"));
         use super::super::caravans::test_trip;
         test_trip(&pool, id, false).await?;
         sqlx::query("UPDATE job_caravans SET ticket_percent=100;")
@@ -446,28 +527,31 @@ mod tests {
         assert_eq!(store::load(&pool, 2).await?.boxes, 5);
         assert!(matches!(run(3, Trade::Collect).await, Outcome::Paid(_)));
         let rewards: Vec<(i32, i32, i32)> = sqlx::query_as(
-            "SELECT user_id,item_ref_id,amount FROM account_item_chest ORDER BY user_id,item_ref_id,amount",
+            "SELECT user_id,item_ref_id,sum(amount)::int FROM account_item_chest GROUP BY user_id,item_ref_id ORDER BY user_id,item_ref_id",
         )
         .fetch_all(&pool)
         .await?;
         assert_eq!(
             rewards,
             [
-                (1, 35025, 20),
-                (1, 35025, 50),
-                (1, 35025, 50),
-                (1, 35027, 10),
-                (1, 35027, 50),
-                (2, 35026, 12),
-                (2, 35027, 12),
-                (3, 35026, 28),
-                (3, 35027, 28)
+                (1, 35025, 120),
+                (1, 35027, 60),
+                (2, 35026, 11),
+                (2, 35027, 11),
+                (3, 35026, 986),
+                (3, 35027, 986)
             ]
         );
         sqlx::query("UPDATE characters SET specialty_boxes=40 WHERE id=1")
             .execute(&pool)
             .await?;
         assert_eq!(run(1, Trade::Invest(40)).await, Outcome::Stored);
+        for _ in 0..16 {
+            sqlx::query("UPDATE characters SET specialty_boxes=60 WHERE id=1")
+                .execute(&pool)
+                .await?;
+            assert_eq!(run(1, Trade::Invest(60)).await, Outcome::Stored);
+        }
         let lost: i64 = sqlx::query_scalar("SELECT id FROM job_caravans WHERE faction=1")
             .fetch_one(&pool)
             .await?;

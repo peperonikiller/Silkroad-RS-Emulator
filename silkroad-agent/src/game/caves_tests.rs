@@ -553,7 +553,7 @@ fn gates_refuse_for_the_right_reason_and_ferries_carry_transports() {
     use crate::input::PlayerInputEvent;
     use silkroad_protocol::world::{GateTravel, GateTravelTarget};
     const FERRIES: [(u16, u16); 7] = [(3, 4), (4, 3), (9, 6), (6, 9), (12, 14), (13, 15), (21, 22)];
-    let ends = FERRIES.iter().flat_map(|(from, to)| [*from, *to]).chain([1, 2, 171, 172]);
+    let ends = FERRIES.iter().flat_map(|(from, to)| [*from, *to]).chain([1, 2, 8, 34, 171, 172]);
     let (_, navmesh) = real_data_around(&ends.collect::<Vec<_>>());
     // Every ferry of the data is open to transports, and no town gate is.
     for link in WorldData::gate_links().iter().filter(|link| link.active) {
@@ -567,7 +567,7 @@ fn gates_refuse_for_the_right_reason_and_ferries_carry_transports() {
     let mut app = world(navmesh.into());
     app.add_message::<PlayerInputEvent<GateTravel>>().add_systems(Update, recovery::begin_gate_travel);
     #[derive(Clone, Copy, Default)]
-    struct Case { level: u8, gold: u64, transport: bool, suit: Option<u8>, distance: f32 }
+    struct Case { level: u8, gold: u64, transport: bool, suit: Option<u8>, distance: f32, pouch: bool }
     let mut ask = |from: u16, to: u16, case: Case| {
         let spot = place(25000, 900., 0., 900.);
         let near = Position::new(GlobalPosition(spot.position().0 + Vector3::new(case.distance, 0., 0.)), Heading(0.));
@@ -581,9 +581,14 @@ fn gates_refuse_for_the_right_reason_and_ferries_carry_transports() {
         };
         world.resource_mut::<crate::world::EntityLookup>().add_entity(77, gate);
         world.entity_mut(player).insert((GoldPouch::new(case.gold), Target::for_test(gate)));
-        if case.transport {
-            world.entity_mut(player).insert(PetKeeper::leading_for_test());
+        if case.transport || case.pouch {
+            let mut keeper = if case.transport { PetKeeper::leading_for_test() } else { PetKeeper::pouch_for_test() };
+            keeper.target_trade = case.pouch;
+            world.entity_mut(player).insert(keeper);
         }
+        world.get_mut::<Player>(player).unwrap().user.job = match case.suit {
+            Some(2) => 2, Some(3) => 1, _ => 0,
+        };
         if let Some(kind) = case.suit {
             crate::game::jobs::dress_for_test(world, player, kind);
         }
@@ -609,6 +614,15 @@ fn gates_refuse_for_the_right_reason_and_ferries_carry_transports() {
     }
     assert_eq!(ask(3, 4, Case { gold: 499, transport: true, ..rich }), Some(0x1C07));
     assert_eq!(ask(3, 4, Case { distance: 600., ..rich }), Some(0x1C13));
+    // The Den takes a registered pouch on foot. A vehicle still fails.
+    let thief = Case { suit: Some(2), pouch: true, ..rich };
+    assert_eq!(ask(34, 8, rich), None);
+    assert_eq!(ask(34, 8, thief), None);
+    assert_eq!(ask(34, 8, Case { transport: true, ..thief }), Some(0x1C10));
+    assert_eq!(ask(34, 8, Case { suit: Some(3), ..rich }), Some(0x1C2F));
+    assert_eq!(ask(34, 8, Case { distance: 600., ..thief }), Some(0x1C13));
+    assert_eq!(ask(34, 2, thief), Some(0));
+    assert_eq!(ask(1, 2, Case { pouch: true, ..rich }), Some(0x1C10));
     // Kind 3 is the outfit of a hunter and 2 that of a thief.
     for (from, to, own, other) in [(171, 173, 3, 2), (172, 174, 2, 3)] {
         assert_eq!(ask(from, to, Case { suit: Some(own), ..rich }), None);

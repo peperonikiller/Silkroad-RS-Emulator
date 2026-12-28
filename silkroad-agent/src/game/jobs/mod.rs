@@ -7,7 +7,7 @@ pub(crate) use transition::ChangingOutfit;
 mod kills;
 mod runs;
 pub(crate) mod caravans;
-pub(crate) use runs::Rates;
+pub(crate) use runs::{rates, Rates};
 pub(crate) mod merchants;
 mod progress;
 pub(crate) mod robbery;
@@ -103,7 +103,7 @@ pub(crate) fn robbery_enabled(settings: Res<GameConfig>) -> bool {
 pub(crate) fn npc_options(code: &str) -> u64 {
     if code.ends_with("_COMMERCE1") || code == "NPC_SD_M_AREA_HUNTER" {
         HUNTER_OPTION | tickets::menu(code)
-    } else if code.ends_with("_COMMERCE2") || code == "NPC_SD_T_AREA_THIEF" {
+    } else if code.ends_with("_COMMERCE2") || code == "NPC_SD_T_AREA_THIEF" || code == "NPC_TD_THIEF_BUY" {
         THIEF_OPTION | tickets::menu(code)
     } else {
         0

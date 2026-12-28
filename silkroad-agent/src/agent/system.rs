@@ -1235,7 +1235,7 @@ fn compute_combat_damage(
 
 pub(crate) fn movement(
     companions: Option<Res<crate::game::companions::Companions>>,
-    #[cfg(feature = "riding-horses")] rides: Res<crate::game::mounts::Rides>,
+    #[cfg(feature = "riding-horses")] mut rides: ResMut<crate::game::mounts::Rides>,
     settings: Res<crate::config::GameConfig>,
     mut query: Query<
         (Entity, &mut Position, &Agent, &mut Moving, &MovementState, Has<Monster>, Has<crate::game::companions::ambush::Raider>,
@@ -1332,15 +1332,17 @@ pub(crate) fn movement(
         let tethered = is_player && !rides.on_transport(entity);
         #[cfg(not(feature = "riding-horses"))]
         let tethered = is_player;
-        let edge = companions.as_deref().filter(|_| is_player).and_then(|pets| {
-            if tethered {
-                pets.tether_limit(entity, &pos, next_location)
-            } else {
-                pets.town_blocked(entity, &pos, next_location).then(|| pos.location())
-            }
-        });
-        let town_stop = edge.is_some() && companions.as_deref()
-            .is_some_and(|pets| pets.town_blocked(entity, &pos, next_location));
+        #[cfg(feature = "riding-horses")]
+        if is_player && !tethered && companions.as_deref().is_some_and(|pets|pets.town_blocked(entity,&pos,next_location)) {
+            // End the link at the last legal road position. Keep both the
+            // destination and the goal. Changed<Moving> starts the same leg
+            // on the rider's ID and the next tick uses the on-foot speed.
+            rides.leave_at_gate(entity);
+            movement.set_changed();
+            continue;
+        }
+        let edge = companions.as_deref().filter(|_| tethered)
+            .and_then(|pets| pets.tether_limit(entity, &pos, next_location));
         let next_location = edge.unwrap_or(next_location);
         let target_y = if edge.is_some() { None } else { target_y };
         let mut blocked = settings.disabled_regions.contains(&next_location.to_local().0.id())
@@ -1392,12 +1394,8 @@ pub(crate) fn movement(
 
         if edge.is_some() && !blocked {
             // The client already predicted the longer leg. Correct the owner too.
-            if town_stop {
-                pos.stop_at_town();
-            } else {
-                let here = pos.position();
-                pos.move_to(here);
-            }
+            let here = pos.position();
+            pos.move_to(here);
             blocked = true;
         }
         if finished || blocked {

@@ -8,23 +8,23 @@ use crate::{
         state::{AgentStateQueue, Moving},
     },
     comp::{
-        Despawn, GameEntity, Health,
         damage::DamageReceiver,
         monster::{Monster, MonsterBundle, SpawnedBy},
         net::Client,
         pos::Position,
         status::ActiveStatusEffects,
         visibility::Visibility,
+        Despawn, GameEntity, Health,
     },
     config::GameConfig,
     ext::{DbPool, EntityIdPool, Navmesh},
     game::{
-        contest::{CONTESTS_OPEN, ContestKind, Contests},
+        contest::{ContestKind, Contests, CONTESTS_OPEN},
         drop::SpawnDrop,
     },
     server_plugin::ServerId,
     tasks::TaskCreator,
-    world::{WorldData, monster_data::is_town},
+    world::{monster_data::is_town, WorldData},
 };
 use bevy::prelude::*;
 use cgmath::MetricSpace;
@@ -35,12 +35,17 @@ use std::{
     collections::{HashMap, HashSet},
     time::Duration,
 };
-use tokio::sync::oneshot::{Receiver, error::TryRecvError};
+use tokio::sync::oneshot::{error::TryRecvError, Receiver};
 
 #[derive(Component)]
 pub(crate) struct Convoy {
     id: i64,
     side: i16,
+    slot: i16,
+    load: i32,
+    legacy: bool,
+    protected: bool,
+    departure: i64,
     leg: i16,
     point: i16,
     stopped: bool,
@@ -51,6 +56,7 @@ impl Convoy {
     pub(crate) fn raidable(&self, at: &Position, teams: Option<&Contests>) -> bool {
         CONTESTS_OPEN
             && !self.stopped
+            && !self.protected
             && at.copy_number() == 0
             && !is_town(at.location().region())
             && teams.and_then(|s| s.side(ContestKind::Job, 0)) == Some((3 - self.side) as u64)
@@ -60,9 +66,11 @@ impl Convoy {
 #[derive(Clone, Copy)]
 struct Checkpoint {
     id: i64,
+    slot: i16,
     leg: i16,
     point: i16,
     hp: i32,
+    cargo: i32,
     phase: &'static str,
     at: Position,
 }
@@ -73,70 +81,158 @@ struct Trip {
     phase: String,
     remains: i64,
     boxes: i32,
+    origin: i16,
+    animals: i16,
+    slot: i16,
+    load: i32,
     leg: i16,
     waypoint: i16,
     hp: Option<i32>,
 }
 struct Report {
     trips: Vec<Trip>,
-    completed: Vec<(Checkpoint, i16, i32)>,
+    spills: Vec<(Position, i32)>,
+    completed: Vec<(i16, i32, i16)>,
+}
+
+// Round the remaining fraction up so the last box stays until the killing hit.
+fn retained(load: i32, current: u32, maximum: u32) -> i32 {
+    if maximum == 0 {
+        return 0;
+    }
+    (load as u64 * u64::from(current.min(maximum))).div_ceil(u64::from(maximum)) as i32
+}
+fn protected(elapsed: i64, rates: super::Rates) -> bool {
+    elapsed.rem_euclid(i64::from(rates.shield + rates.exposure)) < i64::from(rates.shield)
+}
+fn origin(id: i16) -> &'static str {
+    match id {
+        2 => "Donwhang",
+        3 => "Constantinople",
+        4 => "Samarkand",
+        _ => "Jangan",
+    }
+}
+fn arrival_name(id: i16) -> &'static str {
+    if id == 0 {
+        "Donwhang"
+    } else {
+        "Hotan"
+    }
 }
 
 async fn sync(pool: sqlx::PgPool, server: i32, points: Vec<Checkpoint>) -> Result<Report, sqlx::Error> {
     let mut tx = pool.begin().await?;
     let mut completed = vec![];
+    let mut spills = vec![];
     for p in points {
-        let result: Option<(i16, i32)> = sqlx::query_as(
-            "UPDATE job_caravans SET phase=$1,leg=$2,waypoint=$3,hp=$4
-             WHERE id=$5 AND server_id=$6 AND phase='moving' RETURNING faction,boxes",
+        // Debit the persisted high-water mark before releasing ground loot. Replaying a
+        // saved hit, or healing the cart, must never mint another copy of a box.
+        let previous: Option<i32> = sqlx::query_scalar(
+            "SELECT c.cargo FROM job_caravan_carts c JOIN job_caravans j ON j.id=c.trip
+             WHERE c.trip=$1 AND c.slot=$2 AND j.server_id=$3 AND c.phase='moving' AND j.phase='moving'
+             FOR UPDATE OF c,j",
+        )
+        .bind(p.id)
+        .bind(p.slot)
+        .bind(server)
+        .fetch_optional(&mut *tx)
+        .await?;
+        let Some(previous) = previous else { continue };
+        let cargo = previous.min(p.cargo);
+        sqlx::query(
+            "UPDATE job_caravan_carts SET phase=$1,leg=$2,waypoint=$3,hp=$4,cargo=$5 WHERE trip=$6 AND slot=$7",
         )
         .bind(p.phase)
         .bind(p.leg)
         .bind(p.point)
         .bind(p.hp)
+        .bind(cargo)
         .bind(p.id)
-        .bind(server)
+        .bind(p.slot)
+        .execute(&mut *tx)
+        .await?;
+        if cargo < previous {
+            spills.push((p.at, previous - cargo));
+        }
+        if p.phase == "moving" {
+            continue;
+        }
+        let delivered: Option<i32> = sqlx::query_scalar(
+            "SELECT sum(cargo)::int FROM job_caravan_carts WHERE trip=$1 HAVING bool_and(phase<>'moving')",
+        )
+        .bind(p.id)
         .fetch_optional(&mut *tx)
         .await?;
-        if let Some((side, n)) = result {
-            if p.phase == "lost" {
-                sqlx::query(
-                    "UPDATE characters SET job_caravan_id=NULL,job_consign_count=0,job_consign_due=0
-                    WHERE job_caravan_id=$1",
-                )
-                .bind(p.id)
-                .execute(&mut *tx)
-                .await?;
-            }
-            if p.phase != "moving" {
-                completed.push((p, side, n));
-            }
-        }
+        let Some(delivered) = delivered else { continue };
+        let (side, boxes, route): (i16, i32, i16) = sqlx::query_as(
+            "UPDATE job_caravans SET phase=CASE WHEN $1::int>0 THEN 'arrived' ELSE 'lost' END
+             WHERE id=$2 RETURNING faction,boxes,origin",
+        )
+        .bind(delivered)
+        .bind(p.id)
+        .fetch_one(&mut *tx)
+        .await?;
+        // Allocate indivisible boxes by cumulative investment. The shares sum to
+        // the delivered cargo even if every investor gave just one box.
+        sqlx::query(
+            "WITH shares AS (
+               SELECT id,job_consign_count AS n,sum(job_consign_count) OVER (ORDER BY id) AS total
+               FROM characters WHERE job_caravan_id=$1
+             ), awards AS (
+               SELECT id,(total*$2::int/$3::int - (total-n)*$2::int/$3::int)::integer AS earned FROM shares
+             )
+             UPDATE characters ch SET job_consign_count=a.earned,
+               job_caravan_id=CASE WHEN a.earned>0 THEN $1 ELSE NULL END,
+               job_consign_due=CASE WHEN a.earned>0 THEN 1 ELSE 0 END
+             FROM awards a WHERE ch.id=a.id AND ch.job_caravan_id=$1",
+        )
+        .bind(p.id)
+        .bind(delivered)
+        .bind(boxes)
+        .execute(&mut *tx)
+        .await?;
+        completed.push((side, delivered, route));
     }
     sqlx::query(
-        "UPDATE job_caravans SET phase='moving' WHERE server_id=$1 AND phase='waiting'
-        AND departure<=floor(extract(epoch FROM now()))",
+        "WITH launch AS (
+          UPDATE job_caravans SET phase='moving' WHERE server_id=$1 AND phase='waiting'
+          AND departure<=floor(extract(epoch FROM now())) RETURNING id,origin,boxes,animals
+        ), manifest AS (
+          SELECT id,i,origin, boxes/animals + CASE WHEN i<boxes%animals THEN 1 ELSE 0 END AS n
+          FROM launch CROSS JOIN LATERAL generate_series(0,animals-1) i
+        )
+        INSERT INTO job_caravan_carts(trip,slot,leg,waypoint,load,cargo)
+        SELECT id,i,CASE origin WHEN 2 THEN 2 WHEN 3 THEN 4 WHEN 4 THEN 6 ELSE 0 END,
+          CASE origin WHEN 1 THEN 4 WHEN 2 THEN 3 WHEN 3 THEN 6 WHEN 4 THEN 5 ELSE 0 END,n,n FROM manifest",
     )
     .bind(server)
     .execute(&mut *tx)
     .await?;
     let trips = sqlx::query_as::<_, Trip>(
-        "SELECT id,faction,phase,boxes,leg,waypoint,hp,
-        departure-floor(extract(epoch FROM now()))::bigint AS remains
-        FROM job_caravans WHERE server_id=$1 AND phase IN ('waiting','moving')",
+        "SELECT j.id,j.faction,j.phase,j.boxes,j.origin,j.animals,coalesce(c.slot,0::smallint) AS slot,
+        coalesce(c.load,j.boxes) AS load,coalesce(c.leg,j.leg) AS leg,coalesce(c.waypoint,j.waypoint) AS waypoint,c.hp,
+        j.departure-floor(extract(epoch FROM now()))::bigint AS remains
+        FROM job_caravans j LEFT JOIN job_caravan_carts c ON j.id=c.trip
+        WHERE j.server_id=$1 AND (j.phase='waiting' OR (j.phase='moving' AND c.phase='moving'))
+        ORDER BY j.id,c.slot",
     )
     .bind(server)
     .fetch_all(&mut *tx)
     .await?;
     tx.commit().await?;
-    Ok(Report { trips, completed })
+    Ok(Report {
+        trips,
+        spills,
+        completed,
+    })
 }
 
 #[derive(Default, Resource)]
 struct Road {
     next: Duration,
     pending: Option<Receiver<Result<Report, sqlx::Error>>>,
-    checkpoints: HashMap<i64, Checkpoint>,
+    checkpoints: HashMap<(i64, i16), Checkpoint>,
     announced: HashSet<i64>,
 }
 pub(super) fn install(app: &mut App) {
@@ -148,13 +244,18 @@ pub(super) fn install(app: &mut App) {
     );
 }
 fn title(job: i16) -> &'static str {
-    if job == 1 { "Hunter" } else { "Thief" }
+    if job == 1 {
+        "Hunter"
+    } else {
+        "Thief"
+    }
 }
 fn spill(count: i32, place: Position, drops: &mut MessageWriter<SpawnDrop>) {
     let Some(reference) = WorldData::items().find_id(sack::SPECIAL_BOX) else {
         return;
     };
-    for amount in sack::stacks(count as u16) {
+    for start in (0..count).step_by(5) {
+        let amount = (count - start).min(5) as u16;
         let item = Item {
             magic: [0; 11],
             advanced: 0,
@@ -185,6 +286,12 @@ fn travel(
     mut cmd: Commands,
 ) {
     let now = time.elapsed();
+    let epoch = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs() as i64;
+    let rates = super::rates();
+    let mut changes = HashSet::new();
     let notice = |text: String| {
         for client in &players {
             client.send(ChatUpdate::new(ChatSource::Notice, text.clone()));
@@ -196,6 +303,12 @@ fn travel(
         if c.stopped {
             continue;
         }
+        let shield = !c.legacy && protected(epoch - c.departure, rates);
+        if shield != c.protected && changes.insert(c.id) {
+            let state = if shield { "shielded" } else { "vulnerable outside town" };
+            notice(format!("The {} caravan is now {state}.", title(c.side)));
+        }
+        c.protected = shield;
         let mut phase = "moving";
         if hp.is_dead() {
             phase = "lost";
@@ -218,8 +331,16 @@ fn travel(
                         }
                     }
                 }
-            } else if c.leg == 0 {
-                c.leg = 1;
+            } else if c.leg
+                < (if c.legacy {
+                    1
+                } else if c.leg >= 4 {
+                    7
+                } else {
+                    3
+                })
+            {
+                c.leg += 1;
                 c.point = 0;
                 c.stopped = true;
             } else {
@@ -234,8 +355,10 @@ fn travel(
             road.next = now;
         }
         road.checkpoints.insert(
-            c.id,
+            (c.id, c.slot),
             Checkpoint {
+                slot: c.slot,
+                cargo: retained(c.load, hp.current_health, hp.max_health),
                 id: c.id,
                 leg: c.leg,
                 point: c.point,
@@ -259,37 +382,46 @@ fn travel(
             road.next = now + Duration::from_secs(2);
             return;
         };
-        for (p, side, n) in report.completed {
+        for (at, n) in report.spills {
+            spill(n, at, &mut drops);
+        }
+        for (side, n, route) in report.completed {
             let name = title(side);
-            if p.phase == "lost" {
-                spill(n, p.at, &mut drops);
-                notice(format!(
-                    "The {name} caravan was destroyed! {n} Specialty Goods Boxes dropped."
-                ));
+            if n == 0 {
+                notice(format!("The {name} caravan was destroyed! No cargo survived."));
             } else {
                 notice(format!(
-                    "The {name} caravan arrived in Donwhang. Settle your consignment at your job NPC."
+                    "The {name} caravan delivered {n} boxes to {}. Settle at your job NPC.",
+                    arrival_name(route)
                 ));
             }
         }
         road.announced.retain(|id| report.trips.iter().any(|t| t.id == *id));
         road.checkpoints
-            .retain(|id, _| report.trips.iter().any(|t| t.id == *id));
+            .retain(|key, _| report.trips.iter().any(|t| (t.id, t.slot) == *key));
         for t in report.trips {
             let side = title(t.faction);
+            let start = origin(t.origin);
+            let end = arrival_name(t.origin);
             if t.phase == "waiting" {
                 if road.announced.insert(t.id) {
+                    let warning = if t.remains >= 598 {
+                        "10 minutes".to_owned()
+                    } else {
+                        format!("{} seconds", t.remains)
+                    };
                     notice(format!(
-                        "{side} caravan departs Jangan for Donwhang in {} seconds with {} boxes. Escort it via the eastern ferry!",
-                        t.remains, t.boxes
+                        "{side} caravan departs {start} for {end} in {warning} with {} boxes on {} animals.",
+                        t.boxes, t.animals
                     ));
                 }
                 continue;
             }
-            if bodies.iter().any(|(_, c, ..)| c.id == t.id)
+            if -t.remains < i64::from(t.slot) * 4
+                || bodies.iter().any(|(_, c, ..)| c.id == t.id && c.slot == t.slot)
                 || road
                     .checkpoints
-                    .get(&t.id)
+                    .get(&(t.id, t.slot))
                     .is_some_and(|p| p.phase != "moving" || p.leg != t.leg)
             {
                 continue;
@@ -311,6 +443,11 @@ fn travel(
                 Convoy {
                     id: t.id,
                     side: t.faction,
+                    slot: t.slot,
+                    load: t.load,
+                    legacy: t.origin == 0,
+                    protected: t.origin != 0 && protected(-t.remains, rates),
+                    departure: epoch + t.remains,
                     leg: t.leg,
                     point: t.waypoint,
                     stopped: false,
@@ -335,8 +472,19 @@ fn travel(
                     status: ActiveStatusEffects::default(),
                 },
             ));
-            let place = if t.leg == 0 { "Jangan road" } else { "Donwhang ferry" };
-            notice(format!("{side} caravan on the {place}, bound for Donwhang!"));
+            if t.slot == 0 {
+                let place = [
+                    "Jangan road",
+                    "Donwhang ferry",
+                    "Donwhang road",
+                    "Hotan ferry",
+                    "Constantinople road",
+                    "Asia Minor ferry",
+                    "Samarkand road",
+                    "Taklamakan road",
+                ][t.leg as usize];
+                notice(format!("{side} caravan on the {place}, bound for {end}!"));
+            }
         }
     }
     if now >= road.next {
@@ -357,22 +505,65 @@ pub(super) async fn test_trip(pool: &sqlx::PgPool, key: i64, lost: bool) -> Resu
         .await?;
     let moving = sync(pool.clone(), 1, vec![]).await?;
     assert_eq!(moving.trips[0].phase, "moving");
+    assert_eq!(moving.trips.len(), 3);
+    let total = if lost { 1000 } else { 1001 };
+    assert_eq!(moving.trips.iter().map(|t| t.load).sum::<i32>(), total);
     let at = Position::new(route::point(0, 0).unwrap().with_y(0.), Heading(0.));
-    let mut mark = Checkpoint {
-        id: key,
-        leg: 1,
-        point: 3,
-        hp: 770,
-        phase: "moving",
-        at,
-    };
-    let next = sync(pool.clone(), 1, vec![mark]).await?;
+    let mut marks: Vec<_> = moving
+        .trips
+        .iter()
+        .map(|t| Checkpoint {
+            id: key,
+            slot: t.slot,
+            leg: 1,
+            point: 3,
+            hp: 770,
+            cargo: t.load,
+            phase: "moving",
+            at,
+        })
+        .collect();
+    marks[0].cargo -= 4;
+    let next = sync(pool.clone(), 1, marks.clone()).await?;
+    assert_eq!(next.spills[0].1, 4);
     assert_eq!(
         (next.trips[0].leg, next.trips[0].waypoint, next.trips[0].hp),
         (1, 3, Some(770))
     );
-    mark.phase = if lost { "lost" } else { "arrived" };
-    assert_eq!(sync(pool.clone(), 1, vec![mark]).await?.completed.len(), 1);
-    assert!(sync(pool.clone(), 1, vec![mark]).await?.completed.is_empty());
+    assert!(sync(pool.clone(), 1, marks.clone()).await?.spills.is_empty());
+    for mark in &mut marks {
+        if lost {
+            mark.cargo = 0;
+            mark.hp = 0;
+            mark.phase = "lost";
+        } else {
+            mark.phase = "arrived";
+        }
+    }
+    let first = sync(pool.clone(), 1, vec![marks[0]]).await?;
+    assert!(first.completed.is_empty());
+    let done = sync(pool.clone(), 1, marks.clone()).await?;
+    assert_eq!(done.completed.len(), 1);
+    assert_eq!(done.completed[0].1, if lost { 0 } else { total - 4 });
+    assert_eq!(
+        first.spills.iter().chain(&done.spills).map(|s| s.1).sum::<i32>(),
+        if lost { total - 4 } else { 0 }
+    );
+    let repeated = sync(pool.clone(), 1, marks).await?;
+    assert!(repeated.completed.is_empty() && repeated.spills.is_empty());
     Ok(())
+}
+
+#[test]
+fn shield_and_loss_boundaries() {
+    let r = super::Rates::default();
+    assert_eq!(r.countdown, 600);
+    assert_eq!(
+        [0, 59, 60, 179, 180].map(|s| protected(s, r)),
+        [true, true, false, false, true]
+    );
+    assert_eq!(
+        [100, 99, 90, 51, 50, 1, 0].map(|h| retained(10, h, 100)),
+        [10, 10, 9, 6, 5, 1, 0]
+    );
 }

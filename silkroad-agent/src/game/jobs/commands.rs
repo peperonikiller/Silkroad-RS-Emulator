@@ -126,6 +126,12 @@ pub(super) fn settle(
                 }
                 if trade.target() {
                     worker.career.target_trade = matches!(trade, runs::Trade::Start(_)) && worker.career.boxes > 0;
+                    if worker.career.target_trade && worker.player.user.job == 2 {
+                        worker.client.send(silkroad_protocol::chat::ChatUpdate::new(
+                            silkroad_protocol::chat::ChatSource::Notice,
+                            "Thief Town delivery: dismiss your Bugle first. Travel on foot via Yumi or Kartino, or use a Thief Den Return Scroll. Settle at the Stolen Goods Dealer.".into(),
+                        ));
+                    }
                     if let Some(keeper) = worker.pets.as_deref_mut() {
                         keeper.target_trade = worker.career.target_trade;
                     }
@@ -205,7 +211,16 @@ pub(super) fn requests(
                 continue;
             },
         };
-        if matches!(&write, Write::Trade(trade) if trade.target())
+        // Thieves register on foot. Their Bugle must be learned and their
+        // transport slot free so they can summon it on leaving town.
+        let register_on_foot = worker.player.user.job == 2
+            && matches!(&write, Write::Trade(runs::Trade::Start(_)));
+        if register_on_foot && (!worker.book.is_some_and(|book| book.entries().any(|(group, rank)| group == 984 && rank > 0))
+            || !worker.pets.as_ref().is_some_and(|k| !k.has_cargo() || k.has_bugle_cart())) {
+            worker.client.send(refuse(JobError::InvalidOperation));
+            continue;
+        }
+        if worker.player.user.job != 2 && matches!(&write, Write::Trade(trade) if trade.target())
             && !manager.is_some_and(|(_, position, _)| companions.as_ref()
                 .is_some_and(|pets| pets.bugle_near(event.player, position)))
         {
@@ -244,6 +259,10 @@ fn plan(worker: &WorkerItem, options: u64, npc: Option<u32>, request: &JobReques
     let job = worker.player.user.job;
     if job_type(job) == JobType::None {
         return Err(JobError::NoJob);
+    }
+    if npc == Some(2177) && (worker.position.location().region().id() != 24758
+        || !matches!(request, JobRequest::FinishTargetTrade {..})) {
+        return Err(JobError::InvalidTarget);
     }
     if options & option_of(job) == 0 {
         return Err(JobError::InvalidTarget);
