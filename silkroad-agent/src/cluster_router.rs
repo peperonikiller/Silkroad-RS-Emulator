@@ -368,6 +368,7 @@ pub(crate) fn sync_cluster_metrics_and_notices(
         info!(players = player_count, bytes = msg.len(), "3026 server notice broadcast");
         let packet = ChatUpdate::new(ChatSource::Notice, msg);
         for client in &players {
+            crate::chat::web::record(client, "Log", "", "", &packet.message);
             client.send(packet.clone());
         }
     }

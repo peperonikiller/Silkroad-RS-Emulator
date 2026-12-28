@@ -435,7 +435,7 @@ fn settle_one(
             }
         },
         Effect::Trade { payment, gain, reply, .. } => {
-            *owner.gold = GoldPouch::new(payment.after);
+            owner.gold.payment(payment.after);
             owner.client.send(InventoryOperationResult::Success(reply.clone()));
             if let Some((career, gain)) = owner.career.as_deref_mut().zip(*gain) {
                 owner.client.send(career.grown(gain));

@@ -53,7 +53,7 @@ pub(super) fn line(number: u8) -> Option<&'static str> {
     }
 }
 
-/// What is said when the hour ends before the gift was taken.
+/// What is said when there is no gift: its hour is over, or another character of the account had it.
 pub(in crate::game::quest) fn late(quest: u32) -> Option<u8> {
     is_gift(quest).then_some(LATE)
 }
@@ -71,7 +71,7 @@ fn schedule_of(settings: &WeekendGiftsConfig, quest: u32) -> Option<&Schedule> {
 /// The hour that is open now.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::game::quest) struct GiftHour {
-    /// The day on which it began, by the clock of the machine. One gift a day.
+    /// The day on which it began, by the clock of the machine. One gift a day for an account.
     pub(in crate::game::quest) day: i32,
     /// Its end in seconds since 1970.
     pub(in crate::game::quest) ends: i64,

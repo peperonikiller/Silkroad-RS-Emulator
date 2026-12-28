@@ -489,10 +489,15 @@ impl StarterQuest {
         self.gift_hour.is_some() || !more::weekend::is_gift(self.id())
     }
 
+    /// Whether another character of the account has had this gift already.
+    fn had_by_account(&self, journal: &QuestJournal) -> bool {
+        self.gift_hour.zip(journal.account_days.get(&self.id())).is_some_and(|(hour, &day)| day >= hour.day)
+    }
+
     /// Whether the player may take the quest as far as its hours and earlier times count.
     fn open(&self, journal: &QuestJournal, today: i32) -> bool {
         let today = self.gift_hour.map_or(today, |hour| hour.day);
-        self.in_time() && self.limit().open(journal.quests.get(&self.id()), today)
+        self.in_time() && !self.had_by_account(journal) && self.limit().open(journal.quests.get(&self.id()), today)
             && !self.more.is_some_and(|more| more.taken_elsewhere(journal, today) || !more.has_turn(journal))
     }
 
@@ -508,6 +513,7 @@ impl StarterQuest {
             temple: super::egypt_temple::points_of(self.id()),
             due_at: self.gift_hour.map(|hour| hour.ends),
             day: self.gift_hour.map(|hour| hour.day),
+            per_account: more::weekend::is_gift(self.id()),
         }
     }
 
@@ -591,7 +597,9 @@ impl StarterQuest {
     /// The marker of this quest, for somebody with these other quests.
     fn guidance_in(&self, journal: &QuestJournal, level: u8, today: i32) -> Option<Guidance> {
         let row = journal.quests.get(&self.id());
-        if self.more.is_some() && !row.is_some_and(StoredQuest::active) && !self.open(journal, today) {
+        if self.had_by_account(journal)
+            || self.more.is_some() && !row.is_some_and(StoredQuest::active) && !self.open(journal, today)
+        {
             return None;
         }
         self.guidance(row, level)
@@ -678,6 +686,8 @@ pub(crate) struct QuestJournal {
     /// Quest and number of the completion.
     settled: Vec<(u32, u32)>,
     pub(crate) academy_xp_applied: bool,
+    /// The day on which a character of the account last had a quest that counts for the account.
+    account_days: BTreeMap<u32, i32>,
     /// Open captures without an item to go on with.
     empty_handed: std::collections::BTreeSet<u32>,
 }
@@ -688,6 +698,7 @@ impl QuestJournal {
             quests: loaded.quests.iter().map(|row| (row.id, row.clone())).collect(),
             settled: Vec::new(),
             academy_xp_applied: false,
+            account_days: loaded.account_quests.iter().copied().collect(),
             empty_handed: Default::default(),
         };
         let mut level = Leveled::new(loaded.level, loaded.max_level);
@@ -1318,10 +1329,10 @@ fn quest_page(
             let alone = quest.more.and_then(more::More::party_line).filter(|_| !shares).map(|line| (None, line));
             unfit.or(alone).or(Some((Some(QuestTransition::Accept), line)))
         },
-        Some(QuestState::Ready) if at_receiver && quest.in_time() => {
+        Some(QuestState::Ready) if at_receiver && quest.in_time() && !quest.had_by_account(player.journal) => {
             unfit.or(Some((Some(QuestTransition::Complete), quest.definition.turn_in_line)))
         },
-        Some(QuestState::Ready) => Some((None, row.and_then(pages::ready).unwrap_or(quest.definition.ready_line))),
+        Some(QuestState::Ready) => Some((None, row.and_then(pages::ready).or(more::weekend::late(id)).unwrap_or(quest.definition.ready_line))),
         Some(QuestState::Hunting) => {
             let part = job.and_then(|job| job.part).filter(|_| {
                 at_receiver && row.is_some_and(|row| row.objective_counts.iter().any(|&count| count > 0))
@@ -2377,6 +2388,9 @@ pub(crate) fn apply_writes(
                     }
                     if matches!(action, QuestTransition::Abandon) {
                         player.client.send(AbandonQuestResult::Failure(ABANDON_NOT_ALLOWED));
+                    }
+                    if let Some(line) = more::weekend::late(id).filter(|_| matches!(action, QuestTransition::Complete)) {
+                        message(player.client, quest.line(line));
                     }
                     continue;
                 },

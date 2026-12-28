@@ -105,6 +105,10 @@ struct Game {
     app: App,
     player: Entity,
     stored: Stored,
+    /// Account and quest, with the day of the last turn-in that counts for the account.
+    claims: BTreeMap<(i32, u32), i32>,
+    /// The account of the next character. Without it everybody has their own.
+    account: Option<i32>,
     today: i32,
     next_id: u32,
     npcs: BTreeMap<u32, Entity>,
@@ -163,7 +167,7 @@ impl Game {
         let player = app.world_mut().spawn_empty().id();
         drop(_guard);
         let mut game = Self {
-            app, player, stored: Stored::default(), today: quest_day(), next_id: 10, npcs: BTreeMap::new(),
+            app, player, stored: Stored::default(), claims: BTreeMap::new(), account: None, today: quest_day(), next_id: 10, npcs: BTreeMap::new(),
             level: LEVEL, woman: false, rarities: vec![EntityRarityType::Normal.into()], _runtime: runtime,
         };
         game.join(1, Race::Chinese);
@@ -181,7 +185,7 @@ impl Game {
     fn enter(&mut self, id: u32, race: Race) {
         let mut player = Player::for_test("quester");
         player.character.id = id;
-        player.user.id = id as i32;
+        player.user.id = self.account.unwrap_or(id as i32);
         player.character.race = race;
         player.character.state = SpawningState::Finished;
         let mut bag = PlayerInventory::for_test(109);
@@ -190,7 +194,9 @@ impl Game {
             bag.put_item_at(slot, quest_item(item, amount).unwrap()).unwrap();
         }
         bag.take_final_slots();
-        let journal = QuestJournal { quests: self.stored.rows.clone(), ..QuestJournal::default() };
+        let account_days = self.claims.iter().filter(|((account, _), _)| *account == player.user.id)
+            .map(|(&(_, quest), &day)| (quest, day)).collect();
+        let journal = QuestJournal { quests: self.stored.rows.clone(), account_days, ..QuestJournal::default() };
         self.next_id += 1;
         let actor = GameEntity { unique_id: self.next_id, ref_id: model(race, self.woman) };
         let (client, _peer) = skrillax_server::Connection::detached();
@@ -291,9 +297,13 @@ impl Game {
         let row = self.stored.rows.get(&id);
         let terms = QuestTerms { due_at, ..self.rule(id).terms(row, safe_mode, gain) };
         let same = slots.iter().all(|slot| self.stored.bag.get(&slot.slot).copied() == slot.before);
+        let claim = (self.player::<Player, _>(|player| player.user.id), id);
+        let day = terms.day.unwrap_or(self.today);
+        let had = terms.per_account && self.claims.get(&claim).is_some_and(|&last| last >= day);
         let result = match advance_quest(id, row, action, &terms, self.today, &slots) {
             _ if !same => QuestWriteResult::Rejected,
             QuestNext::Rejected => QuestWriteResult::Rejected,
+            QuestNext::Stored(next) if had && next.state == QuestState::Completed && action == QuestTransition::Complete => QuestWriteResult::Rejected,
             QuestNext::Unchanged => QuestWriteResult::Saved(row.unwrap().clone()),
             QuestNext::Removed => QuestWriteResult::Abandoned(None),
             QuestNext::Stored(next) if matches!(action, QuestTransition::Abandon | QuestTransition::Expire) => QuestWriteResult::Abandoned(Some(next)),
@@ -317,6 +327,9 @@ impl Game {
             }
             if matches!(&result, QuestWriteResult::Saved(row) if row.state == QuestState::Completed) {
                 self.stored.level = self.stored.level.max(terms.berserk_level);
+                if terms.per_account {
+                    self.claims.insert(claim, day);
+                }
             }
             match gold {
                 Some(QuestGold::Fee(price)) => self.stored.gold -= price,

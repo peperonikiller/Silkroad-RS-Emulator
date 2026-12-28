@@ -99,6 +99,7 @@ fn member_share(total: u64, count: u64, index: u64) -> u64 {
 }
 
 pub(crate) fn distribute_experience(
+    mut hunts:Query<&mut super::macro_settings::hunt::Run>,
     mut death_events: MessageReader<EntityDeath>,
     mut experience_writer: MessageWriter<ReceiveExperienceEvent>,
     // A defeated player and a destroyed transport are worth nothing.
@@ -140,6 +141,11 @@ pub(crate) fn distribute_experience(
             if m.rarity.is_party() { base * 3.0 } else { base }
         });
 
+        if monster_opt.is_some() {
+            if let Some(killer)=event.killer {
+                if let Ok(mut run)=hunts.get_mut(killer.0){run.kill()}
+            }
+        }
         let total_damage = damage_distribution.total_damage().max(1) as f32;
         let pools = damage_pools(damage_distribution, |uid| {
             let attacker = lookup.get_entity_for_id(uid)?;
