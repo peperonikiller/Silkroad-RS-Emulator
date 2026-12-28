@@ -252,6 +252,9 @@ pub(crate) fn player_update_target(
                         )) {
                             mask |= 1u64 << GATE_MENU_BIT_TRAVEL;
                         }
+                        if model.is_some_and(|model| crate::game::instance::guides_inside(model.ref_id, &settings)) {
+                            mask |= 1u64 << GATE_MENU_BIT_TRAVEL;
+                        }
                         tracing::info!(uid = target.unique_id, menu = ?npc.menu, mask, "B045 NPC menu");
                         let shop = model.map_or(0, |model| model.ref_id);
                         let tax = fortresses.as_ref().map_or(0, |fortresses| i16::from(fortresses.rate_at(shop)));
