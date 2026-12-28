@@ -226,6 +226,7 @@ data-location = "./Silkroad"
 # jobs = false
 # item-extras = false
 # item-boxes = false
+# announcements = false
 # free-pvp = false
 # stalls = false
 # consignment = false
