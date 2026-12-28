@@ -1,6 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { localAgent } from "./local-agent.mjs";
+import { readFileSync } from "node:fs";
+import { Readable } from "node:stream";
+import { jsonBody } from "./request.mjs";
+import { AGENT_BODY_LIMIT, localAgent } from "./local-agent.mjs";
 
 function current(rpc = {}) {
     return { checked: Date.now(), database: true, agent: true, pids: { agent: 42 },
@@ -56,4 +59,47 @@ test("only named agent operations are proxied, no user destination or headers", 
     });
     assert.equal((await admin.call("../request",{}))[0],404);
     assert.deepEqual(await admin.call("items",{term:"Sample"}),[200,[{name:"Sample"}]]);
+});
+
+test("portal management calls match the game router, request limit and authentication contract", async () => {
+    const router=readFileSync(new URL("../../silkroad-agent/src/management/admin.rs",import.meta.url),"utf8");
+    const routes=[...router.matchAll(/\.route\(\s*"\/smc\/([\w-]+)",\s*post\(/g)].map(m=>m[1]);
+    assert.equal(Number(router.match(/DefaultBodyLimit::max\((\d+)\)/)?.[1]),AGENT_BODY_LIMIT);
+    const actions=["players","items","change","crest","portraits","map-tile","world-report","bot-chat","bot-maps"];
+    assert.deepEqual(routes.sort(),[...actions,"restart"].sort());
+    const sent=[];
+    const admin=localAgent("fake",async()=>current(),()=>{},undefined,async(url,opts)=>{
+        sent.push([url,opts.method,opts.headers.Authorization,opts.redirect]);
+        return Response.json({});
+    });
+    for(const action of actions)assert.equal((await admin.call(action,{}))[0],200);
+    assert.equal((await admin.call("players",{term:"字".repeat(700)}))[0],413);
+    assert.deepEqual(sent,actions.map(a=>["http://127.0.0.1:15337/smc/"+a,"POST","Bearer fake","error"]));
+});
+
+test("pending chat deliveries delay restarts and never enter the admin change log",async()=>{
+    const audits=[];
+    let complete;
+    const pending=new Promise(resolve=>{complete=resolve});
+    const admin=localAgent("fake",async()=>({...current(),gateway:true}),(...a)=>audits.push(a),undefined,()=>pending);
+    const delivery=admin.call("bot-chat",{send:{channel:"Global",text:"Test"}});
+    assert.equal(await admin.scheduledRestart(()=>true),"busy");
+    assert.equal((await admin.call("restart",{revision:"a"},"a"))[0],409);
+    complete(Response.json({sequence:1}));
+    assert.equal((await delivery)[0],200);
+    assert.deepEqual(audits,[]);
+    assert.equal(await admin.scheduledRestart(()=>true),true);
+});
+
+test("JSON readers count bytes and return client errors without echoing input",async()=>{
+    function request(body,type="application/json; charset=utf-8"){
+        const req=Readable.from([Buffer.from(body)]);
+        req.headers={"content-type":type};
+        return jsonBody(req,5);
+    }
+    assert.equal(await request('"字"'),"字");
+    await assert.rejects(request('"字字"'),{status:413});
+    await assert.rejects(request("yes"),{status:400,message:"Invalid JSON."});
+    await assert.rejects(request(Buffer.from([34,255,34])),{status:400});
+    await assert.rejects(request("{}","text/plain"),{status:415});
 });

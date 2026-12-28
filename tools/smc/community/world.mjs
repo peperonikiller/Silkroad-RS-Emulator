@@ -2,6 +2,24 @@ import {library, moderate} from "./moderation.mjs";
 import { requireThat,field,transaction } from "./accounts.mjs";
 function id(v){requireThat(Number.isSafeInteger(v)&&v>0&&v<=2147483647);return v}
 const boards=["general","parties","trading","help","bugs"];
+// The agent report also carries private operational details for administrators.
+function publicReport(raw) {
+    const pick=(row,keys)=>Object.fromEntries(keys.map(key=>[key,row[key]]));
+    const rows=(list,keys)=>Array.isArray(list)?list.filter(row=>row&&typeof row==="object").map(row=>pick(row,keys)):[];
+    const season=raw.seasonal, c=raw.carnival;
+    const seasonal=season?{
+        ...pick(season,["goalPerCharacter","level","flakes","goal","until","clears","bosses","percent","minutes","boxes","word"]),
+        events:rows(season.events,["name","key","start","end","active","chance","gap"])
+    }:null;
+    const carnival=c && Array.isArray(c.chances) && Array.isArray(c.gifts)?{
+        ...pick(c,["active","daily","claims","gap","rubber","season","points","chances"]),
+        windows:rows(c.windows,["start","end"]),
+        gifts:c.gifts.map(tier=>rows(tier,["gold","item","amount","chance"]))
+    }:null;
+    return {sampled:raw.sampled,clock:raw.clock,seasonal,carnival,
+        jobs:Array.isArray(raw.jobs)?rows(raw.jobs,["job","accounts","characters","highest","average"]):null,
+        uniques:rows(raw.uniques,["id","name","level","alive","remaining","killer","defeated"])};
+}
 export function world(pool,server,observe,agent) {
     const all=async(sql,args=[]) => (await pool.query(sql,args)).rows;
     const cached=new Map();
@@ -127,7 +145,7 @@ export function world(pool,server,observe,agent) {
             const report=s.online?await cache("report",async()=>{
                 const [code,data]=await agent.call("world-report",{});
                 if(code!==200||!Array.isArray(data?.uniques))throw Error("Unavailable");
-                return data;
+                return publicReport(data);
             }).catch(()=>null):null;
             const now=Date.now();
             return {stats:s,now,samples,report:report&&Math.abs(now-report.sampled)<30000?report:null};

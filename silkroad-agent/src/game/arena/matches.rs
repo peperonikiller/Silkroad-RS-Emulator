@@ -153,6 +153,7 @@ enum Stage {
 pub(super) struct Match {
     pub id: u64,
     pub game: Game,
+    pub policy: Option<super::scheduler::Profile>,
     pub size: usize,
     pub members: Vec<Member>,
     /// Average of the players at the start.
@@ -190,7 +191,21 @@ impl Match {
             let event = game == Game::Capture;
             Field { flag: Flag::new(event), open: [!event; 2], keys: [None; 2] }
         });
-        Self { clash: (game == Game::STYRIA).then(Default::default), id, game, size, members, level: 0, stage: Stage::Called, until: now + CALL, fight, round: 1, wins: [0; 2], field }
+        Self {
+            policy: None,
+            clash: (game == Game::STYRIA).then(Default::default),
+            id,
+            game,
+            size,
+            members,
+            level: 0,
+            stage: Stage::Called,
+            until: now + CALL,
+            fight,
+            round: 1,
+            wins: [0; 2],
+            field,
+        }
     }
 
     pub(super) fn at_level(self, level: u32) -> Self {
@@ -249,10 +264,26 @@ impl Match {
     /// Returns false once the match is over and everybody is on the way home.
     pub(super) fn step(&mut self, now: Duration, acts: &mut Vec<Act>) -> bool {
         let due = now >= self.until;
-        if self.game == Game::STYRIA && matches!(self.stage, Stage::Called | Stage::Waiting) {
-            let counts = [0, 1].map(|side| self.members.iter().filter(|m| m.team == side
-                && (self.stage != Stage::Waiting || !due || m.loaded)).count());
-            if !super::styria::enough(counts) {
+        if (self.game == Game::STYRIA || self.policy.is_some())
+            && self.round == 1
+            && matches!(self.stage, Stage::Called | Stage::Waiting)
+        {
+            let counts = [0, 1].map(|side| {
+                self.members
+                    .iter()
+                    .filter(|m| m.team == side && (self.stage != Stage::Waiting || !due || m.loaded))
+                    .count()
+            });
+            let ready = if let Some(p) = self.policy {
+                if self.game.is_solo() {
+                    counts[0] >= p.min.max(2 * self.game.target())
+                } else {
+                    counts.iter().all(|n| (p.min..=p.max).contains(n))
+                }
+            } else {
+                super::styria::enough(counts)
+            };
+            if !ready {
                 for member in &self.members {
                     acts.push(Act::CalledOff(member.player));
                     if self.stage == Stage::Waiting { acts.push(Act::Home(member.player)); }
