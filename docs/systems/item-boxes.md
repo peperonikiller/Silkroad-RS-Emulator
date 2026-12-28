@@ -1,6 +1,6 @@
 # Boxes
 
-Switch: `item-boxes` under `[game.systems]`, on by default. It has no effect until `[game.boxes]` names a box. Not yet played in the official client.
+Switch: `item-boxes` under `[game.systems]`, on by default. Only the Ultimate Weapon Recipe Box opens until `[game.boxes]` names others. Not yet played in the official client.
 
 A player opens a box from the bag and gets one item from it.
 
@@ -57,12 +57,12 @@ moonlight-avatar-percent = 5.0
 
 - Every row counts the same, and a repeated row counts again.
 - Equipment has the lowest stats, no plus and no blue options.
-- No box is open by default. The chances are for the owner to decide.
+- Only the Ultimate Weapon Recipe Box is open by default, as the owner decided on 27 December 2026. A list in `open` replaces this default.
 - The Moonlight Box stays closed without `moonlight-avatar-percent`.
 
 ## Test with the official client
 
-1. Put `ITEM_ETC_RECIPE_BOX` in `open`, restart and give a test character box 44143. Open it. A recipe scroll appears and the client names it.
+1. Give a test character box 44143. Open it. A recipe scroll appears and the client names it.
 2. Repeat it with a full bag.
-3. Take the entry out of `open`. The box must be refused and stay.
+3. Set `open = []` and restart. The box must be refused and stay.
 4. Log in again and compare the bag.
