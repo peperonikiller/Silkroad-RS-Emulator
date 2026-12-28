@@ -4,6 +4,7 @@ use crate::comp::skill::SkillBook;
 use crate::game::boosters::{Boost, Boosters};
 use crate::game::crafting::KnownRecipes;
 use crate::game::events::claims::{Claim, Claims};
+use crate::game::stall::Decoration;
 
 /// The new values are complete, not differences, so that the stored state
 /// equals the live state from which the change was planned.
@@ -14,8 +15,11 @@ pub(in crate::game) enum Progress {
     Skill { group: u32, from: u8, to: u8, refund: u32, sp: u32 },
     Mastery { mastery: u32, to: u8, refund: u32, sp: u32 },
     Recipe { recipe: u32 },
+    /// The recipe rests until this time in Unix seconds.
+    RecipeUsed { recipe: u32, ready_at: i64 },
     Event(Claim),
     Boost(Vec<Boost>),
+    StallDecoration(Decoration),
 }
 
 pub(super) type ProgressParts = (
@@ -25,6 +29,7 @@ pub(super) type ProgressParts = (
     Option<&'static mut KnownRecipes>,
     Option<&'static mut Claims>,
     Option<&'static mut Boosters>,
+    Option<&'static mut Decoration>,
 );
 
 impl Progress {
@@ -103,6 +108,29 @@ impl Progress {
                     .execute(&mut **tx)
                     .await?
             },
+            // Two crafts of one rest would find the row in use here.
+            Self::RecipeUsed { recipe, ready_at } => {
+                sqlx::query(
+                    "UPDATE character_recipes SET ready_at = $3
+                     WHERE character_id = $1 AND recipe_id = $2 AND ready_at <= $4",
+                )
+                .bind(character)
+                .bind(recipe as i32)
+                .bind(ready_at)
+                .bind(chrono::Utc::now().timestamp())
+                .execute(&mut **tx)
+                .await?
+            },
+            Self::StallDecoration(Decoration(item)) => {
+                sqlx::query(
+                    "INSERT INTO character_stall_decorations(character_id, item_ref_id) VALUES ($1, $2)
+                     ON CONFLICT (character_id) DO UPDATE SET item_ref_id = excluded.item_ref_id",
+                )
+                .bind(character)
+                .bind(item as i32)
+                .execute(&mut **tx)
+                .await?
+            },
             Self::Event(_) | Self::Boost(_) => return Ok(false),
         };
         if changed.rows_affected() != 1 {
@@ -122,7 +150,7 @@ impl Progress {
     /// Skill points that the player gained meanwhile stay, so add the refund.
     pub(super) fn apply(
         self,
-        (skills, masteries, points, recipes, claims, boosters): &mut <ProgressParts as bevy::ecs::query::QueryData>::Item<'_, '_>,
+        (skills, masteries, points, recipes, claims, boosters, decoration): &mut <ProgressParts as bevy::ecs::query::QueryData>::Item<'_, '_>,
         player: Option<&mut Player>,
     ) {
         let refund = match self {
@@ -150,6 +178,18 @@ impl Progress {
             Self::Recipe { recipe } => {
                 if let Some(recipes) = recipes {
                     recipes.learn(recipe);
+                }
+                return;
+            },
+            Self::StallDecoration(new) => {
+                if let Some(shown) = decoration {
+                    **shown = new;
+                }
+                return;
+            },
+            Self::RecipeUsed { recipe, ready_at } => {
+                if let Some(recipes) = recipes {
+                    recipes.rest(recipe, ready_at);
                 }
                 return;
             },

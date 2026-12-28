@@ -1031,7 +1031,11 @@ pub(crate) fn handle_item_use_input(
             && crate::chat::guild_crests::claims_item_use(&inventory, &event.input) {
             continue;
         }
-        if settings.systems.fortress_war && super::fortress::sites::claims_item_use(&inventory, &event.input) {
+        if settings.systems.fortress_war && (super::fortress::sites::claims_item_use(&inventory, &event.input)
+            || super::fortress::guards::claims_item_use(&inventory, &event.input)) {
+            continue;
+        }
+        if settings.systems.stalls && super::stall::claims_item_use(&inventory, &event.input) {
             continue;
         }
         if settings.systems.crafting && super::crafting::claims_item_use(&inventory, &event.input) {

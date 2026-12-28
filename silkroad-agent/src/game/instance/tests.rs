@@ -30,6 +30,8 @@ use tokio::runtime::Runtime;
 mod tomb_tests;
 #[path = "trial_tests.rs"]
 mod trial_tests;
+#[path = "vault_tests.rs"]
+mod vault_tests;
 #[path = "forgotten_tests.rs"]
 mod forgotten_tests;
 #[path = "shadows_tests.rs"]

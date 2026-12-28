@@ -5,7 +5,7 @@ use super::super::{store, unix_now, Kind};
 use super::{skills, Fellow};
 use crate::comp::damage::DamageReceiver;
 use crate::comp::exp::Leveled;
-use crate::comp::monster::Monster;
+use crate::comp::monster::{Monster, SpawnedBy};
 use crate::comp::pos::Position;
 use crate::config::GameConfig;
 use crate::event::EntityDeath;
@@ -215,14 +215,14 @@ pub(super) fn grow(
     mut deaths: MessageReader<EntityDeath>,
     mut companions: ResMut<Companions>,
     mut owners: Query<(Collector, &Leveled), Without<Recovery>>,
-    receivers: Query<(&DamageReceiver, &Position), With<Monster>>,
+    receivers: Query<(&DamageReceiver, &Position, Option<&SpawnedBy>), With<Monster>>,
     (settings, time): (Res<GameConfig>, Res<Time>),
     (mut writes, tasks, pool): (ResMut<ProgressionWrites>, Res<TaskCreator>, Res<DbPool>),
 ) {
     for death in deaths.read() {
-        let Ok((damage, position)) = receivers.get(death.died.0) else { continue };
+        let Ok((damage, position, origin)) = receivers.get(death.died.0) else { continue };
         let total = damage.total_damage();
-        if total == 0 {
+        if total == 0 || !SpawnedBy::pays(origin) {
             continue;
         }
         let Some(monster) = WorldData::characters().find_id(death.died.1.ref_id) else { continue };

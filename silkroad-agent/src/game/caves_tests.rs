@@ -372,7 +372,7 @@ fn the_quests_of_the_donwhang_cave_have_targets() {
     assert!((1206..=1235).all(|id| with.contains(&id)));
     let added: Vec<u32> = with.difference(&without).copied().collect();
     // The Tomb of Qin-Shi, the Egypt temple, Flame Mountain in the Forgotten World and the Donwhang cave.
-    let tomb = [254, 255, 256, 257, 258, 259, 261, 263, 266, 267, 268, 269, 270, 271, 272, 274, 278, 280, 281, 284, 293];
+    let tomb = [254, 255, 256, 257, 258, 259, 261, 263, 265, 266, 267, 268, 269, 270, 271, 272, 274, 278, 280, 281, 284, 293, 302];
     // The tombstone ghosts of the way to the berserk level live in the tomb too.
     let bell = [348];
     // The gods of the shrines and the points of the two unions.

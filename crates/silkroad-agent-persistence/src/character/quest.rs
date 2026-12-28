@@ -23,6 +23,10 @@ pub struct StoredQuest {
     pub completed_day: Option<i32>,
     /// The job quest was taken in the client's Safe Mode.
     pub safe_mode: bool,
+    /// When the time of the quest is over, in seconds since 1970. It runs on while the player is away.
+    pub due_at: Option<i64>,
+    /// UTC day of the last new tools from the giver.
+    pub supplied_day: Option<i32>,
 }
 
 impl StoredQuest {
@@ -35,7 +39,13 @@ impl StoredQuest {
             completions: u32::from(state == QuestState::Completed),
             completed_day: None,
             safe_mode: false,
+            due_at: None,
+            supplied_day: None,
         }
+    }
+
+    pub fn overdue(&self) -> bool {
+        self.active() && self.due_at.is_some_and(|due| due <= quest_now())
     }
 
     pub fn active(&self) -> bool {
@@ -74,6 +84,11 @@ pub fn quest_day() -> i32 {
     (now.as_secs() / 86_400) as i32
 }
 
+/// Seconds since 1970.
+pub fn quest_now() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs() as i64
+}
+
 /// Job level and experience before and after a turn-in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct QuestJobGain {
@@ -102,6 +117,8 @@ pub struct QuestTerms {
     /// The berserk level that the turn-in gives, or 0. A higher one is kept.
     pub berserk_level: u8,
     pub temple: Option<TemplePoints>,
+    /// When the time of a quest that is taken now is over.
+    pub due_at: Option<i64>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -115,6 +132,14 @@ pub enum QuestTransition {
     Visit { done: u8, total: u16 },
     /// Moves items during the hunt, without progress.
     Exchange,
+    /// The same for new tools from the giver, once per UTC day.
+    Supply,
+    /// What the player had to bring is gone. The hunt starts again.
+    Lose,
+    /// The time that the player had to wait is over. Fulfils the quest.
+    Waited { index: u8 },
+    /// The time limit is over. Ends the quest like `Abandon`.
+    Expire,
     Complete,
     /// Turns in what has been collected so far.
     CompletePart,
@@ -141,7 +166,7 @@ pub struct QuestInventorySlot {
     pub after: Option<(u32, u16)>,
 }
 
-type QuestRow = (i32, i16, bool, Vec<i16>, i32, Option<i32>, bool);
+type QuestRow = (i32, i16, bool, Vec<i16>, i32, Option<i32>, bool, Option<i64>, Option<i32>);
 
 /// The skill points of a saved snapshot.
 #[derive(Clone, Debug)]
@@ -209,7 +234,8 @@ pub(super) async fn load(
     character_id: i32,
 ) -> Result<Vec<StoredQuest>, CharacterReadError> {
     let rows: Vec<QuestRow> = sqlx::query_as(
-        "SELECT quest_id, state, reward_pending, objective_counts, completions, completed_day, safe_mode
+        "SELECT quest_id, state, reward_pending, objective_counts, completions, completed_day, safe_mode,
+                due_at, supplied_day
          FROM character_quests WHERE character_id = $1 ORDER BY quest_id",
     )
     .bind(character_id)
@@ -273,7 +299,7 @@ pub(super) async fn transition(
         },
         Next::Stored(next) => {
             store(&mut tx, character_id, &next).await?;
-            if matches!(action, QuestTransition::Abandon) {
+            if matches!(action, QuestTransition::Abandon | QuestTransition::Expire) {
                 QuestWriteResult::Abandoned(Some(next))
             } else {
                 QuestWriteResult::Saved(next)
@@ -355,7 +381,9 @@ pub fn advance(
             let state = if matches!(action, T::Accept) { QuestState::Hunting } else { QuestState::Ready };
             // A reward that is still to be settled stays noted.
             let kept = row.cloned().unwrap_or_else(|| StoredQuest::new(id, state));
-            Next::Stored(StoredQuest { state, objective_counts: vec![], safe_mode: terms.safe_mode, ..kept })
+            Next::Stored(StoredQuest {
+                state, objective_counts: vec![], safe_mode: terms.safe_mode, due_at: terms.due_at, supplied_day: None, ..kept
+            })
         },
         T::ClaimGift => {
             // Supplier gear and the one-time claim are inseparable, even on
@@ -384,8 +412,25 @@ pub fn advance(
                 completions: row.completions.saturating_add(1),
                 completed_day: Some(today),
                 safe_mode: false,
+                due_at: None,
                 ..row.clone()
             })
+        },
+        T::Supply => match row.filter(|row| row.state == QuestState::Hunting && !inventory.is_empty()) {
+            Some(row) if row.supplied_day.is_none_or(|day| day < today) => {
+                Next::Stored(StoredQuest { supplied_day: Some(today), ..row.clone() })
+            },
+            _ => Next::Rejected,
+        },
+        T::Lose => match row.filter(|row| row.state == QuestState::Ready) {
+            Some(row) => Next::Stored(StoredQuest { state: QuestState::Hunting, objective_counts: vec![], ..row.clone() }),
+            None => Next::Rejected,
+        },
+        T::Waited { index } => {
+            let Some(mut row) = row.filter(|row| row.state == QuestState::Hunting && row.overdue()).cloned() else {
+                return Next::Rejected;
+            };
+            if credit(&mut row, index, 1, 1) { Next::Stored(row) } else { Next::Rejected }
         },
         T::Collect { index, needed, total } => {
             let Some(mut row) = row.filter(|row| row.state == QuestState::Hunting && !inventory.is_empty()).cloned() else {
@@ -412,13 +457,15 @@ pub fn advance(
                 Next::Unchanged
             }
         },
-        T::Abandon => match row.filter(|row| row.active()) {
+        T::Expire if !row.is_some_and(StoredQuest::overdue) => Next::Rejected,
+        T::Abandon | T::Expire => match row.filter(|row| row.active()) {
             None => Next::Rejected,
             Some(row) if row.completions == 0 => Next::Removed,
             Some(row) => Next::Stored(StoredQuest {
                 state: QuestState::Completed,
                 objective_counts: vec![],
                 safe_mode: false,
+                due_at: None,
                 ..row.clone()
             }),
         },
@@ -462,12 +509,13 @@ async fn store(tx: &mut Transaction<'_, Postgres>, character_id: i32, row: &Stor
     let counts: Vec<i16> = row.objective_counts.iter().map(|&count| count as i16).collect();
     sqlx::query(
         "INSERT INTO character_quests
-            (character_id, quest_id, state, reward_pending, objective_counts, completions, completed_day, safe_mode)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+            (character_id, quest_id, state, reward_pending, objective_counts, completions, completed_day, safe_mode,
+             due_at, supplied_day)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
          ON CONFLICT (character_id, quest_id) DO UPDATE SET state = EXCLUDED.state,
             reward_pending = EXCLUDED.reward_pending, objective_counts = EXCLUDED.objective_counts,
             completions = EXCLUDED.completions, completed_day = EXCLUDED.completed_day,
-            safe_mode = EXCLUDED.safe_mode",
+            safe_mode = EXCLUDED.safe_mode, due_at = EXCLUDED.due_at, supplied_day = EXCLUDED.supplied_day",
     )
     .bind(character_id)
     .bind(row.id as i32)
@@ -477,6 +525,8 @@ async fn store(tx: &mut Transaction<'_, Postgres>, character_id: i32, row: &Stor
     .bind(row.completions as i32)
     .bind(row.completed_day)
     .bind(row.safe_mode)
+    .bind(row.due_at)
+    .bind(row.supplied_day)
     .execute(&mut **tx)
     .await?;
     Ok(())
@@ -536,7 +586,8 @@ async fn load_one(
     quest: u32,
 ) -> Result<Option<StoredQuest>, CharacterReadError> {
     let row: Option<QuestRow> = sqlx::query_as(
-        "SELECT quest_id, state, reward_pending, objective_counts, completions, completed_day, safe_mode
+        "SELECT quest_id, state, reward_pending, objective_counts, completions, completed_day, safe_mode,
+                due_at, supplied_day
          FROM character_quests WHERE character_id = $1 AND quest_id = $2",
     )
     .bind(character_id)
@@ -606,7 +657,7 @@ pub(super) async fn save_progression(
 
 fn decode(
     character_id: i32,
-    (id, state, reward_pending, counts, completions, completed_day, safe_mode): QuestRow,
+    (id, state, reward_pending, counts, completions, completed_day, safe_mode, due_at, supplied_day): QuestRow,
 ) -> Result<StoredQuest, CharacterReadError> {
     let state = match state {
         1 => QuestState::Hunting,
@@ -622,6 +673,8 @@ fn decode(
         completions: completions as u32,
         completed_day,
         safe_mode,
+        due_at,
+        supplied_day,
     })
 }
 
@@ -703,6 +756,40 @@ mod tests {
         let done = stored(Some(&ready), T::Complete, &terms, TODAY);
         assert_eq!(next(Some(&done), T::Complete), Next::Rejected);
         assert_eq!(next(Some(&done), T::Abandon), Next::Rejected);
+    }
+
+    #[test]
+    fn the_clock_of_a_quest_runs_on_its_own() {
+        let next = |row: &StoredQuest, action| advance(700, Some(row), action, &QuestTerms::default(), TODAY, &[]);
+        let limited = |due| QuestTerms { due_at: Some(due), ..QuestTerms::default() };
+        let open = stored(None, T::Accept, &limited(quest_now() + 600), TODAY);
+        assert!(!open.overdue());
+        assert_eq!((next(&open, T::Expire), next(&open, T::Waited { index: 1 })), (Next::Rejected, Next::Rejected));
+        let over = StoredQuest { due_at: Some(quest_now() - 1), ..open.clone() };
+        assert_eq!(next(&over, T::Expire), Next::Removed);
+        let waited = stored(Some(&over), T::Waited { index: 1 }, &QuestTerms::default(), TODAY);
+        assert_eq!((waited.state, waited.objective_counts.as_slice()), (QuestState::Ready, &[0, 1][..]));
+        // One that was finished before keeps its number, and a finished one never expires.
+        let again = StoredQuest { completions: 2, ..over };
+        assert!(matches!(next(&again, T::Expire), Next::Stored(row) if row.completions == 2 && !row.active() && row.due_at.is_none()));
+        assert_eq!(next(&StoredQuest { state: QuestState::Completed, ..again }, T::Expire), Next::Rejected);
+    }
+
+    #[test]
+    fn a_lost_captive_starts_the_hunt_again_and_tools_come_once_a_day() {
+        let slot = [QuestInventorySlot { slot: 20, before: None, after: Some((1, 1)) }];
+        let terms = QuestTerms::default();
+        let next = |row: &StoredQuest, action, today| advance(700, Some(row), action, &terms, today, &slot);
+        let hunting = stored(None, T::Accept, &terms, TODAY);
+        let Next::Stored(supplied) = next(&hunting, T::Supply, TODAY) else { panic!() };
+        assert_eq!(supplied.supplied_day, Some(TODAY));
+        assert_eq!(next(&supplied, T::Supply, TODAY), Next::Rejected);
+        assert!(matches!(next(&supplied, T::Supply, TODAY + 1), Next::Stored(_)));
+        assert_eq!(next(&supplied, T::Lose, TODAY), Next::Rejected);
+        let Next::Stored(ready) = next(&supplied, T::Collect { index: 0, needed: 1, total: 1 }, TODAY) else { panic!() };
+        assert_eq!((ready.state, next(&ready, T::Supply, TODAY + 1)), (QuestState::Ready, Next::Rejected));
+        let Next::Stored(lost) = next(&ready, T::Lose, TODAY) else { panic!() };
+        assert_eq!((lost.state, lost.objective_counts.len(), lost.supplied_day), (QuestState::Hunting, 0, Some(TODAY)));
     }
 
     #[test]

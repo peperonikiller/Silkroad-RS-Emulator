@@ -150,6 +150,10 @@ data-location = "./Silkroad"
 # schedule = [{ days = ["sunday"], from = "20:00", to = "22:00" }]
 # fortresses = ["bandit"]
 # application-ends-minutes = 30
+# What the master of the owning guild pays for the battle aide. The window of the
+# client always shows 30000 gold and 3000 guild points, whatever stands here.
+# employment-gold = 30000
+# employment-points = 3000
 
 # The shrines of the Egypt temple. These are the values without this section, and
 # all of them are local choices: the client has no times. At the beginning of a
@@ -163,6 +167,19 @@ data-location = "./Silkroad"
 # gates-open-minutes = 30
 # haroeris-place = [0.0, 0.0, 0.0]
 
+# Boxes that players can open. The items in each box come from the client data
+# (refsilkroadbox_smcdata.txt), every row with the same chance. The client has
+# no real chances, so all boxes stay closed until you list them here. A closed
+# box is refused and not used up. Item codes: ITEM_ETC_RECIPE_BOX,
+# ITEM_ETC_AVATAR_BOX_G, ITEM_MALL_LIMITED_EQUIP_BOX, ITEM_MALL_RUIN_EQUIP_BOX,
+# ITEM_MALL_SILKROAD_BOX (also _STEP_1 and _STEP_2), ITEM_EVENT_SILKROAD_BOX
+# (also _STEP_1 and _STEP_2) and ITEM_PRE_MALL_SILKROAD_BOX. The Moonlight Box
+# (ITEM_ETC_AVATAR_BOX_G) also needs the chance of an avatar part. Otherwise it
+# brings ten potions. See docs/systems/item-boxes.md.
+# [game.boxes]
+# open = ["ITEM_ETC_RECIPE_BOX"]
+# moonlight-avatar-percent = 5.0
+
 # Systems that are built from the official client's code but have not passed a
 # test with it yet. All are on, also without this section. To turn one off,
 # remove the "#" before [game.systems] and before its line, then restart the
@@ -172,6 +189,7 @@ data-location = "./Silkroad"
 # companions = false
 # jobs = false
 # item-extras = false
+# item-boxes = false
 # free-pvp = false
 # stalls = false
 # consignment = false
@@ -204,6 +222,7 @@ data-location = "./Silkroad"
 # forgotten-world = false
 # vicious-shadows = false
 # test-arena = false
+# quest-fights = false
 # fortress-war = false
 # egypt-temple = false
 # caves = false

@@ -9,6 +9,8 @@ use crate::comp::status::ActiveStatusEffects;
 use crate::comp::visibility::Invisible;
 use crate::comp::{GameEntity, Health};
 use crate::ext::Navmesh;
+use crate::game::contest::Contests;
+use crate::game::fortress::guards::Guard;
 use crate::game::recovery::Recovery;
 use bevy::prelude::*;
 use cgmath::MetricSpace;
@@ -19,7 +21,7 @@ use std::time::Duration;
 pub(crate) fn movement_monster(
     mut monsters: Query<
         (
-            (Entity, &Position, &GameEntity, Option<&super::companions::ambush::Raider>),
+            (Entity, &Position, &GameEntity, Option<&super::companions::ambush::Raider>, Option<&Guard>),
             &mut RandomStroll,
             &mut GoalTracker,
             &mut AgentStateQueue,
@@ -32,7 +34,7 @@ pub(crate) fn movement_monster(
         ),
         (Without<Dead>, Without<Player>),
     >,
-    players: Query<(Entity, &Position, &Health, &Player, Option<&ActiveStatusEffects>), (Without<Monster>, Without<Recovery>, Without<Invisible>, Without<crate::game::stealth::Hidden>)>,
+    players: Query<(Entity, &Position, &Health, &Player, Option<&ActiveStatusEffects>, Option<&Contests>), (Without<Monster>, Without<Recovery>, Without<Invisible>, Without<crate::game::stealth::Hidden>)>,
     carts: Query<(&super::companions::raid::Cart, &Position, &Health), Without<Monster>>,
     delta: Res<Time>,
     navmesh: Res<Navmesh>,
@@ -46,7 +48,7 @@ pub(crate) fn movement_monster(
     if scan {
         *scan_elapsed = Duration::ZERO;
     }
-    for ((entity, pos, identity, raid), mut stroll, mut goal, mut states, mut speed, mut monster, mut health, mut damage_receiver, idle, status) in &mut monsters {
+    for ((entity, pos, identity, raid, guard), mut stroll, mut goal, mut states, mut speed, mut monster, mut health, mut damage_receiver, idle, status) in &mut monsters {
         // It is after other monsters, see `hostility::tempted`.
         if status.is_some_and(|status| status.bad_status.has(BadStatusType::Confusion)) {
             continue;
@@ -55,7 +57,7 @@ pub(crate) fn movement_monster(
             // A caravan can travel arbitrarily far from the spawn. Keep the
             // pathfinder's town exclusion but move the leash with the pursuer.
             let pursuit = || {
-                let (_, owner, hp, player, _) = players.get(raid.owner).ok()?;
+                let (_, owner, hp, player, ..) = players.get(raid.owner).ok()?;
                 let (cart, transport, cart_hp) = carts.get(raid.cart).ok()?;
                 let radius = views.get(raid.owner).ok()?.visibility_radius;
                 if cart.owner != raid.owner || cart.in_town || hp.is_dead() || cart_hp.is_dead()
@@ -105,8 +107,8 @@ pub(crate) fn movement_monster(
         if let Some(target) = goal.attack_target() {
             let valid = players
                 .get(target)
-                .is_ok_and(|(_, position, health, p, _)| {
-                    position.copy_number() == pos.copy_number() && p.character.state == silkroad_game_base::SpawningState::Finished
+                .is_ok_and(|(_, position, health, p, _, contests)| {
+                    guard.is_none_or(|guard| guard.fights(contests)) && position.copy_number() == pos.copy_number() && p.character.state == silkroad_game_base::SpawningState::Finished
                         && !health.is_dead() && stroll.in_pursuit_area(position.location())
                 });
             // A road raider pursues the transport body, which has no Player.
@@ -153,8 +155,10 @@ pub(crate) fn movement_monster(
         if scan && stroll.sight > 0.0 && stroll.in_pursuit_area(pos.location()) {
             let target = players
                 .iter()
-                .filter_map(|(entity, player, health, p, status)| {
-                    if p.character.state != silkroad_game_base::SpawningState::Finished {
+                .filter_map(|(entity, player, health, p, status, contests)| {
+                    if p.character.state != silkroad_game_base::SpawningState::Finished
+                        || guard.is_some_and(|guard| !guard.fights(contests))
+                    {
                         return None;
                     }
                     if status.is_some_and(|status| crate::game::hostility::ignores(status, &monster, identity)) {

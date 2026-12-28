@@ -8,6 +8,7 @@ from npc_shops import rows
 from unoffered_quests import reason, reasons
 
 ROOT = Path(__file__).resolve().parents[1]
+CAP = 110
 
 
 def export(directory, report, output):
@@ -29,9 +30,16 @@ def export(directory, report, output):
             if quests[qid][2] != code or qid in supported:
                 raise ValueError((qid, code))
             supported.add(qid)
+    lamps = (ROOT / "silkroad-agent/src/game/lamp_quests.rs").read_text()
+    for raw_id, code in re.findall(r'lamp!\((\d+), "([^"]+)"', lamps):
+        if quests[int(raw_id)][2] != code or int(raw_id) in supported:
+            raise ValueError((raw_id, code))
+        supported.add(int(raw_id))
+    lamp_ids = {int(raw_id) for raw_id, _ in re.findall(r'lamp!\((\d+), "([^"]+)"', lamps)}
     log = report.read_text(encoding="utf-8-sig")
     reached = re.search(r"^REACHABLE (\d+) total", log, re.M)
     blocked = {int(k): v for v, k in re.findall(r"^(MISSING|ROUTE|REQUIRES) (\d+) ", log, re.M)}
+    route = {int(k): line for line, k in re.findall(r"^(ROUTE (\d+) .*giver=true receiver=true.*)$", log, re.M)}
     if not reached or "test result: ok." not in log or not blocked.keys() <= supported or (
             len(supported) - len(blocked) != int(reached[1])):
         raise ValueError("Run the packed_quest_routes test against this build first")
@@ -42,6 +50,9 @@ def export(directory, report, output):
         for qid, row in sorted(quests.items()):
             info = contents[row[2]]
             status = blocked.get(qid, "AVAILABLE" if qid in supported else "NO_RULE")
+            # The managers offer a lamp quest for ten levels only. The report asks at level 110.
+            if qid in lamp_ids and int(row[3]) <= CAP and f"targets=true level={row[3]}" in route.get(qid, ""):
+                status = "AVAILABLE"
             counts[status] += 1
             why = reason(qid, int(row[3])) if status in ("NO_RULE", "REQUIRES", "ROUTE") else ""
             out.writerow([qid, row[2], row[3], names.get(row[5], row[5]), status, info[17], info[18],

@@ -35,7 +35,7 @@ The [triage](../official-request-triage.md) scans the client up to `754F` and le
 | `759D` | Confirms a monster transformation | empty | message box, `00D49700` | no handler found | Transformation event |
 | `766C` | Asks for a guild or alliance crest | u8 kind, u32 guild for both kinds | crest file missing, `009C2970` | `B66C`: u8 1, u8, u32, 256 bytes, text | Built. Guild crest, see [guild-crests.md](guild-crests.md) |
 | `7679` | Asks for the table of a seasonal event | empty | click on an NPC while event flag 40 is set, `0087EF60` | `B679` | Built. The offers of the [prize draw](prize-draw.md) |
-| `7680` | Exchanges or opens a special item | u8 kind, u8 bag position; three u8 from the exchange window | item use `00885220`, `00EC0260` | `B680`: u8 result, u8 kind, then u32 item or u16 code | Item exchange. The rewards are not in the client |
+| `7680` | Opens a box | u8 kind, u8 bag position; three u8 from the exchange window | item use `00885220`, `00EC0260` | `B680`: u8 result, u8 kind, then u32 item or u16 code | [Boxes](item-boxes.md) |
 
 ## Dead or for developers
 

@@ -288,7 +288,7 @@ impl Trade {
         };
         for (reference, name, total) in [
             (item, code, delivered * multiplier),
-            (35027, "ITEM_TRADE_STATEMENT", tickets),
+            (35027, super::tickets::TICKET, tickets),
         ] {
             for offset in (0..total).step_by(50) {
                 sqlx::query(

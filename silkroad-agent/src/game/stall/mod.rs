@@ -1,5 +1,6 @@
 //! Player stalls. The goods stay in the owner's bag, which is locked for as
 //! long as the stall stands. See docs/systems/stalls.md.
+mod decoration;
 mod settlement;
 mod state;
 pub(crate) mod web;
@@ -22,6 +23,7 @@ use silkroad_protocol::{
 };
 use skrillax_packet::Packet;
 use skrillax_stream::stream::DynamicPacket;
+pub(crate) use decoration::{claims_item_use, Decoration};
 use state::Stall;
 use std::collections::HashMap;
 use std::time::Duration;
@@ -72,6 +74,14 @@ pub(super) fn install(app: &mut App) {
     app.init_resource::<Stalls>()
         .init_resource::<world::Pending>()
         .add_systems(Update,web::retire)
+        .add_message::<PlayerInputEvent<silkroad_protocol::inventory::ItemUseRequest>>()
+        .add_systems(
+            Update,
+            (decoration::load, decoration::decorate)
+                .chain()
+                .after(super::inventory::checkout::finish)
+                .run_if(|config: Res<GameConfig>| config.systems.stalls),
+        )
         .add_message::<PlayerInputEvent<Command>>()
         .add_systems(
             PreUpdate,

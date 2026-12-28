@@ -71,6 +71,7 @@ pub(crate) mod contest;
 pub(crate) mod avatar_options;
 pub(crate) mod crafting;
 pub(crate) mod instance;
+pub(crate) mod item_boxes;
 pub(crate) mod item_exchange;
 pub(crate) mod fortress;
 pub(crate) mod free_pvp;
@@ -155,6 +156,7 @@ impl Plugin for GamePlugin {
         withdrawal::install(app);
         crafting::install(app);
         instance::install(app);
+        item_boxes::install(app);
         item_exchange::install(app);
         boosters::install(app);
         events::install(app);
@@ -193,6 +195,7 @@ impl Plugin for GamePlugin {
             .init_resource::<Combats>()
             .add_message::<SpawnDrop>()
             .add_message::<quest::QuestPickup>()
+            .add_message::<quest::Captured>()
             .add_message::<DamageReceiveEvent>()
             .add_message::<EntityDeath>()
             .add_message::<ReceiveExperienceEvent>()
@@ -271,7 +274,8 @@ impl Plugin for GamePlugin {
                         quest::pickup,
                         quest::credit_kills,
                         (quest::credit_deeds, quest::credit_temple_kills).chain(),
-                        (quest::credit_survivors, quest::drop_supplies, quest::spring_traps, quest::use_item, quest::follow_up, quest::send_away).chain(),
+                        (quest::credit_survivors, quest::credit_fights, quest::drop_supplies, quest::spring_traps, quest::use_item, quest::follow_up, quest::send_away).chain(),
+                        (quest::subdue, quest::follow_captor, quest::run_out).chain(),
                     )
                         .chain()
                         .after(handle_damage)

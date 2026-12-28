@@ -85,8 +85,8 @@ fn a_rank_follows_the_tables_one_step_at_a_time() {
 #[test]
 fn only_job_traders_get_a_job_menu() {
     for (code, mask) in [
-        ("NPC_CH_COMMERCE1", 1 << 20),
-        ("NPC_AR_COMMERCE2", 1 << 19),
+        ("NPC_CH_COMMERCE1", 1 << 20 | 0x7_1000_0000_0000),
+        ("NPC_AR_COMMERCE2", 1 << 19 | 0x7_1000_0000_0000),
         ("NPC_SD_M_AREA_HUNTER", 1 << 20),
         ("NPC_SD_T_AREA_THIEF", 1 << 19),
         ("NPC_CH_SMITH", 0),
@@ -113,7 +113,7 @@ fn job_tables_of_the_client_data_are_complete() {
         }
     }
     for option in [HUNTER_OPTION, THIEF_OPTION] {
-        let npcs = crate::world::WorldData::characters().iter().filter(|npc| npc_options(&npc.common.id) == option);
+        let npcs = crate::world::WorldData::characters().iter().filter(|npc| npc_options(&npc.common.id) & option != 0);
         assert!(npcs.filter(|npc| npc.common.service).count() > 5);
     }
 }

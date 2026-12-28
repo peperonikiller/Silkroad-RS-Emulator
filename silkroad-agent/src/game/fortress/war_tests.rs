@@ -68,7 +68,7 @@ fn known(taken: Option<Option<Holding>>) -> Snapshot {
             applicant(10, WarSide::Siege, 3),
             applicant(11, WarSide::Siege, 3),
         ],
-        over: default(),
+        ..default()
     }
 }
 
@@ -1338,3 +1338,6 @@ fn a_kit_repairs_a_structure_in_four_pulses() {
     wait(&mut app, 3);
     assert_eq!(points(&app), 0);
 }
+
+#[path = "guard_tests.rs"]
+mod guards;
