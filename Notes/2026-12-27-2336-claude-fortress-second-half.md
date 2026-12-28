@@ -2,7 +2,7 @@
 
 Agent · Handoff · The owner asked for the rest of the fortress war. Towers that attack, production at the smith, flags and siege items, the blessing, and a check of the three fortresses that are switched off.
 
-**Branch and pull request:** `feature/fortress-second-half`
+**Branch and pull request:** `feature/fortress-second-half`, [#188](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/188)
 
 **Claim:** https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8139268943
 
