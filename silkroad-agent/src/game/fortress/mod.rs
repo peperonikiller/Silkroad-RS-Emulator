@@ -722,9 +722,9 @@ fn settle(
                 ManageReply::Blessed
             },
             Settled::Goods(goods) => ManageReply::Goods { fortress, goods },
-            Settled::Producing { guild, item, count, .. } => {
+            Settled::Producing { guild, item, count, seconds, .. } => {
                 spent.0.push(guild);
-                ManageReply::ProductionStarted { fortress, item, count, elapsed: 0 }
+                ManageReply::ProductionStarted { fortress, item, count, remaining: seconds.into() }
             },
             Settled::Stopped { item } => ManageReply::ProductionStopped { fortress, item },
             Settled::Refused(error) => ManageReply::Refused { kind: job.kind.unwrap_or_default(), error },

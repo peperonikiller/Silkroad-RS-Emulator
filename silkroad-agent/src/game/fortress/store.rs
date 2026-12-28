@@ -207,7 +207,7 @@ pub(super) enum Settled {
     Improved { guild: u32, structure: u32, now: Stored, branch: Option<u8>, paid: u64 },
     Blessed { guild: u32, blessing: Blessing, paid: u64 },
     Goods(Option<Goods>),
-    Producing { guild: u32, item: u32, count: u16, paid: u64 },
+    Producing { guild: u32, item: u32, count: u16, paid: u64, seconds: u32 },
     Stopped { item: u32 },
     Caves { created: u8 },
     CaveOpened { guild: u32 },

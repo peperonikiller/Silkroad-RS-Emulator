@@ -6,6 +6,8 @@ A guild master calls a mercenary with a scroll. It follows the master and fights
 
 **No shop sells the scrolls.** `refshoptab.txt` has only the tabs 1 and 3 of the guild managers. The tab 2, where they would be, is missing (IDs 1992, 1995, 1998 and 2001), and `refshopgoods.txt` has no package with a scroll. So only a game master can create one. The price in the item data is 100,000 gold and 5,000 guild points.
 
+**The official 1.696 client does not send the request.** For every item of type 3.3.12.1 it writes "You are not allowed to use the items." itself and stops (`00C91E6A` to `00C91E9A`), whatever the rank, race or level. This was seen in the play test of 28 December 2026 too, 5 of 5 times. So nobody can call a mercenary with that client, and the server cannot change it. What follows works for a client that sends `704C`. A refusal by the server is in the log as "Refused a mercenary scroll".
+
 ## How it works
 
 | Packet | Use | Client address |

@@ -496,6 +496,27 @@ impl GroupEntitySpawnData {
     }
 }
 
+/// Takes out the entries that 3019 cannot carry, with their unique and reference IDs. One of
+/// them would lose the whole message. A reference that nobody registered stays in.
+pub fn take_unwritable(content: &mut Vec<GroupSpawnDataContent>) -> Vec<(u32, u32)> {
+    let context = SerdeContext::default();
+    context.set(GroupEntityType::Spawn);
+    let mut bytes = bytes::BytesMut::new();
+    let mut taken = Vec::new();
+    content.retain(|entry| {
+        let GroupSpawnDataContent::Spawn { data } = entry else { return true };
+        let (unique_id, ref_id) = data.wire_identity();
+        let known = REF_ID_TO_OBJ.get().is_some_and(|objects| objects.contains_key(&ref_id));
+        bytes.clear();
+        let fits = !known || data.write_to(&mut bytes, &context).is_ok();
+        if !fits {
+            taken.push((unique_id, ref_id));
+        }
+        fits
+    });
+    taken
+}
+
 #[derive(Clone, Serialize, ByteSize, Deserialize, Packet, Debug)]
 #[packet(opcode = 0x3018)]
 #[silkroad(after_serialize = "spawn_end_serialize", after_deserialize = "spawn_end_deserialize")]
@@ -833,13 +854,14 @@ pub(crate) fn is_named_companion_ref(id: u32) -> bool {
     is_attack_pet_ref(id) || is_ability_pet_ref(id) || is_fellow_ref(id)
 }
 
+/// Every type 1.2.2, also gate pulleys and dungeon stones. All are `CICNPC` (00D35640).
 fn is_npc_ref(id: u32) -> bool {
     let found_ref = REF_ID_TO_OBJ.get().expect("Should have been set").get(&id);
     found_ref
         .map(|obj| {
             matches!(
                 obj,
-                ObjectType::Entity(ObjectEntity::NonPlayer(ObjectNonPlayer::NPC(ObjectNpc::Standard)))
+                ObjectType::Entity(ObjectEntity::NonPlayer(ObjectNonPlayer::NPC(_)))
             )
         })
         .unwrap_or(false)
@@ -1646,6 +1668,10 @@ pub(crate) mod tests {
     pub(crate) const TEST_TRADE_GOODS: u32 = 90_021;
     const TEST_HEART: u32 = 22554;
     const TEST_GATE: u32 = 22507;
+    /// STRUCTURE_GATE_PULLEY_BJ_01, a dungeon stone and an ordinary NPC (types 1.2.2.1, .3 and .0).
+    const TEST_PULLEY: u32 = 24149;
+    const TEST_STONE: u32 = 42400;
+    const TEST_SMITH: u32 = 990_122;
     const TEST_CAMP: u32 = 90_031;
     const TEST_GUARDS: [(u32, u8); 2] = [(19334, 4), (19742, 1)];
     const TEST_QUEST_ITEM: u32 = 90_022;
@@ -1712,6 +1738,10 @@ pub(crate) mod tests {
         }
         for (id, kind) in [(TEST_HEART, 1), (TEST_GATE, 3), (TEST_CAMP, 5)] {
             let ty = silkroad_definitions::type_id::TypeId(1, 2, 5, kind);
+            map.insert(id, ObjectType::from_type_id(&ty).unwrap());
+        }
+        for (id, kind) in [(TEST_PULLEY, 1), (TEST_STONE, 3), (TEST_SMITH, 0)] {
+            let ty = silkroad_definitions::type_id::TypeId(1, 2, 2, kind);
             map.insert(id, ObjectType::from_type_id(&ty).unwrap());
         }
         for (id, kind) in TEST_GUARDS {
@@ -1794,6 +1824,72 @@ pub(crate) mod tests {
             read.data,
             EntityTypeSpawnData::Structure { unique_id: 77, health: 464_000, structure: 140, spawn_event: Some(0), .. }
         ));
+    }
+
+    fn someone(ref_id: u32, unique_id: u32) -> EntityTypeSpawnData {
+        use crate::world::{ActionState, AliveState, BodyState};
+        EntityTypeSpawnData::npc(
+            ref_id,
+            unique_id,
+            Position::new(17488, 429.6, 1378.0, 251.9, 0),
+            EntityMovementState::standing(crate::movement::MovementType::Running, 0, 0),
+            EntityState::new(AliveState::Alive, ActionState::None, BodyState::None, 0.0, 0.0, 0.0, Vec::new()),
+            InteractOptions::None,
+        )
+    }
+
+    /// The client makes a CICNPC of every type 1.2.2 (00D35640) and reads them all alike.
+    #[test]
+    fn a_pulley_and_a_dungeon_stone_are_read_like_any_npc() {
+        ensure_test_ref_ids();
+        let bytes_of = |ref_id| {
+            let context = connection();
+            let mut start = bytes::BytesMut::new();
+            GroupEntitySpawnStart::new(GroupSpawnType::Spawn, 2).write_to(&mut start, &context).unwrap();
+            let group = GroupEntitySpawnData::new(vec![
+                GroupSpawnDataContent::spawn(someone(ref_id, 77)),
+                GroupSpawnDataContent::spawn(part_of_a_fortress(78, 0)),
+            ]);
+            let mut bytes = bytes::BytesMut::new();
+            group.write_to(&mut bytes, &context).unwrap();
+            let reader = connection();
+            GroupEntitySpawnStart::read_from(&mut std::io::Cursor::new(start.as_ref()), &reader).unwrap();
+            let read = GroupEntitySpawnData::read_from(&mut std::io::Cursor::new(bytes.as_ref()), &reader).unwrap();
+            assert!(matches!(
+                read.content[..],
+                [
+                    GroupSpawnDataContent::Spawn { data: EntityTypeSpawnData::NPC { unique_id: 77, .. } },
+                    GroupSpawnDataContent::Spawn { data: EntityTypeSpawnData::Structure { unique_id: 78, .. } },
+                ]
+            ));
+            bytes[4..].to_vec()
+        };
+        let smith = bytes_of(TEST_SMITH);
+        assert_eq!(bytes_of(TEST_PULLEY), smith);
+        assert_eq!(bytes_of(TEST_STONE), smith);
+    }
+
+    /// One entry that does not fit used to take all the others with it.
+    #[test]
+    fn an_entry_that_cannot_be_written_leaves_the_others() {
+        ensure_test_ref_ids();
+        let mut group = vec![
+            GroupSpawnDataContent::spawn(someone(TEST_SMITH, 77)),
+            GroupSpawnDataContent::spawn(someone(TEST_GATE, 78)),
+            GroupSpawnDataContent::spawn(part_of_a_fortress(79, 0)),
+        ];
+        assert_eq!(take_unwritable(&mut group), [(78, TEST_GATE)]);
+        let left: Vec<_> = group
+            .iter()
+            .map(|entry| match entry {
+                GroupSpawnDataContent::Spawn { data } => data.wire_identity().0,
+                GroupSpawnDataContent::Despawn { id } => *id,
+            })
+            .collect();
+        assert_eq!(left, [77, 79]);
+        assert!(take_unwritable(&mut group).is_empty());
+        let mut gone = vec![GroupSpawnDataContent::despawn(5)];
+        assert!(take_unwritable(&mut gone).is_empty() && gone.len() == 1);
     }
 
     #[test]
