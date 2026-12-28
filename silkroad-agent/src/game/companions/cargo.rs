@@ -40,7 +40,8 @@ pub(super) struct Deal {
 /// The shop list of the merchant decides about goods and price. A merchant who
 /// sells no goods does not buy any either.
 pub(super) fn plan(
-    mut pet: Pet, gold: u64, operation: Operation, shop: u32, offer: impl Fn(u8, u8) -> Option<(&'static ShopOffer, &'static RefItemData)>,
+    buyer: u32, mut pet: Pet, gold: u64, operation: Operation, shop: u32,
+    offer: impl Fn(u8, u8) -> Option<(&'static ShopOffer, &'static RefItemData)>,
 ) -> Result<Deal, Error> {
     if pet.kind != Kind::Transport {
         return Err(Error::NoTransport);
@@ -59,7 +60,9 @@ pub(super) fn plan(
                 advanced: 0,
                 sockets: [-1; 3],
                 reference,
-                variance: None,
+                // Consumable cargo has no equipment variance on the wire.
+                // The persisted stack key keeps different buyers' goods apart.
+                variance: Some(u64::from(buyer)),
                 type_data: ItemTypeData::Consumable { amount },
             };
             // The client replaces one slot with the count in the answer.

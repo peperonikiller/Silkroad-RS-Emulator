@@ -1,4 +1,3 @@
-use super::companions::PetKeeper;
 use super::free_pvp::Fighters;
 use super::jobs::side_of;
 use crate::agent::state::Dead;
@@ -12,9 +11,8 @@ use silkroad_protocol::auth::{CancelLogoutResponse, LogoutFinished, LogoutMode, 
 use std::collections::HashMap;
 use std::time::Duration;
 
-/// "Logging out after putting on the Merchant outfit and loading trade items activates the
-/// 1-minute logout countdown." (SRO_MSGTIP_85)
-const WITH_GOODS_SECS: u8 = 60;
+/// Local rule for both jobs, including on foot with no cargo.
+const JOB_LOGOUT_SECS: u8 = 60;
 /// "Cannot close the game during combat." The client shows it for this code in B005 (00CD88DF).
 const IN_COMBAT: u16 = 0x0801;
 /// A local choice. The client does not say how long after a blow a combat lasts.
@@ -74,16 +72,16 @@ pub(crate) fn note_combat(
 }
 
 /// Seconds until the game closes.
-fn countdown(settings: &GameConfig, bag: Option<&PlayerInventory>, pets: Option<&PetKeeper>) -> u8 {
-    if bag.is_some_and(|bag| side_of(bag).is_some()) && pets.is_some_and(PetKeeper::has_goods) {
-        settings.logout_duration.max(WITH_GOODS_SECS)
+fn countdown(settings: &GameConfig, bag: Option<&PlayerInventory>) -> u8 {
+    if bag.is_some_and(|bag| side_of(bag).is_some()) {
+        JOB_LOGOUT_SECS
     } else {
         settings.logout_duration
     }
 }
 
 pub(crate) fn handle_logout(
-    query: Query<(Entity, &Client, Option<&PlayerInventory>, Option<&PetKeeper>, Has<Dead>)>,
+    query: Query<(Entity, &Client, Option<&PlayerInventory>, Has<Dead>)>,
     settings: Res<GameConfig>,
     combats: Res<Combats>,
     time: Res<Time>,
@@ -91,7 +89,7 @@ pub(crate) fn handle_logout(
     mut reader: MessageReader<PlayerInputEvent<ExitCommand>>,
 ) {
     for event in reader.read() {
-        let Ok((entity, client, bag, pets, dead)) = query.get(event.player) else {
+        let Ok((entity, client, bag, dead)) = query.get(event.player) else {
             continue;
         };
         match event.input {
@@ -99,7 +97,7 @@ pub(crate) fn handle_logout(
                 client.send(LogoutResponse::new(LogoutResult::error(IN_COMBAT)));
             }
             ExitCommand::Begin(mode) => {
-                let seconds = countdown(&settings, bag, pets);
+                let seconds = countdown(&settings, bag);
                 client.send(LogoutResponse::new(LogoutResult::success(seconds.into(), mode)));
                 cmd.entity(entity).try_insert(Logout::from_seconds(seconds.into()));
             }
@@ -175,15 +173,21 @@ mod tests {
     }
 
     #[test]
-    fn goods_and_an_outfit_together_make_the_countdown_a_minute() {
-        for (outfit, goods, seconds) in [(false, false, 5), (true, false, 5), (false, true, 5), (true, true, 60)] {
+    fn equipped_job_outfit_alone_sets_the_one_minute_timer() {
+        use crate::game::companions::PetKeeper;
+        for (outfit, loaded, seconds) in [
+            (None, false, 5), (None, true, 5),
+            (Some(2), false, 60), (Some(3), false, 60),
+            (Some(7), true, 60), (Some(2), true, 60),
+        ] {
             let mut app = app();
             let (player, peer) = join(&mut app);
-            if outfit {
-                crate::game::jobs::dress_for_test(app.world_mut(), player, 3);
+            if let Some(kind) = outfit {
+                crate::game::jobs::dress_for_test(app.world_mut(), player, kind);
             }
-            let pets = if goods { PetKeeper::loaded_for_test() } else { PetKeeper::leading_for_test() };
-            app.world_mut().entity_mut(player).insert(pets);
+            if loaded {
+                app.world_mut().entity_mut(player).insert(PetKeeper::loaded_for_test());
+            }
             assert_eq!(leave(&mut app, player, &peer), Ok(seconds));
             assert!(!closed(&mut app, u64::from(seconds) - 1));
             assert!(closed(&mut app, 1));
