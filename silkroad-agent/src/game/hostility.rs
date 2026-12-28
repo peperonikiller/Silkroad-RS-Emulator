@@ -3,6 +3,7 @@
 //!
 //! The client prints these numbers, see "Hostility and heals" in docs/skill-parity.md.
 use super::action::{afflict, debuff_threat};
+use super::fortress::guards::Guard;
 use crate::{
     agent::{goal::{AgentGoal, GoalTracker}, state::{AgentState, AgentStateQueue, Dead, Transition}, AgentSet},
     comp::{damage::DamageReceiver, monster::{Monster, RandomStroll}, player::Player, pos::Position, status::ActiveStatusEffects, EntityReference, GameEntity, Health},
@@ -170,7 +171,7 @@ fn strike(
                 && distance <= field.radius.powi(2)
                 && place.copy_number() == center.copy_number()
                 && !is_town(place.location().region())
-                && (monster || fighters.splash_allowed(caster, entity))
+                && (if monster { !fighters.spares(caster, entity) } else { fighters.splash_allowed(caster, entity) })
                 && nav.clear_segment(&center, place, |_| true))
             .then_some((distance, *identity, entity))
         }).collect();
@@ -202,7 +203,7 @@ const TEMPTED_SIGHT: f32 = 300.0;
 #[allow(clippy::type_complexity)]
 pub(super) fn tempted(
     mut monsters: Query<
-        (Entity, &Monster, &Position, &RandomStroll, &DamageReceiver, &mut ActiveStatusEffects, &mut GoalTracker, &mut AgentStateQueue),
+        (Entity, &Monster, &Position, &RandomStroll, &DamageReceiver, &mut ActiveStatusEffects, &mut GoalTracker, &mut AgentStateQueue, Has<Guard>),
         Without<Dead>,
     >,
     others: Query<(Entity, &Position), (With<Monster>, Without<Dead>)>,
@@ -210,11 +211,11 @@ pub(super) fn tempted(
     lookup: Res<EntityLookup>,
     nav: Res<Navmesh>,
 ) {
-    for (entity, monster, place, stroll, hated, mut status, mut goal, mut queue) in &mut monsters {
+    for (entity, monster, place, stroll, hated, mut status, mut goal, mut queue, guard) in &mut monsters {
         let target = goal.attack_target();
         let after_monster = target.is_some_and(|target| others.contains(target));
         let mut charmed = status.bad_status.has(BadStatusType::Confusion);
-        if charmed && monster.rarity.kind() != EntityRarityType::Normal {
+        if charmed && (guard || monster.rarity.kind() != EntityRarityType::Normal) {
             status.bad_status.cure(BadStatusType::Confusion);
             charmed = false;
         }
@@ -349,7 +350,7 @@ fn explode(
         let caster = trap.source.0;
         // The warlock may have left, come back as somebody else, or made peace.
         if !victims.get(caster).is_ok_and(|row| row.1.unique_id == trap.source.1.unique_id)
-            || !(monster || fighters.rule_allows(caster, target.0))
+            || !(monster && !fighters.spares(caster, target.0) || fighters.rule_allows(caster, target.0))
         {
             continue;
         }

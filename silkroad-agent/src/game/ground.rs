@@ -186,7 +186,7 @@ fn enemies(planter: Entity, center: &Position, circle: Circle, prey: Option<&[u3
             && distance <= circle.radius.powi(2)
             && !health.is_dead()
             && !is_town(place.location().region())
-            && (monster.is_some() || fighters.splash_allowed(planter, entity))
+            && (if monster.is_some() { !fighters.spares(planter, entity) } else { fighters.splash_allowed(planter, entity) })
             && nav.clear_segment(center, place, |_| true))
         .then_some((distance, identity.unique_id, entity))
     }).collect();

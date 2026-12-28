@@ -4,7 +4,8 @@ use super::campaign;
 use super::catalog::{self, Fortress};
 use super::ranks::Score;
 use super::structures::{self, Kind, Seal, Structure, DEFENDERS};
-use super::{Fortresses, Greeted, Holding, Snapshot};
+use super::upgrades::Remains;
+use super::{guards, Fortresses, Greeted, Holding, Snapshot};
 use crate::agent::goal::GoalTracker;
 use crate::agent::state::AgentStateQueue;
 use crate::chat::guild::Directory;
@@ -123,6 +124,8 @@ struct Front {
     arriving: Mutex<Vec<Entity>>,
     /// Counts how often the structures were put up.
     round: u32,
+    /// The structures at the end of the war.
+    remains: Vec<Remains>,
 }
 
 impl Front {
@@ -136,6 +139,7 @@ impl Front {
             admitted: HashSet::new(),
             arriving: Mutex::default(),
             round: 0,
+            remains: Vec::new(),
         }
     }
 
@@ -476,7 +480,8 @@ pub(super) fn run(
                     for id in fortress {
                         wars.fronts.insert(id, Front::new());
                         wars.sweeps.insert(id, Sweep::Begin);
-                        structures::raise(id, &mut ids, &mut commands);
+                        structures::raise(id, &fortresses.works, false, &mut ids, &mut commands);
+                        guards::muster(id, &fortresses.guards, fortresses.holder(id), &mut ids, &mut commands);
                     }
                     tracing::info!(?opening, "Fortress war begins");
                     told.push((None, FortressNews::WarBegins));
@@ -486,8 +491,12 @@ pub(super) fn run(
             }
         },
         Phase::Running(opening) if now >= opening.end || now + SLIP < opening.start => {
-            for (building, ..) in &buildings {
+            for (building, entity, structure, health, _) in &buildings {
                 commands.entity(building).despawn();
+                if let Some(front) = wars.fronts.get_mut(&structure.fortress).filter(|_| !structure.kind.is_put_up()) {
+                    let missing = health.max_health.saturating_sub(health.current_health);
+                    front.remains.push(Remains { structure: structure.id, ref_id: entity.ref_id, missing });
+                }
             }
             told.push((None, FortressNews::WarEnds));
             if now >= opening.end {
@@ -505,7 +514,8 @@ pub(super) fn run(
         },
         Phase::Closing(opening, mut errand) => {
             let stored = errand.poll(now, || {
-                let finish = campaign::finish((**pool).clone(), server.0, wars.fronts.keys().copied().collect());
+                let left = wars.fronts.iter().map(|(id, front)| (*id, front.remains.clone())).collect();
+                let finish = campaign::finish((**pool).clone(), server.0, left);
                 tasks.create_task(async move { report(finish.await) })
             });
             match stored {
@@ -647,7 +657,7 @@ fn conquests(
                     commands.entity(building).despawn();
                 }
             }
-            structures::raise(fortress, ids, commands);
+            structures::raise(fortress, &fortresses.works, true, ids, commands);
         }
     }
 }

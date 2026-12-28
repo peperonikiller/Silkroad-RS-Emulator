@@ -738,7 +738,7 @@ pub(crate) fn action(
                         for reference in &visible.entities_in_radius {
                             if reference.0 == target || reference.0 == entity { continue; }
                             let Ok((identity,pos,mob,..)) = target_query.get(reference.0) else { continue; };
-                            if mob.is_none() && !fighters.splash_allowed(entity, reference.0) { continue; }
+                            if if mob.is_some() { fighters.spares(entity, reference.0) } else { !fighters.splash_allowed(entity, reference.0) } { continue; }
                             if *identity != reference.1 || pos.copy_number() != position.copy_number() || is_town(pos.location().region()) { continue; }
                             if let Some(score) = area.score(position.location().0, target_pos.location().0, pos.location().0) {
                                 if nav.clear_segment(position, pos, |_| true) {
