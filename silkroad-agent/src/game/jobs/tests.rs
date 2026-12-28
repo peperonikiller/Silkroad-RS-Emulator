@@ -89,6 +89,7 @@ fn only_job_traders_get_a_job_menu() {
         ("NPC_AR_COMMERCE2", 1 << 19 | 0x7_1000_0000_0000),
         ("NPC_SD_M_AREA_HUNTER", 1 << 20),
         ("NPC_SD_T_AREA_THIEF", 1 << 19),
+        ("NPC_TD_THIEF_BUY", 1 << 19),
         ("NPC_CH_SMITH", 0),
     ] {
         assert_eq!(npc_options(code), mask, "{code}");
@@ -216,6 +217,32 @@ fn alias(name: &str) -> JobRequest {
 
 fn leave() -> JobRequest {
     JobRequest::Leave { npc: NPC_UID }
+}
+
+#[test]
+fn consignment_clears_every_visible_stack_before_the_client_rescans() {
+    use super::runs::Trade;
+    use silkroad_protocol::inventory::{InventoryOperationResponseData as Reply, InventoryOperationResult as Packet};
+    let mut game = Game::new();
+    let (player, peer) = game.join(1, &[]);
+    let request = JobRequest::Invest { npc: NPC_UID, slot: 0 };
+    for (boxes, stacks) in [(1, 1), (5, 1), (7, 2), (120, 24)] {
+        game.app.world_mut().get_mut::<Career>(player).unwrap().boxes = boxes;
+        let write = Write::Trade(Trade::Invest(boxes));
+        game.answered(player, request.clone(), write.clone(), Outcome::Refused(JobError::SettlementPending));
+        assert_eq!(game.get::<Career>(player).boxes, boxes);
+        assert_eq!(peer.sent().unwrap().into_packet::<JobResponse>().unwrap(),
+            JobResponse::failure(&request, JobError::SettlementPending));
+        assert!(peer.sent().is_none());
+        game.answered(player, request.clone(), write, Outcome::Stored);
+        assert_eq!(game.get::<Career>(player).boxes, 0);
+        for expected in (0..stacks).rev() {
+            let packet = peer.sent().unwrap().into_packet::<Packet>().unwrap();
+            assert!(matches!(packet, Packet::Success(Reply::RemoveSpecialty { slot, reason: 0 }) if slot == expected));
+        }
+        assert_eq!(peer.sent().unwrap().into_packet::<JobResponse>().unwrap(), JobResponse::trade(&request));
+        assert!(peer.sent().is_none());
+    }
 }
 
 #[test]
@@ -402,7 +429,7 @@ fn regular_outfits_keep_named_merchants_and_legacy_shops_are_per_session() {
     for on in [true, false] {
         game.app.world_mut().entity_mut(hunter).insert(ShopMode(on));
         game.app.update();
-        assert_eq!(models(&mut game, hunter), if on { [42905, 35153, 42907, 42905, 35157, 42910] } else { native });
+        assert_eq!(models(&mut game, hunter), if on { [42905, 35153, 2010, 42905, 35157, 2077] } else { native });
         assert_eq!(models(&mut game, other), native);
     }
 }
@@ -415,7 +442,7 @@ fn changing_outfit_refreshes_only_the_wearers_merchant_and_closes_the_old_shop()
     let (hunter, _first) = game.join(1, &[]);
     let (other, _second) = game.join(2, &[]);
     game.app.world_mut().entity_mut(hunter).insert(ShopMode(true));
-    let dealer = EntityReference(game.npc, GameEntity { ref_id: 2010, unique_id: NPC_UID });
+    let dealer = EntityReference(game.npc, GameEntity { ref_id: 35148, unique_id: NPC_UID });
     game.app.update();
     for player in [hunter, other] {
         let mut entity = game.app.world_mut().entity_mut(player);

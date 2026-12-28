@@ -719,6 +719,14 @@ impl QuestJournal {
         journal
     }
 
+    /// Only delivery missions which require a transport carry quest freight.
+    pub(crate) fn job_freight(&self, side: silkroad_protocol::world::JobType) -> u32 {
+        self.quests.values().filter(|q| q.active() && !q.overdue() && !q.safe_mode
+            && more::find(q.id).and_then(|m| m.job.as_ref()).is_some_and(|j| j.transport && j.modes && j.side == side))
+            .map(|q| q.objective_counts.iter().map(|&n| u32::from(n)).sum::<u32>().max(1))
+            .sum()
+    }
+
     pub(crate) fn has_lamp_mission(&self) -> bool {
         more::LAMP_IDS.iter().any(|id| self.quests.get(id).is_some_and(|q| q.active()))
     }

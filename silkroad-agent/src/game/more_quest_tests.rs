@@ -1016,10 +1016,7 @@ fn every_quest_of_the_client_data_leads_to_its_reward() {
     crate::game::caves::load(&media).unwrap();
     let mut npcs: NpcPositionList = NpcPosition::from(&media).unwrap().into();
     let mesh = silkroad_navmesh::builder::NavmeshBuilder::build_filtered(&open("SILKROAD_DATA_PK2"), |_| true).unwrap();
-    // Haroeris only stands where the configuration puts it.
-    let mut settings = GameConfig::default();
-    settings.egypt_temple.haroeris_place = Some([8240., 102., 37.]);
-    crate::game::egypt_temple::place_haroeris(&settings, &mut npcs, &mesh);
+    crate::game::egypt_temple::place_haroeris(&GameConfig::default(), &mut npcs, &mesh);
     let rules = StarterQuests::from_world(&npcs, &mesh, true);
     let ids: Vec<_> = rules.0.iter().filter(|quest| quest.can_offer(LEVEL)).map(StarterQuest::id).collect();
     for rule in more::rules() {
@@ -1452,6 +1449,69 @@ fn everybody_on_the_way_to_the_key_can_be_reached_on_foot() {
     for id in [5904, 5907, 5908, 41292, 24179, 24180, 3868, 3869, 3872, 3873].into_iter().chain(5872..=5878) {
         assert!(spots(id).into_iter().any(|spot| wander(&ground, spot, 20., joined).1), "{id}");
     }
+}
+
+/// Haroeris, Seth and the message for the queen, one after another. A second player at the same NPC
+/// has a journal of their own.
+#[test]
+fn the_war_against_the_gods_goes_on_to_its_end() {
+    const CHAIN: [u32; 3] = [556, 557, 558];
+    let mut game = game(&[555, 556, 557, 558]);
+    let offers = |game: &mut Game, id: u32| {
+        game.talk(if id == 558 { 26759 } else { 26756 });
+        game.player::<QuestSession, _>(|session| match session.dialogue.as_ref().map(|dialogue| &dialogue.page) {
+            Some(DialoguePage::SelectQuest { ids, .. }) => ids.contains(&id),
+            Some(DialoguePage::Confirm { quest, action: QuestTransition::Accept }) => *quest == id,
+            _ => false,
+        })
+    };
+    game.join(1, Race::Chinese);
+    assert!(CHAIN.iter().all(|&id| !offers(&mut game, id)), "the story comes first");
+    game.stored.rows.insert(555, StoredQuest::new(555, QuestState::Completed));
+    game.relog();
+    for (id, crystal, god, heart, gold) in [(556, 25617, 26681, 25618, 15356), (557, 25619, 26683, 25620, 15356)] {
+        assert!(offers(&mut game, id) && !offers(&mut game, 558), "{id}");
+        game.accept(id, false);
+        assert_eq!((game.held(crystal), game.held(heart)), (1, 0));
+        // Another god leaves nothing, and nobody turns it in without the heart.
+        game.kill(32767);
+        game.talk_about(26756, id);
+        assert_ne!(game.offered(), Some(QuestTransition::Complete), "{id}");
+        assert_eq!(game.state(id), Some(QuestState::Hunting));
+        game.relog();
+        game.kill(god);
+        game.kill(god);
+        assert_eq!((game.held(heart), game.state(id)), (1, Some(QuestState::Ready)));
+        game.relog();
+        let before = game.stored.gold;
+        game.turn_in(id, 26756);
+        assert_eq!((game.stored.gold - before, game.held(crystal), game.held(heart)), (gold, 0, 0));
+        game.save();
+        game.relog();
+        assert!(!offers(&mut game, id), "{id} is offered once");
+    }
+    game.accept(558, false);
+    assert_eq!((game.held(24983), game.state(558)), (1, Some(QuestState::Ready)));
+    let first = std::mem::take(&mut game.stored);
+
+    // The second player has not done 555 and gets nothing from the first one's journal.
+    game.join(2, Race::European);
+    assert!(CHAIN.iter().all(|&id| !offers(&mut game, id)));
+    game.stored.rows.insert(555, StoredQuest::new(555, QuestState::Completed));
+    game.relog();
+    game.accept(556, false);
+    assert_eq!(game.state(557), None);
+
+    // The first one comes back and ends the story.
+    game.app.world_mut().despawn(game.player);
+    game.stored = first;
+    game.enter(1, Race::Chinese);
+    let before = game.stored.gold;
+    game.turn_in(558, 26760);
+    assert_eq!((game.stored.gold - before, game.held(24983)), (2515, 0));
+    game.save();
+    game.relog();
+    assert!(CHAIN.iter().all(|&id| !offers(&mut game, id)));
 }
 
 #[test]

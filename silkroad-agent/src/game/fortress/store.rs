@@ -1,6 +1,6 @@
 //! Owners, tax rates and tax income in the database.
 use super::catalog::FORTRESSES;
-use super::campaign;
+use super::{campaign, cave};
 use super::upgrades::{self, Care, Stored};
 use super::{guards, Applicant, Holding, Snapshot, Tax};
 use crate::chat::guild_extras::lock_guilds;
@@ -172,6 +172,11 @@ pub(super) enum Order {
     Employ { npc: u8, gold: u64, points: u32, purse: Purse },
     /// `seen` is the structure as the player knew it.
     Care { structure: u32, seen: Stored, care: Care, purse: Purse },
+    /// How many caves were opened today.
+    CountCaves,
+    OpenCave,
+    /// The fee of one member for the open cave.
+    PayCave(Purse),
 }
 
 /// What the master carries now.
@@ -195,6 +200,9 @@ pub(super) enum Settled {
     Employed { guild: u32, mask: u8, paid: u64 },
     /// `branch` after an upgrade, `None` after a repair.
     Improved { guild: u32, structure: u32, now: Stored, branch: Option<u8>, paid: u64 },
+    Caves { created: u8 },
+    CaveOpened { guild: u32 },
+    CavePaid { guild: u32 },
     Refused(u16),
     /// The database may or may not have the change.
     Unknown,
@@ -246,6 +254,12 @@ pub(super) async fn apply(
         _ => {},
     }
     let (server, fortress) = (i32::from(server), fortress as i16);
+    match *order {
+        Order::CountCaves => return cave::count(db, server, fortress, character).await,
+        Order::OpenCave => return cave::create(db, server, fortress, character).await,
+        Order::PayCave(purse) => return cave::pay(db, server, fortress, character, purse).await,
+        _ => {},
+    }
     lock_guilds(db).await?;
     let owned: Option<(i16, String, i64, i32)> = sqlx::query_as(
         "SELECT f.tax_rate, f.introduction, f.tax_income, f.guild_id FROM local_fortress f
@@ -310,11 +324,7 @@ pub(super) async fn apply(
             }
             Settled::Levied(*amount)
         },
-        Order::Enrol { .. }
-        | Order::Withdraw { .. }
-        | Order::Refund { .. }
-        | Order::Employ { .. }
-        | Order::Care { .. } => Settled::Refused(codes::WRONG_STATE),
+        _ => Settled::Refused(codes::WRONG_STATE),
     };
     Ok(settled)
 }

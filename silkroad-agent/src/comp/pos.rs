@@ -53,7 +53,8 @@ impl Copied {
 enum Displacement {
     None,
     Correction,
-    TownBoundary,
+    /// Replace a predicted route with the final position, even during a skill.
+    Interrupted,
     /// At a wall. The client stopped there by itself.
     Wall,
     Dash,
@@ -192,7 +193,14 @@ impl Position {
 
     pub fn dash_to(&mut self, end: GlobalPosition) {
         let direction = end.to_location().0 - self.location().0;
-        self.step(end, Heading::from(direction));
+        self.rotation = Heading::from(direction);
+        self.push_to(end);
+    }
+
+    /// The hit carries the destination. Preserve the victim's facing and skip
+    /// the movement correction that would put them there before impact.
+    pub(crate) fn push_to(&mut self, end: GlobalPosition) {
+        self.location = end;
         self.has_rotated = false;
         self.displacement = Displacement::Dash;
     }
@@ -202,15 +210,15 @@ impl Position {
     }
 
     pub fn needs_correction(&self) -> bool {
-        matches!(self.displacement, Displacement::Correction | Displacement::TownBoundary)
+        matches!(self.displacement, Displacement::Correction | Displacement::Interrupted)
     }
 
-    pub(crate) fn stop_at_town(&mut self) {
-        self.displacement = Displacement::TownBoundary;
+    pub(crate) fn interrupt_route(&mut self) {
+        self.displacement = Displacement::Interrupted;
     }
 
-    pub(crate) fn stopped_at_town(&self) -> bool {
-        self.displacement == Displacement::TownBoundary
+    pub(crate) fn route_interrupted(&self) -> bool {
+        self.displacement == Displacement::Interrupted
     }
 }
 

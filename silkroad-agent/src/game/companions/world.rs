@@ -69,7 +69,6 @@ pub(super) struct Active {
     /// The outfit of the owner. Clients read the owner only at the first sight.
     pub side: Option<JobType>,
     /// Includes cargo being picked up until the store settles.
-    loaded: bool,
     pub owner: GameEntity,
     pub object: GameEntity,
     pub position: Position,
@@ -111,11 +110,13 @@ impl Companions {
     /// Clip a step to the 100 m circle around the actual cart. An owner already
     /// outside (e.g. after displacement) can always move closer. Ignore elevation.
     pub(crate) fn tether_limit(&self, owner: Entity, from: &Position, next: GlobalLocation) -> Option<GlobalLocation> {
-        if self.town_blocked(owner, from, next) {
-            return Some(from.location());
-        }
         const RADIUS: f32 = 1000.0; // ten world units per metre
         let cart = self.0.get(&(owner, Kind::Transport))?;
+        // A Thief can leave the cart outside and continue on foot.
+        // The actual owner/cart separation is checked in advance().
+        if cart.side == Some(JobType::Thief) && super::commands::town_blocks_transport(JobType::Thief, next.region()) {
+            return None;
+        }
         if cart.hidden || cart.ending || cart.farewell || cart.wrecked()
             || cart.position.copy_number() != from.copy_number()
         {
@@ -138,6 +139,10 @@ impl Companions {
         let dot = offset.dot(step);
         let t = ((dot * dot + len_sq * (RADIUS * RADIUS - start_sq)).sqrt() - dot) / len_sq;
         Some(here + step * t.clamp(0.0, 1.0))
+    }
+
+    pub(crate) fn has_transport(&self, owner: Entity) -> bool {
+        self.0.contains_key(&(owner, Kind::Transport))
     }
 
     /// A target shipment requires the owner's actual visible transport.
@@ -181,7 +186,9 @@ impl Companions {
         }
         if cart.kind != Kind::Transport || cart.wrecked() || cart.farewell || cart.hidden
             || cart.side.is_none() || cart.speed.running_speed <= 0.0
-            || boarding.is_some_and(|pos| !(apart(&cart.position, pos) <= FOLLOW_FROM) || cart.body.rooted())
+            || boarding.is_some_and(|pos| !(apart(&cart.position, pos) <= FOLLOW_FROM) || cart.body.rooted()
+                || cart.side.is_some_and(|side| super::commands::town_blocks_transport(side,pos.location().region())
+                    || super::commands::town_blocks_transport(side,cart.position.location().region())))
         {
             return None;
         }
@@ -273,7 +280,6 @@ impl Companions {
             pet: pet.id,
             kind: pet.kind,
             side: None,
-            loaded: pet.kind == Kind::Transport && pet.bag.items().next().is_some(),
             owner: entity,
             object: GameEntity { unique_id, ref_id: pet.model.ref_id() },
             position,
@@ -311,7 +317,7 @@ impl Companions {
 
 impl Active {
     fn blocks_town(&self, from: GlobalLocation, to: GlobalLocation) -> bool {
-        if !self.loaded || self.side != Some(JobType::Thief) || from.region() == to.region() {
+        if self.kind != Kind::Transport || self.side != Some(JobType::Thief) || from.region() == to.region() {
             return false;
         }
         let blocked = |point: GlobalLocation| super::commands::town_blocks_transport(JobType::Thief, point.region());
@@ -381,7 +387,18 @@ impl Active {
             return None;
         }
         let target = beside(owner.position(), self.position.position(), FOLLOW_TO);
-        (!self.blocks_town(self.position.location(), target.to_location())).then_some(target)
+        if !self.blocks_town(self.position.location(), target.to_location()) {return Some(target);}
+        // Approach the first boundary without crossing the region, even on
+        // diagonal walks. Do not repeatedly start a zero length leg.
+        let start = self.position.position();
+        let (mut lo,mut hi)=(0.,1.);
+        for _ in 0..16 {
+            let mid=(lo+hi)*0.5;
+            let step=GlobalPosition(start.0+(target.0-start.0)*mid);
+            if self.blocks_town(start.to_location(),step.to_location()) {hi=mid;}else{lo=mid;}
+        }
+        let edge=GlobalPosition(start.0+(target.0-start.0)*lo);
+        (flat(start,edge)>1.).then_some(edge)
     }
 }
 
@@ -424,7 +441,6 @@ pub(super) fn advance(
     viewers: Query<&Client, Without<Recovery>>,
     mut drops: Query<(&mut Drop, &Position)>,
     lookup: Res<EntityLookup>,
-    pending: Res<super::commands::Pending>,
     (mut parties, exchanges): (ResMut<Parties>, Res<Exchanges>),
     (mut writes, mut vitals): (ResMut<ProgressionWrites>, ResMut<VitalWrites>),
     (tasks, pool): (Res<TaskCreator>, Res<DbPool>),
@@ -485,9 +501,18 @@ pub(super) fn advance(
         }
         let owner_position = *owner.position;
         if active.kind == Kind::Transport {
-            active.loaded = keeper.get(active.pet).is_some_and(|pet| pet.bag.items().next().is_some())
-                || (keeper.locked && pending.0.iter().any(|change| change.player == entity
-                    && matches!(change.effect, super::commands::Effect::Haul { .. })));
+            if active.side == Some(JobType::Thief)
+                && super::commands::town_blocks_transport(JobType::Thief,owner_position.location().region())
+                && flat(active.position.position(),owner_position.position())>1000. {
+                // Reuse the normal wreck path. Physical cargo is only published
+                // after storage commits. Never move the drop to the town.
+                if active.pet==super::summons::CALLED && matches!(active.object.ref_id,35752..=35754) {
+                    commands.entity(entity).try_insert(crate::game::jobs::sack::Wreck(active.position));
+                }
+                active.raid.hp=0;
+                active.destination=None;
+                continue;
+            }
             if active.destination.is_some_and(|goal| active.blocks_town(active.position.location(), goal.to_location())) {
                 let stop = active.head_to(active.position.position());
                 active.destination = None;
@@ -503,7 +528,9 @@ pub(super) fn advance(
         }
         #[cfg(feature = "riding-horses")]
         if matches!(active.kind, Kind::Transport | Kind::Fellow) && rides.as_ref().is_some_and(|r| r.has_vehicle(entity, active.object.unique_id)) {
-            active.position = owner_position;
+            if !active.blocks_town(active.position.location(),owner_position.location()) {
+                active.position = owner_position;
+            }
             active.destination = None;
             continue;
         }
