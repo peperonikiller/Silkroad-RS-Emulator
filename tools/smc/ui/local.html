@@ -69,6 +69,7 @@
 <h2>Community management</h2>
 <div class="adminActions">
 <a href="/#history">History</a>
+<a href="#consignment">Consignment runs</a>
 <a id="silkAdmin" hidden href="/#silk">Silk</a>
 <a id="launcherNotices" hidden href="/#notices">Launcher notices &amp; image</a>
 <a id="publishNews" hidden href="/#new/news">Publish news</a>
@@ -139,7 +140,17 @@
 <section class="card" id="settings">
 <div class="row"><h2>Game settings</h2><small>AGENT RESTART REQUIRED</small></div>
 <p id="access" role="status">Loading game settings…</p>
-<form id="tuning" hidden><p>Leave a value blank to use your server configuration. Saved changes take effect on the next agent start.</p>
+<form id="tuning" hidden><p>Changes apply after the game agent restarts. Leave optional fields blank to use the server configuration.</p>
+<fieldset id="consignment" hidden>
+<legend>Server-wide consignment runs</legend>
+<div class="consignmentRow">
+<div><label for="consignmentMinimum">Minimum consigned boxes per faction</label>
+<div class="consignmentControls"><input type="number" id="consignmentMinimum" aria-describedby="consignmentHelp" inputmode="numeric" required>
+<button id="resetMinimum" type="button" class="secondary">Use default</button></div></div>
+<p id="consignmentHelp">Hunters and Thieves pool boxes separately. Each deposit checks the total and starts the countdown if the minimum is met. Changes apply after an agent restart and leave scheduled runs unchanged.</p>
+</div>
+<div class="buttons"><span id="consignmentStatus"></span><button type="submit">Save settings</button></div>
+</fieldset>
 <div id="fields"></div>
 <div class="buttons"><span id="saveStatus" role="status"></span><button type="submit">Save settings</button></div>
 </form>

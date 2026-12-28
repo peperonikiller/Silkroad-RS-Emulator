@@ -123,13 +123,29 @@ test("local dashboard separates status, admin controls and cross-origin requests
         method: "POST", headers: { ...headers, Origin: "https://example.invalid" }, body: "{}",
     })).status, 403);
     assert.equal((await fetch(base + "/api/notice", { method: "POST", headers, body: "{}" })).status, 400);
-    const { settings } = await (await fetch(base + "/api/config", { headers })).json();
+    const { settings, fields } = await (await fetch(base + "/api/config", { headers })).json();
+    const minimum = "game.caravans.threshold";
+    const field = fields.find(f => f.key === minimum);
+    assert.deepEqual([field.default, field.min, field.max, field.step], [1000, 1, 1000, 1]);
+    assert.match(html, /href="#consignment"/);
+    assert.match(html, /id="consignmentMinimum"/);
     const update = { revision: settings.revision, overrides: { "game.loot.rate": 2 }, zones: [] };
     const save = () => fetch(base + "/api/settings", { method: "PUT", headers, body: JSON.stringify(update) });
+    for (const invalid of [0, 1001, 0.5]) {
+        update.overrides[minimum] = invalid;
+        assert.equal((await save()).status, 400);
+    }
+    update.overrides[minimum] = 40;
     assert.equal((await save()).status, 200);
     assert.equal((await save()).status, 409);
     const stored = JSON.parse(readFileSync(join(dir, "SilkyRoad", "SMC", "smc-settings.json"), "utf8"));
     assert.equal(stored.smc.overrides["game.loot.rate"], 2);
+    assert.equal(stored.game.caravans.threshold, 40);
+    update.revision = stored.smc.revision;
+    delete update.overrides[minimum];
+    assert.equal((await save()).status, 200);
+    const reset = (await (await fetch(base + "/api/config", { headers })).json()).settings;
+    assert.deepEqual(reset.overrides, { "game.loot.rate": 2 });
     assert.equal((await fetch(base + "/api/logout", { method: "POST", headers })).status, 200);
     assert.equal((await fetch(base + "/api/config", { headers })).status, 401);
     const audit = readFileSync(join(settingsDir, "smc-audit.jsonl"), "utf8");

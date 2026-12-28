@@ -55,6 +55,11 @@ function showStatus(status) {
     text("time", status ? new Date(status.checked).toLocaleTimeString() : "Disconnected");
 }
 
+const minimumKey = "game.caravans.threshold";
+function settingsStatus(message) {
+    text("saveStatus", message);
+    text("consignmentStatus", message);
+}
 async function loadSettings() {
     const { settings, fields } = await api("config");
     revision = settings.revision;
@@ -66,6 +71,19 @@ async function loadSettings() {
     title.textContent = "Legend VII · RustyRoad trade rates";
     trade.append(title);
     for (const f of fields) {
+        if (f.key === minimumKey) {
+            const input = $("consignmentMinimum");
+            Object.assign(input, { name: f.key, min: f.min, max: f.max, step: f.step,
+                defaultValue: f.default, value: settings.overrides[f.key] ?? f.default });
+            const reset = $("resetMinimum");
+            reset.textContent = "Use default (" + metric(f.default) + ")";
+            reset.onclick = () => {
+                input.value = input.defaultValue;
+                input.dispatchEvent(new Event("input", { bubbles: true }));
+            };
+            $("consignment").hidden = false;
+            continue;
+        }
         const label = document.createElement("label");
         label.textContent = f.label;
         const input = document.createElement(f.boolean ? "select" : "input");
@@ -91,7 +109,7 @@ async function loadSettings() {
 
 $("tuning").oninput = () => {
     dirty = true;
-    text("saveStatus", "Unsaved changes");
+    settingsStatus("Unsaved changes");
     updateControls();
 };
 $("tuning").onsubmit = async event => {
@@ -99,6 +117,7 @@ $("tuning").onsubmit = async event => {
     if (!admin) return;
     const overrides = {};
     for (const [field, value] of new FormData($("tuning"))) {
+        if (field === minimumKey && value === $("consignmentMinimum").defaultValue) continue;
         if (value !== "") overrides[field] = value === "true" || (value === "false" ? false : Number(value));
     }
     saving = true;
@@ -107,8 +126,8 @@ $("tuning").onsubmit = async event => {
         const result = await api("settings", "PUT", { revision, overrides, zones: [] });
         revision = result.revision;
         dirty = false;
-        text("saveStatus", "Saved for the next agent start.");
-    } catch (e) { text("saveStatus", e.message); }
+        settingsStatus("Saved for the next agent start.");
+    } catch (e) { settingsStatus(e.message); }
     finally { saving = false; updateControls(); }
 };
 let review = null;
@@ -199,6 +218,7 @@ async function connect() {
     controls();
     $("access").hidden = admin;
     $("tuning").hidden = !admin;
+    if (admin && location.hash === "#consignment") $("consignment").scrollIntoView();
 }
 async function refresh() {
     if (!admin) await connect();
@@ -334,7 +354,7 @@ $("restart").onclick = async () => {
     try {
         await api("restart", "POST", { revision: saved });
         restartResult = "Agent restarted";
-        text("saveStatus", "Agent restarted with the saved settings.");
+        settingsStatus("Agent restarted with the saved settings.");
     } catch (e) { restartResult = e.message; }
     finally { restarting = false; updateControls(); }
 };
