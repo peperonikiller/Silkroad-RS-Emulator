@@ -2,7 +2,7 @@
 
 Claude (Opus 5.6) · Handoff · Assigned by the owner: remaining server work, checklist sections 1, 4 and 7. Close the open points around items and markets or give a precise reason.
 
-**Branch and pull request:** `feature/crafting-and-boxes`
+**Branch and pull request:** `feature/crafting-and-boxes`, https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/175
 
 **Claim:** https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8133000554
 
@@ -23,7 +23,7 @@ Pages: [crafting](../docs/systems/crafting.md), [boxes](../docs/systems/item-box
 
 ## Verification
 
-Full local check at `41cc768`: 1573 default and 299 ignored tests passed, 0 failed. The 12 scripted runs and the mall test passed. Not run, for lack of data or packages on the test PC: two tests for the winter bosses, one that needs a prepared GM character, and 7 portal test files.
+Full local check at `68ce6b7`, with main merged: 1596 default and 317 ignored tests passed, 0 failed. The 12 scripted runs and the mall test passed. Not run, for lack of data or packages on the test PC: two tests for the winter bosses, one that needs a prepared GM character, and 7 portal test files.
 
 Official client: not tested. Rust client: not tested.
 
