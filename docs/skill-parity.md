@@ -8,6 +8,12 @@ The owner's `0x30D2` table comes before the public `0x3057` status mask. Each se
 
 To verify, take a timed hit and watch the icon. Get hit again with the same effect before expiry. Check the timer restarts, a different effect keeps its own time and curing clears the icon. A nearby observer should see the status without receiving the owner's timing table.
 
+## Players receiving knockback
+
+A surviving player struck by a direct knockback moves away from the attacker by the distance in the skill data. The server checks the path, closed regions, town boundaries and the transport leash. Blocked or fully absorbed hits, knockdown and lethal hits do not push. One multi-hit attack displaces the player at most once.
+
+The hit result flags the accepted push. Both the victim and observers receive the stop and landing position. Movement input during the two-second recovery is discarded. Skills remain available. Verify with Warrior charge (18601) and a monster using skill 821. Compare the victim and an observer after a successful roll, click again after recovery, then check the saved position on reconnect.
+
 ## Power Shot and monster pushback
 
 Power Shot (8073 at rank one) has `kb 50 50` and `da 150` in the local 1.696 pack. It rolls a 50% chance to push the target five metres and deals extra damage to a fallen target. Blast Shot (8170) has `ko` instead. It can knock a target down. Intense Shot and Triple Shooter have pushback on their later stages. The agent uses the existing per-hit rolls for all these skills.

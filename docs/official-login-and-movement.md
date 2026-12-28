@@ -30,6 +30,12 @@ In the local 1.706 client, holding Up for 6.8 seconds on foot sent 192 four-byte
 
 A directional run projects a `0xB021` destination 40 metres ahead and refreshes it after 24 metres. On release the client finishes the last advertised leg. The agent remembers the rounded destination and continues toward it at the current speed without projecting another one. Walls, new destinations and movement restrictions still apply. The next mouse move starts at the current server position.
 
+## Interrupted movement
+
+A click less than one field unit (10 cm) from a moving character cancels the current route. A movement block such as Bind also cancels the route. A direction aimed into a closed region gets a waypoint on the open side, and the server checks each actual stride as before.
+
+When a route is interrupted, the agent sends the player and nearby observers a B021 with both source and destination at the stop, followed by the exact B023 position. This replaces the predicted waypoint. Field destinations stay below 1920 when rounded, while dungeon coordinates remain signed. Outdoor walls keep their separate collision behavior documented in [Walls outdoors](systems/walls-outdoors.md).
+
 ## Hunter selection disconnect
 
 Two official logins reached character selection. The first Hunter confirmation disconnected on unknown action 0 and the second on 71 after consuming 0. The discarded bytes were the high byte of the name length and the G in GuildTest. The native request writer at 0xEC71B0 calls 0x876020 to write a 16-bit length and the character name before the one-byte job. The old decoder consumed only the length's low byte as the job. The corrected test checks the entire buffer, including truncation before the job. The zero-action workaround was removed. A confirmed choice affects the account on that shard. No job is assigned by the test on the live account.

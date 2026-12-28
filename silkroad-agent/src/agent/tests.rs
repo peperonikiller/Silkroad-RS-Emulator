@@ -380,6 +380,58 @@ fn runner(app: &mut App, target: MovementTarget) -> Entity {
 }
 
 #[test]
+fn close_click_bind_and_closed_region_replace_the_projected_route() {
+    use crate::comp::{net::Client, visibility::Visibility};
+    use silkroad_protocol::movement::{
+        EntityMovementInterrupt, MovementDestination, MovementTarget as Target, PlayerMovementRequest, PlayerMovementResponse,
+    };
+    for reason in ["feet", "bind", "closed"] {
+        let mut app = world();
+        app.add_message::<PlayerInputEvent<PlayerMovementRequest>>()
+            .add_systems(Update, (super::system::movement_input, apply_goal, run_transitions, movement).chain());
+        crate::sync::install_movement_sync(&mut app);
+        let start = if reason == "closed" { 1500. } else { 0. };
+        let who = spawn(&mut app, 1, start);
+        let (connection, peer) = skrillax_server::Connection::detached();
+        app.world_mut().entity_mut(who).insert((Client(connection), Player::for_test("walk"), Visibility::with_radius(500.)));
+        if reason == "closed" {
+            app.world_mut().resource_mut::<GameConfig>().disabled_regions.insert(at(1600.).location().region().id());
+        }
+        let send = |app: &mut App, kind| {
+            app.world_mut().write_message(PlayerInputEvent::new(who, PlayerMovementRequest { kind }));
+        };
+        send(&mut app, Target::direction(1, 0));
+        step(&mut app, 50);
+        let initial = peer.sent().unwrap().into_packet::<PlayerMovementResponse>().unwrap();
+        if reason == "closed" {
+            assert!(matches!(initial.destination, MovementDestination::Location { region, x: 1919, .. }
+                if region == at(start).as_protocol().region));
+        }
+        if reason == "bind" {
+            app.world_mut().get_mut::<ActiveStatusEffects>(who).unwrap().bad_status.apply(BadStatusType::Bind, 5000, 0, 1, 2);
+        } else if reason == "feet" {
+            let point = at(2.5).as_protocol();
+            send(&mut app, Target::targetlocation(point.region, point.pos_x as i32, 0, point.pos_z as i32));
+        }
+        for _ in 0..100 {
+            step(&mut app, 50);
+        }
+        let actor = app.world().entity(who);
+        assert!(actor.contains::<Idle>() && !actor.get::<GoalTracker>().unwrap().has_goal(), "{reason}");
+        let pos = actor.get::<Position>().unwrap();
+        let expected = if reason == "closed" { 1517.5 } else { 2.5 };
+        assert_eq!(pos.saved().0, at(expected).position().0, "{reason}");
+        let stop = peer.sent().unwrap().into_packet::<PlayerMovementResponse>().unwrap();
+        assert!(matches!(stop.destination, MovementDestination::Location { region, x, .. }
+            if region == pos.as_protocol().region && x == pos.as_protocol().pos_x.round() as i32));
+        assert_eq!(stop.source_position.unwrap().x, (pos.as_protocol().pos_x * 10.) as i32);
+        let correction = peer.sent().unwrap().into_packet::<EntityMovementInterrupt>().unwrap();
+        assert_eq!(correction.position.pos_x, pos.as_protocol().pos_x);
+        assert!(peer.sent().is_none());
+    }
+}
+
+#[test]
 fn releasing_up_finishes_only_the_last_announced_leg() {
     use crate::comp::{net::Client, visibility::Visibility, EntityReference};
     use silkroad_protocol::movement::{

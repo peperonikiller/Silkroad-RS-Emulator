@@ -260,7 +260,7 @@ fn town_blocks_a_loaded_thief_and_following_cart_but_not_unloaded_or_hunter() {
         assert_eq!(position.location().0 == road_side.location().0, blocked);
         if blocked {
             assert!(position.needs_correction());
-            assert!(position.stopped_at_town());
+            assert!(position.route_interrupted());
             assert!(world.get::<Moving>(owner).is_none());
             game.app.update();
             let mut pets = game.app.world_mut().resource_mut::<Companions>();
