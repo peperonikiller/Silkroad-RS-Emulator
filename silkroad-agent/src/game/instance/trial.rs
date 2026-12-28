@@ -88,7 +88,7 @@ static CHINA: Site = Site { region: 22966, middle: (966, 40, 1087) };
 static EUROPE: Site = Site { region: 22454, middle: (1149, 78, 654) };
 
 const fn trial(name: &'static str, level: u8, trial: Trial) -> Arena {
-    Arena { name, gate: 0, manager: 0, party: false, levels: (level, u8::MAX), tomb: None, trial: Some(trial), hole: None, vault: None, shadows: false }
+    Arena { name, gate: 0, manager: 0, party: false, levels: (level, u8::MAX), tomb: None, trial: Some(trial), hole: None, vault: None, scene: None, shadows: false }
 }
 
 const fn first(quest: u32, code: &'static str, site: &'static Site, captain: u32, soldier: u32) -> Trial {

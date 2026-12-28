@@ -74,7 +74,7 @@ pub(in crate::game) struct Hole {
 
 const fn hole(name: &'static str, levels: (u8, u8), item: u32, map: Map, suffix: &'static str, players: usize) -> Arena {
     let hole = Hole { item, map, suffix, players };
-    Arena { name, gate: 0, manager: 0, party: true, levels, tomb: None, trial: None, hole: Some(hole), vault: None, shadows: false }
+    Arena { name, gate: 0, manager: 0, party: true, levels, tomb: None, trial: None, hole: Some(hole), vault: None, scene: None, shadows: false }
 }
 
 /// itemdata.txt, gameworlddata.txt and gameworldconfigdata.txt of Media.pk2.

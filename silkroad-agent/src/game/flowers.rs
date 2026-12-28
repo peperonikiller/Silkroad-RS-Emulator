@@ -2,6 +2,7 @@
 //! around the flower: `efr` with origin 3, 20 metres. See docs/systems/flowers.md.
 use super::{
     action::{apply_buff, debuff_threat},
+    contest::{ContestKind, Contests},
     party::Parties,
     recovery::Recovery,
     revival::Restore,
@@ -57,12 +58,18 @@ pub(crate) struct Flower {
     skill: &'static RefSkillData,
     /// The runtime number of a player changes with a new sign-in. This does not.
     character: u32,
+    /// A flag of the fortress war helps one side of it, by fortress and side.
+    side: Option<(u64, u64)>,
     wait_ms: u32,
 }
 
 impl Flower {
     pub(super) fn new(skill: &'static RefSkillData, character: u32) -> Self {
-        Self { skill, character, wait_ms: 0 }
+        Self { skill, character, side: None, wait_ms: 0 }
+    }
+
+    pub(super) fn flag(skill: &'static RefSkillData, fortress: u32, side: u64) -> Self {
+        Self { skill, character: 0, side: Some((fortress.into(), side)), wait_ms: 0 }
     }
 }
 
@@ -71,7 +78,7 @@ impl Flower {
 pub(super) struct Gifts(HashMap<(Entity, Entity), u32>);
 
 type Members<'w, 's> = Query<'w, 's,
-    (Entity, &'static GameEntity, &'static Player, &'static Position, &'static mut Health, Option<&'static mut Mana>, &'static mut ActiveStatusEffects, Has<Recovery>),
+    (Entity, &'static GameEntity, &'static Player, &'static Position, &'static mut Health, Option<&'static mut Mana>, &'static mut ActiveStatusEffects, Has<Recovery>, Option<&'static Contests>),
     (Without<Monster>, Without<Dead>),
 >;
 type Monsters<'w, 's> = Query<'w, 's,
@@ -138,16 +145,23 @@ fn bloom(
         let due = state.wait_ms <= dt;
         state.wait_ms = if due { step.unwrap_or(LOOK_MS) } else { state.wait_ms - dt };
         let planter = members.iter().find(|row| row.2.character.id == state.character).map(|row| (row.0, *row.1, *row.3));
-        if circle.party {
-            let Some((planter, ..)) = planter else { continue };
-            let group = parties.members(planter).unwrap_or(std::slice::from_ref(&planter));
+        if circle.party || state.side.is_some() {
+            let group = match (state.side, planter) {
+                (Some((fortress, side)), _) => members
+                    .iter()
+                    .filter(|row| row.8.is_some_and(|sides| sides.side(ContestKind::Fortress, fortress) == Some(side)))
+                    .map(|row| row.0)
+                    .collect(),
+                (None, Some((planter, ..))) => parties.members(planter).map_or_else(|| vec![planter], <[Entity]>::to_vec),
+                (None, None) => continue,
+            };
             let reached = group.iter().filter_map(|&member| {
                 let row = members.get(member).ok()?;
                 (!row.4.is_dead() && !row.7).then_some(())?;
                 Some((near(center, row.3, circle)?, member))
             }).collect();
             for member in nearest(reached, circle.limit) {
-                let Ok((_, identity, _, _, mut health, mut mana, mut status, _)) = members.get_mut(member) else { continue };
+                let Ok((_, identity, _, _, mut health, mut mana, mut status, ..)) = members.get_mut(member) else { continue };
                 if let Some(&token) = gifts.0.get(&(flower, member)) {
                     // Whoever cancelled the buff does not get it again before leaving.
                     kept.insert((flower, member), token);
@@ -187,7 +201,7 @@ fn bloom(
         }
     }
     for (&(_, member), &token) in gifts.0.iter().filter(|(key, _)| !kept.contains_key(key)) {
-        if let Ok((.., mut status, _)) = members.get_mut(member) {
+        if let Ok((.., mut status, _, _)) = members.get_mut(member) {
             let before = status.buffs.len();
             status.buffs.retain(|buff| buff.token != token);
             if status.buffs.len() != before {

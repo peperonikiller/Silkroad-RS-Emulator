@@ -117,6 +117,9 @@ impl HuntDefinition {
 include!("regional_quests.rs");
 include!("egypt_data.rs");
 
+/// The guild manager of Jangan, NPC_CH_GENARAL_SP.
+const LEEBAEK: u32 = 2021;
+
 #[derive(Clone,Copy)]
 enum QuestGold { Fee(u64), Award(u64) }
 
@@ -279,6 +282,8 @@ impl StarterQuests {
             }
             // Some of the later quests are given and rewarded inside of a cave.
             let person = |id: u32| {
+                // ShinMoo only stands in his scene. Leebaek opens the way to him.
+                let id = if id == super::instance::SHINMOO { LEEBAEK } else { id };
                 let mut places = positions.positions_of(id);
                 if more.is_some() { places.find(available) } else { places.find(in_field) }
             };
@@ -746,6 +751,11 @@ impl QuestJournal {
     }
 
     #[cfg(test)]
+    pub(crate) fn note_for_test(&mut self, quest: StoredQuest) {
+        self.quests.insert(quest.id, quest);
+    }
+
+    #[cfg(test)]
     pub(crate) fn for_test(quest: StoredQuest) -> Self {
         Self { quests: BTreeMap::from([(quest.id, quest)]), ..Self::default() }
     }
@@ -801,6 +811,11 @@ impl QuestSession {
     }
 
     /// The giver has other words for the next try.
+    #[cfg(test)]
+    pub(super) fn has_failed(&self, quest: u32) -> bool {
+        self.failed.contains(&quest)
+    }
+
     pub(super) fn trial_failed(&mut self, quest: u32) {
         if !self.failed.contains(&quest) {
             self.failed.push(quest);
@@ -1300,6 +1315,10 @@ fn quest_page(
     }
     if !at_giver && !at_receiver {
         return None;
+    }
+    if let Some(feat) = feats::of(id).filter(|feat| at_giver && feat.shows_the_way(player.journal)) {
+        let &(line, _) = feat.steps(false)?.first()?;
+        return Some((Some(QuestTransition::Exchange), line));
     }
     let job = quest.more.and_then(|more| more.job.as_ref());
     let unfit = match job.map(|job| {

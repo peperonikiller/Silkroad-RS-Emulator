@@ -8,7 +8,7 @@ use crate::game::quest::QuestJournal;
 use silkroad_agent_persistence::{QuestState, StoredQuest};
 use silkroad_protocol::quest::{QuestDialogue, QuestNotice};
 
-const QUESTS: [u32; 4] = [141, 276, 287, 294];
+const QUESTS: [u32; 5] = [141, 276, 287, 294, 311];
 
 fn row(quest: u32, state: QuestState) -> QuestJournal {
     QuestJournal::for_test(StoredQuest::new(quest, state))
@@ -68,7 +68,7 @@ fn notices(peer: &DetachedPeer) -> Vec<String> {
 
 #[test]
 fn a_party_fights_one_foe_after_the_other() {
-    let foes: [&[u32]; 4] = [&[5951], &[22640, 22641, 22642, 22643], &[22644, 22645, 22646, 22647], &[22648, 22649, 22651, 22650]];
+    let foes: [&[u32]; 5] = [&[5951], &[22640, 22641, 22642, 22643], &[22644, 22645, 22646, 22647], &[22648, 22649, 22651, 22650], &[22653, 22652, 22654]];
     for (quest, foes) in QUESTS.into_iter().zip(foes) {
         let mut game = Game::with_vaults();
         let (a, peer) = game.hunter(1, quest, QuestState::Hunting);

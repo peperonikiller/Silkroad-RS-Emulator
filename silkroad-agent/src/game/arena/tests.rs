@@ -1005,3 +1005,58 @@ fn styria_requires_ten_per_side_and_a_solo_job_registration() {
         }
     }
 }
+
+#[test]
+fn custom_styria_limits_apply_per_faction() {
+    let mut world = World::new("12:30:00");
+    world.app.world_mut().resource_mut::<GameConfig>().systems.jobs = true;
+    let row = serde_json::json!({"source":"custom","days":127,"start":750,"every":1,"runs":1,"signup":5,"minutes":7,"min":2,"max":2,"level":70,"group":1,"wait":0,"rules":3});
+    world
+        .app
+        .world_mut()
+        .resource_mut::<Arena>()
+        .control
+        .override_test(4, row);
+    world.step(0);
+    let players: Vec<_> = (0..6).map(|_| world.player()).collect();
+    for (i, (player, _)) in players.iter().enumerate() {
+        let job = crate::game::jobs::tests::outfit(if i < 3 { 3 } else { 2 });
+        let bag = crate::game::spend_item::bag(&[(8, job)]);
+        world
+            .app
+            .world_mut()
+            .entity_mut(*player)
+            .insert((bag, Leveled::new(70, 70)));
+        world.register_for(*player, 5, 4, vec![]);
+    }
+    assert_eq!(world.app.world().resource::<Arena>().units.len(), 4);
+    world.app.insert_resource(Clock(at("12:35:00")));
+    world.step(300);
+    assert_eq!(world.matches(), 1);
+}
+
+#[test]
+fn admin_limits_change_registration_and_matchmaking() {
+    let mut world = World::new("12:30:00");
+    let row = serde_json::json!({"source":"custom","days":127,"start":750,"every":60,"runs":1,"signup":5,"minutes":7,"min":2,"max":2,"level":51,"group":1,"wait":0,"rules":1});
+    world
+        .app
+        .world_mut()
+        .resource_mut::<Arena>()
+        .control
+        .override_test(0, row);
+    world.step(0);
+    let players: Vec<_> = (0..6).map(|_| world.player()).collect();
+    world.register_for(players[0].0, 0, 1, vec![]);
+    assert_eq!(notices(&players[0].1), [BattleArenaNotice::Level]);
+    for (p, _) in players.iter() {
+        world.app.world_mut().entity_mut(*p).insert(Leveled::new(55, 55));
+        world.register_for(*p, 0, 1, vec![]);
+    }
+    world.app.insert_resource(Clock(at("12:35:00")));
+    world.step(300);
+    let arena = world.app.world().resource::<Arena>();
+    assert_eq!(arena.matches.len(), 1);
+    assert_eq!(arena.matches[0].members.len(), 4);
+    assert_eq!(arena.matches[0].policy.unwrap().minutes, 7);
+}

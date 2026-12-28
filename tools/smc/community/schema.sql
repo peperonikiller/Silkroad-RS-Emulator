@@ -1,4 +1,6 @@
 -- Optional portal. The one game password verifier stays in users.
+-- Match the shard bootstrap even if the portal is provisioned before its first start.
+ALTER TABLE public.news ADD COLUMN IF NOT EXISTS category VARCHAR(32) NOT NULL DEFAULT 'Notice';
 CREATE TABLE IF NOT EXISTS road_accounts (
     user_id integer PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
     email text UNIQUE NOT NULL CHECK(email=lower(email)),

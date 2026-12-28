@@ -1,10 +1,9 @@
 import {createHash} from "node:crypto";
 import {execFile} from "node:child_process";
 import {promisify} from "node:util";
-import {readFile, mkdtemp, rm, readdir,stat} from "node:fs/promises";
+import {readFile, mkdtemp, rm, readdir,open} from "node:fs/promises";
 import {join} from "node:path";
 import {tmpdir} from "node:os";
-import {createReadStream} from "node:fs";
 import {pipeline} from "node:stream/promises";
 import {PNG} from "pngjs";
 import MarkdownIt from "markdown-it";
@@ -79,7 +78,9 @@ export function extras({pool,server,dir,root,agent}){
             return run;
         });
     }
-    async function releases(user){
+    const hashes=new Map();
+    const identity=st=>[st.dev,st.ino,st.size,st.mtimeNs,st.ctimeNs].join(":");
+    async function catalog(user){
         if(!files)files=(async()=>{
             const folder=join(dir,"downloads"),out=[];
             const entries=await readdir(folder,{withFileTypes:true}).catch(e=>{if(e.code==="ENOENT")return [];throw e});
@@ -89,17 +90,31 @@ export function extras({pool,server,dir,root,agent}){
                 const name=entries.filter(f=>f.isFile()&&versioned.test(f.name))
                     .map(f=>f.name).sort((a,b)=>b.localeCompare(a,"en",{numeric:true}))[0];
                 if(!name)continue;
-                const file=join(folder,name),hash=createHash("sha256");
-                for await(const block of createReadStream(file))hash.update(block);
-                out.push({product,name,size:(await stat(file)).size,hash:hash.digest("hex")});
+                const handle=await open(join(folder,name),"r");
+                try{
+                    const before=await handle.stat({bigint:true}),key=identity(before);
+                    if(!before.isFile())continue;
+                    let entry=hashes.get(product);
+                    if(entry?.key!==key||entry.name!==name){
+                        const hash=createHash("sha256");
+                        for await(const block of handle.createReadStream({autoClose:false}))hash.update(block);
+                        requireThat(identity(await handle.stat({bigint:true}))===key,"Download updating. Try again.",503);
+                        entry={product,name,size:Number(before.size),hash:hash.digest("hex"),key};
+                        hashes.set(product,entry);
+                    }
+                    out.push(entry);
+                }finally{await handle.close()}
             }
             return out;
-        })().catch(e=>{files=null;throw e});
+        })().finally(()=>{files=null});
         // Share hashes across requests, never share an authorization decision.
         return (await files).filter(f=>f.product!=="Rusty-Development-Bridge"||user?.admin===true);
     }
+    async function releases(user){
+        return (await catalog(user)).map(({key,...file})=>file);
+    }
     async function send(name,res,user){
-        const f=(await releases(user)).find(v=>v.name===name);
+        const f=(await catalog(user)).find(v=>v.name===name);
         requireThat(f,"File unavailable.",404);
         const headers={"Cache-Control":"private, no-store","Vary":"Cookie","Content-Type":"application/zip","Content-Disposition":'attachment; filename="'+f.name+'"',"Content-Length":f.size,"X-Content-Type-Options":"nosniff"};
         // Resume the large game ZIP only after checking visibility and file identity.
@@ -122,8 +137,12 @@ export function extras({pool,server,dir,root,agent}){
                 headers["Content-Length"]=end-start+1;
             }
         }
-        res.writeHead(range?206:200,headers);
-        await pipeline(createReadStream(join(dir,"downloads",f.name),range),res).catch(()=>res.destroy());
+        const handle=await open(join(dir,"downloads",f.name),"r");
+        try{
+            requireThat(identity(await handle.stat({bigint:true}))===f.key,"Download updated. Refresh and retry.",409);
+            res.writeHead(range?206:200,headers);
+            await pipeline(handle.createReadStream({...range,autoClose:false}),res).catch(()=>res.destroy());
+        }finally{await handle.close()}
     }
     async function cover(u,b){
         if(b){

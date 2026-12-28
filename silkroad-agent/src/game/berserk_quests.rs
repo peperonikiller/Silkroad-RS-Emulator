@@ -92,6 +92,8 @@ pub(super) struct Feat {
     supply: Option<Supply>,
     pub(super) usage: Option<Usage>,
     fight: Option<Fight>,
+    /// The entry leads to the receiver, and nothing else has to be done.
+    guides: bool,
     /// The receiver has two pages before the quest is over.
     pub(super) pill: &'static [Step],
 }
@@ -157,7 +159,7 @@ const YEOHAS: &[u32] = &[1942, 1943];
 const DOWBS: &[u32] = &[5860, 5862];
 const ISHADES: &[u32] = &[2111, 2112];
 
-const NOTHING: Feat = Feat { quest: 0, kit: None, entry: None, supply: None, usage: None, fight: None, pill: &[] };
+const NOTHING: Feat = Feat { quest: 0, kit: None, entry: None, supply: None, usage: None, fight: None, guides: false, pill: &[] };
 const PILL: &[Step] = &[(6, 7), (8, 9)];
 const RITUAL: Entry = Entry { first: &[(3, 4)], again: &[(3, 4)], full: 8 };
 const SECOND_RITUAL: Entry = Entry { full: 6, ..RITUAL };
@@ -269,6 +271,22 @@ const GUARDIANS: Feat = Feat {
     ..NOTHING
 };
 
+/// The scenes of `instance/scene.rs` and the last fight of the White Viper story. The end of a scene
+/// counts as one foe.
+const SCENE: Fight = Fight { foes: 1, each: false, turns: None };
+const fn flame_sprite(quest: u32, first: &'static [Step], again: &'static [Step]) -> Feat {
+    Feat { quest, entry: Some(Entry { first, again, full: 0 }), fight: Some(SCENE), ..NOTHING }
+}
+const LETTER: Feat = Feat { entry: Some(Entry { first: &[(5, 3)], again: &[(5, 3)], full: 0 }), guides: true, quest: 307, ..NOTHING };
+/// Taken in the scene of 307.
+const ESCAPE: Feat = Feat { quest: 308, fight: Some(SCENE), ..NOTHING };
+const VIPER_BLOOD: Feat = Feat {
+    quest: 311,
+    entry: Some(Entry { first: &[(24, 23)], again: &[(24, 23)], full: 5 }),
+    fight: Some(Fight { foes: 3, each: false, turns: Some((0, 10579)) }),
+    ..NOTHING
+};
+
 const FLAG: Feat = Feat {
     quest: 418,
     kit: Some(Kit { item: 24638, amount: 1, on_accept: true, with: None }),
@@ -287,7 +305,7 @@ const fn pill(quest: u32) -> Feat {
     Feat { quest, pill: PILL, ..NOTHING }
 }
 
-pub(super) static FEATS: [Feat; 30] = [
+pub(super) static FEATS: [Feat; 35] = [
     tools(131, 5924),
     RAINBOW,
     SHAITAN,
@@ -297,6 +315,12 @@ pub(super) static FEATS: [Feat; 30] = [
     SNAKE_GENERALS,
     GUARDIANS,
     tools(298, 10568),
+    flame_sprite(304, &[(15, 3)], &[(15, 3)]),
+    LETTER,
+    ESCAPE,
+    // WalYoung, the player and Leebaek. After a failure only the end of it.
+    flame_sprite(310, &[(2, 3), (4, 5), (6, 7), (8, 0)], &[(8, 0)]),
+    VIPER_BLOOD,
     trial(346),
     bell(349, &CEMETERY),
     capture(351),
@@ -366,7 +390,12 @@ impl Usage {
 impl Feat {
     /// Nothing is left to do but to see the receiver.
     pub(super) fn delivers(&self) -> bool {
-        !self.pill.is_empty()
+        !self.pill.is_empty() || self.guides
+    }
+
+    /// The giver leads this player to the receiver.
+    pub(super) fn shows_the_way(&self, journal: &QuestJournal) -> bool {
+        self.guides && journal.meets_shinmoo()
     }
 
     /// The speeches of the giver while the quest is open, if there is something to ask for.
@@ -930,6 +959,14 @@ pub(crate) fn send_away(
     }
 }
 
+impl QuestJournal {
+    /// ShinMoo waits for the letter of 307, and then for the end of the escape in 308. "Start again
+    /// from the 'To the Flame Sprite' quest."
+    pub(crate) fn meets_shinmoo(&self) -> bool {
+        self.state(307) == Some(QuestState::Ready) || self.done(307) && !self.done(308)
+    }
+}
+
 impl StarterQuests {
     /// Without the Test Arena nobody can begin the quests for the berserk level, and the later
     /// ones that need them stay locked. Whoever has one can still give it up, which takes the
@@ -940,9 +977,9 @@ impl StarterQuests {
         }
     }
 
-    /// The same for the quests that lead a party to a fight.
+    /// The same for the quests that lead to a fight or a scene in a map of its own.
     pub(crate) fn close_quest_fights(&mut self) {
-        for quest in self.0.iter_mut().filter(|quest| of(quest.id()).is_some_and(|feat| feat.fight.is_some())) {
+        for quest in self.0.iter_mut().filter(|quest| of(quest.id()).is_some_and(|feat| feat.fight.is_some() || feat.guides)) {
             quest.closed = true;
         }
     }

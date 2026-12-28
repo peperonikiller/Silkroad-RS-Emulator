@@ -1,4 +1,4 @@
-//! The fights of a whole party that the quests 141, 276, 287 and 294 lead to: a copy of a map
+//! The fights of a whole party that the quests 141, 276, 287, 294 and 311 lead to: a copy of a map
 //! where strong monsters come one after another. The monsters, their words, the size of the party
 //! and the conditions are those of the client. See docs/systems/quest-fights.md for what is not.
 use super::data::Arena;
@@ -29,7 +29,7 @@ use std::num::NonZeroU32;
 use std::sync::Arc;
 use std::time::Duration;
 
-/// gameworlddata.txt, worlds 10 and 16 to 18: 100 copies for 8 players each.
+/// gameworlddata.txt, worlds 10, 16 to 18 and 25 to 27: 100 copies for 8 players each.
 const MAX_COPIES: usize = 100;
 /// Local choices. The texts only announce the last ten and five minutes.
 const ONE_FOE: Duration = Duration::from_secs(20 * 60);
@@ -90,14 +90,14 @@ pub(super) struct Vault {
 const fn vault(name: &'static str, level: u8, vault: Vault) -> Arena {
     Arena {
         name, gate: 0, manager: 0, party: true, levels: (level, u8::MAX),
-        tomb: None, trial: None, hole: None, vault: Some(vault), shadows: false,
+        tomb: None, trial: None, hole: None, vault: Some(vault), scene: None, shadows: false,
     }
 }
 
 /// The tomb has the regions -32761 (its first level) to -32766.
 const TOMB: [u16; 5] = [32775, 32774, 32773, 32772, 32771];
 
-pub(super) static VAULTS: [Arena; 4] = [
+pub(super) static VAULTS: [Arena; 5] = [
     // regioncode.txt calls this region the room of Shaitan. The middle of it is a local choice.
     vault("RM_OLDWOMAN_6", 89, Vault {
         quest: 141, code: "QNO_RM_OLDWOMAN_6", region: 25789, middle: (960, 960), time: ONE_FOE,
@@ -123,15 +123,26 @@ pub(super) static VAULTS: [Arena; 4] = [
         foes: &[foe(22648, 6), foe(22649, 9), foe(22651, 12), foe(22650, 15)],
         lines: Lines { share: 26, leader: 30, transport: 31, taken: 0, begun: 24, warnings: [22, 23], spoken: true },
     }),
+    // The client has a world for each of the three. Here all of them come to the place where ShinMoo
+    // stands in the field, which is a local choice.
+    vault("TQ_BAEKRYEONG_17", 100, Vault {
+        quest: 311, code: "QNO_TQ_BAEKRYEONG_17", region: TOMB[4], middle: (-1215, -950), time: FOUR_FOES,
+        foes: &[foe(22653, 7), foe(22652, 10), foe(22654, 13)],
+        lines: Lines { share: 25, leader: 26, transport: 28, taken: 0, begun: 21, warnings: [19, 20], spoken: true },
+    }),
 ];
 
 fn of_quest(quest: u32) -> Option<(&'static Arena, &'static Vault)> {
     VAULTS.iter().find_map(|arena| Some((arena, arena.vault.as_ref().filter(|vault| vault.quest == quest)?)))
 }
 
+fn beside(region: u16, marker: (i16, i16), x: f32, z: f32) -> LocalPosition {
+    LocalPosition(region.into(), Vector3::new(f32::from(marker.0) + x, 0., f32::from(marker.1) + z))
+}
+
 impl Vault {
     fn at(&self, x: f32, z: f32) -> LocalPosition {
-        LocalPosition(self.region.into(), Vector3::new(f32::from(self.middle.0) + x, 0., f32::from(self.middle.1) + z))
+        beside(self.region, self.middle, x, z)
     }
 
     pub(super) fn entrance(&self) -> Position {
@@ -177,17 +188,22 @@ impl Vault {
 pub(super) struct Ground {
     pub(super) arrival: Position,
     pub(super) middle: GlobalLocation,
+    pub(super) height: f32,
 }
 
 impl Ground {
     pub(super) fn read(vault: &Vault, navmesh: &Navmesh) -> Result<Self, String> {
-        if !navmesh.has_region(vault.region.into()) {
+        Self::around(vault.region, vault.middle, navmesh)
+    }
+
+    pub(super) fn around(region: u16, marker: (i16, i16), navmesh: &Navmesh) -> Result<Self, String> {
+        if !navmesh.has_region(region.into()) {
             return Err("its map is not loaded".into());
         }
         let stands = |x: f32, z: f32| {
-            let place = vault.at(x, z).to_global();
+            let place = beside(region, marker, x, z).to_global();
             let height = navmesh.walkable_height(place.to_location())?;
-            (place.region().id() == vault.region).then(|| Position::new(place.to_location().with_y(height), Heading::from(0u16)))
+            (place.region().id() == region).then(|| Position::new(place.to_location().with_y(height), Heading::from(0u16)))
         };
         // The nearest place to the marker with room around it.
         let around = |x: f32, z: f32| {
@@ -196,7 +212,7 @@ impl Ground {
                 .map(|step| f32::to_radians(step as f32 * 30. + 180.))
                 .filter_map(|angle| stands(x + ARRIVAL * angle.sin(), z + ARRIVAL * angle.cos()))
                 .find(|arrival| navmesh.clear_segment(arrival, &middle, |_| true))
-                .map(|arrival| Self { arrival, middle: middle.location() })
+                .map(|arrival| Self { arrival, middle: middle.location(), height: middle.position().y })
         };
         let mut steps: Vec<(i32, i32)> = (-SEARCH..=SEARCH).flat_map(|x| (-SEARCH..=SEARCH).map(move |z| (x, z))).collect();
         steps.sort_by_key(|(x, z)| x * x + z * z);
@@ -206,7 +222,7 @@ impl Ground {
     #[cfg(test)]
     pub(super) fn flat(vault: &Vault) -> Self {
         let arrival = Position::new(vault.at(0., -ARRIVAL).to_global(), Heading::from(0u16));
-        Self { arrival, middle: vault.entrance().location() }
+        Self { arrival, middle: vault.entrance().location(), height: 0. }
     }
 }
 
@@ -303,6 +319,7 @@ fn open(door: &mut Door, journals: &Query<&QuestJournal>, leader: Entity, quest:
         fight: None,
         trial: None,
         shadows: None,
+        scene: None,
         vault: Some(Run {
             ground, entered: now, began: None, foe: 0, next_at: None, called: now, warned: 0, home_at: None,
         }),

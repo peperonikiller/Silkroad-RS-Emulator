@@ -34,7 +34,8 @@ export async function transaction(pool,fn){
     catch(e){await c.query("ROLLBACK").catch(()=>{});throw e}
     finally{c.release()}
 }
-const credentials=`SELECT u.id,u.username,u.password,a.email,a.is_admin AS admin,a.verified
+const accountFields="u.id,u.username,u.password,a.email,a.is_admin AS admin,a.verified";
+const credentials=`SELECT ${accountFields}
     FROM road_accounts a JOIN users u ON u.id=a.user_id AND lower(u.email)=a.email `;
 const cookieName=secure=>secure?"__Host-rr":"rr_local";
 const denied="Check your sign-in details.";
@@ -47,31 +48,35 @@ export function accounts(pool,mail,history){
         const seconds=remember&&secure?2592000:86400;
         const token=fresh();
         if(id!==null){
-            if(sessions.size>=5000)sessions.delete(sessions.keys().next().value);
             if(remember&&secure){
                 await pool.query("DELETE FROM road_remember WHERE expires<=now()");
                 await pool.query("INSERT INTO road_remember(token_digest,account,password_digest,expires) VALUES($1,$2,$3,now()+interval '30 days')",[digest(token),id,digest(hash)]);
+            }else{
+                if(sessions.size>=5000)sessions.delete(sessions.keys().next().value);
+                sessions.set(digest(token),{id,hash:digest(hash),secure,until:Date.now()+seconds*1000});
             }
-            sessions.set(digest(token),{id,hash:digest(hash),secure,remember:remember&&secure,until:Date.now()+seconds*1000});
         }
         res.setHeader("Set-Cookie",cookieName(secure)+"="+(id===null?"":token)+"; Path=/; HttpOnly; SameSite=Strict; Max-Age="+(id===null?0:seconds)+(secure?"; Secure":""));
     }
     function revoke(id){for(const [k,s] of sessions)if(s.id===id)sessions.delete(k)}
     async function current(req,secure){
         const key=keyOf(req,secure);
-        let s=sessions.get(key);
-        if(!s&&secure&&key!==digest("")){
-            const {rows:[saved]}=await pool.query("SELECT account AS id,password_digest AS hash,expires FROM road_remember WHERE token_digest=$1 AND expires>now()",[key]);
-            if(saved){
-                if(sessions.size>=5000)sessions.delete(sessions.keys().next().value);
-                s={id:saved.id,hash:saved.hash,secure,until:saved.expires.getTime(),remember:true};
-                sessions.set(key,s);
-            }
+        const s=sessions.get(key);
+        if(!s){
+            if(!secure||key===digest(""))return null;
+            // Keep remembered sessions authoritative in PostgreSQL. A logout in
+            // another process or a credential change takes effect on the next read.
+            const {rows:[user]}=await pool.query(`SELECT r.password_digest,${accountFields} FROM road_remember r
+                JOIN users u ON u.id=r.account JOIN road_accounts a ON a.user_id=u.id AND lower(u.email)=a.email
+                WHERE r.token_digest=$1 AND r.expires>now()`,[key]);
+            if(!user||digest(user.password)!==user.password_digest)return null;
+            delete user.password_digest;
+            delete user.password;
+            return user;
         }
-        if(!s)return null;
         if(s.secure===secure && s.until>Date.now() && (!s.idle || s.idle>Date.now())){
             const {rows:[user]}=await pool.query(credentials+"WHERE u.id=$1",[s.id]);
-            if(user && digest(user.password)===s.hash){s.idle=s.remember?s.until:Date.now()+(user.admin?60:240)*60000;delete user.password;return user}
+            if(user && digest(user.password)===s.hash){s.idle=Date.now()+(user.admin?60:240)*60000;delete user.password;return user}
         }
         sessions.delete(key);return null;
     }
@@ -177,7 +182,7 @@ export function accounts(pool,mail,history){
                     const updated=await db.query("UPDATE users SET password=$1 WHERE id=$2 AND password=$3",[hash,user.id,row.password]);
                     requireThat(updated.rowCount,denied,401);
                     await db.query("DELETE FROM road_remember WHERE account=$1",[user.id]);
-                await db.query("DELETE FROM road_mail WHERE user_id=$1",[user.id]);
+                    await db.query("DELETE FROM road_mail WHERE user_id=$1",[user.id]);
                 });
                 revoke(user.id);await issue(res,secure,user.id,hash);return {ok:true};
             }
