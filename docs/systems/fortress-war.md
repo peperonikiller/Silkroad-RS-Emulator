@@ -2,14 +2,14 @@
 
 Switch: `fortress-war` under `[game.systems]`, on by default. While it is off, the requests on this page are ignored without a reply, the fortress gates do not appear, nobody pays taxes and there is no war.
 
-Built: the list of fortresses and owners, the gates, returning to the own fortress, the taxes with the manager inside, and the war for the Bandit fortress: applications, the clock, structures, conquest and the new owner, with kills and battle ranks, camps, barricades and repair kits, and what the owner prepares between two wars: the battle aide, upgrades and repairs of structures, guards, the smith and the blessing. Upgraded towers attack, and flags, summoning tablets and the vibration bomb work in the war. It needs the migrations `20261229000026_fortress.sql`, `20261229000028_owner_rules.sql`, `20261231030000_fortress_war.sql`, `20261231230500_fortress_defences.sql` and `20261231238000_fortress_production.sql`. It has not been tested with the official client yet.
+Built: the list of fortresses and owners, the gates, returning to the own fortress, the taxes with the manager inside, and the war for the Bandit fortress: applications, the clock, structures, conquest and the new owner, with kills and battle ranks, camps, barricades and repair kits, and what the owner prepares between two wars: the battle aide, upgrades and repairs of structures, guards, the smith and the blessing. Upgraded towers attack, and flags, summoning tablets and the vibration bomb work in the war. Also the Cave of Discipline. It needs the migrations `20261229000026_fortress.sql`, `20261229000028_owner_rules.sql`, `20261231030000_fortress_war.sql`, `20261231224500_fortress_cave.sql`, `20261231230500_fortress_defences.sql` and `20261231238000_fortress_production.sql`. It has not been tested with the official client yet.
 
 ## What works
 
 | Request | State |
 | --- | --- |
 | `705D`, `B05D` | Built |
-| `385F` kinds 0 to 9, `0A` to `11`, `1A`, `33`, `34` | Built. The list is sent once after login |
+| `385F` kinds 0 to 9, `0A` to `12`, `15`, `16`, `1A`, `33`, `34` | Built. The list is sent once after login |
 | `705E` kinds 0, 1 and 2 | Built: tax window, tax rate, levy |
 | `705E` kinds `19` and `1A` | Built: introduction |
 | `705E` kinds 3 and 4, `385F` kind `12` | Built for the battle aide and the smith. The trainer is refused with `2839`, see [Not built](#not-built) |
@@ -21,12 +21,12 @@ Built: the list of fortresses and owners, the gates, returning to the own fortre
 | `705E` kinds 6, 7 and 8 | Built: window of the official, apply, cancel |
 | `705E` kind `15` | Built: gate pulley |
 | `705E` kind `1B` | Built: history of spent guild points |
-| `705E` kinds `1D`, `1E` | Refused with a text, because the manager's menu offers them: cave |
+| `705E` kinds `1D`, `1E`, `1F`, `20` | Built: [Cave of Discipline](#cave-of-discipline) |
 | `704C` with a camp, a barricade, a repair kit, a guard scroll, a flag, a tablet or a vibration bomb | Built, see below |
-| `705E` kinds `0A`, `11` to `14`, `1F`, `20` | Unhandled. Their menu entries are not set, so the client cannot send them |
+| `705E` kinds `0A`, `11` to `14` | Unhandled. Their menu entries are not set, so the client cannot send them |
 | Every other push | Not sent |
 
-Not built: siege vehicles, summoning scrolls, climbing towers, the trainer, the cave, and any reward besides the fortress and its taxes. What is known about them is under [Not built](#not-built).
+Not built: siege vehicles, summoning scrolls, climbing towers, the trainer, and any reward besides the fortress and its taxes. What is known about them is under [Not built](#not-built).
 
 ## The war
 
@@ -34,7 +34,7 @@ Not built: siege vehicles, summoning scrolls, climbing towers, the trainer, the 
 
 ### Applying
 
-- The official of a fortress that takes part has menu entry `34`. The window shows the next war and the application period. That period begins when the last war is over and ends 30 minutes before the next one.
+- The official of a fortress that takes part has menu entry `34` (bit `16`). The window shows the next war and the application period. That period begins when the last war is over and ends 30 minutes before the next one.
 - Only a guild master applies. The guild needs level 3 and 7 members, must not own a fortress, must not be in a guild war and can apply for one fortress only. At most 15 guilds apply for the Bandit fortress and 30 for each other one.
 - Allies of the owner may only defend, everybody else may only attack. An attack costs 2,500,000 gold at the Bandit fortress and 5,000,000 at the others. Defending is free. The texts of the client name a fee for the attack only.
 - Fee and application are stored in one transaction. The bag stays locked until the result is known. After a lost answer the player has to log in again and sees what was stored.
@@ -220,7 +220,7 @@ A request starts with u32 object ID of the NPC and u8 kind. Every kind except 6 
 | `1B` | | u8 count, count times u64 time, ansi member, u32 points, u8 purpose: 0 blessing, 1 structures, 2 employment, 3 guards, 4 production, 5 guild growth, 6 guild items, 7 cave, 8 other | History of spent guild points (`00EB22A0`) |
 | `1C` | u32 buff | Empty | Blessing |
 | `1D` | | u8 number of caves created, u8 created. If that is 1: u8 people inside. Then u8, 0 asks for the cost | Cave of Discipline |
-| `1E`, `1F`, `20` | | Empty for `1E`. No success case for the others | Create, enter and leave the cave |
+| `1E`, `1F`, `20` | | Empty for `1E`. No success case for the others | Create, enter and leave the cave. `20` carries the number of the last manager window in place of the fortress, so the server ignores it |
 
 The fortress in kinds 0 to 5 and 7 upward is the one that the player stands in (`009F4CC0`). The client finds it through the world number in the character data. Without it nothing is sent. Kind 6 works in the towns, because the client takes the fortress from the code of the official.
 
@@ -257,17 +257,17 @@ Fields whose meaning is only inferred: the two countdowns in kind 0 (from `00900
 
 ### Menu entries
 
-An entry in the NPC menu is a bit in `B045`. Read at `00D20DE0` and `00D2F7E0`.
+`B045` sends bits, and `00D27880` turns each bit into an entry with another number. The entries are read at `00D20DE0` and `00D2F7E0`. All numbers are hexadecimal. Earlier versions of this server sent the numbers of the entries as bits, which opens other menus: bit `33` is the equipment exchange.
 
-| Bit | NPC |
-| --- | --- |
-| `32` | Battle aide |
-| `33` | Manager: tax, employment, blessing, cave, introduction, schedule |
-| `34` | Official: application window |
-| `35` | Gate pulley |
-| `36` | Smith |
-| `37` | Trainer |
-| `42` | Leave the cave |
+| Bit in `B045` | Entry | NPC |
+| --- | --- | --- |
+| `17` | `32` | Battle aide |
+| `15` | `33` | Manager: tax, employment, blessing, cave, introduction, schedule |
+| `16` | `34` | Official: application window |
+| `1D` | `35` | Gate pulley. A u16 with the state of its gate follows the bits, 2 open and 0 closed (`00DC6EC1`, the same field as in `B05E 15`, `00DA4A89`) |
+| `18` | `36` | Smith |
+| `19` | `37` | Trainer |
+| `27` | `42` | Leave the cave |
 
 ### Tax in B045
 
@@ -325,6 +325,25 @@ The client marks the free places by itself. It takes them from its own files (`0
 
 Refusals in `B04C`: `18E0` wrong place, `18E1` only inside, `18E2` only in the war, `18E3` only attackers, `18E4` only defenders, `18E6` no right, `18E8` no more structures, `18E9` job uniform, `18EA` cannot be used, `18EC` wrong target, `18EF` too many, `18F1` already built, `18F2` not in the war, `181E` busy.
 
+### Cave of Discipline
+
+`refsiegedungeon.txt` has the same row for the four fortresses: 2 caves, 600,000 gold and 3,000 guild points. The cave is region 8011, world 61: 30 players, 8 copies, an exit (33344) and monsters from level 60 to 105. Its rows in `gameworldconfigdata.txt` forbid PvP, job outfits, riding, transports and stalls inside, and warn 10, 5 and 1 minutes before the end. `B05E` refuses with `280E` guild points, `280F` gold, `2843` no more caves, `2844` a cave exists, `2845` creation failed, `2847` no cave, `2848` may not enter, `2849` full.
+
+- **Create.** The master, at the manager inside the own fortress. The cave costs nothing by itself. Every member of the guild who is online hears of it.
+- **Enter.** Members of the guild that owns the fortress. The first visit of each member to a cave costs 600,000 gold of the player and 3,000 points of the guild, both or none. Whoever paid can leave and come back until the cave closes. The history of guild points names the visit as "cave".
+- **Inside.** 48 places of strong monsters, which return after 20 to 40 seconds, and 37 of uniques, which return after 5 to 10 minutes (packed spawn data). `CONTROL_NOTIFY_SPAWN_UNIQUE_MONSTER_MSG` is on, so the people inside read which unique appears. One unique stands at each of its places. The exit and return scrolls lead out. A player who signs out inside stands in the same cave again if it is still open, otherwise in the fortress.
+- **End.** After 120 minutes, when the guild loses the fortress, or when a war for it begins. Whoever leaves the guild inside is sent out after 5 seconds. After a restart of the server all caves are closed, and those who paid have to pay again.
+
+Local choices, because the client has only the numbers and texts:
+
+| Choice | Value | Where |
+| --- | --- | --- |
+| The 2 caves count per UTC day, like the visits to other dungeons | | `local_fortress_cave` |
+| Time that a cave stays open. The client's list has the warnings but no end | 120 minutes | `[game.dungeons.cave-of-discipline]` |
+| Only the master creates, every member may enter, allies may not | | `fortress/cave.rs` |
+| Each member pays at the first visit. The client asks "0 asks for the cost" for each character, so the fee is **inferred** to be personal | | `fortress/cave.rs` |
+| No cave during a war | | `fortress/cave.rs` |
+
 ## Not built
 
 - Siege vehicles. `ITEM_COS_P_FORTRESS_CATAPULT` and `_BATTERING` (33749, 33750) call the vehicles 33738 and 33739 for the engineer (role 32). The files say what they do: the catapult hits only guard towers from 400 units (skill 32903), the ram only gates from 40 (skill 32904). Missing is how the client drives one: which request boards it as the second and third person, and which one lets it attack. Neither was read. The recipes 133 and 134 make these scrolls, so they still have no use.
@@ -346,11 +365,12 @@ Before anything else, click an ordinary teleporter in a town. `B045` for telepor
 6. As a stranger, buy a potion in Jangan. Compare the gold with the price in the window. Buy ten at once and compare again. Sell something and buy it back.
 7. As a member, buy the same potion. It must cost the plain price.
 8. As the master, open the tax window, take a part of the income and log in again. Gold and income must fit.
-9. Try the trainer and the cave. Each must show a text and close normally.
-10. Employ the smith and open his window. Order one kind of goods, look at the time that is left, log in again and look again. Collect a part when it is finished, then the rest. Fill the bag and try to collect.
-11. Buy a blessing at the manager with an ally next to you and a stranger. Only the ally and you have the icon. Buy the same one again: a text.
-12. Click a gate pulley in the Bandit fortress. Without a war it must say that this is not possible. At another fortress a window without a function must open and close normally.
-13. Talk to other NPCs. Their menus must look as before. For the specialty traders `B045` is one byte longer now.
+9. The manager, the officials, the smith and the pulleys must show their own menus now. Try the trainer. He must show a text and close normally.
+10. As the master, open the window of the cave. It must show that 2 are left. Create one, and look again: 1 left, 0 people. Enter: the client asks for 600,000 gold and 3,000 guild points. Compare gold, points and the history of guild points. Fight, leave through the NPC at the end of the cave and enter again without paying. A second member pays too and stands in the same cave. Sign out inside and in again. A stranger and a member without the gold must be refused with a text.
+11. Employ the smith and open his window. Order one kind of goods, look at the time that is left, log in again and look again. Collect a part when it is finished, then the rest. Fill the bag and try to collect.
+12. Buy a blessing at the manager with an ally next to you and a stranger. Only the ally and you have the icon. Buy the same one again: a text.
+13. Click a gate pulley in the Bandit fortress. Without a war it must say that this is not possible. At another fortress a window without a function must open and close normally.
+14. Talk to other NPCs. Their menus must look as before. For the specialty traders `B045` is one byte longer now.
 
 ### The war
 

@@ -118,6 +118,7 @@ pub(crate) struct Fighters<'w, 's> {
     players: Query<'w, 's, (Option<&'static FreePvp>, Option<&'static Position>, Has<Contestant>), With<Player>>,
     contests: Query<'w, 's, &'static Contests, With<Player>>,
     monsters: Query<'w, 's, (), With<Monster>>,
+    caravans: Query<'w, 's, (&'static super::jobs::caravans::Convoy, &'static Position)>,
     carts: Query<'w, 's, &'static Cart>,
     raiders: Query<'w, 's, &'static super::companions::ambush::Raider>,
     structures: Query<'w, 's, &'static Structure>,
@@ -156,6 +157,10 @@ impl Fighters<'_, '_> {
     /// Also asked for damage that a link moves: nobody aims at the carrier, so
     /// hiding must not free the carrier from it.
     pub(crate) fn rule_allows(&self, source: Entity, target: Entity) -> bool {
+        if let Ok((convoy,pos))=self.caravans.get(target) {
+            return self.get(source).is_some_and(|a| !a.in_town && !a.contestant)
+                && convoy.raidable(pos, self.contests.get(source).ok());
+        }
         if let Ok(raid) = self.raiders.get(source) {
             return self.carts.get(raid.cart).is_ok_and(|cart|
                 !cart.in_town && cart.owner == raid.owner && (target == raid.cart || target == raid.owner));
@@ -207,7 +212,7 @@ impl Fighters<'_, '_> {
 }
 
 /// For the action handler, which already borrows every position mutably.
-pub(crate) type Kinds<'w, 's> = Query<'w, 's, (Has<Player>, Has<Monster>, Option<&'static FreePvp>, Option<&'static Contests>, Option<&'static Cart>, Has<Contestant>, Option<&'static Structure>, Option<&'static Guard>)>;
+pub(crate) type Kinds<'w, 's> = Query<'w, 's, (Has<Player>, Has<Monster>, Option<&'static FreePvp>, Option<&'static Contests>, Option<&'static Cart>, Has<Contestant>, Option<&'static Structure>, Option<&'static Guard>, Option<&'static super::jobs::caravans::Convoy>)>;
 
 /// `None` if this is no structure. Otherwise whether this player may hit it.
 pub(crate) fn may_besiege(
@@ -229,7 +234,11 @@ pub(crate) fn may_attack(source: Entity, target: Entity, kinds: &Kinds, position
     if copy(source) != copy(target) {
         return false;
     }
-    if let Ok((.., Some(cart), _, _, _)) = kinds.get(target) {
+    if let Ok((..,Some(convoy)))=kinds.get(target){
+        return get(source).is_some_and(|(fighter,_,side)| fighter.is_some_and(|a| !a.in_town && !a.contestant)
+            && positions.get(target).is_ok_and(|pos| convoy.raidable(pos,side)));
+    }
+    if let Ok((_, _, _, _, Some(cart), ..)) = kinds.get(target) {
         let sides = [source, cart.owner].map(|player| kinds.get(player).ok().and_then(|(_, _, _, contests, ..)| contests));
         return may_raid(get(source).and_then(|(attacker, ..)| attacker), target, cart, sides);
     }

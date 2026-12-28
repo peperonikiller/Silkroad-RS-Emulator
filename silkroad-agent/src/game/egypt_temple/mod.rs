@@ -152,8 +152,8 @@ pub(crate) struct TempleConfig {
     pub(crate) haroeris: Schedule,
     /// The points are compared when a period begins, and the ways in open this much later.
     pub(crate) gates_open_minutes: u16,
-    /// Where Haroeris stands in its shrine (x, y, z). The client data has no place for it, so
-    /// without this nobody meets it, and quests 556 to 558 stay closed.
+    /// Where Haroeris stands in its shrine (x, y, z), instead of its row in
+    /// world-uniques-1696.tsv.
     pub(crate) haroeris_place: Option<[f32; 3]>,
 }
 
@@ -173,13 +173,20 @@ impl TempleConfig {
         if group == 0 { &self.anubis } else { &self.haroeris }
     }
 
-    /// Haroeris, if the configuration gives it a place.
+    /// The client data has no place for Haroeris. The one in the table is a local choice.
     pub(crate) fn haroeris_spawn(&self) -> Option<NpcPosition> {
-        self.haroeris_place.map(|[x, y, z]| NpcPosition { npc_id: HAROERIS, region: HAROERIS_REGION, x, y, z })
+        let [x, y, z] = self.haroeris_place.or_else(|| {
+            let mut rows = include_str!("../../../data/world-uniques-1696.tsv").lines().map(|line| line.split('\t'));
+            let mut row = rows.find(|row| row.clone().next() == Some("26681"))?.skip(2).map(|axis| axis.parse().ok());
+            Some([row.next()??, row.next()??, row.next()??])
+        })?;
+        Some(NpcPosition { npc_id: HAROERIS, region: HAROERIS_REGION, x, y, z })
     }
 
-    /// The same as a row of world-uniques-1696.tsv, with the time of the other gods.
+    /// The configured place as a row of world-uniques-1696.tsv, with the time of the other gods. It
+    /// takes the place of the row there.
     pub(crate) fn haroeris_row(&self) -> Option<String> {
+        self.haroeris_place?;
         let spawn = self.haroeris_spawn()?;
         Some(format!("{}\t{}\t{}\t{}\t{}\t10800\t10800", spawn.npc_id, spawn.region, spawn.x, spawn.y, spawn.z))
     }
@@ -231,6 +238,6 @@ pub(crate) fn place_haroeris(settings: &GameConfig, npcs: &mut NpcPositionList, 
     if navmesh.dungeon(spawn.region.into()).is_some_and(|floors| floors.height(spawn.x, spawn.z, Some(spawn.y)).is_some()) {
         npcs.push(spawn);
     } else {
-        warn!(spawn.x, spawn.y, spawn.z, "The configured place of Haroeris has no floor");
+        warn!(spawn.x, spawn.y, spawn.z, "The place of Haroeris has no floor");
     }
 }

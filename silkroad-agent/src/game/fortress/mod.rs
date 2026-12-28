@@ -23,6 +23,7 @@ use crate::ext::{DbPool, Navmesh};
 use crate::game::arena::Contestant;
 use crate::game::companions::PetKeeper;
 use crate::game::events::schedule::Opening;
+use crate::game::instance::{CaveCall, CaveFee, Caves};
 use crate::game::jobs::side_of;
 use crate::game::recovery::{gate_position, start_scroll_teleport, Recovery, ReturnPointSave};
 use crate::game::target::{Target, MAX_TARGET_DISTANCE};
@@ -47,6 +48,7 @@ use upgrades::{Care, Works, AIDE, BUILDERS};
 
 mod blessing;
 mod campaign;
+mod cave;
 pub(crate) mod catalog;
 pub(crate) mod fallen;
 pub(crate) mod field;
@@ -59,6 +61,8 @@ pub(crate) mod structures;
 mod towers;
 mod upgrades;
 pub(crate) mod war;
+#[cfg(test)]
+mod cave_tests;
 #[cfg(test)]
 mod tests;
 
@@ -85,11 +89,24 @@ pub(super) fn install(app: &mut App) {
         .add_message::<PlayerInputEvent<ManageRequest>>()
         .add_message::<PlayerInputEvent<ItemUseRequest>>()
         .add_message::<PlayerInputEvent<RebirthRequest>>()
+        .init_resource::<Caves>()
+        .add_message::<CaveCall>()
+        .add_message::<CaveFee>()
         .add_message::<crate::event::EntityDeath>()
         .add_message::<crate::event::DamageReceiveEvent>()
         .add_systems(
             Update,
-            (refresh, settle, blessing::bless, production::deliver, requests, give_back, return_home)
+            (
+                refresh,
+                settle,
+                blessing::bless,
+                production::deliver,
+                cave::collect,
+                cave::watch,
+                requests,
+                give_back,
+                return_home,
+            )
                 .chain()
                 .after(super::inventory::handle_inventory_input)
                 .after(super::recovery::begin_gate_travel)
@@ -424,6 +441,27 @@ impl Entrance<'_> {
     }
 }
 
+/// What `B045` shows of a fortress besides the menu.
+#[derive(SystemParam)]
+pub(crate) struct Menus<'w, 's> {
+    fortresses: Option<Res<'w, Fortresses>>,
+    structures: Query<'w, 's, &'static structures::Structure>,
+}
+
+impl Menus<'_, '_> {
+    pub(crate) fn tax(&self, shop: u32) -> i16 {
+        self.fortresses.as_ref().map_or(0, |fortresses| fortresses.rate_at(shop).into())
+    }
+
+    /// The gate that this pulley moves: 2 open, 0 closed or gone.
+    pub(crate) fn gate_state(&self, pulley: &Position) -> u16 {
+        let fortress = catalog::at(pulley.location().region());
+        let gate = fortress.and_then(|fortress| structures::gate_near(pulley, fortress.id));
+        let gate = self.structures.iter().find(|structure| Some(structure.id) == gate);
+        gate.map_or(0, |gate| gate.state).min(STRUCTURE_OPEN) & STRUCTURE_OPEN
+    }
+}
+
 fn refresh(
     mut fortresses: ResMut<Fortresses>,
     mut claimed: Local<bool>,
@@ -531,6 +569,8 @@ fn settle(
     time: Res<Time<Real>>,
     entities: Query<Entity>,
     mut disconnect: MessageWriter<ClientDisconnectedEvent>,
+    caves: Res<Caves>,
+    mut calls: MessageWriter<CaveCall>,
 ) {
     let mut news = Vec::new();
     // The guild, who did it, and what the others of the guild are told.
@@ -575,6 +615,7 @@ fn settle(
                 | Settled::Improved { paid, .. }
                 | Settled::Blessed { paid, .. }
                 | Settled::Producing { paid, .. } => gold.spend(paid),
+                Settled::CavePaid { .. } => gold.spend(cave::GOLD),
                 _ => {},
             }
         }
@@ -608,6 +649,24 @@ fn settle(
                 let told = job.kind.map(|_| job.player);
                 whispers.push((guild, told, FortressNews::ApplicationCancelled { fortress, side }));
                 ManageReply::ApplicationCancelled { fortress, side }
+            },
+            Settled::Caves { created } => {
+                let guild = directory.0.get(&job.player).map(|guild| guild.0);
+                let (people, paid) = caves.window(fortress, guild, job.character);
+                ManageReply::Cave { created, people, paid }
+            },
+            // `instance::cave` answers these two.
+            Settled::CaveOpened { guild } => {
+                calls.write(CaveCall::Open { player: job.player, fortress, guild });
+                continue;
+            },
+            Settled::CavePaid { guild } => {
+                spent.0.push(guild);
+                calls.write(CaveCall::Enter { player: job.player, character: job.character, fortress, guild, paid: true });
+                if let Pending::Wallet(write) = job.result {
+                    write.release(&mut vitals);
+                }
+                continue;
             },
             Settled::Employed { guild, mask, .. } => {
                 fortresses.change(fortress, |holding| holding.employed = mask);
@@ -696,7 +755,8 @@ fn order(action: &Manage, gold: u64, account: i32, awaits_war: bool) -> Result<O
             Ok(Order::Refund { side: *side, purse: Purse { gold, account } })
         },
         Manage::CancelApplication { side, .. } => Ok(Order::Withdraw { side: *side }),
-        // The cave belongs to a step that is not built.
+        Manage::Cave { .. } => Ok(Order::CountCaves),
+        Manage::OpenCave { .. } => Ok(Order::OpenCave),
         _ => Err(codes::WRONG_STATE),
     }
 }
@@ -720,6 +780,7 @@ struct Campaign<'w, 's> {
     ranks: Res<'w, Queue>,
     blessings: Res<'w, blessing::Blessings>,
     time: Res<'w, Time<Real>>,
+    caves: Res<'w, Caves>,
     structures: Query<'w, 's, (&'static GameEntity, &'static mut structures::Structure)>,
 }
 
@@ -781,7 +842,10 @@ impl Campaign<'_, '_> {
             },
             Manage::Schedule { .. } => None,
             Manage::Bless { .. } if self.ranks.siege_role(player, character) & silkroad_protocol::guild_war::role::COMMANDER == 0 => Some(codes::NOT_MASTER),
-            _ => self.wars.settling(fortress).then_some(codes::NOT_DURING_WAR),
+            _ if self.wars.settling(fortress) => Some(codes::NOT_DURING_WAR),
+            Manage::OpenCave { .. } => self.cave_refusal(player, fortress, true),
+            Manage::EnterCave { .. } => self.cave_refusal(player, fortress, false),
+            _ => None,
         }
     }
 
@@ -912,9 +976,14 @@ fn requests(
     mut deliveries: ResMut<production::Deliveries>,
     mut saves: Saves,
     time: Res<Time<Real>>,
+    mut calls: MessageWriter<CaveCall>,
 ) {
     for event in requests.read() {
         let action = &event.input.action;
+        if matches!(action, Manage::LeaveCave { .. }) {
+            // From inside the cave, where `instance::cave` answers.
+            continue;
+        }
         let Ok((_, client, player, health, position, target, gold, mut bag, level)) = players.get_mut(event.player) else {
             continue;
         };
@@ -978,6 +1047,11 @@ fn requests(
                 },
                 Err(error) => refuse(error),
             }
+            continue;
+        }
+        if let Manage::EnterCave { .. } = action {
+            let guild = campaign.directory.0.get(&event.player).map(|guild| guild.0).unwrap_or_default();
+            calls.write(CaveCall::Enter { player: event.player, character, fortress, guild, paid: false });
             continue;
         }
         if let Manage::Gate { state, .. } = action {

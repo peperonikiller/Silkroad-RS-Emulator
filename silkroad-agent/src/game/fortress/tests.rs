@@ -56,7 +56,7 @@ pub(super) fn game(on: bool) -> (App, Arc<Runtime>) {
 }
 
 /// Stands at the manager inside the Jangan fortress.
-fn visitor(app: &mut App, id: u32, guild: Option<u32>) -> (Entity, DetachedPeer) {
+pub(super) fn visitor(app: &mut App, id: u32, guild: Option<u32>) -> (Entity, DetachedPeer) {
     let npc = NPC { raw_heading: 0, menu: NpcMenu::Special, option_mask: 1 << NPC_MENU_BIT_MANAGER, travel: None };
     let manager = app.world_mut().spawn((GameEntity { unique_id: MANAGER, ref_id: 19521 }, inside(17990), npc)).id();
     let (entity, peer) = join(app, id, &format!("P{id}"));
@@ -79,7 +79,7 @@ fn visitor(app: &mut App, id: u32, guild: Option<u32>) -> (Entity, DetachedPeer)
     (entity, peer)
 }
 
-fn ask(app: &mut App, player: Entity, action: Manage) {
+pub(super) fn ask(app: &mut App, player: Entity, action: Manage) {
     app.world_mut().write_message(PlayerInputEvent::new(player, ManageRequest { npc: MANAGER, action }));
     app.update();
 }
@@ -95,7 +95,7 @@ fn regions_name_their_fortress() {
     assert_eq!(catalog::entered_by(153).unwrap().id, 3);
     assert!(catalog::entered_by(46).is_none(), "the way out");
     assert!(catalog::entered_by(65_536 + 49).is_none());
-    assert_eq!(npc_options("NPC_CH_FORTRESS_MANAGER1"), 1 << 0x33);
+    assert_eq!(npc_options("NPC_CH_FORTRESS_MANAGER1"), 1 << 0x15);
     assert_eq!(npc_options("NPC_CH_FORTRESS_OFFICIAL"), 0);
 }
 
@@ -229,7 +229,7 @@ fn a_levy_locks_the_bag_and_a_failure_changes_nothing() {
 }
 
 /// Replaces the database by this answer.
-fn answer(app: &mut App, settled: Option<Settled>) {
+pub(super) fn answer(app: &mut App, settled: Option<Settled>) {
     let (sender, receiver) = tokio::sync::oneshot::channel();
     match &mut app.world_mut().resource_mut::<Work>().jobs[0].result {
         Pending::Plain(result) => *result = receiver,
@@ -242,7 +242,7 @@ fn answer(app: &mut App, settled: Option<Settled>) {
 }
 
 /// Files the request in the same tick as its answer, before `settle` ran again.
-fn ask_and_answer(app: &mut App, player: Entity, action: Manage, settled: Option<Settled>) {
+pub(super) fn ask_and_answer(app: &mut App, player: Entity, action: Manage, settled: Option<Settled>) {
     ask(app, player, action);
     answer(app, settled);
     app.update();
@@ -313,9 +313,9 @@ const SIEGE: Manage = Manage::Apply { fortress: 6, side: WarSide::Siege };
 #[test]
 fn only_fortresses_with_a_war_have_its_menus() {
     let settings = FortressConfig::default();
-    assert_eq!(war_options(44021, "NPC_CH_FORTRESS_OFFICIAL2", &settings), 1 << 0x34);
+    assert_eq!(war_options(44021, "NPC_CH_FORTRESS_OFFICIAL2", &settings), 1 << 0x16);
     assert_eq!(war_options(19520, "NPC_CH_FORTRESS_OFFICIAL", &settings), 0);
-    assert_eq!(war_options(24149, "STRUCTURE_GATE_PULLEY_BJ_01", &settings), 1 << 0x35);
+    assert_eq!(war_options(24149, "STRUCTURE_GATE_PULLEY_BJ_01", &settings), 1 << 0x1d);
     assert_eq!(war_options(19566, "STRUCTURE_GATE_PULLEY_JA_01", &settings), 0);
     assert_eq!(war_options(1, "NPC_CH_SMITH", &settings), 0);
     let none = FortressConfig { fortresses: vec![], ..default() };
@@ -529,6 +529,11 @@ fn the_pulley_moves_the_nearest_gate_for_the_holder_only() {
         send(&mut app, *player, PULLEY, pull(2));
         assert_eq!(received::<ManageReply>(peer), refused(0x15, codes::MAY_NOT_OPERATE));
     }
+    let shown = |app: &mut App, place: &Position| {
+        let mut state = bevy::ecs::system::SystemState::<Menus>::new(app.world_mut());
+        state.get(app.world()).unwrap().gate_state(place)
+    };
+    assert_eq!(shown(&mut app, &pulley), 0);
     let opened = |news: Vec<FortressNews>| {
         news.into_iter().filter(|news| matches!(news, FortressNews::Structure { .. })).collect::<Vec<_>>()
     };
@@ -540,8 +545,11 @@ fn the_pulley_moves_the_nearest_gate_for_the_holder_only() {
         let news = FortressNews::Structure { fortress: 6, unique_id: 77, structure: 141, state: 2, guild: None };
         let told = if round == 0 { vec![news] } else { vec![] };
         assert_eq!(opened(received(&people[2].1)), told, "a second click changes nothing");
+        assert_eq!(shown(&mut app, &pulley), 2);
     }
     app.world_mut().get_mut::<structures::Structure>(gate).unwrap().state = 1;
+    assert_eq!(shown(&mut app, &pulley), 0, "a destroyed gate");
+    assert_eq!(shown(&mut app, &inside(17990)), 0, "a fortress without gates");
     send(&mut app, people[0].0, PULLEY, pull(0));
     assert_eq!(received::<ManageReply>(&people[0].1), refused(0x15, codes::WRONG_STATE), "destroyed");
 }

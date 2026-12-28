@@ -460,6 +460,13 @@ impl FromStr for RefItemData {
         };
 
         let type_id = common.type_id;
+        // First-degree Fellow gear uses different roll endpoints in the 1.706
+        // tooltip. Match only the observed rows and keep the raw combat fields.
+        let durability_range = match (type_id, combat.item_class, combat.dur_l, combat.dur_u) {
+            (silkroad_definitions::TypeId(3, 5, 2, 0), 1, 100.0, 44.0) => [61, 74],
+            (silkroad_definitions::TypeId(3, 5, 4 | 7, 0), 1, 100.0, 133.0) => [183, 224],
+            (_, _, low, high) => [low as u32, high as u32],
+        };
         Ok(Self {
             common,
             price: elements.get(26).ok_or(ParseError::MissingColumn(26))?.parse()?,
@@ -525,7 +532,7 @@ impl FromStr for RefItemData {
             equip_requirements,
             biological_type: elements.get(58).ok_or(ParseError::MissingColumn(58))?.parse()?,
             max_stack_size: elements.get(57).ok_or(ParseError::MissingColumn(57))?.parse()?,
-            durability_range: [col_f32(63) as u32, col_f32(64) as u32],
+            durability_range,
             combat,
         })
     }
@@ -608,6 +615,31 @@ mod test {
     fn parse_row(elements: Vec<String>) -> Result<RefItemData, ParseError> {
         let joined = elements.join("\t");
         RefItemData::from_str(&joined)
+    }
+
+    #[test]
+    fn first_degree_fellow_gear_uses_the_displayed_durability_for_repairs() {
+        let piece = |family, slot, degree, upper| {
+            let mut row = item_row();
+            for (column, value) in [
+                (10, family), (11, slot), (12, 0), (27, 45), (33, 1), (61, degree), (63, 100), (64, upper),
+            ] {
+                row[column] = value.to_string();
+            }
+            parse_row(row).unwrap()
+        };
+        for slot in [4, 7] {
+            let gear = piece(5, slot, 1, 133);
+            assert_eq!([0, 16, 31, 63].map(|roll| gear.max_durability(roll)), [183, 204, 224, 224]);
+            assert_eq!(gear.repair_price(70, 0), 113);
+            assert_eq!(gear.repair_price(183, 0), 0);
+        }
+        let charm = piece(5, 2, 1, 44);
+        assert_eq!([0, 31].map(|roll| charm.max_durability(roll)), [61, 74]);
+        // Other equipment, degrees and custom data keep their own columns.
+        assert_eq!(piece(1, 4, 1, 133).durability_range, [100, 133]);
+        assert_eq!(piece(5, 4, 2, 133).durability_range, [100, 133]);
+        assert_eq!(piece(5, 4, 1, 160).durability_range, [100, 160]);
     }
 
     #[test]

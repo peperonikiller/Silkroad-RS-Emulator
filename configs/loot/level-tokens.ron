@@ -504,6 +504,7 @@
         (levels: (min: 71, max: 80), profile: "rigid-lv71-80"),
         (levels: (min: 81, max: 90), profile: "rigid-lv81-90"),
         (levels: (min: 91, max: 100), profile: "rigid-lv91-100"),
-        (levels: (min: 101, max: 110), profile: "rigid-lv101-110"),
+        // Reuse 11D world gear and stone rates through the local cap.
+        (levels: (min: 101, max: 140), profile: "rigid-lv101-110"),
     ],
 )

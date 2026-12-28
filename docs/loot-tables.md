@@ -127,7 +127,6 @@ Selects generated equipment from a precompiled candidate set:
 
 ```ron
 generator: Equipment((
-    required_level: AroundMonster(min: -3, max: 2),
     origins: [Chinese, European],
     kinds: [Weapon, Shield, Clothing, Jewelry],
     item_rarities: [General],
@@ -139,11 +138,20 @@ generator: Equipment((
 ))
 ```
 
-Candidates are filtered by required level relative to the killed monster's level (inclusive window), origin, broad kind,
-and item rarity. This only includes equipment which can drop normally in the first place. The upgrade level comes from
-the weighted distribution, plus any upgrade bonus from active modifiers. Variance is unset and no random blue/magic
-options are generated in version 1. There must be at least one match for every monster level that can execute the
-selector.
+Shared equipment uses the monster level and the pack's item class. The compiler indexes eligible classes
+1 through 33 by origin, kind and rarity. The picker uses the occupied buckets in `world_classes`
+and samples uniformly within the selected class. Equip requirements play no part in this roll.
+Keep the upgrade distribution and any modifier bonuses separate from class selection.
+Items with set identifiers, set names or exchange rarities stay out of the shared buckets.
+
+### Independent rewards
+
+See `progression.ron`. Each `extra_rewards` source names monsters or an inclusive level band
+and Unique flag. A matching profile runs separately after ordinary loot. Its copy count is an
+inclusive range. For example, guaranteed silver with 15–25 copies creates separate one-coin
+ground items. One 35% roll for 1–3 enhancers uses a single copy and a uniform item quantity.
+Ordinary loot multipliers do not change these chances or amounts. Named assignments and level
+bands may both apply. Test the combined totals whenever adding profiles.
 
 ## Distributions
 
@@ -196,7 +204,6 @@ A fuller example demonstrating consumables, equipment, level bands, a monster-sp
                 (
                     weight: 1,
                     generator: Equipment((
-                        required_level: AroundMonster(min: -3, max: 2),
                         origins: [Chinese, European],
                         kinds: [Weapon, Shield, Clothing, Jewelry],
                         item_rarities: [General],

@@ -1,7 +1,7 @@
 //! Owners, tax rates and tax income in the database.
 use super::catalog::FORTRESSES;
 use super::blessing::{self, Blessing};
-use super::campaign;
+use super::{campaign, cave};
 use super::upgrades::{self, Care, Stored};
 use super::production::{self, Make};
 use super::{guards, Applicant, Holding, Snapshot, Tax};
@@ -177,6 +177,11 @@ pub(super) enum Order {
     Bless { blessing: Blessing, purse: Purse },
     /// What the smith shall do.
     Make { make: Make, now: NaiveDateTime, purse: Purse },
+    /// How many caves were opened today.
+    CountCaves,
+    OpenCave,
+    /// The fee of one member for the open cave.
+    PayCave(Purse),
 }
 
 /// What the master carries now.
@@ -204,6 +209,9 @@ pub(super) enum Settled {
     Goods(Option<Goods>),
     Producing { guild: u32, item: u32, count: u16, paid: u64 },
     Stopped { item: u32 },
+    Caves { created: u8 },
+    CaveOpened { guild: u32 },
+    CavePaid { guild: u32 },
     Refused(u16),
     /// The database may or may not have the change.
     Unknown,
@@ -261,6 +269,12 @@ pub(super) async fn apply(
         _ => {},
     }
     let (server, fortress) = (i32::from(server), fortress as i16);
+    match *order {
+        Order::CountCaves => return cave::count(db, server, fortress, character).await,
+        Order::OpenCave => return cave::create(db, server, fortress, character).await,
+        Order::PayCave(purse) => return cave::pay(db, server, fortress, character, purse).await,
+        _ => {},
+    }
     lock_guilds(db).await?;
     let owned: Option<(i16, String, i64, i32)> = sqlx::query_as(
         "SELECT f.tax_rate, f.introduction, f.tax_income, f.guild_id FROM local_fortress f
@@ -325,13 +339,7 @@ pub(super) async fn apply(
             }
             Settled::Levied(*amount)
         },
-        Order::Enrol { .. }
-        | Order::Withdraw { .. }
-        | Order::Refund { .. }
-        | Order::Employ { .. }
-        | Order::Care { .. }
-        | Order::Bless { .. }
-        | Order::Make { .. } => Settled::Refused(codes::WRONG_STATE),
+        _ => Settled::Refused(codes::WRONG_STATE),
     };
     Ok(settled)
 }

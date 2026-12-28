@@ -248,6 +248,9 @@ pub struct Moving {
     /// Tracks how far along a continuous sky-click (`Direction`) leg we have walked before
     /// seamlessly projecting the next `0xB021` `Location` waypoint to `sro_client.exe`.
     pub(crate) direction_leg_remaining: f32,
+    /// The last B021 waypoint, including wire rounding. A key release ends
+    /// continuous projection, but the client still finishes this leg.
+    pub(crate) direction_waypoint: Option<GlobalPosition>,
 }
 
 impl Moving {
@@ -255,6 +258,7 @@ impl Moving {
         Self {
             parameter,
             direction_leg_remaining: 240.0,
+            direction_waypoint: None,
         }
     }
 }

@@ -124,7 +124,9 @@ pub struct TeleportLocation {
 impl TeleportLocation {
     /// These services use a normal character spawn and its NPC menu.
     pub fn travel_npc(&self) -> Option<u32> {
-        (self.active && self.code.starts_with("GATE_NPC_") && !self.spawn_region.is_dungeon())
+        // Hasim, who opens the way into the Dimensional Desert, has another code than the others.
+        let by_npc = self.code.starts_with("GATE_NPC_") || self.code == "GATE_DIMENSIONAL_DESERT_TK";
+        (self.active && by_npc && !self.spawn_region.is_dungeon())
             .then_some(u32::from(self.npc_id?.get()))
     }
 }
@@ -236,6 +238,8 @@ fn ordinary_travel_keeps_npc_ids_separate_from_gate_and_destination_ids() {
     let town: TeleportLocation = "1\t1\tGATE_CH\t2094\tSN_ZONE_22001\t25000\t969\t0\t1369\t150\t1\t0\t1".parse().unwrap();
     assert_eq!(ferry.travel_npc(), Some(2011));
     assert_eq!(town.travel_npc(), None);
+    let desert: TeleportLocation = "1\t357\tGATE_DIMENSIONAL_DESERT_TK\t44022\tx\t25480\t1809\t96\t1189\t150\t0\t0\t1".parse().unwrap();
+    assert_eq!(desert.travel_npc(), Some(44022));
     assert_eq!(ferry.name_key, "SN_ZONE_21002");
     let mut route: TeleportLink = "1\t3\t4\t500\t0\t0\t1\t10\t99\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t1\t1".parse().unwrap();
     assert_eq!((route.source_id, route.target_id, route.cost), (ferry.ref_id, 4, 500));
