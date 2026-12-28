@@ -4,7 +4,7 @@
 //! The number of a copy is part of `Position`, so nothing in one copy is near
 //! anything in another. See docs/systems/dungeon-calls.md,
 //! docs/systems/battlefield-of-infinity.md, docs/systems/pharaoh-tomb.md,
-//! docs/systems/test-arena.md, docs/systems/forgotten-world.md and docs/systems/vicious-shadows.md.
+//! docs/systems/test-arena.md, docs/systems/white-viper.md, docs/systems/forgotten-world.md and docs/systems/vicious-shadows.md.
 use crate::comp::pos::Position;
 use crate::comp::npc::NPC;
 use crate::comp::GameEntity;
@@ -31,6 +31,7 @@ mod entries;
 mod fight;
 mod forgotten;
 mod keep;
+mod scene;
 mod shadows;
 mod tomb;
 mod trial;
@@ -50,6 +51,8 @@ pub(crate) use shadows::{binds_party, in_shadows};
 pub(in crate::game) use shadows::Reply as TicketReply;
 pub(crate) use trial::{EnterTrial, TrialSurvived, Warded};
 pub(crate) use vault::FoeFell;
+pub(crate) use scene::Escort;
+pub(in crate::game) use scene::SHINMOO;
 pub(crate) use tomb::{buildings, in_tomb, is_god, TOMB_GATE};
 
 /// The arena manager in the towns (NPC_BATTLE_ARENA_MANAGER, gate 227).
@@ -90,8 +93,8 @@ pub(super) fn install(app: &mut App) {
                     .run_if(forgotten),
                 (calls::list, calls::call, calls::answer, calls::leave).chain().run_if(calls),
                 (trial::prepare, trial::enter).chain().run_if(trials),
-                (vault::prepare, vault::enter).chain().run_if(vaults),
-                (door::settle, fight::waves, trial::run, shadows::run, vault::run, keep::keep, shadows::inform, shadows::desert, forgotten::close).chain(),
+                (vault::prepare, vault::enter, scene::prepare, scene::enter).chain().run_if(vaults),
+                (door::settle, fight::waves, trial::run, shadows::run, vault::run, scene::run, keep::keep, shadows::inform, shadows::desert, forgotten::close).chain(),
             )
                 .chain()
                 .after(crate::game::inventory::checkout::finish),
@@ -153,6 +156,8 @@ pub(crate) struct Instances {
     trials: Option<BTreeMap<u32, Arc<trial::Ground>>>,
     /// By quest, for the fights of a party.
     vaults: Option<BTreeMap<u32, Arc<vault::Ground>>>,
+    /// None until the map was read, and nothing in it if the scenes with ShinMoo are closed.
+    scenes: Option<Option<Arc<scene::Ground>>>,
     /// None until the map was read, and nothing in it if the Dungeon of Vicious Shadows is closed.
     shadows: Option<Option<Arc<shadows::Ground>>>,
     payments: Vec<shadows::Payment>,
@@ -177,6 +182,7 @@ struct MapCopy {
     fight: Option<Arc<Fight>>,
     trial: Option<trial::Run>,
     vault: Option<vault::Run>,
+    scene: Option<scene::Run>,
     /// Only in the Dungeon of Vicious Shadows.
     shadows: Option<shadows::Run>,
     /// None on a battlefield for one player.
@@ -202,6 +208,11 @@ enum Stage {
 impl Instances {
     fn copies_of(&self, arena: &Arena) -> usize {
         self.copies.values().filter(|copy| copy.arena == arena).count()
+    }
+
+    /// The duel with ShinMoo ends with the defeat of the player, so it costs no experience. Local choice.
+    pub(super) fn spares(&self, position: &Position) -> bool {
+        self.copies.get(&position.copy_number()).and_then(|copy| copy.arena.scene.as_ref()).is_some_and(scene::Scene::is_duel)
     }
 
     pub(super) fn allows_nostrum(&self, position: &Position, character: u32, now: Duration) -> bool {

@@ -86,6 +86,18 @@ pub(super) fn steps(quest: u32, action: QuestTransition, row: Option<&StoredQues
         (137, QuestTransition::Complete) => &[(14, 0), (10, 0)],
         (138, QuestTransition::Visit { .. }) => &[(5, 6), (7, 8)],
         (299, QuestTransition::Complete) => &[(6, 7), (8, 0)],
+        (304, QuestTransition::Complete) => &[(9, 10), (11, 12), (13, 0)],
+        (307, QuestTransition::Complete) => &[(11, 6), (7, 0), (10, 0)],
+        // Leebaek comes. The client numbers three of his lines behind the others.
+        (308, QuestTransition::Accept) => {
+            &[(1, 0), (2, 0), (3, 0), (11, 0), (4, 0), (5, 0), (6, 0), (12, 0), (7, 0), (13, 0)]
+        },
+        (308, QuestTransition::Complete) => &[(9, 0), (14, 0), (15, 0), (10, 0)],
+        // The scene behind the house, without a place of its own.
+        (309, QuestTransition::Complete) => &[
+            (36, 3), (4, 0), (17, 0), (5, 0), (6, 0), (7, 8), (9, 10), (18, 0), (11, 0), (19, 0), (20, 0), (12, 0),
+            (13, 0), (21, 0), (14, 0),
+        ],
         _ => &[],
     }
 }
