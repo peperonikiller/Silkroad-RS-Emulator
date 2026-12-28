@@ -75,6 +75,13 @@ impl LootTables {
         let stack_multiplier = kind_modifier.map_or(1.0, |m| m.stack_amount_multiplier)
             * party_modifier.map_or(1.0, |m| m.stack_amount_multiplier);
 
+        // Reserve space even when a high global world rate saturates the cap.
+        let reserved: usize = plan
+            .rewards
+            .iter()
+            .map(|r| usize::from(r.max) * r.profile.rolls.len())
+            .sum();
+        let world_limit = MAX_DROPS_PER_DEATH.saturating_sub(reserved);
         let mut items = Vec::new();
         'outer: for profile in &plan.profiles {
             for roll in &profile.rolls {
@@ -86,7 +93,7 @@ impl LootTables {
                 let remainder = expected - guaranteed;
                 for _ in 0..roll.attempts.saturating_mul(attempts_multiplier) {
                     for _ in 0..(guaranteed as usize) {
-                        if items.len() >= MAX_DROPS_PER_DEATH {
+                        if items.len() >= world_limit {
                             break 'outer;
                         }
                         self.execute(
@@ -101,7 +108,7 @@ impl LootTables {
                         );
                     }
                     if remainder > 0.0 && rng.probability(remainder) {
-                        if items.len() >= MAX_DROPS_PER_DEATH {
+                        if items.len() >= world_limit {
                             break 'outer;
                         }
                         self.execute(
@@ -115,6 +122,22 @@ impl LootTables {
                             &mut items,
                         );
                     }
+                }
+            }
+        }
+        // Per-kill odds, independent of world rate, party and Unique multipliers.
+        for reward in &plan.rewards {
+            for roll in &reward.profile.rolls {
+                if roll.chance == 0.0 || (roll.chance < 1.0 && !rng.probability(roll.chance)) {
+                    continue;
+                }
+                let copies = if reward.min == reward.max {
+                    u32::from(reward.min)
+                } else {
+                    rng.range(reward.min.into(), reward.max.into())
+                };
+                for _ in 0..copies {
+                    self.execute(plan, &roll.pool, None, None, 1.0, 1.0, rng, &mut items);
                 }
             }
         }
@@ -164,6 +187,19 @@ impl LootTables {
                     type_data: ItemTypeData::Consumable { amount },
                 });
             },
+            CompiledGenerator::BossAccessory(reference) => {
+                items.push(Item {
+                    reference,
+                    magic: [0; 11],
+                    advanced: 0,
+                    sockets: [-1; 3],
+                    variance: None,
+                    type_data: ItemTypeData::Equipment {
+                        upgrade_level: 0,
+                        durability: None,
+                    },
+                });
+            },
             CompiledGenerator::Equipment(candidates) => {
                 let Some(reference) = candidates.select(plan.monster_level, rng) else {
                     return;
@@ -178,7 +214,10 @@ impl LootTables {
                     advanced: 0,
                     sockets: [-1; 3],
                     variance: None,
-                    type_data: ItemTypeData::Equipment { upgrade_level: upgrade, durability: None },
+                    type_data: ItemTypeData::Equipment {
+                        upgrade_level: upgrade,
+                        durability: None,
+                    },
                 });
             },
         }

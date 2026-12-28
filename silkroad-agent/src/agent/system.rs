@@ -95,8 +95,10 @@ pub(crate) fn movement_mode(
 
 pub(crate) fn movement_input(
     settings: Res<crate::config::GameConfig>,
-    mut query: Query<(&Client, &mut Position, &mut GoalTracker, Option<&ActiveStatusEffects>, Option<&crate::comp::player::PendingReturnScroll>)>,
-    mut moving: Query<&mut crate::agent::state::AgentStateQueue, With<Moving>>,
+    mut query: Query<(&Client, &mut Position, &mut GoalTracker, Option<&ActiveStatusEffects>, Option<&crate::comp::player::PendingReturnScroll>),
+        Without<crate::agent::state::Pushback>>,
+    mut moving: Query<(&mut crate::agent::state::AgentStateQueue, &mut Moving)>,
+    #[cfg(feature = "riding-horses")] rides: Option<Res<crate::game::mounts::Rides>>,
     navmesh: Res<Navmesh>,
     mut reader: MessageReader<PlayerInputEvent<PlayerMovementRequest>>,
 ) {
@@ -156,7 +158,16 @@ pub(crate) fn movement_input(
                     local_position,
                     target_pos
                 );
-                goal.switch_goal_notified(AgentGoal::moving_to(target_pos.to_global()));
+                let destination = target_pos.to_global();
+                // A click at our feet clears the goal in apply_goal, but an ordinary
+                // Idle transition cannot replace a run that is already in progress.
+                if (position.location().0 - destination.to_location().0).magnitude2() < 1.0 {
+                    if let Ok((mut queue, _)) = moving.get_mut(event.player) {
+                        queue.push(crate::agent::state::Transition::force(AgentState::Idle));
+                        position.interrupt_route();
+                    }
+                }
+                goal.switch_goal_notified(AgentGoal::moving_to(destination));
             },
             MovementTarget::Direction { unknown, angle } => {
                 let direction = Heading::from(angle);
@@ -166,13 +177,23 @@ pub(crate) fn movement_input(
                     if !goal.can_stop_movement() {
                         continue;
                     }
-                    goal.reset();
-                    position.rotate(direction);
-                    // Idle has lower priority than Moving. Resetting the goal
-                    // alone leaves continuous directional movement running.
-                    if let Ok(mut queue) = moving.get_mut(event.player) {
+                    if let Ok((mut queue, mut motion)) = moving.get_mut(event.player) {
+                        // Mount and dismount also generate a halt. Those must stop at once.
+                        #[cfg(feature = "riding-horses")]
+                        let on_foot = !rides.as_deref().is_some_and(|rides| rides.mounted(event.player));
+                        #[cfg(not(feature = "riding-horses"))]
+                        let on_foot = true;
+                        if let Some(end) = motion.direction_waypoint.filter(|_| on_foot) {
+                            // The official client keeps walking to the last projected point.
+                            // Finish it at normal speed, without restarting or extending the leg.
+                            motion.bypass_change_detection().parameter = AgentMovementTarget::Location(end);
+                            goal.switch_goal(AgentGoal::moving_to(end));
+                            continue;
+                        }
                         queue.push(crate::agent::state::Transition::force(AgentState::Idle));
                     }
+                    goal.reset();
+                    position.rotate(direction);
                 } else {
                     goal.switch_goal_notified(AgentGoal::moving_in_direction(direction));
                 }
@@ -1235,10 +1256,11 @@ fn compute_combat_damage(
 
 pub(crate) fn movement(
     companions: Option<Res<crate::game::companions::Companions>>,
-    #[cfg(feature = "riding-horses")] rides: Res<crate::game::mounts::Rides>,
+    #[cfg(feature = "riding-horses")] mut rides: ResMut<crate::game::mounts::Rides>,
     settings: Res<crate::config::GameConfig>,
     mut query: Query<
         (Entity, &mut Position, &Agent, &mut Moving, &MovementState, Has<Monster>, Has<crate::game::companions::ambush::Raider>,
+            Has<crate::game::jobs::caravans::Convoy>,
             Option<&Health>, Option<&mut GoalTracker>,
             Option<&ActiveStatusEffects>, Has<Player>),
         Without<Dead>,
@@ -1249,13 +1271,16 @@ pub(crate) fn movement(
     mut transitions: MessageWriter<StateTransitionEvent>,
 ) {
     let delta = time.delta_secs();
-    for (entity, mut pos, agent, mut movement, speed_state, monster, raider, health, goal, status, is_player) in query.iter_mut() {
+    for (entity, mut pos, agent, mut movement, speed_state, monster, raider, convoy, health, goal, status, is_player) in query.iter_mut() {
         if health.is_some_and(Health::is_dead) {
             cmd.entity(entity).try_remove::<Moving>();
             continue;
         }
         if status.is_some_and(ActiveStatusEffects::is_movement_blocked) {
             // Monsters resume their goal afterwards. Players have to click again.
+            if is_player {
+                pos.interrupt_route();
+            }
             if let Some(mut goal) = goal.filter(|goal| is_player && goal.can_stop_movement()) {
                 goal.reset();
             }
@@ -1331,19 +1356,24 @@ pub(crate) fn movement(
         let tethered = is_player && !rides.on_transport(entity);
         #[cfg(not(feature = "riding-horses"))]
         let tethered = is_player;
-        let edge = companions.as_deref().filter(|_| is_player).and_then(|pets| {
-            if tethered {
-                pets.tether_limit(entity, &pos, next_location)
-            } else {
-                pets.town_blocked(entity, &pos, next_location).then(|| pos.location())
-            }
-        });
-        let town_stop = edge.is_some() && companions.as_deref()
-            .is_some_and(|pets| pets.town_blocked(entity, &pos, next_location));
+        #[cfg(feature = "riding-horses")]
+        if is_player && !tethered && companions.as_deref().is_some_and(|pets|pets.town_blocked(entity,&pos,next_location)) {
+            // End the link at the last legal road position. Keep both the
+            // destination and the goal. Changed<Moving> starts the same leg
+            // on the rider's ID and the next tick uses the on-foot speed.
+            rides.leave_at_gate(entity);
+            movement.set_changed();
+            continue;
+        }
+        let edge = companions.as_deref().filter(|_| tethered)
+            .and_then(|pets| pets.tether_limit(entity, &pos, next_location));
         let next_location = edge.unwrap_or(next_location);
         let target_y = if edge.is_some() { None } else { target_y };
         let mut blocked = settings.disabled_regions.contains(&next_location.to_local().0.id())
             || navmesh.leaves_navmesh(pos.location(), next_location);
+        if blocked && is_player {
+            pos.interrupt_route();
+        }
         if !blocked && pos.location().region().is_dungeon() {
             // Everybody walks on the floor they stand on, up to the next wall.
             match navmesh.walk(pos.position(), next_location, |_| true) {
@@ -1358,7 +1388,11 @@ pub(crate) fn movement(
                 },
             }
         } else if !blocked && monster {
-            let floor = if raider {
+            // Caravans must cross both city gates. Ordinary monsters and
+            // hostile raiders retain their town exclusion.
+            let floor = if convoy {
+                navmesh.raider_walk(pos.position(), next_location, |_| true)
+            } else if raider {
                 navmesh.raider_walk(pos.position(), next_location, |point| !is_town(point.region()))
             } else {
                 navmesh.walkable_height(next_location).filter(|_| !is_town(next_location.region()))
@@ -1387,12 +1421,7 @@ pub(crate) fn movement(
 
         if edge.is_some() && !blocked {
             // The client already predicted the longer leg. Correct the owner too.
-            if town_stop {
-                pos.stop_at_town();
-            } else {
-                let here = pos.position();
-                pos.move_to(here);
-            }
+            pos.interrupt_route();
             blocked = true;
         }
         if finished || blocked {

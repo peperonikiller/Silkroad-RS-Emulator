@@ -48,6 +48,8 @@ impl DbOptions {
 #[derive(Deserialize, Default, Clone, Resource)]
 #[serde(rename_all = "kebab-case")]
 pub(crate) struct GameConfig {
+    #[serde(default)]
+    pub(crate) caravans: crate::game::jobs::Rates,
     pub(crate) max_level: u8,
     pub(crate) client_timeout: u8,
     pub(crate) logout_duration: u8,
@@ -268,6 +270,8 @@ pub(crate) struct SystemsConfig {
     pub(crate) forgotten_world: bool,
     pub(crate) vicious_shadows: bool,
     pub(crate) test_arena: bool,
+    /// The copies of a map where a party fights for the quests 141, 276, 287 and 294.
+    pub(crate) quest_fights: bool,
     pub(crate) fortress_war: bool,
     pub(crate) caves: bool,
     pub(crate) weather: bool,
@@ -314,6 +318,7 @@ impl SystemsConfig {
             forgotten_world: on,
             vicious_shadows: on,
             test_arena: on,
+            quest_fights: on,
             fortress_war: on,
             caves: on,
             weather: on,

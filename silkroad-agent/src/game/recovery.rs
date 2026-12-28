@@ -131,7 +131,7 @@ pub(super) fn start_teleport(
     client.send(WorldReset { region });
 }
 
-fn teleport_position(gate: &silkroad_data::teleport::TeleportLocation) -> Position {
+pub(super) fn teleport_position(gate: &silkroad_data::teleport::TeleportLocation) -> Position {
     let local = LocalPosition(
         gate.spawn_region,
         Vector3::new(gate.spawn_x.into(), gate.spawn_y.into(), gate.spawn_z.into()),
@@ -334,7 +334,31 @@ fn gate_refusal(link: &TeleportLink, needed: Option<JobType>, traveller: &Travel
     }
 }
 
+/// Pouch cargo is personal. Never bring a vehicle through either Den entrance.
+pub(super) fn den_access(job: i16, suit: Option<JobType>, scroll: bool, mounted: bool, transport: bool) -> bool {
+    !mounted && !transport && match suit {
+        Some(JobType::Thief) => job == 2,
+        None => !scroll && job != 1,
+        _ => false,
+    }
+}
+
+#[test]
+fn thief_den_access_rules() {
+    use JobType::{Thief, Hunter};
+    for scroll in [false, true] {
+        assert!(den_access(2, Some(Thief), scroll, false, false));
+        assert!(!den_access(2, Some(Thief), scroll, true, false));
+        assert!(!den_access(2, Some(Thief), scroll, false, true));
+        assert!(!den_access(1, Some(Hunter), scroll, false, false));
+        assert!(!den_access(1, None, scroll, false, false));
+        assert_eq!(den_access(0, None, scroll, false, false), !scroll);
+        assert_eq!(den_access(2, None, scroll, false, false), !scroll);
+    }
+}
+
 pub(crate) fn begin_gate_travel(
+    companions: Option<Res<super::companions::Companions>>,
     mut requests: MessageReader<PlayerInputEvent<GateTravel>>,
     mut players: Query<(
         &Client, &mut Player, &Position, &Health, &Leveled, &GoldPouch, &PlayerInventory, &mut Visibility, Option<&Target>,
@@ -407,6 +431,15 @@ pub(crate) fn begin_gate_travel(
                     Some((link, place))
                 })
                 .ok_or(gate_codes::NO_SUCH_WAY)?;
+            if destination_id == 8 {
+                let transport = keeper.is_some_and(super::companions::PetKeeper::blocks_den_travel)
+                    || companions.as_ref().is_some_and(|c| c.has_transport(request.player));
+                let riding = riders.mounted(request.player);
+                if source != 34 || !den_access(player.user.job, traveller.suit, false, riding, transport) {
+                    return Err(if riding || transport { super::caves::WITH_TRANSPORT } else { gate_codes::WRONG_JOB_SUIT });
+                }
+                traveller.transport = false;
+            }
             // Without the job system nobody can put on a suit.
             if settings.systems.jobs && traveller.suit.is_some()
                 && WorldData::teleports().get(&source).zip(WorldData::teleports().get(&link.target_id))

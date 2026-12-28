@@ -30,8 +30,12 @@ use tokio::runtime::Runtime;
 mod tomb_tests;
 #[path = "trial_tests.rs"]
 mod trial_tests;
+#[path = "vault_tests.rs"]
+mod vault_tests;
 #[path = "forgotten_tests.rs"]
 mod forgotten_tests;
+#[path = "cave_tests.rs"]
+mod cave_tests;
 #[path = "shadows_tests.rs"]
 mod shadows_tests;
 
@@ -78,6 +82,7 @@ impl Game {
             .init_resource::<Time<Real>>()
             .init_resource::<Parties>()
             .init_resource::<EntityLookup>()
+            .init_resource::<crate::chat::guild::Directory>()
             .init_resource::<EntityIdPool>()
             .init_resource::<ProgressionWrites>()
             .init_resource::<crate::game::stall::Stalls>()

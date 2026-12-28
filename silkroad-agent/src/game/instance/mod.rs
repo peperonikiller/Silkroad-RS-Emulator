@@ -24,6 +24,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 mod calls;
+mod cave;
 mod clicks;
 mod data;
 mod door;
@@ -34,11 +35,13 @@ mod keep;
 mod shadows;
 mod tomb;
 mod trial;
+mod vault;
 #[cfg(test)]
 mod apart_tests;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use cave::{in_cave, CaveCall, CaveFee, Caves};
 pub(crate) use clicks::{refuse, TombClicks};
 pub(crate) use data::{separate_copy, DungeonConfig};
 pub(crate) use forgotten::{claims_item_use, in_forgotten, HoleGate};
@@ -48,6 +51,7 @@ pub(in crate::game) use forgotten::Reply as HoleReply;
 pub(crate) use shadows::{binds_party, in_shadows};
 pub(in crate::game) use shadows::Reply as TicketReply;
 pub(crate) use trial::{EnterTrial, TrialSurvived, Warded};
+pub(crate) use vault::FoeFell;
 pub(crate) use tomb::{buildings, in_tomb, is_god, TOMB_GATE};
 
 /// The arena manager in the towns (NPC_BATTLE_ARENA_MANAGER, gate 227).
@@ -62,12 +66,19 @@ pub(super) fn install(app: &mut App) {
     let shadows = |settings: Res<GameConfig>| settings.systems.vicious_shadows;
     let forgotten = |settings: Res<GameConfig>| settings.systems.forgotten_world;
     let trials = |settings: Res<GameConfig>| settings.systems.test_arena;
+    let vaults = |settings: Res<GameConfig>| settings.systems.quest_fights;
     let calls = |settings: Res<GameConfig>| settings.systems.dungeon_calls;
+    let caves = |settings: Res<GameConfig>| settings.systems.fortress_war;
     app.init_resource::<Instances>()
         .init_resource::<clicks::Clicks>()
+        .init_resource::<Caves>()
+        .add_message::<CaveCall>()
+        .add_message::<CaveFee>()
+        .add_message::<PlayerInputEvent<silkroad_protocol::fortress::ManageRequest>>()
         .add_systems(Update, clicks::answer_clicks.before(crate::game::target::player_update_target))
         .add_message::<EnterTrial>()
         .add_message::<TrialSurvived>()
+        .add_message::<FoeFell>()
         .add_message::<PlayerInputEvent<CallListRequest>>()
         .add_message::<PlayerInputEvent<CallRequest>>()
         .add_message::<PlayerInputEvent<CallAnswer>>()
@@ -86,7 +97,9 @@ pub(super) fn install(app: &mut App) {
                     .run_if(forgotten),
                 (calls::list, calls::call, calls::answer, calls::leave).chain().run_if(calls),
                 (trial::prepare, trial::enter).chain().run_if(trials),
-                (door::settle, fight::waves, trial::run, shadows::run, keep::keep, shadows::inform, shadows::desert, forgotten::close).chain(),
+                (cave::prepare, cave::run).chain().run_if(caves),
+                (vault::prepare, vault::enter).chain().run_if(vaults),
+                (door::settle, fight::waves, trial::run, shadows::run, vault::run, keep::keep, shadows::inform, shadows::desert, forgotten::close).chain(),
             )
                 .chain()
                 .after(crate::game::inventory::checkout::finish),
@@ -146,6 +159,8 @@ pub(crate) struct Instances {
     grounds: Option<BTreeMap<u32, Arc<forgotten::Ground>>>,
     /// By quest, for the Test Arena.
     trials: Option<BTreeMap<u32, Arc<trial::Ground>>>,
+    /// By quest, for the fights of a party.
+    vaults: Option<BTreeMap<u32, Arc<vault::Ground>>>,
     /// None until the map was read, and nothing in it if the Dungeon of Vicious Shadows is closed.
     shadows: Option<Option<Arc<shadows::Ground>>>,
     payments: Vec<shadows::Payment>,
@@ -169,6 +184,7 @@ struct MapCopy {
     /// None in the tomb and the Forgotten World, where the monsters stand from the start, and in the Test Arena.
     fight: Option<Arc<Fight>>,
     trial: Option<trial::Run>,
+    vault: Option<vault::Run>,
     /// Only in the Dungeon of Vicious Shadows.
     shadows: Option<shadows::Run>,
     /// None on a battlefield for one player.

@@ -15,7 +15,7 @@ use std::time::Duration;
 
 /// One of the eight Battlefields of Infinity, which use the same map, one depth of the
 /// Pharaoh's Tomb, one part of the Test Arena, which has no gate, or one part of the Forgotten
-/// World, which has a gate for each Dimension Hole.
+/// World, which has a gate for each Dimension Hole, or the fight of a quest for a party.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Arena {
     /// The name in the config file.
@@ -28,12 +28,13 @@ pub(crate) struct Arena {
     pub(super) tomb: Option<super::tomb::Depth>,
     pub(super) trial: Option<super::trial::Trial>,
     pub(super) hole: Option<super::forgotten::Hole>,
+    pub(super) vault: Option<super::vault::Vault>,
     /// The Dungeon of Vicious Shadows.
     pub(super) shadows: bool,
 }
 
 const fn arena(name: &'static str, gate: u16, manager: u32, party: bool, lowest: u8) -> Arena {
-    Arena { name, gate, manager, party, levels: (lowest, lowest + 9), tomb: None, trial: None, hole: None, shadows: false }
+    Arena { name, gate, manager, party, levels: (lowest, lowest + 9), tomb: None, trial: None, hole: None, vault: None, shadows: false }
 }
 
 /// teleportdata.txt and gameworldconfigdata.txt of Media.pk2. The limit is
@@ -66,6 +67,10 @@ pub(crate) fn separate_copy(gate: u16) -> bool {
 }
 
 impl Arena {
+    pub(super) fn is_cave(&self) -> bool {
+        self.manager == super::cave::EXIT
+    }
+
     pub(super) fn of_gate(gate: u32) -> Option<&'static Self> {
         ARENAS.iter().chain(&super::tomb::DEPTHS).chain([&super::shadows::DUNGEON]).find(|arena| u32::from(arena.gate) == gate)
     }
@@ -86,6 +91,9 @@ impl Arena {
     }
 
     pub(super) fn entrance(&self) -> Position {
+        if self.is_cave() {
+            return super::cave::entrance();
+        }
         if self.shadows {
             return super::shadows::entrance();
         }
@@ -95,11 +103,17 @@ impl Arena {
         if let Some(hole) = &self.hole {
             return hole.entrance();
         }
+        if let Some(vault) = &self.vault {
+            return vault.entrance();
+        }
         self.tomb.as_ref().map_or_else(entrance, |depth| depth.entrance())
     }
 
     pub(super) fn holds(&self, position: &Position) -> bool {
         let region = position.position().region();
+        if self.is_cave() {
+            return super::cave::in_cave(region);
+        }
         if self.shadows {
             return super::in_shadows(region);
         }
@@ -108,6 +122,9 @@ impl Arena {
         }
         if let Some(hole) = &self.hole {
             return hole.holds(region);
+        }
+        if let Some(vault) = &self.vault {
+            return vault.holds(region);
         }
         self.tomb.as_ref().map_or(region.id() == REGION, |depth| depth.holds(region))
     }
@@ -125,6 +142,7 @@ pub(crate) struct DungeonConfig {
     pub(crate) pharaoh_tomb: TombConfig,
     pub(crate) test_arena: super::trial::TestArenaConfig,
     pub(crate) forgotten_world: super::forgotten::ForgottenConfig,
+    pub(crate) cave_of_discipline: super::cave::CaveConfig,
 }
 
 #[derive(Deserialize, Clone, Debug)]

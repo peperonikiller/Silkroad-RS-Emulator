@@ -122,6 +122,7 @@ pub(crate) mod titles;
 pub(crate) mod toggles;
 pub(crate) mod academy;
 pub(crate) mod caves;
+pub(crate) mod desert;
 mod renaming;
 pub(crate) mod union;
 pub(crate) mod stealth;
@@ -195,6 +196,7 @@ impl Plugin for GamePlugin {
             .init_resource::<Combats>()
             .add_message::<SpawnDrop>()
             .add_message::<quest::QuestPickup>()
+            .add_message::<quest::Captured>()
             .add_message::<DamageReceiveEvent>()
             .add_message::<EntityDeath>()
             .add_message::<ReceiveExperienceEvent>()
@@ -273,7 +275,8 @@ impl Plugin for GamePlugin {
                         quest::pickup,
                         quest::credit_kills,
                         (quest::credit_deeds, quest::credit_temple_kills).chain(),
-                        (quest::credit_survivors, quest::drop_supplies, quest::spring_traps, quest::use_item, quest::follow_up, quest::send_away).chain(),
+                        (quest::credit_survivors, quest::credit_fights, quest::drop_supplies, quest::spring_traps, quest::use_item, quest::follow_up, quest::send_away).chain(),
+                        (quest::subdue, quest::follow_captor, quest::run_out).chain(),
                     )
                         .chain()
                         .after(handle_damage)

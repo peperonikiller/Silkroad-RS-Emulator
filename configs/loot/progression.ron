@@ -1,0 +1,235 @@
+// Local per-kill rates. See docs/systems/unique-drop-audit.md.
+// Each copy is a separate ground item. Never multiply by party or rarity.
+(
+    version: 1,
+    pools: [
+        (name: "temple-silver", entries: [
+            (weight: 1, generator: Item((code: "ITEM_ETC_SD_TOKEN_03", amount: Fixed(1)))),
+        ]),
+        (name: "temple-gold", entries: [
+            (weight: 1, generator: Item((code: "ITEM_ETC_SD_TOKEN_04", amount: Fixed(1)))),
+        ]),
+        (name: "wreck-a", entries: [
+            (weight: 140, generator: Item((code: "ITEM_TALISMAN_WRECK_A_SILVER_PENDANT", amount: Fixed(1)))),
+            (weight: 140, generator: Item((code: "ITEM_TALISMAN_WRECK_A_COBALT_EMERALD", amount: Fixed(1)))),
+            (weight: 140, generator: Item((code: "ITEM_TALISMAN_WRECK_A_LOGBOOK", amount: Fixed(1)))),
+            (weight: 50, generator: Item((code: "ITEM_TALISMAN_WRECK_A_LOVE_LETTER", amount: Fixed(1)))),
+            (weight: 50, generator: Item((code: "ITEM_TALISMAN_WRECK_A_PORTRAIT_WOMAN", amount: Fixed(1)))),
+            (weight: 50, generator: Item((code: "ITEM_TALISMAN_WRECK_A_JEWELRY_BOX", amount: Fixed(1)))),
+            (weight: 15, generator: Item((code: "ITEM_TALISMAN_WRECK_A_DIAMOND_WATCHES", amount: Fixed(1)))),
+            (weight: 15, generator: Item((code: "ITEM_TALISMAN_WRECK_A_MERMAID_TEARS", amount: Fixed(1)))),
+        ]),
+        (name: "wreck-b", entries: [
+            (weight: 140, generator: Item((code: "ITEM_TALISMAN_WRECK_B_BROKEN_KEY", amount: Fixed(1)))),
+            (weight: 140, generator: Item((code: "ITEM_TALISMAN_WRECK_B_LARGE_TONGS", amount: Fixed(1)))),
+            (weight: 140, generator: Item((code: "ITEM_TALISMAN_WRECK_B_PHANTOM_HALF", amount: Fixed(1)))),
+            (weight: 50, generator: Item((code: "ITEM_TALISMAN_WRECK_B_EVIL_HEART", amount: Fixed(1)))),
+            (weight: 50, generator: Item((code: "ITEM_TALISMAN_WRECK_B_REVENGEFUL_SPIRIT_BEADS", amount: Fixed(1)))),
+            (weight: 50, generator: Item((code: "ITEM_TALISMAN_WRECK_B_HOOK_HAND", amount: Fixed(1)))),
+            (weight: 15, generator: Item((code: "ITEM_TALISMAN_WRECK_B_COMMANDER_PATCH", amount: Fixed(1)))),
+            (weight: 15, generator: Item((code: "ITEM_TALISMAN_WRECK_B_SERENITY_TEARS", amount: Fixed(1)))),
+        ]),
+        (name: "enhancer-field-12", entries: [
+            (weight: 1, generator: Item((code: "ITEM_ETC_ARCHEMY_ENHANCER_WE_12_N", amount: Fixed(1)))),
+            (weight: 1, generator: Item((code: "ITEM_ETC_ARCHEMY_ENHANCER_AR_12_N", amount: Fixed(1)))),
+            (weight: 1, generator: Item((code: "ITEM_ETC_ARCHEMY_ENHANCER_SH_12_N", amount: Fixed(1)))),
+            (weight: 1, generator: Item((code: "ITEM_ETC_ARCHEMY_ENHANCER_AC_12_N", amount: Fixed(1)))),
+        ]),
+        (name: "enhancer-boss-12", entries: [
+            (weight: 1, generator: Item((code: "ITEM_ETC_ARCHEMY_ENHANCER_WE_12_N", amount: Uniform(min: 1, max: 3)))),
+            (weight: 1, generator: Item((code: "ITEM_ETC_ARCHEMY_ENHANCER_AR_12_N", amount: Uniform(min: 1, max: 3)))),
+            (weight: 1, generator: Item((code: "ITEM_ETC_ARCHEMY_ENHANCER_SH_12_N", amount: Uniform(min: 1, max: 3)))),
+            (weight: 1, generator: Item((code: "ITEM_ETC_ARCHEMY_ENHANCER_AC_12_N", amount: Uniform(min: 1, max: 3)))),
+        ]),
+        (name: "awaken-12", entries: [
+            (weight: 1, generator: Item((code: "ITEM_ETC_AWAKEN_WE_11", amount: Fixed(1)))),
+            (weight: 1, generator: Item((code: "ITEM_ETC_AWAKEN_AR_11", amount: Fixed(1)))),
+            (weight: 1, generator: Item((code: "ITEM_ETC_AWAKEN_SH_11", amount: Fixed(1)))),
+            (weight: 1, generator: Item((code: "ITEM_ETC_AWAKEN_AC_11", amount: Fixed(1)))),
+        ]),
+        (name: "enhancer-field-13", entries: [
+            (weight: 1, generator: Item((code: "ITEM_ETC_ARCHEMY_ENHANCER_WE_13_N", amount: Fixed(1)))),
+            (weight: 1, generator: Item((code: "ITEM_ETC_ARCHEMY_ENHANCER_AR_13_N", amount: Fixed(1)))),
+            (weight: 1, generator: Item((code: "ITEM_ETC_ARCHEMY_ENHANCER_SH_13_N", amount: Fixed(1)))),
+            (weight: 1, generator: Item((code: "ITEM_ETC_ARCHEMY_ENHANCER_AC_13_N", amount: Fixed(1)))),
+        ]),
+        (name: "enhancer-boss-13", entries: [
+            (weight: 1, generator: Item((code: "ITEM_ETC_ARCHEMY_ENHANCER_WE_13_N", amount: Uniform(min: 1, max: 3)))),
+            (weight: 1, generator: Item((code: "ITEM_ETC_ARCHEMY_ENHANCER_AR_13_N", amount: Uniform(min: 1, max: 3)))),
+            (weight: 1, generator: Item((code: "ITEM_ETC_ARCHEMY_ENHANCER_SH_13_N", amount: Uniform(min: 1, max: 3)))),
+            (weight: 1, generator: Item((code: "ITEM_ETC_ARCHEMY_ENHANCER_AC_13_N", amount: Uniform(min: 1, max: 3)))),
+        ]),
+        (name: "awaken-13", entries: [
+            (weight: 1, generator: Item((code: "ITEM_ETC_AWAKEN_WE_12", amount: Fixed(1)))),
+            (weight: 1, generator: Item((code: "ITEM_ETC_AWAKEN_AR_12", amount: Fixed(1)))),
+            (weight: 1, generator: Item((code: "ITEM_ETC_AWAKEN_SH_12", amount: Fixed(1)))),
+            (weight: 1, generator: Item((code: "ITEM_ETC_AWAKEN_AC_12", amount: Fixed(1)))),
+        ]),
+        (name: "enhancer-field-14", entries: [
+            (weight: 1, generator: Item((code: "ITEM_ETC_ARCHEMY_ENHANCER_WE_14_N", amount: Fixed(1)))),
+            (weight: 1, generator: Item((code: "ITEM_ETC_ARCHEMY_ENHANCER_AR_14_N", amount: Fixed(1)))),
+            (weight: 1, generator: Item((code: "ITEM_ETC_ARCHEMY_ENHANCER_SH_14_N", amount: Fixed(1)))),
+            (weight: 1, generator: Item((code: "ITEM_ETC_ARCHEMY_ENHANCER_AC_14_N", amount: Fixed(1)))),
+        ]),
+        (name: "enhancer-boss-14", entries: [
+            (weight: 1, generator: Item((code: "ITEM_ETC_ARCHEMY_ENHANCER_WE_14_N", amount: Uniform(min: 1, max: 3)))),
+            (weight: 1, generator: Item((code: "ITEM_ETC_ARCHEMY_ENHANCER_AR_14_N", amount: Uniform(min: 1, max: 3)))),
+            (weight: 1, generator: Item((code: "ITEM_ETC_ARCHEMY_ENHANCER_SH_14_N", amount: Uniform(min: 1, max: 3)))),
+            (weight: 1, generator: Item((code: "ITEM_ETC_ARCHEMY_ENHANCER_AC_14_N", amount: Uniform(min: 1, max: 3)))),
+        ]),
+        (name: "awaken-14", entries: [
+            (weight: 1, generator: Item((code: "ITEM_ETC_AWAKEN_WE_13", amount: Fixed(1)))),
+            (weight: 1, generator: Item((code: "ITEM_ETC_AWAKEN_AR_13", amount: Fixed(1)))),
+            (weight: 1, generator: Item((code: "ITEM_ETC_AWAKEN_SH_13", amount: Fixed(1)))),
+            (weight: 1, generator: Item((code: "ITEM_ETC_AWAKEN_AC_13", amount: Fixed(1)))),
+        ]),
+        (name: "enhancer-field-15", entries: [
+            (weight: 1, generator: Item((code: "ITEM_ETC_ARCHEMY_ENHANCER_WE_15_N", amount: Fixed(1)))),
+            (weight: 1, generator: Item((code: "ITEM_ETC_ARCHEMY_ENHANCER_AR_15_N", amount: Fixed(1)))),
+            (weight: 1, generator: Item((code: "ITEM_ETC_ARCHEMY_ENHANCER_SH_15_N", amount: Fixed(1)))),
+            (weight: 1, generator: Item((code: "ITEM_ETC_ARCHEMY_ENHANCER_AC_15_N", amount: Fixed(1)))),
+        ]),
+        (name: "enhancer-boss-15", entries: [
+            (weight: 1, generator: Item((code: "ITEM_ETC_ARCHEMY_ENHANCER_WE_15_N", amount: Uniform(min: 1, max: 3)))),
+            (weight: 1, generator: Item((code: "ITEM_ETC_ARCHEMY_ENHANCER_AR_15_N", amount: Uniform(min: 1, max: 3)))),
+            (weight: 1, generator: Item((code: "ITEM_ETC_ARCHEMY_ENHANCER_SH_15_N", amount: Uniform(min: 1, max: 3)))),
+            (weight: 1, generator: Item((code: "ITEM_ETC_ARCHEMY_ENHANCER_AC_15_N", amount: Uniform(min: 1, max: 3)))),
+        ]),
+        (name: "awaken-15", entries: [
+            (weight: 1, generator: Item((code: "ITEM_ETC_AWAKEN_WE_14", amount: Fixed(1)))),
+            (weight: 1, generator: Item((code: "ITEM_ETC_AWAKEN_AR_14", amount: Fixed(1)))),
+            (weight: 1, generator: Item((code: "ITEM_ETC_AWAKEN_SH_14", amount: Fixed(1)))),
+            (weight: 1, generator: Item((code: "ITEM_ETC_AWAKEN_AC_14", amount: Fixed(1)))),
+        ]),
+        (name: "enhancer-field-16", entries: [
+            (weight: 1, generator: Item((code: "ITEM_ETC_ARCHEMY_ENHANCER_WE_16_N", amount: Fixed(1)))),
+            (weight: 1, generator: Item((code: "ITEM_ETC_ARCHEMY_ENHANCER_AR_16_N", amount: Fixed(1)))),
+            (weight: 1, generator: Item((code: "ITEM_ETC_ARCHEMY_ENHANCER_SH_16_N", amount: Fixed(1)))),
+            (weight: 1, generator: Item((code: "ITEM_ETC_ARCHEMY_ENHANCER_AC_16_N", amount: Fixed(1)))),
+        ]),
+        (name: "enhancer-boss-16", entries: [
+            (weight: 1, generator: Item((code: "ITEM_ETC_ARCHEMY_ENHANCER_WE_16_N", amount: Uniform(min: 1, max: 3)))),
+            (weight: 1, generator: Item((code: "ITEM_ETC_ARCHEMY_ENHANCER_AR_16_N", amount: Uniform(min: 1, max: 3)))),
+            (weight: 1, generator: Item((code: "ITEM_ETC_ARCHEMY_ENHANCER_SH_16_N", amount: Uniform(min: 1, max: 3)))),
+            (weight: 1, generator: Item((code: "ITEM_ETC_ARCHEMY_ENHANCER_AC_16_N", amount: Uniform(min: 1, max: 3)))),
+        ]),
+        (name: "enhancer-field-17", entries: [
+            (weight: 1, generator: Item((code: "ITEM_ETC_ARCHEMY_ENHANCER_WE_17_N", amount: Fixed(1)))),
+            (weight: 1, generator: Item((code: "ITEM_ETC_ARCHEMY_ENHANCER_AR_17_N", amount: Fixed(1)))),
+            (weight: 1, generator: Item((code: "ITEM_ETC_ARCHEMY_ENHANCER_SH_17_N", amount: Fixed(1)))),
+            (weight: 1, generator: Item((code: "ITEM_ETC_ARCHEMY_ENHANCER_AC_17_N", amount: Fixed(1)))),
+        ]),
+        (name: "enhancer-boss-17", entries: [
+            (weight: 1, generator: Item((code: "ITEM_ETC_ARCHEMY_ENHANCER_WE_17_N", amount: Uniform(min: 1, max: 3)))),
+            (weight: 1, generator: Item((code: "ITEM_ETC_ARCHEMY_ENHANCER_AR_17_N", amount: Uniform(min: 1, max: 3)))),
+            (weight: 1, generator: Item((code: "ITEM_ETC_ARCHEMY_ENHANCER_SH_17_N", amount: Uniform(min: 1, max: 3)))),
+            (weight: 1, generator: Item((code: "ITEM_ETC_ARCHEMY_ENHANCER_AC_17_N", amount: Uniform(min: 1, max: 3)))),
+        ]),
+    ],
+    profiles: [
+        (name: "temple-silver", rolls: [
+            (pool: "temple-silver", attempts: 1, chance: 1.0),
+        ]),
+        (name: "temple-gold", rolls: [
+            (pool: "temple-gold", attempts: 1, chance: 1.0),
+        ]),
+        (name: "wreck-a-1", rolls: [
+            (pool: "wreck-a", attempts: 1, chance: 0.15),
+        ]),
+        (name: "wreck-a-2", rolls: [
+            (pool: "wreck-a", attempts: 1, chance: 0.20),
+        ]),
+        (name: "wreck-a-3", rolls: [
+            (pool: "wreck-a", attempts: 1, chance: 0.30),
+        ]),
+        (name: "wreck-a-4", rolls: [
+            (pool: "wreck-a", attempts: 1, chance: 0.35),
+        ]),
+        (name: "wreck-b-1", rolls: [
+            (pool: "wreck-b", attempts: 1, chance: 0.15),
+        ]),
+        (name: "wreck-b-2", rolls: [
+            (pool: "wreck-b", attempts: 1, chance: 0.20),
+        ]),
+        (name: "wreck-b-3", rolls: [
+            (pool: "wreck-b", attempts: 1, chance: 0.30),
+        ]),
+        (name: "wreck-b-4", rolls: [
+            (pool: "wreck-b", attempts: 1, chance: 0.35),
+        ]),
+        (name: "field-12", rolls: [
+            (pool: "enhancer-field-12", attempts: 1, chance: 0.015),
+            (pool: "awaken-12", attempts: 1, chance: 0.001),
+        ]),
+        (name: "boss-12", rolls: [
+            (pool: "enhancer-boss-12", attempts: 1, chance: 0.35),
+            (pool: "awaken-12", attempts: 1, chance: 0.10),
+        ]),
+        (name: "field-13", rolls: [
+            (pool: "enhancer-field-13", attempts: 1, chance: 0.015),
+            (pool: "awaken-13", attempts: 1, chance: 0.001),
+        ]),
+        (name: "boss-13", rolls: [
+            (pool: "enhancer-boss-13", attempts: 1, chance: 0.35),
+            (pool: "awaken-13", attempts: 1, chance: 0.10),
+        ]),
+        (name: "field-14", rolls: [
+            (pool: "enhancer-field-14", attempts: 1, chance: 0.015),
+            (pool: "awaken-14", attempts: 1, chance: 0.001),
+        ]),
+        (name: "boss-14", rolls: [
+            (pool: "enhancer-boss-14", attempts: 1, chance: 0.35),
+            (pool: "awaken-14", attempts: 1, chance: 0.10),
+        ]),
+        (name: "field-15", rolls: [
+            (pool: "enhancer-field-15", attempts: 1, chance: 0.015),
+            (pool: "awaken-15", attempts: 1, chance: 0.001),
+        ]),
+        (name: "boss-15", rolls: [
+            (pool: "enhancer-boss-15", attempts: 1, chance: 0.35),
+            (pool: "awaken-15", attempts: 1, chance: 0.10),
+        ]),
+        (name: "field-16", rolls: [
+            (pool: "enhancer-field-16", attempts: 1, chance: 0.015),
+            (pool: "awaken-15", attempts: 1, chance: 0.001),
+        ]),
+        (name: "boss-16", rolls: [
+            (pool: "enhancer-boss-16", attempts: 1, chance: 0.35),
+            (pool: "awaken-15", attempts: 1, chance: 0.10),
+        ]),
+        (name: "field-17", rolls: [
+            (pool: "enhancer-field-17", attempts: 1, chance: 0.015),
+            (pool: "awaken-15", attempts: 1, chance: 0.001),
+        ]),
+        (name: "boss-17", rolls: [
+            (pool: "enhancer-boss-17", attempts: 1, chance: 0.35),
+            (pool: "awaken-15", attempts: 1, chance: 0.10),
+        ]),
+    ],
+    extra_rewards: [
+        (source: Monsters(["MOB_SD_SELKIS", "MOB_SD_NEITH", "MOB_SD_ANUBIS", "MOB_SD_ISIS"]), profile: "temple-silver", copies: (min: 15, max: 25)),
+        (source: Monsters(["MOB_SD_HAROERIS", "MOB_SD_SETH"]), profile: "temple-silver", copies: (min: 30, max: 40)),
+        (source: Monsters(["MOB_SD_HAROERIS", "MOB_SD_SETH"]), profile: "temple-gold", copies: (min: 5, max: 15)),
+        (source: Monsters(["MOB_GOD_GHOST_TREASUREBOX_A1", "MOB_GOD_GHOST_UNDINE_A1"]), profile: "wreck-a-1", copies: (min: 1, max: 1)),
+        (source: Monsters(["MOB_GOD_GHOST_TREASUREBOX_A2", "MOB_GOD_GHOST_UNDINE_A2"]), profile: "wreck-a-2", copies: (min: 1, max: 1)),
+        (source: Monsters(["MOB_GOD_GHOST_TREASUREBOX_A3", "MOB_GOD_GHOST_UNDINE_A3"]), profile: "wreck-a-3", copies: (min: 1, max: 1)),
+        (source: Monsters(["MOB_GOD_GHOST_TREASUREBOX_A4", "MOB_GOD_GHOST_UNDINE_A4"]), profile: "wreck-a-4", copies: (min: 1, max: 1)),
+        (source: Monsters(["MOB_GOD_GHOST_TREASUREBOX_B1", "MOB_GOD_GHOST_UNDINE_B1"]), profile: "wreck-b-1", copies: (min: 1, max: 1)),
+        (source: Monsters(["MOB_GOD_GHOST_TREASUREBOX_B2", "MOB_GOD_GHOST_UNDINE_B2"]), profile: "wreck-b-2", copies: (min: 1, max: 1)),
+        (source: Monsters(["MOB_GOD_GHOST_TREASUREBOX_B3", "MOB_GOD_GHOST_UNDINE_B3"]), profile: "wreck-b-3", copies: (min: 1, max: 1)),
+        (source: Monsters(["MOB_GOD_GHOST_TREASUREBOX_B4", "MOB_GOD_GHOST_UNDINE_B4"]), profile: "wreck-b-4", copies: (min: 1, max: 1)),
+        (source: Levels(min: 101, max: 110, unique: false), profile: "field-12", copies: (min: 1, max: 1)),
+        (source: Levels(min: 101, max: 110, unique: true), profile: "boss-12", copies: (min: 1, max: 1)),
+        (source: Levels(min: 111, max: 120, unique: false), profile: "field-13", copies: (min: 1, max: 1)),
+        (source: Levels(min: 111, max: 120, unique: true), profile: "boss-13", copies: (min: 1, max: 1)),
+        (source: Levels(min: 121, max: 125, unique: false), profile: "field-14", copies: (min: 1, max: 1)),
+        (source: Levels(min: 121, max: 125, unique: true), profile: "boss-14", copies: (min: 1, max: 1)),
+        (source: Levels(min: 126, max: 130, unique: false), profile: "field-15", copies: (min: 1, max: 1)),
+        (source: Levels(min: 126, max: 130, unique: true), profile: "boss-15", copies: (min: 1, max: 1)),
+        (source: Levels(min: 131, max: 135, unique: false), profile: "field-16", copies: (min: 1, max: 1)),
+        (source: Levels(min: 131, max: 135, unique: true), profile: "boss-16", copies: (min: 1, max: 1)),
+        (source: Levels(min: 136, max: 140, unique: false), profile: "field-17", copies: (min: 1, max: 1)),
+        (source: Levels(min: 136, max: 140, unique: true), profile: "boss-17", copies: (min: 1, max: 1)),
+        (source: Monsters(["MOB_TQ_WHITESNAKE", "MOB_RM_ROC"]), profile: "boss-12", copies: (min: 1, max: 1)),
+    ],
+)

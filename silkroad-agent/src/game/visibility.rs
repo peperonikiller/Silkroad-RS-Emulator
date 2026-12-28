@@ -128,7 +128,7 @@ pub(crate) fn player_visibility_update(
             Option<&MovementState>,
             Option<&ActiveStatusEffects>,
             Option<&crate::comp::player::Buffed>,
-            (super::jobs::Dress, Option<&crate::game::free_pvp::FreePvp>, Option<&crate::game::stall::StallBanner>, Option<&crate::comp::exp::Leveled>, Option<&super::titles::Titles>, Option<&super::ground::GroundSkill>, Option<(&super::fortress::structures::Structure, &crate::comp::Health)>, Option<&super::hwan::BerserkLevel>, Option<&super::disguise::Disguise>, Option<&super::arena::Contestant>, Option<&super::fortress::guards::Guard>),
+            (super::jobs::Dress, Option<&crate::game::free_pvp::FreePvp>, Option<&crate::game::stall::StallBanner>, Option<&crate::comp::exp::Leveled>, Option<&super::titles::Titles>, Option<&super::ground::GroundSkill>, Option<(&super::fortress::structures::Structure, &crate::comp::Health)>, Option<&super::hwan::BerserkLevel>, Option<&super::disguise::Disguise>, Option<&super::arena::Contestant>, Option<&super::quest::Captive>, Option<&super::fortress::guards::Guard>),
         ),
         (Without<Invisible>, Without<Recovery>),
     >,
@@ -141,7 +141,7 @@ pub(crate) fn player_visibility_update(
         for reference in visibility.added_entities.iter() {
             let added = reference.0;
             let entity = reference.1;
-            if let Ok((pos, inventory_opt, agent_opt, player_opt, monster_opt, item_opt, npc_opt, (gate, hole), dead, moving, seated, speed, status_opt, consumables, (dress, pvp, stall, level, titles, ground, structure, berserk, disguise, contestant, guard))) =
+            if let Ok((pos, inventory_opt, agent_opt, player_opt, monster_opt, item_opt, npc_opt, (gate, hole), dead, moving, seated, speed, status_opt, consumables, (dress, pvp, stall, level, titles, ground, structure, berserk, disguise, contestant, captive, guard))) =
                 lookup.get(added)
             {
                 // The spawn has no field for burns, poison and the like.
@@ -260,6 +260,23 @@ pub(crate) fn player_visibility_update(
                         structure_flags: [0; 3],
                         state: 1,
                         runtime_data: [0; 2],
+                    }));
+                } else if let Some(captive) = captive {
+                    let Some(agent) = agent_opt else { continue };
+                    let owner = &captive.owner;
+                    let name = lookup.get(owner.0).ok().and_then(|(_, _, _, player, .., (dress, ..))| {
+                        player.map(|player| dress.public_name(&player.character.name))
+                    });
+                    spawns.push(GroupSpawnDataContent::spawn(EntityTypeSpawnData::Captive {
+                        ref_id: entity.ref_id,
+                        unique_id: entity.unique_id,
+                        position: pos.as_protocol(),
+                        movement: spawn_motion(),
+                        entity_state: entity_state_from_agent(agent, dead, None, entity.unique_id),
+                        interaction_options: InteractOptions::None,
+                        owner_name: name.unwrap_or_default(),
+                        owner: owner.1.unique_id,
+                        spawn_event: None,
                     }));
                 } else if let Some((structure, health)) = structure {
                     let Some(agent) = agent_opt else { continue };

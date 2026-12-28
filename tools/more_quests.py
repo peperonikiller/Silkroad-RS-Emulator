@@ -78,6 +78,7 @@ SPEECHES = {
     '356 357 370 371': dict(turn=5, ready=8),
     '358 372': dict(refused=5, progress=3, full=6, turn=7, ready=8),
     '413': dict(full=5, turn=6, ready=7),
+    '418': dict(full=5, turn=7, ready=8),
     '414': dict(full=5, turn=6, ready=13),
     '416': dict(full=5, turn=11, ready=31),
     '417': dict(turn=6, full=5, ready=9),
@@ -90,10 +91,37 @@ SPEECHES = {
     '723 725 728 760 763': PARCEL,
     '726 731 738 764': dict(turn=5, ready=6, full=7),
     '739-756 770-783 789-798 805 807-814': dict(turn=6, ready=7),
+    # The bets of Mamoje and Soboi. Page 1 of 40 asks a question first, see quest_pages.rs.
+    '39': dict(offer=2, again=6, accepted=3, refused=4, progress=5, turn=8, ready=7),
+    '40': dict(offer=3, accepted=6, refused=7, progress=8, turn=9, ready=10),
+    '41-43 129': {},
+    # Roc Mountain.
+    '128': dict(full=5, turn=7, ready=8),
+    '130': dict(full=5, turn=9, ready=10),
+    '131': dict(full=7, turn=8, ready=9),
+    '137': dict(refused=9, accepted=3, full=5, turn=14, ready=12),
+    '138': dict(turn=11, ready=13),
+    '139': dict(turn=9, ready=10),
+    # Nine pages lead to the offer, and nothing is said to whoever accepts.
+    '140': dict(offer=10, accepted=0, refused=11, progress=12, full=16, turn=13, ready=15),
+    '141': dict(accepted=3, refused=4, progress=7, full=27, turn=19, ready=21),
+    '142': dict(full=5, turn=10, ready=9),
+    # The answer to 02 leads to 04, which explains the way to the generals.
+    '276': dict(offer=4, accepted=21, refused=5, progress=6, full=7, turn=20, ready=22),
+    '277': dict(full=5, turn=7, ready=8),
+    '286': dict(full=8, turn=10, ready=11),
+    '287': dict(full=5, turn=18, ready=20),
+    '294': dict(full=5, turn=18, ready=19),
+    # The white viper.
+    '265 298': dict(full=9, turn=10, ready=11),
+    '299': dict(full=5, turn=6, ready=9),
+    '300': dict(turn=21, ready=22),
+    '301 302': {},
+    '303': dict(full=5, turn=11, ready=13),
 }
 # The name of an earlier quest in brackets behind the repeat limit. Other
 # prerequisites are the links in QuestContentsData.
-NAMED = {256: 254, 257: 256, 258: 255, 259: 258, 123: 89, 126: 125, 135: 90}
+NAMED = {129: 128, 256: 254, 257: 256, 258: 255, 259: 258, 123: 89, 126: 125, 135: 90}
 # Links of QuestContentsData to quests outside of this file.
 AFTER = {540: 539}
 # Which of several items a quest uses, if it is not each of them in order.
@@ -104,7 +132,22 @@ ITEMS = {
     46: ['01'],  # One objective. The other two items have no use in the texts.
     269: ['01'],  # 02 is the reward.
     134: ['01'],  # The speech asks for room for one key.
+    128: ['01'],  # 02 and 03 are the reward.
+    137: ['01'],  # 02 is the reward.
+    142: ['01'],  # 02 is the reward. 03 is the bundle that 141 needs.
+    277: ['01'],  # 02 is the reward.
 }
+# "Capture": the player brings a living monster. What it takes is in captive_quests.rs.
+CAPTURES = {131: 'MOB_QT_01_ANTELOPE_CLON', 265: 'MOB_QT_TQ_THIEF_01', 298: 'MOB_TQ_SNAKEMAN_CLON'}
+# Items that work in certain places and fights of a party, see berserk_quests.rs. For each objective
+# the item it needs, and how many. The texts have the numbers of 286 and 294, and 287 needs the blood
+# of four monsters. The tablets of 276 change together.
+PLACES = {140: ([f'{n:02}' for n in range(1, 8)], 1), 418: ([], 1), 141: ([], 1), 276: (['02'], 1), 286: (['02'], 10),
+          287: (['02'], 4), 294: ([], 4)}
+# An item of another quest. 41 asks for the same eyes as 40.
+BORROWED = {41: ['ITEM_QNO_KT_SMITH_2_01']}
+# The player collects something or waits. The second objective belongs to the waiting.
+OR_WAITS = {137}
 # The Forgotten World. Quest.txt has no monsters for these quests, so they come from the task text,
 # in the words of the client. The levels choose the group in the codes.
 FORGOTTEN = {
@@ -125,7 +168,7 @@ FORGOTTEN = {
 FORGOTTEN_MAPS = {'Phantom of the Crimson Blood': 'TOGUI', 'Burning Abyss': 'FLAME', 'Green Abyss': 'GHOST',
                   'Sea of Resentment': 'GHOST'}
 FORGOTTEN_LEVELS = {'35~50': 'A', '51~60': 'B', '61~70': 'C', '71~80': 'A', '81~90': 'B', '91~100': 'A', '101~110': 'B'}
-REWARD_ITEM = {269: 10, 123: 1, 413: 10, 414: 10, 416: 10, 417: 10, 419: 10, 374: 5, 375: 3, 376: 1}
+REWARD_ITEM = {142: 1, 277: 1, 287: 3, 294: 5, 130: 5, 131: 3, 137: 3, 265: 1, 269: 10, 123: 1, 413: 10, 414: 10, 416: 10, 417: 10, 418: 1, 419: 10, 374: 5, 375: 3, 376: 1}
 GUILD_MANAGERS = ['NPC_CA_GUILD', 'NPC_EU_GUILD', 'NPC_WC_GUILD', 'NPC_KT_GUILD', 'NPC_SD_M_AREA_GUILD',
                   'NPC_SD_T_AREA_GUILD2', 'NPC_AR_GUILD', 'NPC_CH_GENARAL_SP']
 # The quests for the berserk level. The client has no text for their objectives, only one key for
@@ -164,6 +207,16 @@ ERRANDS = {
     291: ([], [(['NPC_CH_PRIEST'], [], ['01'], [0], 5, 10, 6, 7, None)], ['01']),
     133: (['04'], [(['NPC_RM_SLAVE3'], ['04'], ['03', '01'], [2, 3], 6, 8, 17, 9, 15),
                    (['NPC_RM_SLAVE2'], ['01'], ['02'], [0, 1], 10, 11, 18, 12, None)], ['02', '03']),
+    130: (['01'], [(['NPC_RM_YOUNGWOMAN1'], ['01'], [], [0], 7, 10, 8, 5, None)], []),
+    138: ([], [(['NPC_KT_MINISTER'], [], [], [0], 5, 9, 10, 4, None)], []),
+    # Each of the entertainers has a speech for knowing something and one for knowing nothing.
+    303: (['01', '03'], [(['NPC_CH_MOONSHADOW'], ['01', '03'], ['02'], [0], 6, 8, 9, 10, None)], ['02']),
+    300: ([], [(['NPC_CH_KISAENG1'], [], [], [0], 6, 6, 8, 4, None),
+               (['NPC_CH_KISAENG2'], [], [], [1], 10, 10, 12, 4, None),
+               (['NPC_CH_KISAENG3'], [], [], [2], 14, 14, 14, 4, None),
+               (['NPC_CH_KISAENG4'], [], [], [3], 16, 16, 16, 4, None),
+               (['NPC_CH_KISAENG5'], [], [], [4], 18, 18, 18, 4, None),
+               (['NPC_CH_KISAENG6'], [], [], [5], 20, 20, 20, 4, None)], []),
     416: ([], [(GUILD_MANAGERS, [], [], [0], 8, 31, 31, 8, None)], []),
     # The slave has one speech for the handover, so the reminder follows it.
     91: ([], [(['NPC_RM_SLAVE1'], [], ['03'], [2], 5, 6, 6, 7, None)], ['03']),
@@ -176,12 +229,13 @@ ROC = {
          (['MOB_RM_WINGTRIBESPEAR_CLON', 'MOB_RM_WINGTRIBESPEAR'], 7)],
     96: [([f'MOB_QT_{n:02}_ROCKY_CLON2'], 1) for n in range(1, 8)],
 }
-# QuestContentsData lists two objectives of 91 and one of 96. The client has the texts of all.
-OBJECTIVES = {91: 3, 96: 7}
+# QuestContentsData lists two objectives of 91, one of 96 and two of 138.
+# The client has the texts of all. The last one of 140 is the pile that the seven kinds make.
+OBJECTIVES = {91: 3, 96: 7, 138: 1, 140: 7}
 # "After completing Preparation of material 2, may attempt from Test of Village Chief."
 ROUND = [91, 92, 96]
 # The first item is the usual reward, the others come on top.
-SEVERAL_GIFTS = [96]
+SEVERAL_GIFTS = [96, 128]
 # Paid with the marks that quest 96 gives.
 MARKS = {374: 'ITEM_QNO_RM_MEETROC_ECT_01', 375: 'ITEM_QNO_RM_MEETROC_ECT_02', 376: 'ITEM_QNO_RM_MEETROC_ECT_03'}
 # QuestContentsData names the slave on the way as the receiver of 91. The speeches 08 and 09 belong
@@ -199,7 +253,7 @@ TOMB_HUNTS |= {first + n: names for first in (644, 652) for n, names in enumerat
 PARTY_ONLY = '540-544 574-578 585-589 598-602'
 # "Quest available only when in a party." It has no speech of its own for that: the one that asks
 # for allies with shared experience and items is also the answer to whoever accepts.
-PARTY_LINES = {i: 7 for i in ids(PARTY_ONLY)} | {96: 2}
+PARTY_LINES = {i: 7 for i in ids(PARTY_ONLY)} | {96: 2, 128: 6}
 # The task text of these two belongs to another level. The name, the level and
 # the reward table of the quest agree with each other.
 WRONG_BAND = {827: (1, 9), 828: (10, 19)}
@@ -383,7 +437,8 @@ def objective_keys(data, i):
     if i not in OBJECTIVES:
         return [key for key in data.contents[code][5:13] if key != 'xxx']
     keys = [f'SN_CON_{code}_{n:02}' for n in range(1, OBJECTIVES[i] + 1)]
-    require(all(key in data.texts for key in keys) and f'SN_CON_{code}_{len(keys) + 1:02}' not in data.texts, code)
+    require(all(key in data.texts for key in keys)
+            and (i == 140 or f'SN_CON_{code}_{len(keys) + 1:02}' not in data.texts), code)
     return keys
 
 
@@ -400,7 +455,7 @@ def quest(data, i, lines, previous, bands, daily):
     if code.startswith('QSP_DAILY_'):
         prefix = 'ITEM_' + code[:12] + '_'
     items = {key.removeprefix(prefix): n for key, n in data.items.items() if key.startswith(prefix)}
-    chosen = [items[key] for key in ITEMS.get(i, sorted(items))]
+    chosen = [items[key] for key in ITEMS.get(i, sorted(items))] + [data.items[key] for key in BORROWED.get(i, [])]
 
     def people(names):
         codes = [n.strip() for n in names.lstrip('(').rstrip(')').split(',')]
@@ -444,6 +499,21 @@ def quest(data, i, lines, previous, bands, daily):
     elif i in MARKS:
         monsters, deed = [(0, int(counts[0][2]))], f'Some(Deed::Holding({data.items[MARKS[i]]}))'
         require(len(texts) == 1 and counts[0][1] == 'Collect' and 'Proof of Alliance' in texts[0], (code, texts))
+    elif i in CAPTURES:
+        require(len(texts) == 1 and texts[0].startswith('Capture ') and reachable(data, actor[CAPTURES[i]]), (code, texts))
+        monsters = [(actor[CAPTURES[i]], 1)]
+    elif i in PLACES:
+        codes, amount = PLACES[i]
+        monsters = [(0, amount)] * len(texts)
+        found = [items[key] for key in codes]
+        require(len(found) in (0, len(texts)), (code, texts))
+        if found:
+            collection = f'Some(CollectionDefinition {{ items: {rust(found)}, sources: &[] }})'
+    elif i in OR_WAITS:
+        require(len(texts) == 2 and counts[0][1] == 'Collect' and texts[1].startswith('Waiting '), (code, texts))
+        sources = [actor[name] for name in data.mobs[code]]
+        monsters = [(sources[0], int(counts[0][2])), (0, 1)]
+        collection = f'Some(CollectionDefinition {{ items: {rust(chosen)}, sources: {rust((n, 100) for n in sources)} }})'
     elif i in ERRANDS or i in ROC:
         hunted = ROC.get(i, [([], 1)] * len(texts))
         first, stops, last = ERRANDS.get(i, ([], [], []))
@@ -473,7 +543,7 @@ def quest(data, i, lines, previous, bands, daily):
     else:
         require(all(counts), (code, texts))
         amounts = [int(m[2]) for m in counts]
-        require({m[1] for m in counts} <= {'Hunt', 'Hunting', 'Collect', 'Collecting'} and all(0 < n <= 1000 for n in amounts), code)
+        require({m[1] for m in counts} <= {'Hunt', 'Hunting', 'Collect', 'Collecting', 'Gathering', 'Make'} and all(0 < n <= 1000 for n in amounts), code)
         forgotten = code.startswith('QNO_FW_')
         level = not forgotten and re.search(r'Monsters? (?:Lv|level) ?(\d+) ?[-~] ?(\d+)', plain(data.texts.get(row[8], '')))
         if level:
@@ -500,7 +570,7 @@ def quest(data, i, lines, previous, bands, daily):
             names = tomb_monsters(data, i, *data.mobs[code]) if i in TOMB_HUNTS else data.mobs[code]
             sources = [actor[name] for name in names]
             require(all(reachable(data, n) for n in sources), code)
-            if counts[0][1].startswith('Collect'):
+            if counts[0][1].startswith(('Collect', 'Gathering', 'Make')):
                 require(len(chosen) == len(amounts), (code, chosen, texts))
                 # One monster has every item, several have the same one, or each has its own.
                 if len(chosen) > 1 and len(sources) != len(chosen):

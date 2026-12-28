@@ -66,12 +66,9 @@ impl Published {
     }
 }
 
-/// Haroeris has no place in the client data, so 556 is not offered, and the others follow it.
-const OF_HAROERIS: [u32; 3] = [556, 557, 558];
-
 /// The lamp quests belong to a season and a level range. `more_quest_tests` checks them.
 fn audited(id: u32) -> bool {
-    !OF_HAROERIS.contains(&id) && more::lamp_range(id).is_none()
+    more::lamp_range(id).is_none()
 }
 
 fn race_origin(race: Race) -> RefOrigin {
@@ -254,7 +251,8 @@ impl Audit {
                     break;
                 }
                 game.talk_about(npc, id);
-                if game.offered() != Some(QuestTransition::Accept) {
+                let asks = game.page().is_some_and(|page| page == format!("Question {{ quest: {id} }}"));
+                if game.offered() != Some(QuestTransition::Accept) && !asks {
                     return Err(format!("{npc} does not offer it: {:?}", game.page()));
                 }
             }
@@ -264,6 +262,8 @@ impl Audit {
             if !game.rule(id).delivery() {
                 for (index, objective) in game.rule(id).objectives.iter().enumerate() {
                     let sources: Vec<u32> = match &definition.collection {
+                        // The second objective is the wait, which takes the place of the feathers.
+                        Some(_) if index == 1 && pages::one_is_enough(id) => vec![],
                         Some(all) if all.items.len() == 1 => all.sources.iter().map(|source| source.0).collect(),
                         // What is behind the sources is a visit.
                         Some(all) => all.sources.get(index).map(|source| source.0).into_iter().collect(),
@@ -271,14 +271,18 @@ impl Audit {
                     };
                     for source in sources.into_iter().filter(|&source| source != 0) {
                         let counts = game.rule(id).credited_by(source).iter().any(|&(at, chance)| at == index && chance > 0);
-                        if !counts {
+                        // A captured monster is the objective itself, and a dead one is of no use.
+                        if !counts && captive::of(id).is_none() {
                             return Err(format!("{source} does not count for {index}"));
                         }
                     }
                 }
                 game.fulfil(id);
             }
-            game.relog();
+            // Whoever signs out loses a captured monster.
+            if captive::of(id).is_none() {
+                game.relog();
+            }
             game.equip(id);
             let receivers = more.map_or(vec![definition.turn_in], |more| more.receivers.to_vec());
             for &npc in &receivers {
@@ -410,8 +414,9 @@ fn audit(race: Race) {
         let _one = LOADED.lock();
         WorldData::load_data_from(&media).unwrap();
         crate::game::caves::load(&media).unwrap();
-        let npcs: NpcPositionList = NpcPosition::from(&media).unwrap().into();
+        let mut npcs: NpcPositionList = NpcPosition::from(&media).unwrap().into();
         let mesh = silkroad_navmesh::builder::NavmeshBuilder::build_filtered(&open("SILKROAD_DATA_PK2"), |_| true).unwrap();
+        crate::game::egypt_temple::place_haroeris(&GameConfig::default(), &mut npcs, &mesh);
         let rules = StarterQuests::from_world(&npcs, &mesh, true);
         (npcs, rules, mesh)
     };

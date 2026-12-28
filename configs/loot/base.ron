@@ -19,7 +19,6 @@
                 (
                     weight: 999,
                     generator: Equipment((
-                        required_level: AroundMonster(min: -10, max: 3),
                         origins: [Chinese, European],
                         kinds: [Weapon, Shield, Clothing, Jewelry],
                         item_rarities: [General],
@@ -40,7 +39,6 @@
                 (
                     weight: 1,
                     generator: Equipment((
-                        required_level: AroundMonster(min: -10, max: 4),
                         origins: [Chinese, European],
                         kinds: [Weapon, Shield, Clothing, Jewelry],
                         item_rarities: [Seal],

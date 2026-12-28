@@ -1,7 +1,7 @@
 //! Who may enter a copy, and the way in and out.
 use super::data::{Arena, MAX_COPIES};
 use super::forgotten::HoleGate;
-use super::{entries, forgotten, shadows, trial, Instances, MapCopy, Stage, TOMB_GATE, TOWN_MANAGER};
+use super::{cave, entries, forgotten, shadows, trial, Instances, MapCopy, Stage, TOMB_GATE, TOWN_MANAGER};
 use crate::agent::component::Agent;
 use crate::agent::goal::GoalTracker;
 use crate::agent::state::AgentStateQueue;
@@ -234,7 +234,7 @@ impl Door<'_, '_> {
     }
 
     /// The state of the player alone, without party and entries.
-    fn unfit(&self, player: Entity, arena: &Arena) -> Option<Refusal> {
+    pub(super) fn unfit(&self, player: Entity, arena: &Arena) -> Option<Refusal> {
         let Ok(row) = self.players.get(player) else { return Some(Refusal::Busy) };
         #[cfg(feature = "riding-horses")]
         let riding = self.rides.mounted(player);
@@ -259,7 +259,8 @@ impl Door<'_, '_> {
             Some(Refusal::Riding)
         } else if side_of(row.bag).is_some() {
             Some(if arena.shadows { Refusal::OutfitForbidden } else { Refusal::JobOutfit })
-        } else if arena.tomb.is_none() && arena.trial.is_none() && !arena.shadows && !crate::world::monster_data::is_town(row.position.location().region()) {
+        } else if arena.tomb.is_none() && arena.trial.is_none() && arena.vault.is_none() && !arena.shadows && !arena.is_cave()
+            && !crate::world::monster_data::is_town(row.position.location().region()) {
             Some(Refusal::NotInTown)
         } else if !arena.admits(row.level) {
             Some(Refusal::Level)
@@ -450,6 +451,7 @@ impl Door<'_, '_> {
             empty_since: None,
             fight: Some(fight),
             trial: None,
+            vault: None,
             shadows: None,
         });
         Some(number.get())
@@ -474,6 +476,7 @@ impl Door<'_, '_> {
             empty_since: None,
             fight: None,
             trial: None,
+            vault: None,
             shadows: None,
         });
         // "Party master chooses %s difficulty."
@@ -505,9 +508,56 @@ impl Door<'_, '_> {
             empty_since: None,
             fight: None,
             trial: None,
+            vault: None,
             shadows: None,
         });
         Some(number.get())
+    }
+
+    /// A Cave of Discipline with nobody in it yet.
+    pub(super) fn open_cave(&mut self, ground: &cave::Ground) -> Option<u32> {
+        let arena = &cave::CAVE;
+        if self.instances.copies_of(arena) >= cave::MAX_COPIES {
+            return None;
+        }
+        let number = NonZeroU32::new(self.instances.last_number.checked_add(1)?)?;
+        let anchor = arena.entrance().inside(Copied::new(number, arena.entrance().position()));
+        ground.furnish(anchor, &self.settings, &mut self.ids, &mut self.commands)?;
+        self.instances.last_number = number.get();
+        self.instances.copies.insert(number.get(), MapCopy {
+            arena,
+            party: None,
+            entered: BTreeSet::new(),
+            anchor,
+            stage: Stage::Waiting,
+            closes_at: self.time.elapsed() + ground.lifetime,
+            warned: ground.lifetime.as_secs() / 60,
+            empty_since: None,
+            fight: None,
+            trial: None,
+            shadows: None,
+            vault: None,
+        });
+        Some(number.get())
+    }
+
+    /// Why this player cannot enter this cave now.
+    pub(super) fn cave_refusal(&self, player: Entity, copy: u32) -> Option<Refusal> {
+        if let Some(refusal) = self.unfit(player, &cave::CAVE) {
+            return Some(refusal);
+        }
+        if self.instances.copies.get(&copy).is_none_or(|copy| copy.closes_at <= self.now()) {
+            return Some(Refusal::Over);
+        }
+        (self.players.iter().filter(|row| row.stays_in(copy)).count() >= cave::PLAYERS).then_some(Refusal::Full)
+    }
+
+    pub(super) fn enter_cave(&mut self, player: Entity, character: u32, copy: u32) {
+        let Some(number) = NonZeroU32::new(copy) else { return };
+        if let Some(copy) = self.instances.copies.get_mut(&copy) {
+            copy.entered.insert(character);
+        }
+        self.teleport(player, false, |place| cave::entrance().inside(Copied::new(number, place.position())), |_| {});
     }
 
     fn open_shadows(&mut self, player: Entity) -> Option<u32> {
@@ -550,6 +600,7 @@ impl Door<'_, '_> {
             arena,
             fight: None,
             trial: Some(trial::Run::new(player, ground, now)),
+            vault: None,
             shadows: None,
             party: None,
             entered: BTreeSet::from([character]),
@@ -566,7 +617,7 @@ impl Door<'_, '_> {
 
     /// Through the same steps as a scroll, so any later teleport leaves the copy. Without `risen` a
     /// dead player stays dead.
-    fn teleport(
+    pub(super) fn teleport(
         &mut self, player: Entity, risen: bool, to: impl FnOnce(&Position) -> Position, before: impl FnOnce(&Client),
     ) {
         let (timeout, now) = (self.settings.client_timeout, self.time.elapsed());
@@ -694,6 +745,12 @@ pub(super) fn settle(mut door: Door) {
             Origin::Gate | Origin::Hole { .. } => row.client.send(GateTravelResult::Failure { code }),
             Origin::Call { .. } => row.client.send(CallAnswerReply::Failure { code }),
         }
+    }
+}
+
+impl Admission {
+    pub(super) fn player(&self) -> Entity {
+        self.player
     }
 }
 

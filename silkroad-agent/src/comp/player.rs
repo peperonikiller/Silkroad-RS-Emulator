@@ -172,13 +172,14 @@ pub(crate) struct PendingReturnScroll {
 #[derive(Clone, Copy)]
 pub(crate) enum ReturnKind {
     Town,
+    ThiefDen,
     // Reverse returns and guild recalls retain their separate interruption rules.
     Recall { start_hp: u32 },
 }
 
 impl PendingReturnScroll {
     pub(crate) fn town(&self) -> bool {
-        matches!(self.kind, ReturnKind::Town)
+        matches!(self.kind, ReturnKind::Town | ReturnKind::ThiefDen)
     }
 }
 

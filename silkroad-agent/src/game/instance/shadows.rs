@@ -61,7 +61,8 @@ pub(super) const EXIT: u32 = 42469;
 /// teleportlink.txt: level 70 and more.
 pub(super) static DUNGEON: Arena = Arena {
     name: "vicious-shadows", gate: 341, manager: PRIEST, party: true, levels: (70, u8::MAX), tomb: None, trial: None,
-    hole: None, shadows: true,
+    hole: None,
+    vault: None, shadows: true,
 };
 
 pub(super) fn entrance() -> Position {
@@ -201,6 +202,7 @@ impl Run {
             arena: &DUNGEON,
             fight: None,
             trial: None,
+            vault: None,
             shadows: Some(Self { ground, released: 0, coming: Vec::new() }),
             party: Some(party),
             entered: Default::default(),

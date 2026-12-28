@@ -8,6 +8,14 @@ The owner's `0x30D2` table comes before the public `0x3057` status mask. Each se
 
 To verify, take a timed hit and watch the icon. Get hit again with the same effect before expiry. Check the timer restarts, a different effect keeps its own time and curing clears the icon. A nearby observer should see the status without receiving the owner's timing table.
 
+## Players receiving knockback
+
+A surviving player struck by a direct knockback moves away from the attacker by the distance in the skill data. The server checks the path, closed regions, town boundaries and the transport leash. Blocked or fully absorbed hits, knockdown and lethal hits do not push. Each damage event displaces a given player at most once. Linked stages can push separately. For example, the installed 1.706 data gives each of the three stages of rank-one 5 Arrow Combo (19345, 20472, 24919) a 2 m push.
+
+The victim and observers get the validated landing in the 0x05 hit result of B070 or B071. The damage value is followed by a region and three signed 32-bit offsets. Sending a separate B021 stop or B023 correction can place the victim at the destination before the impact animation. The server preserves facing and discards movement input during the two-second recovery. Skills remain available.
+
+Use opposing Free PvP teams on open ground. Compare both views after a successful Shield Trash (7384, 8 m) or Ghost Spear - Prince (54, 5 m), click again after recovery and check the saved position on reconnect. Also check the charge path (18601) and a monster using skill 821.
+
 ## Power Shot and monster pushback
 
 Power Shot (8073 at rank one) has `kb 50 50` and `da 150` in the local 1.696 pack. It rolls a 50% chance to push the target five metres and deals extra damage to a fallen target. Blast Shot (8170) has `ko` instead. It can knock a target down. Intense Shot and Triple Shooter have pushback on their later stages. The agent uses the existing per-hit rolls for all these skills.
