@@ -75,6 +75,38 @@ pub(super) fn point(leg: i16, index: i16) -> Option<GlobalLocation> {
     let &(x, z) = ROAD.get(leg as usize)?.get(index as usize)?;
     Some(GlobalLocation(Vector2::new(x, z)))
 }
+
+// Extra steering points stay between persisted checkpoints. Keeping their numbers
+// stable lets a live convoy resume on either build, including on the ferry leg.
+pub(super) fn destination(leg: i16, current: i16, passed_bend: bool) -> Option<(GlobalLocation, bool)> {
+    if !passed_bend {
+        let bend = match (leg, current) {
+            (0, 23) => Some((308704.63, 182170.67)),
+            (0, 26) => Some((306928.5, 181848.0)),
+            (0, 29) => Some((307004.0, 183738.0)),
+            (0, 32) => Some((308290.0, 185547.5)),
+            (1, 19) => Some((296412.5, 195321.5)),
+            _ => None,
+        };
+        if let Some((x, z)) = bend {
+            return Some((GlobalLocation(Vector2::new(x, z)), true));
+        }
+    }
+    point(leg, current.checked_add(1)?).map(|p| (p, false))
+}
+
+#[test]
+fn north_tiger_bend_keeps_checkpoint_ids() {
+    let (bend, temporary) = destination(0, 32, false).unwrap();
+    assert!(temporary);
+    assert_eq!(bend.0, Vector2::new(308290.0, 185547.5));
+    let (next, temporary) = destination(0, 32, true).unwrap();
+    assert!(!temporary);
+    assert_eq!(next.0, point(0, 33).unwrap().0);
+    assert!(destination(0, 36, false).is_none());
+    assert!(destination(1, 25, false).is_none());
+}
+
 #[test]
 #[ignore = "requires local Data.pk2"]
 fn caravan_route_check() {
@@ -94,7 +126,6 @@ fn caravan_route_check() {
     use super::*;
     use crate::agent::state::{MovementTarget, Moving, StateTransitionEvent};
     use crate::game::contest::Side;
-    use bevy::prelude::*;
     let mut app = App::new();
     app.insert_resource(nav)
         .insert_resource(GameConfig::default())
@@ -103,9 +134,6 @@ fn caravan_route_check() {
         .add_systems(Update, crate::agent::system::movement);
     #[cfg(feature = "riding-horses")]
     app.init_resource::<crate::game::mounts::Rides>();
-    app.world_mut()
-        .resource_mut::<Time>()
-        .advance_by(Duration::from_millis(200));
     let mut friends = Contests::default();
     let mut foes = Contests::default();
     friends.join(Side {
@@ -118,60 +146,81 @@ fn caravan_route_check() {
         id: 0,
         side: 2,
     });
-    for leg in 0..=1 {
-        let nav = app.world().resource::<Navmesh>();
-        let start = point(leg, 0).unwrap();
-        let mut pos = start.with_y(nav.walkable_height(start).unwrap());
-        let e = app
-            .world_mut()
-            .spawn((
-                Position::new(pos, Heading(0.)),
-                Agent::new(24., 36., 100.),
-                MovementState::default_monster(),
-                Monster {
-                    target: None,
-                    rarity: EntityRarity::new(false, EntityRarityType::Normal),
-                },
-                Convoy {
-                    id: 1,
-                    side: 1,
-                    leg,
-                    point: 0,
-                    stopped: false,
-                },
-            ))
-            .id();
-        let mut exposed = false;
-        for index in 1..ROAD[leg as usize].len() {
+    // Long steps alone miss the cumulative rounding at 128 Hz near North Tiger.
+    for micros in [200_000, 7_812, 8_300, 9_000, 11_000, 0] {
+        for leg in 0..=1 {
             let nav = app.world().resource::<Navmesh>();
-            let next = point(leg, index as i16).unwrap();
-            pos = next.with_y(
-                nav.raider_walk(pos, next, |_| true)
-                    .unwrap_or_else(|| panic!("leg {leg} point {index}")),
-            );
-            assert!(nav.walkable_height(next).is_some());
-            app.world_mut()
-                .entity_mut(e)
-                .insert(Moving::new(MovementTarget::Location(pos)));
-            for _ in 0..250 {
-                app.update();
-                if app.world().get::<Moving>(e).is_none() {
-                    break;
+            let start = point(leg, 0).unwrap();
+            let mut pos = start.with_y(nav.walkable_height(start).unwrap());
+            let e = app
+                .world_mut()
+                .spawn((
+                    Position::new(pos, Heading(0.)),
+                    Agent::new(24., 36., 100.),
+                    MovementState::default_monster(),
+                    Monster {
+                        target: None,
+                        rarity: EntityRarity::new(false, EntityRarityType::Normal),
+                    },
+                    Convoy {
+                        id: 1,
+                        side: 1,
+                        leg,
+                        point: 0,
+                        stopped: false,
+                        passed_bend: false,
+                        retry_at: Duration::ZERO,
+                    },
+                ))
+                .id();
+            let mut exposed = false;
+            let mut index = 0;
+            let mut passed = false;
+            while let Some((next, bend)) = destination(leg, index, passed) {
+                let nav = app.world().resource::<Navmesh>();
+                pos = next.with_y(
+                    nav.raider_walk(pos, next, |_| true)
+                        .unwrap_or_else(|| panic!("leg {leg} point {index}")),
+                );
+                assert!(nav.walkable_height(next).is_some());
+                app.world_mut()
+                    .entity_mut(e)
+                    .insert(Moving::new(MovementTarget::Location(pos)));
+                for frame in 0..6000 {
+                    let dt = if micros == 0 {
+                        [7813, 8200, 9700, 12300, 16000][frame % 5]
+                    } else {
+                        micros
+                    };
+                    app.world_mut()
+                        .resource_mut::<Time>()
+                        .advance_by(Duration::from_micros(dt));
+                    app.update();
+                    if app.world().get::<Moving>(e).is_none() {
+                        break;
+                    }
+                }
+                let actual = app.world().get::<Position>(e).unwrap();
+                assert!(
+                    actual.location().0.distance(next.0) < 2.,
+                    "leg {leg} after {index}, dt={micros}us, stopped at {:?}",
+                    actual.position().0
+                );
+                let c = app.world().get::<Convoy>(e).unwrap();
+                assert!(!c.raidable(actual, Some(&friends)));
+                assert!(!c.raidable(actual, None));
+                let open = !is_town(actual.location().region());
+                assert_eq!(c.raidable(actual, Some(&foes)), open);
+                exposed |= open;
+                pos = actual.position();
+                passed = bend;
+                if !bend {
+                    index += 1;
                 }
             }
-            let actual = app.world().get::<Position>(e).unwrap();
-            assert!(
-                actual.location().0.distance(next.0) < 2.,
-                "leg {leg} point {index} {:?}",
-                actual.position().0
-            );
-            let c = app.world().get::<Convoy>(e).unwrap();
-            assert!(!c.raidable(actual, Some(&friends)));
-            assert!(!c.raidable(actual, None));
-            let open = !is_town(actual.location().region());
-            assert_eq!(c.raidable(actual, Some(&foes)), open);
-            exposed |= open;
+            assert_eq!(index as usize + 1, ROAD[leg as usize].len());
+            assert!(exposed);
+            app.world_mut().despawn(e);
         }
-        assert!(exposed);
     }
 }

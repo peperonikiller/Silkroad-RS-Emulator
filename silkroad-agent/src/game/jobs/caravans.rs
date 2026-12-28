@@ -44,6 +44,8 @@ pub(crate) struct Convoy {
     leg: i16,
     point: i16,
     stopped: bool,
+    passed_bend: bool,
+    retry_at: Duration,
 }
 impl Convoy {
     pub(crate) fn raidable(&self, at: &Position, teams: Option<&Contests>) -> bool {
@@ -198,13 +200,22 @@ fn travel(
         if hp.is_dead() {
             phase = "lost";
         } else if !moving {
-            if let Some(next) = route::point(c.leg, c.point + 1) {
+            if let Some((next, bend)) = route::destination(c.leg, c.point, c.passed_bend) {
                 if pos.location().0.distance(next.0) < 2. {
-                    c.point += 1;
+                    c.passed_bend = bend;
+                    if !bend {
+                        c.point += 1;
+                    }
+                    c.retry_at = Duration::ZERO;
                     goal.reset();
-                } else if !goal.has_goal() {
-                    if let Some(y) = nav.raider_walk(pos.position(), next, |_| true) {
-                        goal.switch_goal(AgentGoal::moving_to(next.with_y(y)));
+                } else if !goal.has_goal() && now >= c.retry_at {
+                    // If a collision interrupted this segment, seek a reachable
+                    // turn from the actual position. Never skip a checkpoint.
+                    c.retry_at = now + Duration::from_secs(1);
+                    if let Some(turn) = nav.raider_waypoint(pos.position(), next, |_| true) {
+                        if let Some(y) = nav.raider_walk(pos.position(), turn, |_| true) {
+                            goal.switch_goal(AgentGoal::moving_to(turn.with_y(y)));
+                        }
                     }
                 }
             } else if c.leg == 0 {
@@ -303,6 +314,8 @@ fn travel(
                     leg: t.leg,
                     point: t.waypoint,
                     stopped: false,
+                    passed_bend: false,
+                    retry_at: Duration::ZERO,
                 },
                 GoalTracker::default(),
                 MonsterBundle {
