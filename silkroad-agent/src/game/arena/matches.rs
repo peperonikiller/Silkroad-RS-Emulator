@@ -49,7 +49,7 @@ impl Outcome {
         }
     }
 
-    fn battle(self) -> BattleResult {
+    pub(super) fn battle(self) -> BattleResult {
         match self {
             Self::Win => BattleResult::Win,
             Self::Draw => BattleResult::Draw,
@@ -61,6 +61,8 @@ impl Outcome {
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum Act {
     Battle(Entity, BattleArenaEvent),
+    Jar(Entity),
+    Comeback(u64, usize),
     Survival(Entity, SurvivalEvent),
     Capture(Entity, FlagEvent),
     /// The monsters that guard the keys appear.
@@ -161,6 +163,7 @@ pub(super) struct Match {
     round: u8,
     wins: [u8; 2],
     field: Option<Field>,
+    pub(super) clash: Option<super::styria::Clash>,
 }
 
 impl Match {
@@ -187,7 +190,7 @@ impl Match {
             let event = game == Game::Capture;
             Field { flag: Flag::new(event), open: [!event; 2], keys: [None; 2] }
         });
-        Self { id, game, size, members, level: 0, stage: Stage::Called, until: now + CALL, fight, round: 1, wins: [0; 2], field }
+        Self { clash: (game == Game::STYRIA).then(Default::default), id, game, size, members, level: 0, stage: Stage::Called, until: now + CALL, fight, round: 1, wins: [0; 2], field }
     }
 
     pub(super) fn at_level(self, level: u32) -> Self {
@@ -226,7 +229,8 @@ impl Match {
 
     /// Red first.
     fn scores(&self) -> [u32; 2] {
-        [0, 1].map(|team| self.members.iter().filter(|member| member.team == team).map(|member| member.score).sum())
+        let departed = self.clash.as_ref().map_or([0; 2], |c| c.departed);
+        [0, 1].map(|team| departed[team] + self.members.iter().filter(|member| member.team == team).map(|member| member.score).sum::<u32>())
     }
 
     pub(super) fn is_called(&self) -> bool {
@@ -245,6 +249,17 @@ impl Match {
     /// Returns false once the match is over and everybody is on the way home.
     pub(super) fn step(&mut self, now: Duration, acts: &mut Vec<Act>) -> bool {
         let due = now >= self.until;
+        if self.game == Game::STYRIA && matches!(self.stage, Stage::Called | Stage::Waiting) {
+            let counts = [0, 1].map(|side| self.members.iter().filter(|m| m.team == side
+                && (self.stage != Stage::Waiting || !due || m.loaded)).count());
+            if !super::styria::enough(counts) {
+                for member in &self.members {
+                    acts.push(Act::CalledOff(member.player));
+                    if self.stage == Stage::Waiting { acts.push(Act::Home(member.player)); }
+                }
+                return false;
+            }
+        }
         match self.stage {
             Stage::Called | Stage::Waiting if !self.has_opponents() && self.round == 1 => {
                 for member in &self.members {
@@ -375,6 +390,9 @@ impl Match {
 
     /// Everything that stands or lies in the arena now.
     pub(super) fn objects(&self) -> Vec<Object> {
+        if let Some(clash) = &self.clash {
+            return if self.is_fighting() { clash.objects() } else { Vec::new() };
+        }
         let Some(field) = self.field.as_ref().filter(|_| self.stage != Stage::Called) else { return Vec::new() };
         let Some(places) = self.game.map(self.size).flag else { return Vec::new() };
         let event = self.game == Game::Capture;
@@ -411,6 +429,7 @@ impl Match {
 
     /// Where a member stands now.
     pub(super) fn track(&mut self, player: Entity, here: Position) {
+        if let Some(clash) = &mut self.clash { clash.track(player, here); }
         if let Some(field) = &mut self.field {
             field.flag.track(player, here);
         }
@@ -420,6 +439,13 @@ impl Match {
     pub(super) fn click(&mut self, player: Entity, thing: Thing, here: Position, now: Duration, acts: &mut Vec<Act>) {
         let fighting = self.is_fighting();
         let Some(member) = self.members.iter().find(|member| member.player == player) else { return };
+        if let (Some(clash), Thing::Treasure(id)) = (&mut self.clash, thing) {
+            if fighting && member.alive && member.loaded && now < self.until && clash.open(id, player, here, now) {
+                let opening = BattleArenaNotice::Opening { uid: member.uid };
+                acts.push(Act::Battle(player, BattleArenaEvent::Notice(opening)));
+            }
+            return;
+        }
         let Some(field) = self.field.as_mut().filter(|_| fighting && member.alive && member.loaded) else { return };
         match thing {
             Thing::Door(team) if !field.open[team] => {
@@ -528,6 +554,18 @@ impl Match {
         }
     }
 
+    /// Count a destroyed enemy transport at most once.
+    pub(super) fn transport_fell(&mut self, cart: Entity, owner: Entity, killer: Option<Entity>, acts: &mut Vec<Act>) {
+        if !self.is_fighting() { return; }
+        let Some(team) = self.member(owner).map(|m| m.team) else { return };
+        let Some(clash) = &mut self.clash else { return };
+        let Some(m) = self.members.iter_mut().find(|m| Some(m.player) == killer && m.team != team && m.loaded) else { return };
+        if !clash.lost.insert(cart) { return; }
+        m.score += 20;
+        acts.push(Act::Battle(m.player, BattleArenaEvent::Notice(BattleArenaNotice::PointsGained {points:20})));
+        self.show_standing(acts);
+    }
+
     /// A member died. `killer` counts only if it plays for the other side.
     pub(super) fn fell(&mut self, player: Entity, killer: Option<Entity>, now: Duration, acts: &mut Vec<Act>) {
         // Before the teleport everybody still lives their own life. Entry asks
@@ -546,7 +584,7 @@ impl Match {
             self.members[index].revive_at = Some(now + revival);
             let scorer = self.members.iter_mut().find(|member| Some(member.player) == killer && member.team != team);
             if let (Some(scorer), Game::Battle(_, rule)) = (scorer.filter(|_| fighting), self.game) {
-                let points = if rule == Rule::Flag { FLAG_KILL_POINTS } else { KILL_POINTS };
+                let points = match rule { Rule::Flag => FLAG_KILL_POINTS, Rule::Score => KILL_POINTS, Rule::Styria => 20 };
                 scorer.score += points;
                 let gained = BattleArenaNotice::PointsGained { points };
                 acts.push(Act::Battle(scorer.player, BattleArenaEvent::Notice(gained)));
@@ -577,6 +615,10 @@ impl Match {
         }
         let Some(index) = self.members.iter().position(|member| member.player == player) else { return };
         let member = self.members.remove(index);
+        if let Some(clash) = &mut self.clash {
+            clash.departed[member.team] += member.score;
+            clash.disrupt(player);
+        }
         let begun = matches!(self.stage, Stage::Fighting | Stage::Pause) || (self.stage == Stage::Waiting && self.round > 1);
         if begun {
             let place = if self.game.is_solo() { self.alive(0) as u8 + 1 } else { 0 };
@@ -591,11 +633,17 @@ impl Match {
     }
 
     fn fight(&mut self, now: Duration, due: bool, acts: &mut Vec<Act>) {
+        if !due && self.clash.is_some() {
+            let scores = self.scores();
+            let elapsed = self.fight.saturating_sub(self.left(now));
+            let clash = self.clash.as_mut().unwrap();
+            if clash.advance(self.id, now, elapsed, scores, &mut self.members, acts) { self.show_standing(acts); }
+        }
         let news = self.field.as_mut().and_then(|field| field.flag.step(now));
         self.tell_flag(news, acts);
         match self.game {
             Game::Battle(..) | Game::Capture => {
-                if due || !self.has_opponents() {
+                if due || (self.game != Game::STYRIA && !self.has_opponents()) {
                     return self.finish(now, acts);
                 }
                 for index in 0..self.members.len() {
@@ -657,7 +705,7 @@ impl Match {
             _ => self.wins.map(u32::from),
         };
         let others = 1 - member.team;
-        if !self.members.iter().any(|other| other.team == others) {
+        if self.game != Game::STYRIA && !self.members.iter().any(|other| other.team == others) {
             return Outcome::Win;
         }
         match marks[member.team].cmp(&marks[others]) {
@@ -676,9 +724,17 @@ impl Match {
         for member in &self.members {
             let outcome = self.outcome(member);
             match self.game {
+                Game::STYRIA => {}, // Send actual amounts only after checkout.
                 Game::Battle(kind, _) => {
                     let result = outcome.battle();
-                    let event = BattleArenaEvent::Finished { kind, result, coins: 0, skill_exp: 0 };
+                    use silkroad_protocol::battle_arena::{ArenaPayout, ArenaType};
+                    let event = BattleArenaEvent::Finished(match kind {
+                        ArenaType::Random => ArenaPayout::Random { result, coins: 0, skill_exp: 0 },
+                        ArenaType::Party => ArenaPayout::Party { result, coins: 0, skill_exp: 0 },
+                        ArenaType::Guild => ArenaPayout::Guild { result, coins: 0, skill_exp: 0 },
+                        ArenaType::Job => ArenaPayout::Job { result, coins: 0, skill_exp: 0 },
+                        ArenaType::Styria => unreachable!("Styria settles through inventory checkout"),
+                    });
                     acts.push(Act::Battle(member.player, event));
                 },
                 Game::Capture => {

@@ -39,10 +39,10 @@ The 1.696 pack enables 32 achievements with 62 active conditions. Only 14 grant 
 | 19–22 | 105 | Complete the two Jupiter boss groups by difficulty | 9 for 20, 10 for 22 |
 | 23–25 | 20 | Win 30, 100, 200 Battle Arena matches | 11 at 200 |
 | 26–28 | 1 | Win 10, 30, 50 Fortress Wars | 12 at 50 |
-| 29–31 | 20 | Win 30, 100, 200 Styria Clashes | 13 at 200, pending event support |
+| 29–31 | 20 | Win 30, 100, 200 Styria Clashes | 13 at 200 |
 | 91, 92 | 1 | Defeat each of the five Vicious Shadows bosses once, then ten times | 136, 137 |
 
-The agent reads requirements and rewards at startup. A kill needs the exact monster ID for the difficulty, so only encounters available in the world can be credited. Only Styria Clash can emit its win event. The list keeps these goals visible while the mode is unavailable.
+The agent reads requirements and rewards at startup. A kill needs the exact monster ID for the difficulty, so only encounters available in the world can be credited. Only Styria Clash can emit its win event. See [Styria Clash](styria.md) for registration, participation and settlement rules.
 
 ## Rules
 

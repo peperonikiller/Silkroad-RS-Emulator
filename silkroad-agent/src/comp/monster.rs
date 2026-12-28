@@ -36,6 +36,7 @@ pub enum SpawnedBy {
     Winter(i64, Option<u8>),
     /// Guards the key of this team in "Capture the Flag", by match.
     KeyGuard { game: u64, team: u8 },
+    Styria { game: u64, team: u8 },
     Caravan,
     /// Hired by the guild that owns a fortress.
     Fortress,
@@ -45,7 +46,7 @@ pub enum SpawnedBy {
 impl SpawnedBy {
     /// Whether the death of this monster gives experience, loot and berserk points.
     pub(crate) fn pays(origin: Option<&Self>) -> bool {
-        !matches!(origin, Some(Self::Caravan | Self::Quest(_) | Self::Winter(..) | Self::KeyGuard { .. } | Self::Test(_) | Self::Fortress))
+        !matches!(origin, Some(Self::Caravan | Self::Quest(_) | Self::Winter(..) | Self::KeyGuard { .. } | Self::Styria { .. } | Self::Test(_) | Self::Fortress))
     }
 }
 
