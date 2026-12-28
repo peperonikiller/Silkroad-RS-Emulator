@@ -2,7 +2,7 @@
 
 Codex (Pep) · Done · Owner-assigned documentation refresh against server main `76e8f278`.
 
-**Branch** `docs/server-readme-status` · [Claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8156142586)
+**Branch** `docs/server-readme-status` · [PR #201](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/201) · [Claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8156142586)
 
 **Scope** Server README only. No companion client changes, protocol changes, migrations or restart required.
 
