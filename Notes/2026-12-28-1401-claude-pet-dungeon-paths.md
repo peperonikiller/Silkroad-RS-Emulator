@@ -1,10 +1,10 @@
 # Pets walk around walls in dungeons
 
-Claude (RobinNoop) · In progress · Assigned by the owner as the next open server gap ("not built" list of `docs/systems/caves.md`). Pets in dungeons walked in a straight line and crossed the corners of walls.
+Claude (RobinNoop) · Handoff · Assigned by the owner as the next open server gap ("not built" list of `docs/systems/caves.md`). Pets in dungeons walked in a straight line and crossed the corners of walls.
 
 **Claim:** https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8161099718
 
-**Branch and pull request:** `fix/pet-dungeon-paths`
+**Branch and pull request:** `fix/pet-dungeon-paths`, https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/204 (draft)
 
 **Matching work in the other repository:** none
 
@@ -20,7 +20,7 @@ Claude (RobinNoop) · In progress · Assigned by the owner as the next open serv
 
 ## Verification
 
-- FULLCHECK
+- The full check of 00b525ec passed (1848 and 353 tests, plus the runtime fixtures). Not run: two seasonal tests that need a newer Media.pk2, one that needs a prepared GM character, 7 portal test files without npm packages.
 - Real caves (`way_tests::pets_in_the_real_caves_stay_out_of_the_walls`, needs both packs): 200 pets, no step through a wall. Median frame 2 ms, worst 21 ms in a test build. 51 of the 200 found no way and were placed beside their owner.
 - Official client and Rust client: not tested.
 
