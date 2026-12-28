@@ -11,6 +11,8 @@ pub struct Visibility {
     /// Tokens of the buffs that this client got in this frame outside the
     /// queued updates: in a spawn message or in the list after loading.
     pub announced_buffs: HashSet<u32>,
+    /// In view, but this client never got their spawn. It must not get a despawn either.
+    pub unannounced: HashSet<EntityReference>,
 }
 
 impl Visibility {
@@ -21,6 +23,7 @@ impl Visibility {
             added_entities: vec![],
             removed_entities: vec![],
             announced_buffs: HashSet::new(),
+            unannounced: HashSet::new(),
         }
     }
 }

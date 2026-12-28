@@ -24,8 +24,8 @@ use silkroad_protocol::community::GuildInformation;
 use silkroad_protocol::inventory::CharacterSpawnEquipmentItem;
 use silkroad_protocol::movement::{EntityMovementState, MovementType};
 use silkroad_protocol::spawn::{
-    EntityTypeSpawnData, GroupEntitySpawnData, GroupEntitySpawnEnd, GroupEntitySpawnStart, GroupSpawnDataContent,
-    GroupSpawnType,
+    take_unwritable, EntityTypeSpawnData, GroupEntitySpawnData, GroupEntitySpawnEnd, GroupEntitySpawnStart,
+    GroupSpawnDataContent, GroupSpawnType,
 };
 use silkroad_protocol::world::{
     ActionState, ActiveBuffData, ActiveScroll, AliveState, BodyState, EntityState, InteractOptions, JobType,
@@ -354,6 +354,12 @@ pub(crate) fn player_visibility_update(
             }
         }
 
+        for (unique_id, ref_id) in take_unwritable(&mut spawns) {
+            tracing::error!(unique_id, ref_id, "This object has no spawn message, so the client does not see it");
+            let visibility = &mut *visibility;
+            let lost = visibility.added_entities.iter().filter(|added| added.1.unique_id == unique_id);
+            visibility.unannounced.extend(lost);
+        }
         send_group_spawn_packet(client, GroupSpawnType::Spawn, spawns);
         visibility.announced_buffs.extend(announced);
         for update in states {
@@ -365,7 +371,11 @@ pub(crate) fn player_visibility_update(
         }
 
         let mut despawns = Vec::new();
-        for reference in visibility.removed_entities.iter() {
+        let seen = &mut *visibility;
+        for reference in seen.removed_entities.iter() {
+            if seen.unannounced.remove(reference) {
+                continue;
+            }
             despawns.push(GroupSpawnDataContent::despawn(reference.1.unique_id));
         }
 
@@ -467,3 +477,7 @@ fn send_group_spawn_packet(client: &Client, mode: GroupSpawnType, spawns: Vec<Gr
 #[cfg(test)]
 #[path = "buff_icon_tests.rs"]
 mod buff_icon_tests;
+
+#[cfg(test)]
+#[path = "unannounced_tests.rs"]
+mod unannounced_tests;
