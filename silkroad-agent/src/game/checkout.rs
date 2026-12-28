@@ -73,6 +73,8 @@ pub(in crate::game) enum Receipt {
     /// The commerce manager says how it went.
     Bundles(crate::game::jobs::tickets::Deal),
     Box(crate::game::item_boxes::Reply),
+    /// A treasure box that stands in the tomb.
+    Treasure(crate::game::treasure_boxes::Found),
     Decoration(ItemUseResponse),
     /// The entry into the Dungeon of Vicious Shadows. Its answer comes from there.
     Ticket(crate::game::instance::TicketReply),
@@ -104,6 +106,7 @@ impl Receipt {
             Self::Hole(reply) => reply.send(client),
             Self::Bundles(deal) => deal.say(client, 'C'),
             Self::Box(reply) => reply.send(client),
+            Self::Treasure(found) => found.send(client),
             Self::Decoration(used) => client.send(used),
             Self::Ticket(_) => {},
             Self::Expansion { used, update, .. } => {
@@ -160,6 +163,7 @@ impl Receipt {
             Self::Event(reply) => reply.reject(client),
             Self::Bundles(deal) => deal.say(client, 'E'),
             Self::Box(reply) => reply.reject(client),
+            Self::Treasure(_) => crate::game::treasure_boxes::close(client),
             Self::Decoration(_) => client.send(ItemUseResponse::Failure { error_code: 0x181e }),
             Self::Avatar(reply) => reply.reject(client),
             Self::Scroll(reply) => reply.reject(client),
@@ -819,6 +823,9 @@ pub(crate) fn finish(
                 }
                 if matches!(&receipt, Receipt::Alchemy { reply, .. } if matches!(**reply, crate::game::alchemy::Reply::Dismantle)) {
                     cmd.entity(entity).try_insert(crate::game::quest::Dismantled);
+                }
+                if let Receipt::Treasure(found) = receipt {
+                    cmd.entity(entity).try_insert(found);
                 }
                 if let Receipt::Scroll(crate::game::boosters::Reply::Rise { experience, .. }) = receipt {
                     cmd.entity(entity).try_insert(crate::game::boosters::Risen(experience));

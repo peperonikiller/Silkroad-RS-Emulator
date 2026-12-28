@@ -80,6 +80,7 @@ pub(super) fn install(app: &mut App) {
         .add_message::<PlayerInputEvent<silkroad_protocol::fortress::ManageRequest>>()
         .add_systems(Update, clicks::answer_clicks.before(crate::game::target::player_update_target))
         .add_message::<EnterTrial>()
+        .add_message::<PlayerInputEvent<silkroad_protocol::quest::EndScene>>()
         .add_message::<TrialSurvived>()
         .add_message::<FoeFell>()
         .add_message::<PlayerInputEvent<CallListRequest>>()

@@ -219,6 +219,28 @@ data-location = "./Silkroad"
 # open = ["ITEM_ETC_RECIPE_BOX"]
 # moonlight-avatar-percent = 5.0
 
+# How long a quest item gathers something, 0 to 5 seconds. The client shows a bar for this
+# time. Its data has no number, so 3 is a local choice. See docs/systems/gathering.md.
+# [game.gathering]
+# seconds = 3
+
+# The four treasure boxes on level 2 of the Tomb of Qin-Shi. The client's texts say that a box
+# needs its key and brings a treasure, damage or monsters. Every number and item below is a local
+# choice. key-percent is the chance that a monster of that level leaves one of the four keys, 0 for
+# no keys. treasure-percent and damage-percent are chances, the rest are monsters. loss-percent is
+# the part of the full health that is lost, and it never kills. See docs/systems/treasure-boxes.md.
+# [game.treasure-boxes]
+# key-percent = 0.5
+# treasure-percent = 50
+# damage-percent = 25
+# loss-percent = 20
+# contents = [
+#     { item = "ITEM_ETC_HP_POTION_05", amount = 20 },
+#     { item = "ITEM_ETC_MP_POTION_05", amount = 20 },
+#     { item = "ITEM_ETC_CURE_ALL_05", amount = 20 },
+# ]
+# monsters = ["MOB_TQ_TOMBSTONEGHOST_CLON", "MOB_TQ_ROYALSOLDIER_CLON"]
+
 # Systems that are built from the official client's code but have not passed a
 # test with it yet. All are on, also without this section. To turn one off,
 # remove the "#" before [game.systems] and before its line, then restart the
@@ -268,3 +290,6 @@ data-location = "./Silkroad"
 # egypt-temple = false
 # caves = false
 # weather = false
+# gathering = false
+# scenes = false
+# treasure-boxes = false

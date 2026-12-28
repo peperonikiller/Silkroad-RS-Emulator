@@ -74,8 +74,8 @@ The optional `[game]` setting `fellow-local-rates = true` enables the estimated 
 ## Not built
 
 - **Removing a book (7425).** No item in the client data does this, so every request answers `4418`.
-- **Skills of sockets** and the condition `mdie`. No layout for sockets in gear of a pet was found.
-- **Knockback and knockdown** from skills of a pet.
+- **Skills of sockets** and the condition `mdie`. The nine skills `P2SKILL_SOCKET_*` (33796 to 33804) are the only ones with it: three raise a dead master, the others help and heal. No item and no pet links to them and their name is "Test Pet 2 Item Skill", so no player can reach them.
+- **Knockback and knockdown.** No skill of a pet (33461 to 33920) has a parameter for it in the client data, so there is nothing to build.
 - **Attacks on players** in any kind of PvP.
 
 ## Test in the official client

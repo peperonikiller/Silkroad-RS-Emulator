@@ -1254,6 +1254,16 @@ pub(crate) struct QuestPlayer {
     pets: Option<&'static super::companions::PetKeeper>,
 }
 
+impl<'a> QuestPlayerItem<'a, '_> {
+    pub(super) fn client(&self) -> &'a Client {
+        self.client
+    }
+
+    pub(super) fn position(&self) -> &'a Position {
+        self.position
+    }
+}
+
 fn valid_npc(player: &QuestPlayerItem<'_, '_>, npc_entity: Entity, npc: &NPC, position: &Position) -> bool {
     player.player.character.state == SpawningState::Finished
         && !player.health.is_dead()
@@ -1492,7 +1502,7 @@ fn npc_dialogue_uses_local_keys_and_stable_page_choices() {
 pub(crate) fn open_dialogue(
     mut talks: MessageReader<PlayerInputEvent<NpcTalkRequest>>,
     mut players: Query<(QuestPlayer, &mut QuestSession), Without<Recovery>>,
-    npcs: Query<(&NPC, &Position, &GameEntity), Without<super::events::HoldsEvent>>,
+    npcs: Query<(&NPC, &Position, &GameEntity), (Without<super::events::HoldsEvent>, Without<super::treasure_boxes::TreasureBox>)>,
     lookup: Res<EntityLookup>,
     rules: Res<StarterQuests>,
     parties: Res<Parties>,
