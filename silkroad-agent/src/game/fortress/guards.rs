@@ -114,19 +114,42 @@ pub(crate) struct Guard {
     fortress: u32,
     pub(crate) guild: u32,
     pub(crate) name: String,
+    side: u64,
+    call: Call,
+}
+
+/// How it came to the war.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Call {
+    /// Assigned before the war, with a row in the database.
+    Hired,
+    /// Placed in the war with an item. It ends with the war.
+    Placed,
+    /// The same, but an ordinary monster for the client (type 1.2.1.1).
+    Beast,
 }
 
 impl Guard {
+    /// A flag or a monster that a guild placed in the war.
+    pub(super) fn placed(fortress: u32, (guild, name): (u32, String), side: u64, beast: bool) -> Self {
+        Self { id: 0, fortress, guild, name, side, call: if beast { Call::Beast } else { Call::Placed } }
+    }
+
+    /// Whether the client makes a `CICGuard` of it.
+    pub(crate) fn is_soldier(&self) -> bool {
+        self.call != Call::Beast
+    }
+
     /// Whether this guard and a player with these sides may hurt each other:
-    /// everybody who fights in this war and does not defend.
+    /// everybody who fights in this war on another side.
     pub(crate) fn fights(&self, contests: Option<&Contests>) -> bool {
         let side = contests.and_then(|contests| contests.side(ContestKind::Fortress, self.fortress.into()));
-        CONTESTS_OPEN && side.is_some_and(|side| side != DEFENDERS)
+        CONTESTS_OPEN && side.is_some_and(|side| side != self.side)
     }
 
     #[cfg(test)]
     pub(crate) fn for_test(fortress: u32, guild: u32) -> Self {
-        Self { id: 0, fortress, guild, name: "Dawn".into() }
+        Self { id: 0, fortress, guild, name: "Dawn".into(), side: DEFENDERS, call: Call::Hired }
     }
 }
 
@@ -179,14 +202,14 @@ impl Hiring {
 
 /// The height where a guard can stand at this place, if the player gets there.
 #[cfg(not(test))]
-fn footing(navmesh: &Navmesh, from: &Position, to: &Position) -> Option<f32> {
+pub(super) fn footing(navmesh: &Navmesh, from: &Position, to: &Position) -> Option<f32> {
     let place = to.location();
     navmesh.clear_segment(from, place, |_| true).then(|| navmesh.walkable_height_near(place, from.position().0.y))?
 }
 
 /// The tests have no map.
 #[cfg(test)]
-fn footing(_: &Navmesh, from: &Position, _: &Position) -> Option<f32> {
+pub(super) fn footing(_: &Navmesh, from: &Position, _: &Position) -> Option<f32> {
     Some(from.position().0.y)
 }
 
@@ -455,32 +478,66 @@ pub(super) fn muster(
             continue;
         };
         let unique_id = ids.request_id().expect("Should have ID available for guard");
+        let (name, side) = (holder.name.clone(), DEFENDERS);
+        let guard = Guard { id: post.id, fortress, guild: post.guild, name, side, call: Call::Hired };
+        let entity = GameEntity { unique_id, ref_id: post.ref_id };
         let position = post.stand();
-        let mut stroll = RandomStroll::new(position.location(), if patrol { PATROL } else { 0. }, 10..60);
-        stroll.home_floor = Some(position.position().0.y);
         // A guard that stays goes only so far that the weapon reaches everybody in sight.
-        (stroll.leash, stroll.sight) = if patrol { (PATROL, SIGHT) } else { (reach + STAY, reach + STAY) };
-        commands.spawn((
-            Guard { id: post.id, fortress, guild: post.guild, name: holder.name.clone() },
-            MonsterBundle {
-                monster: Monster { target: None, rarity: EntityRarity::new(false, EntityRarityType::Normal) },
-                health: Health::new(health),
-                position,
-                entity: GameEntity { unique_id, ref_id: post.ref_id },
-                visibility: Visibility::with_radius(500.),
-                spawner: SpawnedBy::Fortress,
-                navigation,
-                state_queue: AgentStateQueue::default(),
-                movement_state: MovementState::default_monster(),
-                damage_receiver: DamageReceiver::default(),
-                status: ActiveStatusEffects::default(),
-            },
-            MonsterAiBundle { stroll, goal: GoalTracker::default() },
-        ));
+        let mind = if patrol { patrolling(&position) } else { mind(&position, 0., reach + STAY, reach + STAY) };
+        commands.spawn((guard, soldier(entity, position, health, navigation), mind));
     }
 }
 
-/// Guards leave with the war, and when their guild does not hold the fortress any more.
+fn mind(position: &Position, radius: f32, leash: f32, sight: f32) -> MonsterAiBundle {
+    let mut stroll = RandomStroll::new(position.location(), radius, 10..60);
+    stroll.home_floor = Some(position.position().0.y);
+    (stroll.leash, stroll.sight) = (leash, sight);
+    MonsterAiBundle { stroll, goal: GoalTracker::default() }
+}
+
+fn patrolling(position: &Position) -> MonsterAiBundle {
+    mind(position, PATROL, PATROL, SIGHT)
+}
+
+fn soldier(entity: GameEntity, position: Position, health: u32, navigation: Agent) -> MonsterBundle {
+    MonsterBundle {
+        monster: Monster { target: None, rarity: EntityRarity::new(false, EntityRarityType::Normal) },
+        health: Health::new(health),
+        position,
+        entity,
+        visibility: Visibility::with_radius(500.),
+        spawner: SpawnedBy::Fortress,
+        navigation,
+        state_queue: AgentStateQueue::default(),
+        movement_state: MovementState::default_monster(),
+        damage_receiver: DamageReceiver::default(),
+        status: ActiveStatusEffects::default(),
+    }
+}
+
+/// Puts up what an item of the war names. `None` if the files do not know it.
+/// Something with a weapon moves like a guard on patrol.
+pub(super) fn place(
+    guard: Guard,
+    ref_id: u32,
+    position: Position,
+    armed: bool,
+    ids: &mut EntityIdPool,
+    commands: &mut Commands,
+) -> Option<Entity> {
+    let health = super::structures::health(ref_id)?;
+    let navigation = if armed { body(GameEntity { unique_id: 0, ref_id })?.0 } else { Agent::default() };
+    let unique_id = ids.request_id().expect("Should have ID available for guard");
+    let mind = armed.then(|| patrolling(&position));
+    let mut placed = commands.spawn((guard, soldier(GameEntity { unique_id, ref_id }, position, health, navigation)));
+    if let Some(mind) = mind {
+        placed.insert(mind);
+    }
+    Some(placed.id())
+}
+
+/// Guards leave with the war, and when their guild does not hold the fortress any
+/// more. What was placed in the war leaves when its guild changes the side.
 pub(super) fn leave(
     guards: Query<(Entity, &Guard)>,
     wars: Res<Wars>,
@@ -488,7 +545,10 @@ pub(super) fn leave(
     mut commands: Commands,
 ) {
     for (entity, guard) in &guards {
-        let holds = fortresses.holder(guard.fortress).is_some_and(|holder| holder.guild == guard.guild);
+        let holds = match guard.call {
+            Call::Hired => fortresses.holder(guard.fortress).is_some_and(|holder| holder.guild == guard.guild),
+            Call::Placed | Call::Beast => fortresses.side(guard.fortress, guard.guild) == Some(guard.side),
+        };
         if !holds || !wars.rages(guard.fortress) {
             commands.entity(entity).try_despawn();
         }
@@ -502,7 +562,7 @@ pub(super) fn fall(
     tasks: Res<TaskCreator>,
     pool: Res<DbPool>,
 ) {
-    for guard in &fallen {
+    for guard in fallen.iter().filter(|guard| guard.call == Call::Hired) {
         let (id, pool) = (guard.id, (**pool).clone());
         fortresses.guards.retain(|post| post.id != id);
         fortresses.reading = None;

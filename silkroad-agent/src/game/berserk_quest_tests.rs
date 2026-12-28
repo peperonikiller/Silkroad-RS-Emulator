@@ -80,7 +80,7 @@ impl Game {
     }
 
     pub(super) fn step_through(&mut self) {
-        for _ in 0..3 {
+        for _ in 0..20 {
             if self.page().is_some_and(|page| page.starts_with("Steps")) {
                 self.choose(FIRST_CHOICE);
             }
@@ -132,6 +132,22 @@ impl Game {
                         self.relog();
                     }
                 }
+            },
+            // The scene is played in instance/scene_tests.rs.
+            304 | 310 => {
+                assert_eq!(self.enter_trial(id), [id]);
+                self.foe_falls(id, 0);
+            },
+            308 => {
+                self.foe_falls(id, 0);
+            },
+            311 => {
+                assert_eq!(self.enter_trial(id), [id]);
+                for n in 0..3 {
+                    assert_eq!(self.has(10579), 0);
+                    self.foe_falls(id, n);
+                }
+                assert_eq!(self.has(10579), 1);
             },
             141 | 294 => {
                 assert_eq!(self.enter_trial(id), [id]);
@@ -264,7 +280,7 @@ impl Game {
     }
 
     /// What `instance/vault.rs` says to everybody in the fight.
-    fn foe_falls(&mut self, quest: u32, number: u8) {
+    pub(super) fn foe_falls(&mut self, quest: u32, number: u8) {
         let player = self.player;
         self.app.world_mut().write_message(FoeFell { player, quest, number });
         self.app.update();

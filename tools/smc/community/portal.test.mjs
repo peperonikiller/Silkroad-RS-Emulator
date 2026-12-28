@@ -1,3 +1,5 @@
+import {site} from "./index.mjs";
+import {jsonBody} from "../request.mjs";
 import {download} from "./patch.mjs";
 import {createServer} from "node:http";
 import {mkdirSync,writeFileSync} from "node:fs";
@@ -48,6 +50,10 @@ test("disposable portal account, password reset, forum moderation and character 
     assert.equal(new URL(url).hostname,"127.0.0.1");
     const pool=new pg.Pool({connectionString:url});
     t.after(()=>pool.end());
+    const {extras}=await import("./extras.mjs");
+    const launcher=extras({pool});
+    await assert.rejects(launcher.notices({admin:false}),e=>e.status===403);
+    assert.ok(Array.isArray(await launcher.notices({admin:true})));
     const login="Qa"+randomBytes(5).toString("hex"),address=login.toLowerCase()+"@example.invalid";
     const password=randomBytes(10).toString("hex");
     let token,resolve;
@@ -126,8 +132,11 @@ test("disposable portal account, password reset, forum moderation and character 
     await assert.rejects(call("login",{email:address,password}));
     await call("login",{email:address,password:next,remember:true});
     const restored=accounts(pool,mail),copy={headers:{...req.headers}};
-    assert.equal((await restored.current(copy,true)).id,u.id);
+    const remembered=await restored.current(copy,true);
+    assert.equal(remembered.id,u.id);
+    assert.ok(!("password" in remembered || "password_digest" in remembered));
     await call("logout",{});
+    assert.equal(await restored.current(copy,true),null);
     assert.ok(!await accounts(pool,mail).current(copy,true));
     await call("login",{email:address,password:next});
     assert.equal((await api.current(req,true)).id,u.id);
@@ -208,9 +217,9 @@ test("launcher patcher, client and multi-client have independent downloads", asy
     assert.equal(list[0].hash,"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
     await assert.rejects(send("RustyRoad-Launcher-Patcher-1.9.0.zip",{}),/unavailable/);
     add("RustyRoad-Press-Kit-1.701");
-    assert.equal((await extras({dir}).releases())[2].product,"RustyRoad-Press-Kit");
+    assert.equal((await releases())[2].product,"RustyRoad-Press-Kit");
     add("RustyRoad-1.0");
-    assert.equal((await extras({dir}).releases())[3].name,"RustyRoad-1.0.zip");
+    assert.equal((await releases())[3].name,"RustyRoad-1.0.zip");
     add("RustyRoad-Launcher-2.0.0");
     add("RustyRoad-Launcher-3.0.0");
     add("RustyRoad-Global-1.696");
@@ -242,4 +251,58 @@ test("launcher patcher, client and multi-client have independent downloads", asy
     const result=await fetch("http://127.0.0.1:"+server.address().port);
     assert.equal(result.headers.get("cache-control"),"private, no-store");
     assert.equal(await result.text(),"abc");
+    const zip=join(dir,"downloads","RustyRoad-Global-1.696.zip");
+    const oldTag=part.headers.get("etag");
+    rmSync(zip);
+    writeFileSync(zip,"xyz");
+    const updated=await read("bytes=1-",{"If-Range":oldTag});
+    assert.equal(updated.status,200);
+    assert.notEqual(updated.headers.get("etag"),oldTag);
+    assert.equal(await updated.text(),"xyz");
+    assert.equal((await releases()).some(f=>Object.hasOwn(f,"key")),false);
+    rmSync(zip);
+    await assert.rejects(send("RustyRoad-Global-1.696.zip",{}),e=>e.status===404);
+});
+
+test("portal routes enforce session, role and character ownership before the game bridge",{skip:!url},async t=>{
+    const db=new URL(url);
+    assert.equal(db.hostname,"127.0.0.1");
+    assert.match(db.pathname,/^\/(?:rr_|test_|qa_)/);
+    const dir=mkdtempSync(join(tmpdir(),"portal-routes-"));
+    const calls=[];
+    const app=await site({database:url,root:dir,dir,settings:{server:1,publicHost:"test.invalid"},
+        agent:{call:async name=>{calls.push(name);return [503,{}]}},mailAdapter:{enabled:false},
+        observe:async()=>null,jsonBody,reply(res,status,data){
+            res.writeHead(status,{"Content-Type":"application/json"});
+            res.end(JSON.stringify(data));
+        }});
+    const http=createServer(async(req,res)=>{
+        if(!await app.handle(req,res,false)){res.writeHead(404);res.end()}
+    });
+    t.after(async()=>{
+        http.close();
+        await app.close();
+        rmSync(dir,{recursive:true,force:true});
+    });
+    await new Promise(resolve=>http.listen(0,"127.0.0.1",resolve));
+    const base="http://127.0.0.1:"+http.address().port+"/community/";
+    let cookie="";
+    const call=(path,b)=>fetch(base+path,{method:b?"POST":"GET",
+        headers:{cookie,"Content-Type":"application/json"},body:b?JSON.stringify(b):undefined});
+    for(const path of ["bot-maps","botting?id=1","mall"])assert.equal((await call(path)).status,401);
+    const login="Qa"+randomBytes(5).toString("hex");
+    const signup=await call("signup",{login,email:login+"@example.invalid",password:randomBytes(10).toString("hex")});
+    assert.equal(signup.status,200);
+    cookie=signup.headers.get("set-cookie").split(";")[0];
+    const me=await (await call("me")).json();
+    assert.equal(me.user.admin,false);
+    assert.ok(!("password" in me.user));
+    for(const path of ["history","notices","silk","cover","sender","moderation"])
+        assert.equal((await call(path)).status,403,path);
+    assert.equal((await call("botting?id=2147483647")).status,404);
+    assert.equal((await call("bot-chat",{id:2147483647,session:"a".repeat(32)})).status,409);
+    assert.equal((await call("botting",{op:"save",text:"a".repeat(21000)})).status,413);
+    assert.equal((await call("logout",{})).status,200);
+    assert.equal((await call("bot-maps")).status,401);
+    assert.deepEqual(calls,[]);
 });

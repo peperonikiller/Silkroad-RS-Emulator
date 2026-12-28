@@ -222,7 +222,7 @@ fn ambush(skill: &RefSkillData, target: Entity, at: Position, ids: &mut EntityId
     }
 }
 
-fn blessing(skill: &RefSkillData, token: u32, hp: u32, mp: u32) -> ActiveSkillBuff {
+pub(crate) fn blessing(skill: &RefSkillData, token: u32, hp: u32, mp: u32) -> ActiveSkillBuff {
     let mut buff = build_skill_buff(skill, token, hp, mp);
     for p in &skill.params {
         match p {

@@ -26,6 +26,8 @@ pub(crate) struct Fortress {
     pub(super) guards: i64,
     /// The battle aide inside.
     aide: u32,
+    /// The blacksmith inside.
+    smith: u32,
     /// Gates in the field.
     outside: &'static [u16],
     /// Gates inside. The first one is where 705D leads.
@@ -47,6 +49,7 @@ pub(crate) const FORTRESSES: [Fortress; 4] = [
         guilds: 30,
         guards: 30,
         aide: 19522,
+        smith: 19523,
         outside: &[46, 47, 48],
         inside: &[49, 50, 51],
         resurrection: (17735, [795.55, 0., 1472.53]),
@@ -62,6 +65,7 @@ pub(crate) const FORTRESSES: [Fortress; 4] = [
         guilds: 30,
         guards: 30,
         aide: 22458,
+        smith: 22459,
         outside: &[150, 151, 152],
         inside: &[153, 154, 155, 156],
         resurrection: (15175, [1553.46, 80.54, 29.75]),
@@ -77,6 +81,7 @@ pub(crate) const FORTRESSES: [Fortress; 4] = [
         guilds: 30,
         guards: 30,
         aide: 22463,
+        smith: 22464,
         outside: &[250, 257, 258],
         inside: &[251, 252, 253],
         resurrection: (15710, [1225.04, -0.23, 1034.18]),
@@ -93,6 +98,7 @@ pub(crate) const FORTRESSES: [Fortress; 4] = [
         guilds: 15,
         guards: 15,
         aide: 22444,
+        smith: 22445,
         outside: &[142, 143],
         inside: &[144, 145, 146],
         resurrection: (17231, [101.3, 1376.69, 587.22]),
@@ -114,6 +120,21 @@ impl Fortress {
     /// Where attackers without a camp and the losers of a conquest go.
     pub(super) fn field_gate(&self) -> u16 {
         self.outside[0]
+    }
+
+    #[cfg(test)]
+    pub(super) fn has_gate_for_test(&self, gate: u16) -> bool {
+        self.outside.contains(&gate) || self.inside.contains(&gate)
+    }
+
+    #[cfg(test)]
+    pub(super) fn aide_for_test(&self) -> u32 {
+        self.aide
+    }
+
+    #[cfg(test)]
+    pub(super) fn smith_for_test(&self) -> u32 {
+        self.smith
     }
 
     pub(super) fn first_owner<'a>(&self, owners: &'a FortressOwners) -> Option<&'a str> {
@@ -162,6 +183,10 @@ pub(super) fn of_aide(ref_id: u32) -> Option<&'static Fortress> {
     FORTRESSES.iter().find(|fortress| fortress.aide == ref_id)
 }
 
+pub(super) fn of_smith(ref_id: u32) -> Option<&'static Fortress> {
+    FORTRESSES.iter().find(|fortress| fortress.smith == ref_id)
+}
+
 /// The fortress of `STRUCTURE_GATE_PULLEY_BJ_01` is `FORT_BJ_AREA`.
 pub(super) fn of_pulley(code: &str) -> Option<&'static Fortress> {
     let place = code.strip_prefix("STRUCTURE_GATE_PULLEY_")?.get(..2)?;
@@ -195,5 +220,5 @@ pub(crate) fn taxed_by(shop: u32) -> Option<&'static Fortress> {
 
 #[cfg(test)]
 pub(in crate::game) fn set_regions_for_test() {
-    let _ = REGIONS.set(HashMap::from([(17221, 1), (17990, 1), (14661, 3), (17486, 6), (17487, 6), (17488, 6), (17230, 6), (17231, 6), (17997, 6)]));
+    let _ = REGIONS.set(HashMap::from([(17221, 1), (17990, 1), (14661, 3), (17486, 6), (17487, 6), (17488, 6), (17230, 6), (17231, 6), (17997, 6), (17991, 1), (16454, 3), (15454, 4)]));
 }

@@ -5,6 +5,7 @@ use super::free_pvp::FreePvp;
 use super::jobs::Dress;
 use crate::comp::exp::{Experienced, Leveled};
 use crate::comp::player::Player;
+use crate::comp::pos::Position;
 use crate::config::GameConfig;
 use crate::event::EntityDeath;
 use crate::world::WorldData;
@@ -31,11 +32,12 @@ fn price(level: u8, experience: u64, required: u64, percent: u8) -> u64 {
 pub(crate) fn lose_experience(
     mut deaths: MessageReader<EntityDeath>,
     mut players: Query<
-        (&Leveled, &mut Experienced, Option<&FreePvp>, Option<&Contests>, Dress, Has<Contestant>),
+        (&Leveled, &mut Experienced, Option<&FreePvp>, Option<&Contests>, Dress, Has<Contestant>, Option<&Position>),
         With<Player>,
     >,
     everyone: Query<Has<Player>>,
     settings: Res<GameConfig>,
+    instances: Option<Res<super::instance::Instances>>,
     mut commands: Commands,
 ) {
     for death in deaths.read() {
@@ -44,7 +46,7 @@ pub(crate) fn lose_experience(
         if killer == Some(true) {
             continue;
         }
-        let Ok((level, mut experience, pvp, contests, dress, contestant)) = players.get_mut(death.died.0) else {
+        let Ok((level, mut experience, pvp, contests, dress, contestant, place)) = players.get_mut(death.died.0) else {
             continue;
         };
         let organised = [ContestKind::Fortress, ContestKind::Arena, ContestKind::Flag];
@@ -53,7 +55,8 @@ pub(crate) fn lose_experience(
         let opponents = pvp.is_some_and(|pvp| pvp.team() != 0)
             || dress.side().is_some()
             || fights(ContestKind::GuildWar);
-        let spared = contestant || organised.into_iter().any(fights) || killer.is_none() && opponents;
+        let duel = instances.as_ref().zip(place).is_some_and(|(instances, place)| instances.spares(place));
+        let spared = contestant || duel || organised.into_iter().any(fights) || killer.is_none() && opponents;
         let required = WorldData::levels().get_exp_for_level(level.current_level()).unwrap_or(0);
         let lost = match spared {
             true => 0,

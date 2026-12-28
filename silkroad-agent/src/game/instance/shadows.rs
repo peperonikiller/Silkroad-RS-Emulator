@@ -62,7 +62,7 @@ pub(super) const EXIT: u32 = 42469;
 pub(super) static DUNGEON: Arena = Arena {
     name: "vicious-shadows", gate: 341, manager: PRIEST, party: true, levels: (70, u8::MAX), tomb: None, trial: None,
     hole: None,
-    vault: None, shadows: true,
+    vault: None, scene: None, shadows: true,
 };
 
 pub(super) fn entrance() -> Position {
@@ -203,6 +203,7 @@ impl Run {
             fight: None,
             trial: None,
             vault: None,
+            scene: None,
             shadows: Some(Self { ground, released: 0, coming: Vec::new() }),
             party: Some(party),
             entered: Default::default(),

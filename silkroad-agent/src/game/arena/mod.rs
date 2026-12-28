@@ -32,6 +32,7 @@ mod maps;
 mod matches;
 mod records;
 mod teams;
+mod scheduler;
 mod styria;
 mod world;
 #[cfg(test)]
@@ -68,6 +69,7 @@ struct Registration {
 
 #[derive(Resource, Default)]
 pub(crate) struct Arena {
+    control: scheduler::Control,
     units: Vec<Unit>,
     matches: Vec<Match>,
     last_match: u64,
@@ -119,7 +121,17 @@ impl Arena {
             return Rule::Styria.mask();
         }
         let open = |rule: &Rule| (0..3).any(|size| !self.missing.battle(Game::Battle(ArenaType::Random, *rule), size));
-        Rule::ALL.iter().filter(|rule| open(rule)).map(|rule| rule.mask()).sum()
+        let mask = self
+            .battle
+            .as_ref()
+            .and_then(|r| self.control.live[scheduler::battle(r.kind)].custom())
+            .map_or(3, |p| p.rules);
+        Rule::ALL
+            .iter()
+            .enumerate()
+            .filter(|(i, rule)| mask & (1 << i) != 0 && open(rule))
+            .map(|(_, rule)| rule.mask())
+            .sum()
     }
 
     /// Players on the waiting list of this survival match.
@@ -142,6 +154,7 @@ pub(super) fn install(app: &mut App) {
     };
     app.init_resource::<Arena>()
         .init_resource::<records::Results>()
+        .add_systems(Update, scheduler::poll.before(desk::open_and_close))
         .add_message::<PlayerInputEvent<BattleArenaRequest>>()
         .add_message::<PlayerInputEvent<SurvivalRequest>>()
         .add_message::<PlayerInputEvent<FlagRegistration>>()

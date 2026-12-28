@@ -68,16 +68,18 @@ const NEEDED: &[(&str, &str, &str)] = &[
     ("20261231200000_egypt_temple", "local_temple_points", "points"),
     ("20261231200000_egypt_temple", "local_temple_period", "entrants"),
     ("20261231210000_character_hunt", "character_hunt", "offline"),
+    ("20261231224500_fortress_cave", "local_fortress_cave", "created"),
     ("20261231225000_job_caravans", "characters", "job_caravan_id"),
     ("20261231230000_recipe_cooldowns", "character_recipes", "ready_at"),
     ("20261231230500_fortress_defences", "local_fortress", "employed"),
     ("20261231230500_fortress_defences", "local_fortress_structure", "ready_at"),
-    ("20261231230500_fortress_defences", "local_fortress_guard", "ref_id"),
+    ("20261231230500_fortress_defences", "local_fortress_guard", "region"),
     ("20261231231000_title_end", "character_titles", "expires_at"),
     ("20261231231500_stall_decorations", "character_stall_decorations", "item_ref_id"),
     ("20261231234000_quest_times", "character_quests", "due_at"),
     ("20261231234000_quest_times", "character_quests", "supplied_day"),
     ("20261231235500_convoy_manifest", "job_caravan_carts", "cargo"),
+    ("20261231238000_fortress_production", "local_fortress_production", "started_at"),
 ];
 
 pub(crate) async fn missing_migrations(pool: &PgPool) -> Result<Vec<&'static str>, sqlx::Error> {
@@ -127,13 +129,15 @@ mod tests {
                     || name == "20261231173000_account_pets"
                     || name == "20261231200000_egypt_temple"
                     || name == "20261231210000_character_hunt"
-                    || name == "20261231230500_fortress_defences"
+                    || name == "20261231224500_fortress_cave"
                     || name == "20261231225000_job_caravans"
                     || name == "20261231230000_recipe_cooldowns"
+                    || name == "20261231230500_fortress_defences"
                     || name == "20261231231000_title_end"
                     || name == "20261231231500_stall_decorations"
                     || name == "20261231234000_quest_times"
                     || name == "20261231235500_convoy_manifest"
+                    || name == "20261231238000_fortress_production"
                     || ("20261229000001".."20261229000030").contains(&name.as_str())
             })
             .collect();
