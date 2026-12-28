@@ -8,9 +8,9 @@ use silkroad_game_base::{GlobalPosition, LocalLocation};
 #[derive(Debug, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Center {
-    region: u16,
-    point: [f32; 2],
-    height: f32,
+    pub(super) region: u16,
+    pub(super) point: [f32; 2],
+    pub(super) height: f32,
 }
 
 pub(super) fn key(pos: &Position) -> Option<String> {
@@ -155,6 +155,21 @@ mod tests {
             DungeonMesh::flat(&floors, &[([0., -500.], [0., 50.], 0.)]),
         );
         mesh.into()
+    }
+    #[test]
+    fn roaming_stays_in_radius_on_this_floor_and_avoids_walls() {
+        let mesh=nav();
+        let here=pos(JANGAN,-10.,0.,0.);
+        let center=pos(JANGAN,-80.,0.,0.);
+        let mut points=std::collections::HashSet::new();
+        for n in 0..100 {
+            let p=super::super::roam::point(&mesh,&here,&center,10000.,n as f32/100.).unwrap();
+            assert!(mesh.clear_segment(&here,p,|_|true));
+            assert!(p.0.y.abs()<1.);
+            assert!(center.distance_to(&here.beside(p,here.rotation())) <= 10000.);
+            points.insert((p.0.x as i32,p.0.z as i32));
+        }
+        assert!(points.len()>10);
     }
     fn start(at: Position, center: serde_json::Value, offline: bool) -> Run {
         let mut cfg: serde_json::Value = serde_json::from_str(super::super::tests::SETTINGS).unwrap();

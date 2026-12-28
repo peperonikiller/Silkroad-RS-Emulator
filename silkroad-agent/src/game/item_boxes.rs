@@ -1,6 +1,6 @@
 //! Boxes that are opened from the bag (7680). What can be in a box is in the
-//! client's data. How likely each item is, is not. So a box stays closed until
-//! the owner of the server opens it in `[game.boxes]`.
+//! client's data. How likely each item is, is not. So only the recipe box is
+//! open, and the owner of the server opens the others in `[game.boxes]`.
 //! See docs/systems/item-boxes.md.
 use crate::comp::gold::GoldPouch;
 use crate::comp::inventory::PlayerInventory;
@@ -37,13 +37,19 @@ const FULL: u16 = 0x1807;
 const BUSY: u16 = 0x181e;
 const UNUSABLE: u16 = 0x183e;
 
-#[derive(Deserialize, Clone, Debug, Default)]
+#[derive(Deserialize, Clone, Debug)]
 #[serde(rename_all = "kebab-case", default, deny_unknown_fields)]
 pub(crate) struct BoxConfig {
     /// Item codes of the boxes that can be opened.
     pub(crate) open: HashSet<String>,
     /// Chance of an avatar part in a Moonlight Box. Without it the box stays closed.
     pub(crate) moonlight_avatar_percent: Option<f64>,
+}
+
+impl Default for BoxConfig {
+    fn default() -> Self {
+        BoxConfig { open: HashSet::from(["ITEM_ETC_RECIPE_BOX".to_owned()]), moonlight_avatar_percent: None }
+    }
 }
 
 /// Item codes by the item ID of the box. A repeated row counts again.

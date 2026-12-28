@@ -450,7 +450,7 @@ pub(super) fn reconcile(
                     bag.market_held = false;
                     // The client reads its own gold when B50A arrives (00F1FA00), so the
                     // new amount goes first and is not sent a second time by the sync.
-                    *wallet.bypass_change_detection() = GoldPouch::new(outcome.gold);
+                    wallet.bypass_change_detection().transfer(outcome.gold);
                     if let Some(client) = found {
                         client.send(CharacterPointsUpdate::Gold { amount: outcome.gold, display: true });
                     }

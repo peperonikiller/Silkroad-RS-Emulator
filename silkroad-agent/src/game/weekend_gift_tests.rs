@@ -42,6 +42,21 @@ impl Game {
         self.turn_in(id, SO_OK);
     }
 
+    /// Another character. What is stored of the last one is kept in `others`.
+    fn change_to(&mut self, id: u32, others: &mut BTreeMap<u32, Stored>) {
+        let last = self.player::<Player, _>(|player| player.character.id);
+        self.app.world_mut().despawn(self.player);
+        let stored = others.remove(&id).unwrap_or(Stored { gold: GOLD, ..Stored::default() });
+        others.insert(last, std::mem::replace(&mut self.stored, stored));
+        self.enter(id, Race::Chinese);
+    }
+
+    /// Puts two characters into the game at the same time.
+    fn swap(&mut self, (player, stored): &mut (Entity, Stored)) {
+        std::mem::swap(&mut self.player, player);
+        std::mem::swap(&mut self.stored, stored);
+    }
+
     fn settled(&mut self) {
         for _ in 0..3 {
             self.app.update();
@@ -198,32 +213,28 @@ fn an_offer_that_stays_open_after_the_hour_is_refused() {
 }
 
 #[test]
-fn two_characters_at_once_both_get_theirs() {
+fn two_accounts_at_once_both_get_theirs() {
     let mut game = so_ok();
     game.clock("2026-12-25 11:10:00");
-    let swap = |game: &mut Game, (player, stored): &mut (Entity, Stored)| {
-        std::mem::swap(&mut game.player, player);
-        std::mem::swap(&mut game.stored, stored);
-    };
     let mut other = (game.player, std::mem::take(&mut game.stored));
     game.stored = Stored { gold: GOLD, ..Stored::default() };
     game.enter(2, Race::European);
     game.talk_about(SO_OK, 420);
     game.choose(FIRST_CHOICE);
-    swap(&mut game, &mut other);
+    game.swap(&mut other);
     game.talk_about(SO_OK, 420);
     game.choose(FIRST_CHOICE);
     // Both writes are open now, and both are stored.
     for _ in 0..2 {
         assert_eq!(game.open_writes(), 1);
         game.answer(false);
-        swap(&mut game, &mut other);
+        game.swap(&mut other);
     }
     for _ in 0..2 {
         game.turn_in(420, SO_OK);
         assert_eq!(game.held(24640), 3);
         assert!(!game.offers(420));
-        swap(&mut game, &mut other);
+        game.swap(&mut other);
     }
 }
 
@@ -297,4 +308,222 @@ fn a_window_over_midnight_is_one_hour_of_one_day() {
     game.take_gift(423);
     game.look(&late, "2026-12-27 00:15:00");
     assert!(!game.offers(423));
+}
+
+#[test]
+fn an_account_gets_each_gift_once_a_day() {
+    let mut game = so_ok();
+    let mut others = BTreeMap::new();
+    game.account = Some(7);
+    game.join(1, Race::Chinese);
+    game.clock("2026-12-25 11:10:00");
+    game.take_gift(420);
+    game.change_to(2, &mut others);
+    assert!(!game.offers(420), "the account had it");
+    assert!(game.rule(420).guidance_in(&game.player::<QuestJournal, _>(|journal| QuestJournal {
+        account_days: journal.account_days.clone(), ..QuestJournal::default()
+    }), LEVEL, quest_day()).is_none(), "and no marker shows the way");
+    // Somebody else is not concerned.
+    game.account = Some(8);
+    game.change_to(3, &mut others);
+    game.take_gift(420);
+    assert_eq!(game.held(24640), 3);
+    // The next hour and the next day are free again, for either character.
+    game.account = Some(7);
+    game.change_to(2, &mut others);
+    game.clock("2026-12-25 15:10:00");
+    game.take_gift(421);
+    game.clock("2026-12-26 11:10:00");
+    game.take_gift(420);
+    assert_eq!((game.held(24198), game.held(24640)), (3, 3));
+    game.change_to(1, &mut others);
+    assert!(!game.offers(420));
+    // A clock that is set back gives nothing.
+    game.clock("2026-12-25 11:30:00");
+    assert!(!game.offers(420));
+}
+
+#[test]
+fn a_gift_that_is_dropped_or_does_not_fit_costs_the_account_nothing() {
+    let mut game = so_ok();
+    let mut others = BTreeMap::new();
+    game.account = Some(7);
+    game.join(1, Race::Chinese);
+    game.clock("2026-12-25 11:10:00");
+    game.accept(420, false);
+    game.send(AbandonQuest { id: 420 });
+    game.answer(false);
+    assert_eq!((game.state(420), game.claims.len()), (None, 0));
+    game.accept(420, false);
+    // The database refuses, as when the bag changed while the write was on its way.
+    game.talk_about(SO_OK, 420);
+    game.choose(FIRST_CHOICE);
+    let pending = &mut game.app.world_mut().get_mut::<QuestSession>(game.player).unwrap().pending;
+    assert_eq!(pending.len(), 1);
+    let (answer, receiver) = tokio::sync::oneshot::channel();
+    pending[0].result = receiver;
+    assert!(answer.send(Ok(QuestWriteResult::Rejected)).is_ok());
+    game.app.update();
+    assert_eq!((game.held(24640), game.claims.len()), (0, 0));
+    game.change_to(2, &mut others);
+    game.take_gift(420);
+    assert_eq!(game.held(24640), 3);
+}
+
+#[test]
+fn the_second_character_that_took_the_quest_is_refused_at_the_hand_over() {
+    let mut game = so_ok();
+    game.account = Some(7);
+    game.join(1, Race::Chinese);
+    game.clock("2026-12-25 11:10:00");
+    game.accept(420, false);
+    let mut other = (game.player, std::mem::take(&mut game.stored));
+    game.stored = Stored { gold: GOLD, ..Stored::default() };
+    game.enter(2, Race::European);
+    game.accept(420, false);
+    // Both hand over at once. The database takes the first.
+    for _ in 0..2 {
+        game.talk_about(SO_OK, 420);
+        game.choose(FIRST_CHOICE);
+        assert_eq!(game.open_writes(), 1);
+        game.swap(&mut other);
+    }
+    assert!(matches!(game.answer(false), QuestWriteResult::Saved(_)));
+    game.swap(&mut other);
+    assert_eq!(game.answer(false), QuestWriteResult::Rejected);
+    assert_eq!((game.held(24640), game.state(420)), (0, Some(QuestState::Ready)));
+    assert!(!game.player::<PlayerInventory, _>(|bag| bag.quest_pending), "the bag is free again");
+    // After a new login the server knows, and says so instead of asking.
+    game.relog();
+    game.talk_about(SO_OK, 420);
+    assert_eq!(game.offered(), None);
+    game.choose(FIRST_CHOICE);
+    assert_eq!((game.open_writes(), game.held(24640)), (0, 0));
+    // The quest ends with its hour, and the next day is free.
+    game.stored.rows.get_mut(&420).unwrap().due_at = Some(quest_now() - 1);
+    game.relog();
+    game.settled();
+    assert_eq!(game.state(420), None);
+    game.clock("2026-12-26 11:00:00");
+    game.take_gift(420);
+    assert_eq!(game.held(24640), 3);
+}
+
+#[test]
+fn nothing_is_handed_over_after_the_hour_also_not_after_a_new_login() {
+    for (id, hour, scroll) in GIFTS {
+        let mut game = so_ok();
+        game.clock(&format!("2026-12-25 {hour}:59:00"));
+        game.accept(id, false);
+        let after = if hour == 23 { "2026-12-26 00:00:00".to_owned() } else { format!("2026-12-25 {}:00:00", hour + 1) };
+        game.clock(&after);
+        for _ in 0..2 {
+            game.talk_about(SO_OK, id);
+            assert_eq!(game.offered(), None, "{id}");
+            game.choose(FIRST_CHOICE);
+            assert_eq!((game.open_writes(), game.held(scroll)), (0, 0), "{id}");
+            game.relog();
+        }
+        // Even in the same hour of the next day the old quest pays nothing.
+        game.stored.rows.get_mut(&id).unwrap().due_at = Some(quest_now() - 1);
+        game.relog();
+        game.clock(&format!("2026-12-26 {hour}:10:00"));
+        game.settled();
+        assert_eq!((game.state(id), game.held(scroll), game.claims.len()), (None, 0, 0), "{id}");
+    }
+}
+
+/// The count of the account, the quest and the scrolls are one transaction of the real database.
+#[tokio::test]
+#[ignore = "requires a migrated disposable loopback SILKROAD_TEST_DATABASE_URL"]
+async fn the_database_counts_a_gift_for_the_account_together_with_the_scrolls() {
+    use silkroad_agent_persistence::{CharacterOwner, CharacterPersistence, QuestInventorySlot};
+    use QuestTransition::{Abandon, AcceptDelivery, Complete};
+    const DAY: i32 = 20_000;
+    let url = std::env::var("SILKROAD_TEST_DATABASE_URL").unwrap();
+    let options: sqlx::postgres::PgConnectOptions = url.parse().unwrap();
+    assert!(["127.0.0.1", "localhost"].contains(&options.get_host()), "only a local throwaway database");
+    let pool = sqlx::PgPool::connect_with(options).await.unwrap();
+    let store = CharacterPersistence::new(pool.clone());
+    let tag = rand::rng().random_range(0..100_000_000u32);
+    let mut users = vec![];
+    let mut characters = vec![];
+    for (number, account) in [0, 0, 1].into_iter().enumerate() {
+        if users.len() == account {
+            let user: i32 = sqlx::query_scalar("INSERT INTO users(username, password) VALUES ($1, '') RETURNING id")
+                .bind(format!("Gift{account}{tag}")).fetch_one(&pool).await.unwrap();
+            users.push(user);
+        }
+        let name = format!("G{number}{tag}");
+        let id: i32 = sqlx::query_scalar(
+            "INSERT INTO characters(user_id, server_id, charname, character_type, scale) VALUES ($1, 7, $2, 1907, 34) RETURNING id",
+        ).bind(users[account]).bind(&name).fetch_one(&pool).await.unwrap();
+        characters.push((users[account], id, name));
+    }
+    let step = |who: usize, quest: u32, action, day: i32, before: Option<(u32, u16)>| {
+        let mut rule = stand_in_quest(more::rules().find(|rule| rule.id == quest).unwrap());
+        rule.gift_hour = Some(more::weekend::GiftHour { day, ends: i64::MAX });
+        let scroll = GIFTS.iter().find(|gift| gift.0 == quest).unwrap().2;
+        let held = before.map_or(0, |(_, amount)| amount);
+        let change = QuestInventorySlot { slot: (quest - 400) as u8, before, after: Some((scroll, held + 3)) };
+        let slots = if action == Complete { vec![change] } else { vec![] };
+        let owner = CharacterOwner { user_id: characters[who].0, server_id: 7 };
+        let (store, id, terms) = (store.clone(), characters[who].1 as u32, rule.terms(None, false, None));
+        async move { store.transition_quest_on(owner, id, quest, action, slots, terms).await.unwrap() }
+    };
+    let scrolls = |who: usize| sqlx::query_scalar::<_, i64>("SELECT coalesce(sum(amount), 0) FROM character_items WHERE character_id = $1")
+        .bind(characters[who].1).fetch_one(&pool);
+    let known = |who: usize| {
+        let owner = CharacterOwner { user_id: characters[who].0, server_id: 7 };
+        let (store, name) = (store.clone(), characters[who].2.clone());
+        async move { store.world_join(owner, &name).await.unwrap().account_quests }
+    };
+    let saved = |result: &QuestWriteResult| matches!(result, QuestWriteResult::Saved(_));
+
+    // Taking and dropping it costs nothing, and neither does a bag that is not as expected.
+    assert!(saved(&step(0, 420, AcceptDelivery, DAY, None).await));
+    assert!(matches!(step(0, 420, Abandon, DAY, None).await, QuestWriteResult::Abandoned(None)));
+    for who in 0..3 {
+        assert!(saved(&step(who, 420, AcceptDelivery, DAY, None).await));
+    }
+    assert_eq!(step(0, 420, Complete, DAY, Some((1, 1))).await, QuestWriteResult::Rejected);
+    assert_eq!((known(0).await, scrolls(0).await.unwrap()), (vec![], 0));
+
+    // The transaction fails at its very end, after everything was written.
+    let trigger = format!(
+        "CREATE FUNCTION fail_{tag}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'test'; END $$;
+         CREATE CONSTRAINT TRIGGER fail_{tag} AFTER INSERT ON account_event_claims DEFERRABLE INITIALLY DEFERRED
+         FOR EACH ROW WHEN (NEW.user_id = {}) EXECUTE FUNCTION fail_{tag}()", users[0]);
+    sqlx::raw_sql(&trigger).execute(&pool).await.unwrap();
+    let failed = step(0, 420, Complete, DAY, None).await;
+    sqlx::raw_sql(&format!("DROP FUNCTION fail_{tag}() CASCADE")).execute(&pool).await.unwrap();
+    assert_eq!(failed, QuestWriteResult::Uncertain);
+    assert_eq!((known(0).await, scrolls(0).await.unwrap()), (vec![], 0));
+
+    // Both characters of the account hand over at once, each of them twice.
+    let results = tokio::join!(
+        step(0, 420, Complete, DAY, None), step(1, 420, Complete, DAY, None),
+        step(0, 420, Complete, DAY, None), step(1, 420, Complete, DAY, None),
+    );
+    let results = [results.0, results.1, results.2, results.3];
+    assert_eq!(results.iter().filter(|result| saved(result)).count(), 1, "{results:?}");
+    assert_eq!(scrolls(0).await.unwrap() + scrolls(1).await.unwrap(), 3);
+    // A new login of either character knows about it.
+    assert_eq!((known(0).await, known(1).await, known(2).await), (vec![(420, DAY)], vec![(420, DAY)], vec![]));
+    let late = usize::from(scrolls(0).await.unwrap() == 3);
+    assert_eq!(step(late, 420, Complete, DAY, None).await, QuestWriteResult::Rejected, "one after the other");
+    // Another account has its own count.
+    assert!(saved(&step(2, 420, Complete, DAY, None).await));
+    assert_eq!(scrolls(2).await.unwrap(), 3);
+
+    // The next hour and the next day are free. A clock that is set back gives nothing.
+    assert!(saved(&step(late, 421, AcceptDelivery, DAY, None).await));
+    assert!(saved(&step(late, 421, Complete, DAY, None).await));
+    assert_eq!(step(late, 420, Complete, DAY - 1, None).await, QuestWriteResult::Rejected);
+    assert!(saved(&step(late, 420, Complete, DAY + 1, None).await));
+    assert_eq!(scrolls(late).await.unwrap(), 6);
+    let mut account = known(0).await;
+    account.sort();
+    assert_eq!(account, [(420, DAY + 1), (421, DAY)]);
+    sqlx::query("DELETE FROM users WHERE id = ANY($1)").bind(&users).execute(&pool).await.unwrap();
 }

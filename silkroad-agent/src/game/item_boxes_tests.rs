@@ -135,7 +135,7 @@ fn a_moonlight_box_brings_a_part_or_ten_potions() {
 #[test]
 fn wrong_requests_and_closed_boxes_cost_nothing() {
     let bag = stocked(40);
-    assert_eq!(tried(&bag, &BoxConfig::default(), ask(7, 0)).err(), Some(UNUSABLE), "closed by default");
+    assert_eq!(tried(&bag, &BoxConfig::default(), ask(7, 0)).err(), Some(UNUSABLE), "not in the list");
     for (why, request) in [
         ("the kind of another box", ask(8, 0)),
         ("an inventory slot instead of a bag slot", ask(7, 17)),
@@ -234,4 +234,17 @@ fn every_box_of_the_client_data_can_be_filled() {
         let mut bag = PlayerInventory::for_test(40);
         assert!(place(&mut bag, items, code, 1, &mut Vec::new()).is_ok(), "{code}");
     }
+}
+
+/// The owner opened this one and no other. An empty list closes it too.
+#[test]
+fn only_the_recipe_box_is_open_without_a_section() {
+    let read = |text: &str| -> BoxConfig {
+        let source = config::File::from_str(text, config::FileFormat::Toml);
+        config::Config::builder().add_source(source).build().unwrap().try_deserialize().unwrap()
+    };
+    let plain = read("");
+    assert_eq!(plain.open, HashSet::from(["ITEM_ETC_RECIPE_BOX".to_owned()]));
+    assert_eq!(plain.moonlight_avatar_percent, None);
+    assert!(read("open = []").open.is_empty());
 }

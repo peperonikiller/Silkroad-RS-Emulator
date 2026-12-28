@@ -1,4 +1,5 @@
 use super::{invalid_value, CharacterOwner, CharacterReadError};
+use chrono::{Days, NaiveDate, NaiveDateTime, NaiveTime};
 use sqlx::{PgPool, Postgres, Transaction};
 use std::sync::{Arc, OnceLock};
 
@@ -122,6 +123,8 @@ pub struct QuestTerms {
     /// The day that counts for a quest with fixed hours, instead of the UTC day. Such a quest
     /// cannot be finished after its time.
     pub day: Option<i32>,
+    /// The turn-in counts once a day for all characters of the account together.
+    pub per_account: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -247,6 +250,46 @@ pub(super) async fn load(
     rows.into_iter().map(|row| decode(character_id, row)).collect()
 }
 
+/// The name under which `account_event_claims` counts a quest of the whole account.
+const ACCOUNT_QUEST: &str = "quest-";
+
+/// Quests that count for the account, each with the day of its last turn-in.
+pub(super) async fn load_account(
+    transaction: &mut Transaction<'_, Postgres>,
+    account: i32,
+) -> Result<Vec<(u32, i32)>, CharacterReadError> {
+    let rows: Vec<(String, NaiveDateTime)> =
+        sqlx::query_as("SELECT event, period FROM account_event_claims WHERE user_id = $1 AND starts_with(event, $2)")
+            .bind(account)
+            .bind(ACCOUNT_QUEST)
+            .fetch_all(&mut **transaction)
+            .await?;
+    let day = |period: NaiveDateTime| period.date().signed_duration_since(NaiveDate::default()).num_days() as i32;
+    Ok(rows
+        .into_iter()
+        .filter_map(|(event, period)| Some((event.strip_prefix(ACCOUNT_QUEST)?.parse().ok()?, day(period))))
+        .collect())
+}
+
+/// False if the account had this quest on that day or a later one. Two characters that finish at
+/// the same moment wait for each other at this row.
+async fn count_for_account(
+    tx: &mut Transaction<'_, Postgres>, account: i32, quest: u32, day: i32,
+) -> Result<bool, sqlx::Error> {
+    let period = (NaiveDate::default() + Days::new(day.max(0) as u64)).and_time(NaiveTime::MIN);
+    let counted = sqlx::query(
+        "INSERT INTO account_event_claims AS stored (user_id, event, period, uses) VALUES ($1, $2, $3, 1)
+         ON CONFLICT (user_id, event) DO UPDATE SET period = EXCLUDED.period, uses = 1
+         WHERE stored.period < EXCLUDED.period",
+    )
+    .bind(account)
+    .bind(format!("{ACCOUNT_QUEST}{quest}"))
+    .bind(period)
+    .execute(&mut **tx)
+    .await?;
+    Ok(counted.rows_affected() == 1)
+}
+
 pub(super) async fn transition(
     pool: &PgPool,
     owner: CharacterOwner,
@@ -323,6 +366,11 @@ pub(super) async fn transition(
             .await?;
     }
     let finished = matches!(&result, QuestWriteResult::Saved(row) if row.state == QuestState::Completed);
+    if terms.per_account && finished
+        && !count_for_account(&mut tx, owner.user_id, quest, terms.day.unwrap_or(today)).await?
+    {
+        return Ok(QuestWriteResult::Rejected);
+    }
     if terms.berserk_level > 0 && finished {
         sqlx::query("UPDATE characters SET berserk_level = GREATEST(berserk_level, $2) WHERE id = $1")
             .bind(character_id)

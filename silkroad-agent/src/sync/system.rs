@@ -179,10 +179,12 @@ pub(crate) fn system_collect_sp_update(
 
 pub(crate) fn system_collect_exp_update(
     collector: Res<SynchronizationCollector>,
+    mut hunts: Query<&mut crate::game::macro_settings::hunt::Run>,
     mut query: Query<(Entity, &Leveled, &Experienced, Option<&StatPoints>), Changed<Experienced>>,
 ) {
     for (entity, level, exp, stats) in query.iter_mut() {
         for event in exp.experience_gains() {
+            if let Ok(mut run)=hunts.get_mut(entity){run.gain(event.exp)}
             collector.send_update(Update::self_update(
                 entity,
                 ReceiveExperience {

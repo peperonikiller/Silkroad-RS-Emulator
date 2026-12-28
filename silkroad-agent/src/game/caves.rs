@@ -67,7 +67,7 @@ fn parse_zones(table: &str, gates: &HashMap<&str, u16>) -> HashMap<String, u16> 
 }
 
 /// The gate whose zone a player stands in.
-fn zone_at(position: &Position, navmesh: &GlobalNavmesh) -> Option<u16> {
+pub(super) fn zone_at(position: &Position, navmesh: &GlobalNavmesh) -> Option<u16> {
     let place = position.position().to_local();
     let gates = ZONES.get()?;
     // Outside, the height of a player who walks by keys can lag behind the steps of a building.
@@ -81,7 +81,7 @@ fn minimum_level(link: &TeleportLink) -> u8 {
     level.unwrap_or(0).clamp(0, u8::MAX.into()) as u8
 }
 
-fn ends(link: &TeleportLink) -> Option<(&'static TeleportLocation, &'static TeleportLocation)> {
+pub(super) fn ends(link: &TeleportLink) -> Option<(&'static TeleportLocation, &'static TeleportLocation)> {
     let usable = link.active && link.bind_method == 0 && link.runtime_method <= 1;
     let gate = |id: u16| WorldData::teleports().get(&id).filter(|gate| gate.active);
     Some((gate(link.source_id)?, gate(link.target_id)?))

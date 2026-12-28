@@ -147,6 +147,8 @@ pub(crate) fn routes(
         .route("/smc/players", post(players::players))
         .route("/smc/items", post(catalogue::items))
         .route("/smc/map-tile",post(catalogue::map_tile))
+        .route("/smc/bot-chat",post(crate::chat::web::endpoint))
+        .route("/smc/bot-maps",post(bot_maps))
         .route("/smc/world-report", post(world_report))
         .route("/smc/portraits", post(catalogue::portraits))
         .route("/smc/crest", post(players::crest))
@@ -158,3 +160,11 @@ pub(crate) fn routes(
 
 mod report;
 use report::world_report;
+
+async fn bot_maps()->Json<serde_json::Value>{
+    let fields:Vec<_>=crate::world::WorldData::teleports().values().filter(|g|g.active && !g.spawn_region.is_dungeon()).map(|g|{
+        let r=g.spawn_region;
+        json!([g.ref_id,g.code,(r.x() as f32-135.)*192.+g.spawn_x as f32/10.,(r.y() as f32-92.)*192.+g.spawn_z as f32/10.])
+    }).collect();
+    Json(json!({"fields":fields}))
+}

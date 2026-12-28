@@ -281,7 +281,7 @@ pub(super) fn reconcile(
                     for (entity, result) in pair.into_iter().zip(outcomes) {
                         if let Ok((mut bag, mut wallet)) = players.get_mut(entity) {
                             bag.apply_quest_inventory(result.inventory);
-                            *wallet = GoldPouch::new(result.gold);
+                            wallet.transfer(result.gold);
                             bag.exchange_held = false;
                         }
                     }
