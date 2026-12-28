@@ -22,7 +22,7 @@ const CREST_GOODS: std::ops::RangeInclusive<u32> = 9268..=9271;
 const HISTORY_ROWS: i64 = 50;
 
 /// Writes the row in the transaction that takes the points.
-pub(super) async fn record(
+pub(crate) async fn record(
     db: &mut PgConnection,
     guild: i32,
     character: i32,

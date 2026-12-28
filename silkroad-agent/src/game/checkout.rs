@@ -69,6 +69,10 @@ pub(in crate::game) enum Receipt {
     Avatar(crate::game::avatar_options::Reply),
     Scroll(crate::game::boosters::Reply),
     Hole(crate::game::instance::HoleReply),
+    /// The commerce manager says how it went.
+    Bundles(crate::game::jobs::tickets::Deal),
+    Box(crate::game::item_boxes::Reply),
+    Decoration(ItemUseResponse),
     /// The entry into the Dungeon of Vicious Shadows. Its answer comes from there.
     Ticket(crate::game::instance::TicketReply),
 }
@@ -95,6 +99,9 @@ impl Receipt {
             Self::Avatar(reply) => reply.send(client),
             Self::Scroll(reply) => reply.send(client),
             Self::Hole(reply) => reply.send(client),
+            Self::Bundles(deal) => deal.say(client, 'C'),
+            Self::Box(reply) => reply.send(client),
+            Self::Decoration(used) => client.send(used),
             Self::Ticket(_) => {},
             Self::Expansion { used, update, .. } => {
                 client.send(used);
@@ -146,6 +153,9 @@ impl Receipt {
                 client.send(crate::game::item_exchange::equipment::refusal(InventoryOperationError::Busy))
             },
             Self::Event(reply) => reply.reject(client),
+            Self::Bundles(deal) => deal.say(client, 'E'),
+            Self::Box(reply) => reply.reject(client),
+            Self::Decoration(_) => client.send(ItemUseResponse::Failure { error_code: 0x181e }),
             Self::Avatar(reply) => reply.reject(client),
             Self::Scroll(reply) => reply.reject(client),
             Self::Trade(_) => client.send(InventoryOperationResult::Failure(InventoryOperationError::Busy)),

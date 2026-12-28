@@ -21,6 +21,10 @@ The 12 unassigned pools in `tablets.ron` each list 14 Ruby and 14 Jade recipes f
 
 Run the loot library tests and the ignored agent test `packed_monster_tablets_are_usable_and_survive_pickup` with local 1.696 Media and a migrated disposable database.
 
+## Crafting materials
+
+The pools `crafting-materials` and `crafting-recipes` in `base.ron` are a local rule, not reference data. They give the raw materials and scrolls of the Craft window a source from level 101 on. See [crafting](systems/crafting.md#where-materials-come-from).
+
 ## Configuration
 
 ```toml

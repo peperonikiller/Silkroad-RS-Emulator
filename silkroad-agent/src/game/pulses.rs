@@ -307,7 +307,7 @@ pub(super) fn auras(
                 let Ok((mid, to, life, mob)) = victims.get(target.0) else {
                     continue;
                 };
-                if !mob && !fighters.splash_allowed(e, target.0) {
+                if if mob { fighters.spares(e, target.0) } else { !fighters.splash_allowed(e, target.0) } {
                     continue;
                 }
                 let d = pos.distance_to(to);
