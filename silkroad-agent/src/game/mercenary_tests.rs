@@ -232,7 +232,7 @@ fn they_fight_what_the_master_fights_and_nobody_else() {
     blow(&mut app, near, me, DamageOrigin::Direct);
     assert_eq!(dealt(&mut app), [(master, near.0, 7)], "defends its master");
     assert!(dealt(&mut app).is_empty(), "the pause between two blows");
-    pass(&mut app, 60);
+    app.world_mut().resource_mut::<Time>().advance_by(Duration::from_secs(60));
     assert_eq!(dealt(&mut app).len(), 1);
     // Another target is out of reach, so it walks there.
     blow(&mut app, me, far, DamageOrigin::Direct);
@@ -255,9 +255,9 @@ fn the_shipped_scrolls_name_mercenaries_of_every_level() {
     let items = crate::world::packed_test_items();
     for id in (9276..=9281).chain(10378..=10386) {
         let item = items.find_id(id).unwrap();
-        assert!(item.common.type_id == SCROLL && item.extra_params[0] == 20, "{id}");
+        assert!(item.common.type_id == SCROLL && item.params[0] == 20, "{id}");
         let family = item.linked_skill.as_deref().unwrap().strip_suffix("_001").unwrap();
-        assert_eq!(race_of(family), Some(if id < 10000 { Race::Chinese } else { Race::European }), "{id}");
+        assert!(race_of(family) == Some(if id < 10000 { Race::Chinese } else { Race::European }), "{id}");
         for level in 1..=LEVELS {
             let model = shipped(family, level).unwrap();
             let shape = WorldData::characters().find_id(model.ref_id).unwrap();

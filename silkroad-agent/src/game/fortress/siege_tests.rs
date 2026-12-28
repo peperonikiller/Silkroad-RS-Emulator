@@ -245,7 +245,7 @@ fn a_ram_breaks_gates_and_nothing_else() {
 #[test]
 fn a_catapult_reaches_far_and_drives_closer_if_it_has_to() {
     let (mut app, _runtime) = siege();
-    let (nine, seen) = driver(&mut app, 1, 9, ENGINEER, CATAPULT, off(TOWER_SITE, 0., 400.));
+    let (nine, seen) = driver(&mut app, 1, 9, ENGINEER, CATAPULT, off(TOWER_SITE, 0., -400.));
     app.update();
     strengthen(&mut app, TOWER_SITE);
     assert_eq!(call(&mut app, (nine, &seen)), None);
@@ -254,7 +254,7 @@ fn a_catapult_reaches_far_and_drives_closer_if_it_has_to() {
     let after = points(&mut app, TOWER_SITE);
     assert!((6_777 * 92 / 100..=7_812 * 92 / 100).contains(&(100_000 - after)));
 
-    *app.world_mut().get_mut::<Position>(nine).unwrap() = off(TOWER_SITE, 0., 600.);
+    *app.world_mut().get_mut::<Position>(nine).unwrap() = off(TOWER_SITE, 0., -600.);
     app.world_mut().resource_mut::<Messages<PlayerInputEvent<PlayerMovementRequest>>>().clear();
     later(&mut app, 6_100);
     let asked = app.world().resource::<Messages<PlayerInputEvent<PlayerMovementRequest>>>().len();

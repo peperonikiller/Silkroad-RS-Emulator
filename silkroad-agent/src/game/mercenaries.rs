@@ -281,7 +281,7 @@ fn lead(
         let known = owner.map(|owner| EntityReference(owner.0, *owner.2));
         // Neither a client that loads a map nor a new login knows the old bodies.
         let told = owner.filter(|owner| !owner.8 && known == troop.owner).map(|owner| owner.1);
-        let mut send_away = |soldier: &mut Soldier| {
+        let send_away = |commands: &mut Commands, soldier: &mut Soldier| {
             let Some((entity, body)) = soldier.body.take() else { return };
             commands.entity(entity).try_despawn();
             if let Some(client) = told {
@@ -294,7 +294,7 @@ fn lead(
         troop.soldiers.retain_mut(|soldier| {
             let stays = !dismissed && soldier.until > now;
             if !stays {
-                send_away(soldier);
+                send_away(&mut commands, soldier);
             }
             stays
         });
@@ -302,7 +302,7 @@ fn lead(
             !travels && player.character.state == SpawningState::Finished && !wears_cape(pvp) && is_open(position, contestant)
         });
         if owner.is_none() || known != troop.owner {
-            troop.soldiers.iter_mut().for_each(&mut send_away);
+            troop.soldiers.iter_mut().for_each(|soldier| send_away(&mut commands, soldier));
             (troop.owner, troop.prey) = (known, None);
         }
         let Some((leader, client, object, _, captor, health, ..)) = owner else { return !troop.soldiers.is_empty() };
@@ -337,7 +337,7 @@ fn lead(
             let Ok((place, mut goal)) = bodies.get_mut(entity) else { continue };
             if place.gap_to(captor) >= stray {
                 // A new body, because the client has no way to move the old one there.
-                send_away(soldier);
+                send_away(&mut commands, soldier);
                 continue;
             }
             let Some((prey, (target, there, _, monster, status))) = prey else {
