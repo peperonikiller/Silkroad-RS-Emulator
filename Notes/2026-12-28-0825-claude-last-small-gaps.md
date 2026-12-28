@@ -1,8 +1,8 @@
 # Last small gaps to the official client
 
-Claude · In progress · Assigned by the owner, server behavior read from the 1.696 client. Five small differences: the 20 seconds after a fight, summon flowers in a fortress war, the notice for bonus experience, the reason for a refused berserk, and the answer for a job alias outside ASCII.
+Claude · Handoff · Assigned by the owner, server behavior read from the 1.696 client. Five small differences: the 20 seconds after a fight, summon flowers in a fortress war, the notice for bonus experience, the reason for a refused berserk, and the answer for a job alias outside ASCII.
 
-**Branch and pull request:** `fix/last-small-gaps`
+**Branch and pull request:** `fix/last-small-gaps`, https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/200 (draft)
 
 **Claim:** https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8151111449
 
@@ -22,7 +22,9 @@ The client addresses are in the pages under `docs/systems` and in `docs/official
 
 ## Verification
 
-Full check on the branch before the merge of #187 and #199 (`99b9d994`): all passed.
+Full check of `1f2e68d4`, which includes #187, #198 and #199: all passed, 1839 tests in the normal run, 351 with game data or database, 12 scenarios. The new tests for refusals, notices and the alias failed before the change.
+
+Not run: two tests that need a newer Media.pk2 with the winter bosses, one that needs a prepared GM character and seven portal test files without their npm packages.
 
 Official client: not run. Rust client: not affected and not run.
 
