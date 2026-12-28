@@ -177,8 +177,8 @@ pub enum AcademyPublished {
     #[silkroad(value = 1)]
     Success {
         form: AcademyForm,
-        /// Stored next to the own listing. No use of it was found.
-        unknown: u32,
+        /// Of the guardian. 00D75FB0 stores it where the rows of others keep theirs.
+        graduates: u32,
     },
     #[silkroad(value = 2)]
     Failure { reason: u16 },

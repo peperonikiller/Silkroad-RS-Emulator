@@ -205,6 +205,8 @@ impl Audit {
                 Some("1") => Some(Race::European),
                 _ => None,
             };
+            // Its texts have speeches for both. See docs/npc-quests.md.
+            let expected = expected.filter(|_| id != 29);
             if expected != definition.race {
                 wrong.push(format!("race {}, client {}", definition.race.map_or("both", label), expected.map_or("both", label)));
             }
@@ -224,9 +226,10 @@ impl Audit {
             let mut gifts: Vec<_> = definition.item_reward.iter().chain(rule.more.iter().flat_map(|more| more.gifts())).map(|&(id, n)| (code_of(id), u64::from(n)))
                 .chain(rule.more.iter().flat_map(|more| more.select).map(|&(id, _)| (code_of(id), 1))).collect();
             let mut listed = audit.published.items.get(&id).cloned().unwrap_or_default();
-            // A row without an item is the job experience of one collected item.
+            // A row without an item is the job experience of one collected item, or a step of the skill points.
             let pay: Vec<u64> = listed.extract_if(.., |(code, _)| code == "xxx").map(|(_, n)| n).collect();
-            let part: Vec<u64> = rule.more.and_then(|more| more.job.as_ref()).and_then(|job| job.part).map(|part| part.1).into_iter().collect();
+            let part: Vec<u64> = rule.more.and_then(|more| more.job.as_ref()).and_then(|job| job.part).map(|part| part.1).into_iter()
+                .chain(pages::pay_steps(id).iter().map(|step| step.1.into())).collect();
             if pay != part {
                 wrong.push(format!("job experience {part:?}, client {pay:?}"));
             }
@@ -302,7 +305,8 @@ impl Audit {
             if gained != due.min(total_exp(LEVEL, 0) - exp) {
                 wrong.push(format!("EXP {gained} instead of {due}"));
             }
-            let due = definition.sp + more.map_or(0, |more| more.sp_exp / 400);
+            // The audit brings everything that these quests take, so they pay the highest step.
+            let due = definition.sp + more.map_or(0, |more| more.sp_exp / 400) + pages::pay_steps(id).last().map_or(0, |step| step.1);
             let gained = game.player::<SP, _>(SP::current) - sp;
             if gained != due {
                 wrong.push(format!("SP {gained} instead of {due}"));
@@ -316,7 +320,8 @@ impl Audit {
                 Some(choices) => Some((choices[0].0, 1)),
                 None => definition.item_reward,
             };
-            let due: BTreeMap<u32, u16> = due.into_iter().chain(more.iter().flat_map(|more| more.gifts()).copied()).collect();
+            let due: BTreeMap<u32, u16> = due.into_iter().chain(more.iter().flat_map(|more| more.gifts()).copied())
+                .chain(pages::handout(id)).collect();
             if bag != due {
                 wrong.push(format!("bag {bag:?} instead of {due:?}"));
             }
@@ -417,6 +422,7 @@ fn audit(race: Race) {
         WorldData::load_data_from(&media).unwrap();
         crate::game::caves::load(&media).unwrap();
         let mut npcs: NpcPositionList = NpcPosition::from(&media).unwrap().into();
+        crate::game::quest_places::add(&GameConfig::default().systems, &mut npcs);
         let mesh = silkroad_navmesh::builder::NavmeshBuilder::build_filtered(&open("SILKROAD_DATA_PK2"), |_| true).unwrap();
         crate::game::egypt_temple::place_haroeris(&GameConfig::default(), &mut npcs, &mesh);
         let rules = StarterQuests::from_world(&npcs, &mesh, true);

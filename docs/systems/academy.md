@@ -18,7 +18,7 @@ All layouts were read from the 1.696 client. Every reply starts with `u8 1` for 
 | 7475 / B475 | Graduate | `u8 rating` | 00D3FB90 / 00E004A0 |
 | 7476 / B476 | Force graduation | `String name` | 00D3F0A0 / 00E00440 |
 | 7477 / B477 | Notice | `String title, String text` | 00D3C3D0 / 00E02740 |
-| 747A / B47A | Publish listing | Form / form and `u32` | 00D47590 / 00DE68B0 |
+| 747A / B47A | Publish listing | Form / form and `u32 graduates` | 00D47590 / 00DE68B0 |
 | 747B / B47B | Edit listing | Form / form | 00D49D00 / 00DEBA40 |
 | 747C / B47C | Delete listing | `u32 listing` / `u32 listing` | 00D3DE60 / 00DE23C0 |
 | 747D / B47D | List page | `u8 page` / pages, page and rows | 00DE5150 |
@@ -36,7 +36,7 @@ A form is `u32 listing, u32 academy, u8 kind, String text`. Kind 1 looks for app
 These parts are inferred:
 
 - The order of the fields inside the 16 byte times. No reader for them was found in the client.
-- The number of graduates in a listing. The window has a column for it.
+- The number of graduates in a listing. The window has a column for it. The reply to a new listing carries it once more for the own row: `00D75FB0` stores it in the field that `00DE5150` fills for the others.
 - Other fields named `unknown` in the code. The server sends 0. The client stores them, and no use was found.
 - The extra `u32` in B470 and B471. The client reads and ignores it. The server sends the seconds that are left.
 

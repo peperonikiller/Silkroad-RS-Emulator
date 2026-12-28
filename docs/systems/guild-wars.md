@@ -2,7 +2,7 @@
 
 Switch: `guild-wars` under `[game.systems]`, on by default. It needs the switch `guild-extras` to show the other members of a guild. While it is off, its requests are ignored without a reply and nobody fights. Migrations `20261229000013_guild_war.sql` and `20261229000028_owner_rules.sql`.
 
-One guild master declares a war, the master of the other guild agrees, and then the members of both guilds may fight each other. Not tested with the official client or against a database yet.
+One guild master declares a war, the master of the other guild agrees, and then the members of both guilds may fight each other. The [social phase](../stress-test.md) plays a war from the declaration to the end with four connections. Not tested with the official client yet.
 
 ## Messages
 
@@ -37,6 +37,10 @@ One guild master declares a war, the master of the other guild agrees, and then 
 **Victory** (table `0146BE40`): 0 no limit, then 5,000, 10,000, 50,000, 100,000, 150,000, 250,000 and 300,000 points.
 
 A new roster removes every war from the client (`0070E790`), and `3109` asserts that none is known. The server therefore sends `3109` once after each roster and never at another time. It remembers which wars each client knows and sends no other war message about an unknown war.
+
+## Where to declare
+
+In the guild window, second tab (alliance), second page (hostile guilds). Button `34` opens the declaration (`00EBDA30`) and button `35` proposes the end. The client enables the first one only for the master of the guild (`00EBEB60`), and it compares names, so no menu entry or bit of the guild manager is needed. The manager only has the entries for the compensation (`7113`, `7114`). Read, not yet pressed in the official client.
 
 ## Rules
 
@@ -84,7 +88,7 @@ A new roster removes every war from the client (`0070E790`), and `3109` asserts 
 
 Use a copy of the database and two guilds.
 
-1. Declare a war as the master with a compensation of 1 gold. It must be refused with a notice. Declare it again with 0 gold, ten minutes and 5,000 points.
+1. Open the guild window, second tab, second page. Declare a war as the master with a compensation of 1 gold. It must be refused with a notice. Declare it again with 0 gold, ten minutes and 5,000 points.
 2. Refuse once with the other master. Let the question expire once. Then agree. Both guilds must see the war in the guild window, with the right time.
 3. Attack a member of the other guild outside a town. It must work without free PvP. Try it in a town and between two members of the same guild. Both must fail.
 4. Kill a member. Compare the score in both guilds, and the items and EXP of the victim.

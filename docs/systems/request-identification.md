@@ -48,7 +48,7 @@ The [triage](../official-request-triage.md) scans the client up to `754F` and le
 
 No request in the second table leaves the client stuck today. Most start from an NPC menu entry, and the entries come from the menu bits in `B045`. The server never sets those bits. The rest shows no waiting window.
 
-These three were looked at again. None of them is handled, and none needs a switch.
+The server leaves these three requests unhandled. None needs a switch.
 
 - **`7586`, information page.** `B586` (`00E08C20`) is u8 1 and a text. The client then opens a web page in its own window. The address is a host name from the client data, a question mark and the text. The page of the former operator is not part of this server, so there is no useful text to send.
 - **`7450`, rename after a server merge.** The client registers no handler for `B450`. A single server never merges, so no character carries a name that must change. The ordinary name change is in [renaming](renaming.md).

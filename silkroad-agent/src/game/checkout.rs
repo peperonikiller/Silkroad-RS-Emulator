@@ -54,7 +54,6 @@ pub(in crate::game) enum Receipt {
     Supply(Vec<ItemDurabilityUpdate>),
     Berserk {
         used: ItemUseResponse,
-        source: u32,
         family: u32,
         cooldown: Duration,
     },
@@ -121,9 +120,9 @@ impl Receipt {
                 client.send(used);
                 client.send(update);
             },
-            Self::Berserk { used, source, .. } => {
+            Self::Berserk { used, .. } => {
                 client.send(used);
-                client.send(silkroad_protocol::world::CharacterPointsUpdate::Berserk { amount: 5, source });
+                client.send(silkroad_protocol::world::CharacterPointsUpdate::berserk(5));
             },
             Self::Trade(reply) => client.send(InventoryOperationResult::Success(reply)),
             Self::Restore(reply) => {
@@ -231,7 +230,6 @@ impl Draft {
         request: &ItemUseRequest,
         level: u8,
         from: u8,
-        source: u32,
         reuse: (u32, u32),
     ) -> Result<(Self, Receipt), u16> {
         let (slot, item) = usable_slot(inventory, request, level)?;
@@ -255,7 +253,6 @@ impl Draft {
                 remaining_amount,
                 type_id: request.type_id,
             },
-            source,
             family: reuse.0,
             cooldown: Duration::from_millis(reuse.1.into()),
         };

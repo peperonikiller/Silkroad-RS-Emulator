@@ -1048,7 +1048,13 @@ pub(crate) fn handle_item_use_input(
         if settings.systems.forgotten_world && super::instance::claims_item_use(&inventory, &event.input) {
             continue;
         }
+        if settings.systems.collection_book && super::collection::claims_item_use(&inventory, &event.input) {
+            continue;
+        }
         if settings.systems.balloon_event && super::events::claims_item_use(&inventory, &event.input) {
+            continue;
+        }
+        if settings.systems.titles && super::titles::crest::claims_item_use(&inventory, &event.input) {
             continue;
         }
         if super::boosters::claims_item_use(&inventory, &event.input) || super::quest::claims_item_use(&inventory, &event.input) {
@@ -1198,7 +1204,7 @@ pub(crate) fn handle_item_use_input(
             }
             match checkout::Draft::berserk_refill(
                 &inventory, *gold, &event.input, level.current_level(), player.character.berserk_points,
-                game_entity.unique_id, (family, ms),
+                (family, ms),
             ) {
                 Ok((draft, receipt)) => store.submit(event.player, &player, &mut inventory, draft, receipt, client),
                 Err(error_code) => client.send(ItemUseResponse::Failure { error_code }),
@@ -1992,7 +1998,7 @@ mod item_use_tests {
         let mut inventory = PlayerInventory::for_test(49);
         let request = use_request(slot, [0x31, 12, 1, 8]);
         let plan = |inv: &PlayerInventory, level, points| {
-            checkout::Draft::berserk_refill(inv, GoldPouch::new(0), &request, level, points, 77, (1, 1000))
+            checkout::Draft::berserk_refill(inv, GoldPouch::new(0), &request, level, points, (1, 1000))
         };
         for amount in [0, 21, 1] {
             item.type_data = ItemTypeData::Consumable { amount };

@@ -38,6 +38,7 @@ pub mod reason {
     pub const NOT_MASTER: u16 = 0x8412;
     /// Table 00DB86D0 of the reader 00DB7560.
     pub const GUILD_AT_WAR: u16 = 0x8413;
+    pub const HOLDS_FORTRESS: u16 = 0x8414;
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ByteSize, Packet)]

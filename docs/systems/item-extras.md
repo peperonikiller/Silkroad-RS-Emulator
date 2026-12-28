@@ -33,7 +33,7 @@ The error texts are in `00CDDF20`: `7801` not learned, `7802` invalid level, `78
 
 ## Berserk refills
 
-Use an eligible 3/3/1/8 potion from the bag with `704C`. The agent checks the actual item, level, cooldown and player state. It consumes one dose and fills an incomplete gauge to five in one transaction. Only after commit does the owner receive `B04C` with the remaining stack and `304E` with five points. Activation still uses the ordinary Berserk action.
+Use an eligible 3/3/1/8 potion from the bag with `704C`. The agent checks the actual item, level, cooldown and player state. It consumes one dose and fills an incomplete gauge to five in one transaction. Only after commit does the owner receive `B04C` with the remaining stack and `304E` with five points and source 0. With a source the client keeps the points at that object until it dies (`00DDAC30`, `009E1400`), so the gauge stayed dark while the player's own ID was sent. The empty gauge after activation goes out the same way. Activation still uses the ordinary Berserk action.
 
 The 1.696 definitions covered here are 23274, 23441, 24336, 24778, 32897, 40377, 40378 and 41617. This excludes the quest and mall items of the same subtype. Energy of Life (3/3/13/14) is a separate item. The GNGWC and E080723 tooltips describe a full refill and exclude active Berserk.
 
@@ -76,7 +76,6 @@ The rule is read from the client and not tested live.
 
 | ID | What the client shows | What is missing |
 | --- | --- | --- |
-| Quest `QSP_ALL_POTION_1` | It gives potion `3673` for ten cursed hearts `3674` from level 20 on | The quest. Until then only an administrator can give the potion |
 | `7160` | u32 and u32. When the player confirms a message before opening a stall, the client sends one for each effect in a list, then opens the stall (`00B84580`, `00866070`). So it ends effects that do not go with a stall. `315C` adds to the list (three u32, the first and third are kept), `315E` removes (two u32). `B160` is `1` and two u32, or `2` and u8, and changes nothing on the screen (`00DF94A0`) | Which effects these are and what the numbers name. This server never sends `315C`, so the client never sends `7160` |
 | `7619` | `14`, `00` and u32 item, sent by a click on an icon of kind `15`. It ends a look change item for the berserk state. The same three values appear in `30BF`, state `14`: u8 on, u32 item, and u32 seconds left if on (`00DDA3E0`) | The items that start this look. The server does not support them, so nothing can be ended |
 | Item lock: `7580`, `7581`, `7583`, `3585` | A lock on an item of the bag | Nothing. The owner does not want an item lock. The layouts are below |

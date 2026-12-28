@@ -17,7 +17,7 @@ fn plain(refusal: Option<Refusal>) -> AcademyResult {
 
 impl Ask {
     /// Tell the one who asked. The changes themselves follow at the end of the frame.
-    fn reply(self, client: &Client, refusal: Option<Refusal>) {
+    fn reply(self, client: &Client, refusal: Option<Refusal>, graduates: u32) {
         let failure = refusal.map(|refusal| refusal.reason);
         match self {
             Ask::Look | Ask::Apply { .. } => {},
@@ -28,7 +28,7 @@ impl Ask {
             Ask::ForceGraduate => client.send(AcademyForceGraduateResponse(plain(refusal))),
             Ask::Notice => client.send(AcademyNoticeResponse(plain(refusal))),
             Ask::Publish(form) => client.send(match failure {
-                None => AcademyPublished::Success { form, unknown: 0 },
+                None => AcademyPublished::Success { form, graduates },
                 Some(reason) => AcademyPublished::Failure { reason },
             }),
             Ask::Edit(form) => client.send(match failure {
@@ -117,7 +117,8 @@ pub(super) fn settle(
             }
         }
         if let Some((client, _)) = asked {
-            job.ask.reply(client, refusal);
+            let led = academies.led_by(job.character).ok().and_then(Group::guardian);
+            job.ask.reply(client, refusal, led.map_or(0, |seat| seat.graduates));
         }
     }
 }
@@ -247,7 +248,7 @@ pub(super) fn commands(
         }
         match complete(&academies, &players, &peer, &mut ask, &mut command) {
             Ok(()) => store.ask(&mut academies, entity, peer.player, ask, command),
-            Err(reason) => ask.reply(peer.client, Some(reason.into())),
+            Err(reason) => ask.reply(peer.client, Some(reason.into()), 0),
         }
     }
 }

@@ -380,6 +380,25 @@ fn the_guardian_may_not_send_unusable_text() {
     assert!(game.academies().jobs.is_empty());
 }
 
+/// 00DE68B0 stores the number beside the own listing, where other rows keep
+/// their graduates.
+#[test]
+fn a_new_listing_shows_the_graduates_of_the_guardian() {
+    let mut led = trio(1);
+    led.seats[0].graduates = 3;
+    let mut game = Game::with([60, 50, 20, 20, 20, 20], led.clone());
+    game.send(0, AcademyPublish(AcademyForm { listing: 0, academy: 0, kind: RECRUIT_APPRENTICES, text: "Join".into() }));
+    // The answer comes with the newer state of the academy.
+    (led.revision, led.seats[0].graduates) = (2, 4);
+    game.stored(Report { groups: vec![led], ..default() });
+    let form = AcademyForm { listing: 7, academy: 7, kind: RECRUIT_APPRENTICES, text: "Join".into() };
+    assert_eq!(game.got::<AcademyPublished>(0), [AcademyPublished::Success { form, graduates: 4 }]);
+    // A refused one says nothing about graduates.
+    game.send(0, AcademyPublish(AcademyForm { listing: 0, academy: 0, kind: RECRUIT_APPRENTICES, text: "Join".into() }));
+    game.stored(refused(reason::FAILED));
+    assert_eq!(game.got::<AcademyPublished>(0), [AcademyPublished::Failure { reason: reason::FAILED }]);
+}
+
 #[test]
 fn a_disbanded_academy_stays_closed() {
     let mut game = Game::with([60, 50, 20, 20, 20, 20], trio(1));

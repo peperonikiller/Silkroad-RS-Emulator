@@ -126,15 +126,17 @@ pub(super) async fn is_name_available(
     server_id: u16,
     name: &str,
 ) -> Result<bool, CharacterWriteError> {
-    let result = sqlx::query!(
-        "SELECT COUNT(*) as \"count!\" FROM characters WHERE LOWER(charname) = LOWER($1) and server_id = $2",
-        name,
-        i32::from(server_id),
+    // Nobody may take the job alias of another character either.
+    let used: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM characters WHERE LOWER(charname) = LOWER($1) AND server_id = $2)
+             OR EXISTS(SELECT 1 FROM character_jobs WHERE LOWER(alias) = LOWER($1) AND server_id = $2)",
     )
+    .bind(name)
+    .bind(i32::from(server_id))
     .fetch_one(executor)
     .await?;
 
-    Ok(result.count == 0)
+    Ok(!used)
 }
 
 /// Checks the character limit and the name inside the creating transaction.
@@ -440,6 +442,14 @@ pub(super) async fn load_world_join(
         .map_err(CharacterReadError::from)?;
     character.quests = super::quest::load(&mut transaction, character_id).await?;
     character.account_quests = super::quest::load_account(&mut transaction, owner.user_id).await?;
+    let collections: Vec<(i16, i32, chrono::DateTime<chrono::Utc>)> = sqlx::query_as(
+        "SELECT theme, pages, started_at FROM character_collections WHERE character_id = $1 ORDER BY theme",
+    )
+    .bind(character_id)
+    .fetch_all(&mut *transaction)
+    .await
+    .map_err(CharacterReadError::from)?;
+    character.collections = collections.into_iter().map(|(theme, pages, begun)| (theme as u32, pages as u32, begun)).collect();
     character.macro_settings = sqlx::query_as(
         "SELECT section, config, potion_enabled FROM character_macro_settings WHERE character_id = $1 ORDER BY section",
     )
@@ -619,6 +629,7 @@ fn world_join_character(
         reverse_points: [None; 5],
         quests: Vec::new(),
         account_quests: Vec::new(),
+        collections: Vec::new(),
         mall_bag_expanded: false,
         academy_xp: 0,
         macro_settings: Vec::new(),

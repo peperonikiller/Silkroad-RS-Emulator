@@ -285,7 +285,7 @@ pub(crate) fn handle_join(
         let name = event.input.character_name.clone();
         tracing::info!(id = ?client.id(), "Character join requested");
         if !in_use.insert((owner.user_id, name.clone())) {
-            client.send(CharacterJoinResponse::error(CharacterListError::FailedToJoinWorld));
+            refuse_join(client, CharacterListError::FailedToJoinWorld);
             continue;
         }
         let pending_name = name.clone();
@@ -333,6 +333,18 @@ pub(crate) fn handle_join(
     }
 }
 
+/// Start locks the character list (00FE5AD1). A refused join only shows its
+/// message (00FEEEED) and leaves the lock, so nobody could try again or leave.
+/// Every reply to a list request opens it (00FEEE98), and `Nothing` is the only
+/// error without a message of its own (00FF8230).
+fn refuse_join(client: &Client, error: CharacterListError) {
+    client.send(CharacterJoinResponse::error(error));
+    client.send(CharacterListResponse::new(
+        CharacterListAction::List,
+        CharacterListResult::error(CharacterListError::Nothing),
+    ));
+}
+
 pub(crate) fn handle_character_join_received(
     mut query: Query<(Entity, &Client, &Playing, &mut CharacterJoining)>,
     mut cmd: Commands,
@@ -346,12 +358,12 @@ pub(crate) fn handle_character_join_received(
         let Loaded { character: mut loaded, chest: loaded_chest, blocks, pets, career } = match joining.result.try_recv() {
             Ok(Ok(data)) => data,
             Ok(Err(WorldJoinError::NotFound)) => {
-                client.send(CharacterJoinResponse::error(CharacterListError::FailedToJoinWorld));
+                refuse_join(client, CharacterListError::FailedToJoinWorld);
                 cmd.entity(entity).remove::<CharacterJoining>();
                 continue;
             },
             Ok(Err(WorldJoinError::PendingDeletion)) => {
-                client.send(CharacterJoinResponse::error(CharacterListError::InvalidName));
+                refuse_join(client, CharacterListError::InvalidName);
                 cmd.entity(entity).remove::<CharacterJoining>();
                 continue;
             },
@@ -361,7 +373,7 @@ pub(crate) fn handle_character_join_received(
                     ?error,
                     "Could not load character for world join"
                 );
-                client.send(CharacterJoinResponse::error(CharacterListError::FailedToJoinWorld));
+                refuse_join(client, CharacterListError::FailedToJoinWorld);
                 cmd.entity(entity).remove::<CharacterJoining>();
                 continue;
             },
@@ -372,7 +384,7 @@ pub(crate) fn handle_character_join_received(
                     ?error,
                     "Character world-join task was cancelled"
                 );
-                client.send(CharacterJoinResponse::error(CharacterListError::FailedToJoinWorld));
+                refuse_join(client, CharacterListError::FailedToJoinWorld);
                 cmd.entity(entity).remove::<CharacterJoining>();
                 continue;
             },
@@ -384,7 +396,7 @@ pub(crate) fn handle_character_join_received(
                 region = loaded.location.region,
                 "Character is in a closed region"
             );
-            client.send(CharacterJoinResponse::error(CharacterListError::FailedToJoinWorld));
+            refuse_join(client, CharacterListError::FailedToJoinWorld);
             cmd.entity(entity).remove::<CharacterJoining>();
             continue;
         }
@@ -394,7 +406,7 @@ pub(crate) fn handle_character_join_received(
                 reference_id = loaded.reference_id,
                 "Character references unknown world data"
             );
-            client.send(CharacterJoinResponse::error(CharacterListError::FailedToJoinWorld));
+            refuse_join(client, CharacterListError::FailedToJoinWorld);
             cmd.entity(entity).remove::<CharacterJoining>();
             continue;
         };
@@ -403,12 +415,12 @@ pub(crate) fn handle_character_join_received(
                 character_id = loaded.id,
                 "Character inventory contains unknown item data"
             );
-            client.send(CharacterJoinResponse::error(CharacterListError::FailedToJoinWorld));
+            refuse_join(client, CharacterListError::FailedToJoinWorld);
             cmd.entity(entity).remove::<CharacterJoining>();
             continue;
         };
         let Some(unique_id) = allocator.request_id() else {
-            client.send(CharacterJoinResponse::error(CharacterListError::ReachedCapacity));
+            refuse_join(client, CharacterListError::ReachedCapacity);
             cmd.entity(entity).remove::<CharacterJoining>();
             continue;
         };
@@ -818,6 +830,7 @@ pub(crate) fn send_spawn(
     let markers = starter_quests.markers(
         character_data.race, character_data.level, journal, position.as_protocol().region,
     );
+    spawn.collection_book = journal.book.themes();
     spawn.attendance_events = crate::game::attendance::active_events(now.date_naive());
     let (snapshot, additional) = spawn_marker_batches(&markers);
     spawn.quest_markers = snapshot.to_vec();
@@ -945,6 +958,7 @@ pub(crate) enum CharacterCreationError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use silkroad_protocol::character::CharacterJoinResult;
     use std::num::NonZeroU8;
 
     #[test]
@@ -999,6 +1013,23 @@ mod tests {
         assert_eq!(spawns.iter().map(|spawn| (spawn.jid, spawn.berserk_level)).collect::<Vec<_>>(), [(5001, 3)]);
         let state = &spawns[0].entity_state;
         assert_eq!((state.walk_speed, state.run_speed, state.berserk_speed), (16.0, 88.5, 100.0));
+    }
+
+    #[test]
+    fn a_refused_join_opens_the_character_list_again() {
+        let (connection, peer) = skrillax_server::Connection::detached();
+        let client = Client(connection);
+        for error in [CharacterListError::FailedToJoinWorld, CharacterListError::ReachedCapacity] {
+            refuse_join(&client, error);
+            let refusal = peer.sent().unwrap();
+            let refusal = refusal.as_packet::<CharacterJoinResponse>().unwrap();
+            assert!(matches!(refusal.result, CharacterJoinResult::Failure { error: told } if told == error));
+            let list = peer.sent().unwrap();
+            let list = list.as_packet::<CharacterListResponse>().unwrap();
+            assert_eq!(list.action, CharacterListAction::List);
+            assert!(matches!(list.result, CharacterListResult::Failure { error: CharacterListError::Nothing }));
+            assert!(peer.sent().is_none());
+        }
     }
 
     #[test]
@@ -1083,12 +1114,12 @@ mod tests {
             mastery(277, Some(1)),
             mastery(277, Some(2)),
             mastery(277, Some(3)),
-            mastery(267, None),
+            mastery(276, None),
             mastery(513, None),
         ];
 
         let config = mastery_config(
-            &[(267, None), (277, Some(2)), (257, None), (277, Some(0))],
+            &[(276, None), (277, Some(2)), (257, None), (277, Some(0))],
             &[(513, None)],
         );
         let actual = mastery_levels(mastery_data_for_spawn(
@@ -1098,7 +1129,10 @@ mod tests {
             &config,
         ));
 
-        assert_eq!(actual, vec![(267, 0), (277, 7), (257, 4), (277, 7)]);
+        assert_eq!(actual, vec![(276, 0), (277, 7), (257, 4), (277, 7)]);
+
+        let trained = mastery_data_for_spawn(Race::Chinese, &[(276, 17)], &references, &config);
+        assert_eq!(mastery_levels(trained), vec![(276, 17), (277, 0), (257, 0), (277, 0)]);
     }
 
     #[test]

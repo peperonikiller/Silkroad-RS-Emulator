@@ -1208,7 +1208,7 @@ fn berserk_refill_commits_gauge_and_stack_together() -> Result<(), sqlx::Error> 
     let gold = GoldPouch::new(123);
     let family = u32::from_le_bytes(BERSERK_REFILL_TYPE);
     let plan = |bag: &PlayerInventory, req: &ItemUseRequest, points| {
-        Draft::berserk_refill(bag, gold, req, 110, points, 77, (family, 1000))
+        Draft::berserk_refill(bag, gold, req, 110, points, (family, 1000))
     };
     for id in [5921, 10485, 41709, 23274, 23441, 24336, 32897, 40377, 40378, 41617, 24778] {
         inv.set_item(slot, Item {
@@ -1274,7 +1274,7 @@ fn berserk_refill_commits_gauge_and_stack_together() -> Result<(), sqlx::Error> 
             if retry {
                 assert_eq!(*reply, ItemUseResponse::Success { slot: 17, remaining_amount: 1, type_id: request.type_id });
                 assert!(matches!(peer.sent().unwrap().as_packet::<CharacterPointsUpdate>(),
-                    Some(CharacterPointsUpdate::Berserk { amount: 5, source: 77 })));
+                    Some(CharacterPointsUpdate::Berserk { amount: 5, source: 0 })));
             } else {
                 assert!(matches!(reply, ItemUseResponse::Failure { .. }));
             }
@@ -1297,7 +1297,7 @@ fn berserk_refill_commits_gauge_and_stack_together() -> Result<(), sqlx::Error> 
             let mut bag = players.get_mut(e).unwrap();
             let mut draft = Draft::new(&bag, gold);
             draft.progress = Some(Progress::Berserk { from: 1, lent: true });
-            let receipt = Receipt::Scroll(Reply::Refill { package: 23448, source: 77 });
+            let receipt = Receipt::Scroll(Reply::Refill { package: 23448 });
             assert!(store.start(e, 1, 11, &mut bag, draft, receipt).is_ok());
             assert!(app.world().resource::<Pending>().refilling(e));
             if left {
@@ -1324,7 +1324,7 @@ fn berserk_refill_commits_gauge_and_stack_together() -> Result<(), sqlx::Error> 
             if left {
                 assert_eq!(reply, Some(UseLentItemResponse::Success { package: 23448, item: 23441 }));
                 assert!(matches!(peer.sent().unwrap().as_packet::<CharacterPointsUpdate>(),
-                    Some(CharacterPointsUpdate::Berserk { amount: 5, source: 77 })));
+                    Some(CharacterPointsUpdate::Berserk { amount: 5, source: 0 })));
                 assert_eq!(app.world().get::<Player>(e).unwrap().character.berserk_points, 5);
             } else {
                 assert!(reply.is_none());

@@ -1,5 +1,7 @@
 use super::catalog::Catalog;
 use super::*;
+use bevy::ecs::system::RunSystemOnce;
+use silkroad_game_base::{GlobalPosition, Heading};
 use silkroad_game_base::{ChangeTracked, ItemTypeData};
 use skrillax_server::{Connection, DetachedPeer};
 
@@ -161,6 +163,30 @@ fn a_lesson_checks_seller_level_gold_and_repetition() {
     assert_eq!(ask("NPC_A", "MK_5", &[5], 24, 80_000), Err(codes::ALREADY_LEARNED));
     assert_eq!(ask("NPC_A", "MK_5", &[], 23, 80_000), Err(codes::LEVEL_TOO_LOW));
     assert_eq!(ask("NPC_A", "MK_5", &[], 24, 79_999), Err(codes::NOT_ENOUGH_GOLD));
+}
+
+/// The recipe window hides the dialogue, and the client then sends 704B. So a
+/// player who learns has no target any more.
+#[test]
+fn a_lesson_needs_a_teacher_nearby_and_no_target() {
+    use crate::comp::npc::NpcMenu;
+    let place = |x: f32| Position::new(GlobalPosition(cgmath::Vector3::new(x, 0.0, 2000.0)), Heading(0.0));
+    let mut app = App::new();
+    app.init_resource::<EntityLookup>();
+    let recipes = 1 << NPC_MENU_BIT_RECIPES;
+    for (id, x, option_mask) in [(1, 2000.0, recipes), (2, 9000.0, recipes), (3, 2000.0, 1)] {
+        let npc = NPC { raw_heading: 0, menu: NpcMenu::Special, option_mask, travel: None };
+        let npc = app.world_mut().spawn((GameEntity { unique_id: id, ref_id: 70 + id }, place(x), npc)).id();
+        app.world_mut().resource_mut::<EntityLookup>().add_entity(id, npc);
+    }
+    let found = |id: u32| {
+        let find = move |lookup: Res<EntityLookup>, npcs: Npcs| {
+            teacher(id, &place(2000.0), &lookup, &npcs).map(|npc| npc.ref_id)
+        };
+        app.world_mut().run_system_once(find).unwrap()
+    };
+    // Far away, without lessons, unknown.
+    assert_eq!([1, 2, 3, 4, 1].map(found), [Some(71), None, None, None, Some(71)]);
 }
 
 #[test]

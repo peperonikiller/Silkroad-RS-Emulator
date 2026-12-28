@@ -18,7 +18,7 @@ use crate::game::chest::build_item_content_data;
 use crate::game::companions::is_used_scroll;
 use crate::game::inventory::checkout::{self, Draft, Progress, Receipt};
 use crate::game::recovery::Recovery;
-use crate::game::target::{Target, MAX_TARGET_DISTANCE};
+use crate::game::target::MAX_TARGET_DISTANCE;
 use crate::input::PlayerInputEvent;
 use crate::persistence::ProgressionWrites;
 use crate::tasks::TaskCreator;
@@ -251,6 +251,26 @@ pub(in crate::game) fn free(player: &Player, health: &Health, (returning, castin
     player.character.state == SpawningState::Finished && !health.is_dead() && !returning && !casting && !travelling
 }
 
+type Npcs<'w, 's> = Query<'w, 's, (&'static GameEntity, &'static Position, &'static NPC)>;
+
+/// The NPC of a lesson when it teaches at all and is close enough. It is not the
+/// target any more: the recipe window hides the dialogue (008913B0), and the
+/// client then sends 704B.
+fn teacher<'a>(
+    id: u32,
+    position: &Position,
+    lookup: &EntityLookup,
+    npcs: &'a Npcs,
+) -> Option<&'a GameEntity> {
+    lookup
+        .get_entity_for_id(id)
+        .and_then(|npc| npcs.get(npc).ok())
+        .filter(|(_, place, npc)| {
+            npc.option_mask & (1 << NPC_MENU_BIT_RECIPES) != 0 && place.gap_to(position) < MAX_TARGET_DISTANCE
+        })
+        .map(|(entity, ..)| entity)
+}
+
 fn learn(
     mut requests: MessageReader<PlayerInputEvent<LearnRecipeRequest>>,
     mut players: Query<(
@@ -262,29 +282,21 @@ fn learn(
         &Leveled,
         &Health,
         Option<&KnownRecipes>,
-        Option<&Target>,
         Occupied,
     )>,
-    npcs: Query<(&GameEntity, &Position, &NPC)>,
+    npcs: Npcs,
     lookup: Res<EntityLookup>,
     mut store: checkout::Store,
 ) {
     for event in requests.read() {
-        let Ok((client, player, position, mut bag, gold, level, health, known, target, occupied)) =
+        let Ok((client, player, position, mut bag, gold, level, health, known, occupied)) =
             players.get_mut(event.player)
         else {
             continue;
         };
         let request = &event.input;
-        let npc = lookup
-            .get_entity_for_id(request.npc)
-            .filter(|&npc| target.is_some_and(|target| target.entity() == npc))
-            .and_then(|npc| npcs.get(npc).ok())
-            .filter(|(_, place, npc)| {
-                npc.option_mask & (1 << NPC_MENU_BIT_RECIPES) != 0
-                    && place.gap_to(position) < MAX_TARGET_DISTANCE
-            })
-            .and_then(|(entity, ..)| WorldData::characters().find_id(entity.ref_id));
+        let npc = teacher(request.npc, position, &lookup, &npcs)
+            .and_then(|entity| WorldData::characters().find_id(entity.ref_id));
         let planned = match (npc, known, catalog()) {
             (Some(npc), Some(known), Some(catalog)) if free(player, health, occupied) && !bag.busy() => {
                 plan_lesson(catalog, npc.code(), request, known, level.current_level(), gold.amount())

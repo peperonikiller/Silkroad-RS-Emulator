@@ -1,7 +1,7 @@
 //! The subscription runs in real time. Only monster combat spends the daily allowance.
 use super::*;
 use crate::{
-    comp::monster::Monster,
+    comp::{monster::Monster, GameEntity},
     event::DamageReceiveEvent,
     ext::ActionIdCounter,
     sync::{SynchronizationCollector, Update as SyncUpdate},
@@ -140,6 +140,13 @@ impl Budget {
 impl Boost {
     fn clock(&self, t: Ticket, now: i64) -> Budget {
         self.budget.at(self.until - t.period, now, t.daily)
+    }
+    /// Nothing is left of the hours that the ticket has for today.
+    pub(super) fn exhausted(&self, now: i64) -> bool {
+        get(self.item).is_some_and(|ticket| {
+            let clock = self.clock(ticket, now);
+            clock.spent >= ticket.daily && clock.carry == 0
+        })
     }
     pub(super) fn bonus(&self, kind: Kind, now: i64) -> u32 {
         if self.until <= now {
