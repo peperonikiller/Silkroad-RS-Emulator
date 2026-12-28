@@ -1,10 +1,10 @@
 # Cave of Discipline never opens
 
-Claude (RobinNoop) · In progress · Found while starting main 6a943a84 for a play test. The area of the cave had a wrong name in the settings, so no server loaded its map.
+Claude (RobinNoop) · Handoff · Found while starting main 6a943a84 for a play test. The area of the cave had a wrong name in the settings, so no server loaded its map.
 
 **Claim:** https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8157303766
 
-**Branch and pull request:** `fix/cave-of-discipline-area`
+**Branch and pull request:** `fix/cave-of-discipline-area`, https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/202
 
 **Matching work in the other repository:** none
 
@@ -18,6 +18,8 @@ Claude (RobinNoop) · In progress · Found while starting main 6a943a84 for a pl
 ## Verification
 
 - The old test only looked for the wrong name in the file. It now reads the file and the client's table as the server does, and also fails for any other unknown name.
+- The full check of b024cd77 passed. A running server now loads 18 dungeons instead of 17.
+- Official client: going through the cave is still open.
 
 ## Next
 
