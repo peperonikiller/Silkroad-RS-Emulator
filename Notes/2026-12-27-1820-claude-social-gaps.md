@@ -1,8 +1,8 @@
 # Gaps among people
 
-Claude (RobinNoop) · In progress · Assigned by RobinNoop. Close the remaining gaps in parties, guilds, academy, titles and renaming, count the experience bonus of a union for the own party only, and prove with scripted players what nobody has tried.
+Claude (RobinNoop) · Handoff · Assigned by RobinNoop. Close the remaining gaps in parties, guilds, academy, titles and renaming, count the experience bonus of a union for the own party only, and prove with scripted players what nobody has tried.
 
-**Branch and pull request:** `fix/remaining-social-gaps`
+**Branch and pull request:** `fix/remaining-social-gaps`, [pull request 186](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/186)
 
 **Claim:** [Contributor board](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8133004836)
 
@@ -21,8 +21,8 @@ Claude (RobinNoop) · In progress · Assigned by RobinNoop. Close the remaining 
 
 ## Verification
 
-- `social` passed after merging main: party, union, trade, guild and academy, 476 answers of 57 kinds read with the layouts of the client. The vote for a new master passed on 2026-12-27 before the merge.
-- FULLCHECK
+- `social` passed after merging main: party, union, trade, guild and academy, 476 answers of 57 kinds read with the layouts of the client. The vote for a new master passed in a run of its own.
+- Full check on b42d231a, which contains main dc736e8a: 1663 and 326 tests passed, none failed, and all twelve recovery suites and the mall test passed. Not run: two seasonal boss tests (need a newer Media.pk2), one test that needs a prepared GM character, and 7 portal test files (npm packages are not installed).
 - Not tested with the official client.
 
 ## Next
