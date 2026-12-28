@@ -2,7 +2,7 @@
 
 Agent · Handoff · The owner asked for the rest of the fortress war. Employment, upgrades and repairs at the battle aide, and guards that fight in the war.
 
-**Branch and pull request:** `feature/fortress-guards`
+**Branch and pull request:** `feature/fortress-guards`, https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/177
 
 **Claim:** https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8133340055
 
@@ -20,7 +20,7 @@ Agent · Handoff · The owner asked for the rest of the fortress war. Employment
 - Structures keep their form until the fortress is lost, and their damage until somebody repairs them.
 - Rules, message layouts and local choices: [fortress-war.md](../docs/systems/fortress-war.md).
 
-**Checks:** the strict full check passed at `679ecf0` (1,569 ordinary and 300 ignored tests, the play scenarios). Not run: two seasonal tests that need a newer Media.pk2, one that needs a prepared GM character, and 7 portal test files without their npm packages. The movement of guards was tested on flat ground only.
+**Checks:** the strict full check passed at `f788c7c`, with main merged (1,592 ordinary and 318 ignored tests, the play scenarios). Not run: two seasonal tests that need a newer Media.pk2, one that needs a prepared GM character, and 7 portal test files without their npm packages. The movement of guards was tested on flat ground only.
 
 **Official client:** not tested. The steps are at the end of [fortress-war.md](../docs/systems/fortress-war.md). **Rust client:** unchanged and not tested.
 
