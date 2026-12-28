@@ -92,7 +92,7 @@ Name, guild, level and health of the player stay as they are. A copy shows only 
 | Signing out | Ends | Ends |
 | Job outfit, PvP cape (at the end of its countdown) or arena | Ends (local choice: the cape is not refused) | Stays (local choice: no text forbids an illusion there) |
 
-No look lets the berserk gauge start.
+No look lets the berserk gauge start. The answer is `B0A7` with 5, "Berserk gage cannot be used under the transformation state." (`00DD4BE0`, text at `00CDAFE9`).
 
 ### Morph Stones (kind 7)
 
@@ -117,4 +117,3 @@ The player gets `320D`, everybody else `3207`, and both follow `B0BD`. There is 
 
 - The skills of a monster that the second family of essences promises. `320D` could show them, and the data has the skills of each monster. Whether a player may use all of them with the damage of the monster is a decision about balance.
 - Kinds 5 and 6 belong to bosses.
-- The message for a berserk attempt in another look. The code is known, but not the reply that carries it. The server just does nothing.
