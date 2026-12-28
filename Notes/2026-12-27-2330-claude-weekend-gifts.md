@@ -18,6 +18,6 @@ Full local check on commit 95963781 passed: 1612 default tests, 316 with client 
 
 ## Next
 
-- Merge #178 first. It conflicts with main in `game/visibility.rs` and `schema.rs` since #175 and #177.
+- Merge #178 first. It conflicts with main in `crates/silkroad-protocol/src/spawn.rs`, `game/visibility.rs` and `schema.rs` since #175 and #177.
 - Official client: step 16 in `docs/npc-quests.md`.
 - While a seasonal event or the prize draw is open, So-Ok does not offer the gifts.
