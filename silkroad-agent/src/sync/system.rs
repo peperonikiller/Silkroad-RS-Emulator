@@ -289,10 +289,8 @@ pub(crate) fn collect_movement_transitions(
                 continue;
             }
             if !matches!(event.to, AgentState::Moving(_)) {
-                if pos.stopped_at_town() {
-                    // A heading-only stop leaves the local client at its predicted
-                    // position. Replace even very short clicks with a legal location.
-                    collector.send_update(Update::update_all(event.entity, town_stop_packet(game_entity, pos)));
+                if pos.route_interrupted() {
+                    // collect_movement_update sends the position and stop together.
                     continue;
                 }
                 let reached_destination = match from_target {
@@ -333,9 +331,10 @@ pub(crate) fn collect_movement_starts(
     #[cfg(feature = "riding-horses")] rides: Res<crate::game::mounts::Rides>,
     collector: Res<SynchronizationCollector>,
     navmesh: Res<crate::ext::Navmesh>,
-    mut query: Query<(Entity, &GameEntity, &Position, &Moving), Or<(Added<Moving>, Changed<Moving>)>>,
+    settings: Option<Res<crate::config::GameConfig>>,
+    mut query: Query<(Entity, &GameEntity, &Position, &mut Moving), Or<(Added<Moving>, Changed<Moving>)>>,
 ) {
-    for (entity, game_entity, pos, moving) in query.iter_mut() {
+    for (entity, game_entity, pos, mut moving) in query.iter_mut() {
         #[cfg(feature = "riding-horses")]
         let game_entity = &rides.actor(entity, *game_entity);
         let (self_packet, others_packet) = match moving.parameter {
@@ -364,11 +363,30 @@ pub(crate) fn collect_movement_starts(
                         .to_flat_vec2()
                         .normalize()
                 };
-                let proj_loc = silkroad_game_base::GlobalLocation(pos.location().0 + dir_vec * 400.0);
+                let from = pos.location();
+                let project = |distance: f32| from + dir_vec * distance;
+                let closed = |point: silkroad_game_base::GlobalLocation| {
+                    settings.as_ref().is_some_and(|game| game.disabled_regions.contains(&point.region().id()))
+                        || navmesh.leaves_navmesh(from, point)
+                };
+                let mut proj_loc = project(400.);
+                // Do not tell either client to run into a closed region.
+                // Bound the waypoint to within one field unit of the last legal step.
+                if closed(proj_loc) {
+                    let (mut near, mut far) = (0., 400.);
+                    while far - near > 0.5 {
+                        let mid = (near + far) / 2.;
+                        if closed(project(mid)) { far = mid; } else { near = mid; }
+                    }
+                    proj_loc = project(near);
+                }
                 let proj_y = navmesh
                     .footing(pos.position(), proj_loc)
                     .unwrap_or(pos.position().0.y);
-                let local_dest = proj_loc.with_y(proj_y).to_local();
+                let mut local_dest = within_region(proj_loc.with_y(proj_y).to_local());
+                local_dest.1 = local_dest.1.map(f32::round);
+                // Remember the actual target without causing another B021 next tick.
+                moving.bypass_change_detection().direction_waypoint = Some(local_dest.to_global());
                 let local_cur = pos.position().to_local();
                 let self_pkt = PlayerMovementResponse::new(
                     game_entity.unique_id,
@@ -393,11 +411,15 @@ pub(crate) fn collect_movement_starts(
 pub(crate) fn collect_movement_update(
     #[cfg(feature = "riding-horses")] rides: Option<Res<crate::game::mounts::Rides>>,
     collector: Res<SynchronizationCollector>,
-    query: Query<(Entity, &GameEntity, &Position, Has<Idle>, Has<crate::comp::monster::Monster>), Changed<Position>>,
+    query: Query<(Entity, &GameEntity, &Position, Has<Idle>, Has<crate::comp::monster::Monster>, Has<Moving>), Changed<Position>>,
 ) {
-    for (entity, game_entity, pos, idle, monster) in &query {
-        // A knockback may land during a monster's attack animation.
-        if !idle && !(monster && pos.needs_correction()) {
+    for (entity, game_entity, pos, idle, monster, moving) in &query {
+        // A later input in the same tick may have replaced a click at our feet.
+        if pos.route_interrupted() && moving {
+            continue;
+        }
+        // A push can land while the victim is performing a skill.
+        if !idle && !pos.route_interrupted() && !(monster && pos.needs_correction()) {
             continue;
         }
         if pos.dashed() {
@@ -412,11 +434,14 @@ pub(crate) fn collect_movement_update(
             }));
             continue;
         } else if pos.needs_correction() {
-            // The transport received the movement start. Stop that same actor
-            // for both the rider and observers at a blocked town crossing.
+            // Stop the same actor that received the projected route, including a mount.
             #[cfg(feature = "riding-horses")]
-            let game_entity = rides.as_deref().filter(|r| r.on_transport(entity))
+            let game_entity = rides.as_deref().filter(|r| pos.route_interrupted() || r.on_transport(entity))
                 .map_or(*game_entity, |r| r.actor(entity, *game_entity));
+            if pos.route_interrupted() {
+                // A heading alone can leave the client running to its old waypoint.
+                collector.send_update(Update::update_all(entity, route_stop_packet(&game_entity, pos)));
+            }
             let packet = EntityMovementInterrupt {
                 entity_id: game_entity.unique_id,
                 position: pos.as_protocol(),
@@ -435,13 +460,18 @@ pub(crate) fn collect_movement_update(
     }
 }
 
-fn town_stop_packet(actor: &GameEntity, pos: &Position) -> PlayerMovementResponse {
+fn route_stop_packet(actor: &GameEntity, pos: &Position) -> PlayerMovementResponse {
     let here = pos.position().to_local();
-    let mut target = here;
+    create_movement_packet(actor, MovementUpdate::StartMove(here, within_region(here)))
+}
+
+fn within_region(mut target: LocalPosition) -> LocalPosition {
     // B021 rounds to whole units. 1919.8 would become 1920, in the next region.
-    target.1.x = target.1.x.min(1919.0);
-    target.1.z = target.1.z.min(1919.0);
-    create_movement_packet(actor, MovementUpdate::StartMove(here, target))
+    if !target.0.is_dungeon() {
+        target.1.x = target.1.x.min(1919.0);
+        target.1.z = target.1.z.min(1919.0);
+    }
+    target
 }
 
 #[cfg(test)]
@@ -449,7 +479,7 @@ fn town_stop_packet(actor: &GameEntity, pos: &Position) -> PlayerMovementRespons
 fn rejected_click_has_a_source_and_destination_on_the_road() {
     let place = silkroad_game_base::LocalPosition(24744u16.into(), cgmath::Vector3::new(1121., 0., 1919.8));
     let pos = Position::new(place.to_global(), silkroad_game_base::Heading(0.));
-    let packet = town_stop_packet(&GameEntity { unique_id: 142, ref_id: 1 }, &pos);
+    let packet = route_stop_packet(&GameEntity { unique_id: 142, ref_id: 1 }, &pos);
     assert_eq!(packet.player_id, 142);
     assert!(packet.source_position.is_some());
     assert!(matches!(packet.destination, MovementDestination::Location { region: 24744, x: 1121, z: 1919, .. }));
