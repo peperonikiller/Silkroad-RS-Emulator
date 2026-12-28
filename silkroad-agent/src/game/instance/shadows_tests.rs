@@ -20,7 +20,7 @@ fn away(x: f32) -> silkroad_game_base::GlobalPosition {
 /// In a row away from the arrival. The last one is out of reach from there.
 fn stone_place(index: usize) -> silkroad_game_base::GlobalPosition {
     let mut place = shadows::entrance().position();
-    place.0.z -= 100. * (index + 1) as f32;
+    place.0.z -= 120. * (index + 1) as f32;
     place
 }
 
