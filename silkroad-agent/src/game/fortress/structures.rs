@@ -58,7 +58,7 @@ pub(super) struct Place {
     /// As the client reads it (00D3658C).
     heading: u16,
     yaw: f32,
-    /// What a closed gate blocks. The files have none for Constantinople.
+    /// What a closed gate or a barricade blocks.
     bounds: Option<[f32; 4]>,
 }
 
@@ -125,7 +125,7 @@ pub(crate) struct Structure {
     pub(crate) state: u16,
     pub(super) seal: Seal,
     pub(crate) heading: u16,
-    /// The body of a gate or a barricade. The files have none for Constantinople.
+    /// The body of a gate or a barricade.
     door: Option<Door>,
     pub(super) camp: Option<Camp>,
 }
@@ -148,6 +148,13 @@ impl Structure {
 
     pub(super) fn stands(&self) -> bool {
         self.state & STRUCTURE_DESTROYED == 0
+    }
+
+    /// Whether it may hurt a player with these sides: everybody who fights in this
+    /// war and does not defend.
+    pub(crate) fn fights(&self, contests: Option<&Contests>) -> bool {
+        let side = contests.and_then(|contests| contests.side(ContestKind::Fortress, self.fortress.into()));
+        CONTESTS_OPEN && self.stands() && side.is_some_and(|side| side != DEFENDERS)
     }
 
     /// `side` is the one of the attacker in the war for this fortress.
@@ -315,3 +322,7 @@ pub(super) fn gate_near(pulley: &Position, fortress: u32) -> Option<u32> {
         .min_by(|a, b| a.0.total_cmp(&b.0))
         .map(|(_, id)| id)
 }
+
+#[cfg(test)]
+#[path = "place_tests.rs"]
+mod tests;

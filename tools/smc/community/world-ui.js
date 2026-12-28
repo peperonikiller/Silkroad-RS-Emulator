@@ -34,13 +34,13 @@ function population(samples=[]){
       <div class="spread"><small>${time(samples[0].time)}</small><small>One sample per minute · Up to 1 hour</small><small>${time(samples.at(-1).time)}</small></div></article>`;
 }
 function statistics(s,r,samples){
-    const jobs=[1,2].map(job=>r?.jobs.find(row=>row.job===job)||{accounts:0,characters:0,average:0,highest:0});
+    const jobs=[1,2].map(job=>r?.jobs?.find(row=>row.job===job)||{accounts:0,characters:0,average:0,highest:0});
     const [h,t]=jobs,total=h.accounts+t.accounts;
     const job=(title,j)=>`<div class="job"><h3>${title}</h3><strong>${num(j.accounts)}</strong> <small>${j.accounts===1?"account":"accounts"}</small>
         ${details([["Characters",num(j.characters)],["Average job level",j.characters?j.average.toFixed(1):"—"],["Top job level",j.highest||"—"]])}</div>`;
     const share=total?h.accounts/total:0;
     return metrics(s)+`<div class="world-grid"><article class="card wide"><div class="spread"><h2>Hunters &amp; Thieves</h2>${link("Job rankings ↗","#rankings/jobs")}</div>
-        ${!r?"<p>Waiting for the game server.</p>":`<section class="versus">${job("Hunters",h)}
+        ${!r?.jobs?"<p>Waiting for the game server.</p>":`<section class="versus">${job("Hunters",h)}
         <div class="compass"><svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="54" stroke="#564124" stroke-dasharray="1 3"/>
         <circle cx="60" cy="60" r="46" stroke="${total?"#ede8d8":"#342e24"}" stroke-width="8"/>
         <circle cx="60" cy="60" r="46" pathLength="100" stroke-dasharray="${100*share} 100" stroke="#ffca58" stroke-width="8" transform="rotate(-90 60 60)"/></svg>

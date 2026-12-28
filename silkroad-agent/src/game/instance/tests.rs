@@ -32,6 +32,8 @@ mod tomb_tests;
 mod trial_tests;
 #[path = "vault_tests.rs"]
 mod vault_tests;
+#[path = "scene_tests.rs"]
+mod scene_tests;
 #[path = "forgotten_tests.rs"]
 mod forgotten_tests;
 #[path = "cave_tests.rs"]
@@ -73,7 +75,7 @@ pub(super) fn open_battlefield(app: &mut App, arena: &'static Arena) -> u32 {
         empty_since: None,
         fight: Some(fight),
         trial: None,
-        vault: None,
+        vault: None, scene: None,
         shadows: None,
     });
     number
@@ -285,6 +287,7 @@ fn battle_nostrum_only_restores_both_bars_in_the_admitted_copy() {
         .init_resource::<crate::sync::SynchronizationCollector>()
         .init_resource::<crate::persistence::VitalWrites>()
         .init_resource::<inventory::checkout::Pending>()
+        .add_message::<crate::game::titles::Achieved>()
         .add_message::<PlayerInputEvent<ItemUseRequest>>()
         .add_message::<crate::game::titles::Achieved>()
         .add_systems(Update, inventory::handle_item_use_input);

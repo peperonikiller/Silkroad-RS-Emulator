@@ -15,7 +15,8 @@ use std::time::Duration;
 
 /// One of the eight Battlefields of Infinity, which use the same map, one depth of the
 /// Pharaoh's Tomb, one part of the Test Arena, which has no gate, or one part of the Forgotten
-/// World, which has a gate for each Dimension Hole, or the fight of a quest for a party.
+/// World, which has a gate for each Dimension Hole, or the fight of a quest for a party,
+/// or a scene of a quest for one player.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Arena {
     /// The name in the config file.
@@ -29,12 +30,13 @@ pub(crate) struct Arena {
     pub(super) trial: Option<super::trial::Trial>,
     pub(super) hole: Option<super::forgotten::Hole>,
     pub(super) vault: Option<super::vault::Vault>,
+    pub(super) scene: Option<super::scene::Scene>,
     /// The Dungeon of Vicious Shadows.
     pub(super) shadows: bool,
 }
 
 const fn arena(name: &'static str, gate: u16, manager: u32, party: bool, lowest: u8) -> Arena {
-    Arena { name, gate, manager, party, levels: (lowest, lowest + 9), tomb: None, trial: None, hole: None, vault: None, shadows: false }
+    Arena { name, gate, manager, party, levels: (lowest, lowest + 9), tomb: None, trial: None, hole: None, vault: None, scene: None, shadows: false }
 }
 
 /// teleportdata.txt and gameworldconfigdata.txt of Media.pk2. The limit is
@@ -110,6 +112,9 @@ impl Arena {
         if let Some(vault) = &self.vault {
             return vault.entrance();
         }
+        if let Some(scene) = &self.scene {
+            return scene.entrance();
+        }
         self.tomb.as_ref().map_or_else(entrance, |depth| depth.entrance())
     }
 
@@ -129,6 +134,9 @@ impl Arena {
         }
         if let Some(vault) = &self.vault {
             return vault.holds(region);
+        }
+        if let Some(scene) = &self.scene {
+            return scene.holds(region);
         }
         self.tomb.as_ref().map_or(region.id() == REGION, |depth| depth.holds(region))
     }

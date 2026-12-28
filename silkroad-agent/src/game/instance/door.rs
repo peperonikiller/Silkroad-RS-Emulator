@@ -205,7 +205,7 @@ pub(super) struct Door<'w, 's> {
     writes: ResMut<'w, ProgressionWrites>,
     tasks: Res<'w, TaskCreator>,
     pool: Res<'w, DbPool>,
-    ids: ResMut<'w, EntityIdPool>,
+    pub(super) ids: ResMut<'w, EntityIdPool>,
     commands: Commands<'w, 's>,
 }
 
@@ -259,7 +259,7 @@ impl Door<'_, '_> {
             Some(Refusal::Riding)
         } else if side_of(row.bag).is_some() {
             Some(if arena.shadows { Refusal::OutfitForbidden } else { Refusal::JobOutfit })
-        } else if arena.tomb.is_none() && arena.trial.is_none() && arena.vault.is_none() && !arena.shadows && !arena.is_cave()
+        } else if arena.tomb.is_none() && arena.trial.is_none() && arena.vault.is_none() && arena.scene.is_none() && !arena.shadows && !arena.is_cave()
             && !crate::world::monster_data::is_town(row.position.location().region()) {
             Some(Refusal::NotInTown)
         } else if !arena.admits(row.level) {
@@ -458,6 +458,7 @@ impl Door<'_, '_> {
             fight: Some(fight),
             trial: None,
             vault: None,
+            scene: None,
             shadows: None,
         });
         Some(number.get())
@@ -483,6 +484,7 @@ impl Door<'_, '_> {
             fight: None,
             trial: None,
             vault: None,
+            scene: None,
             shadows: None,
         });
         // "Party master chooses %s difficulty."
@@ -515,6 +517,7 @@ impl Door<'_, '_> {
             fight: None,
             trial: None,
             vault: None,
+            scene: None,
             shadows: None,
         });
         Some(number.get())
@@ -543,6 +546,7 @@ impl Door<'_, '_> {
             trial: None,
             shadows: None,
             vault: None,
+            scene: None,
         });
         Some(number.get())
     }
@@ -607,6 +611,7 @@ impl Door<'_, '_> {
             fight: None,
             trial: Some(trial::Run::new(player, ground, now)),
             vault: None,
+            scene: None,
             shadows: None,
             party: None,
             entered: BTreeSet::from([character]),

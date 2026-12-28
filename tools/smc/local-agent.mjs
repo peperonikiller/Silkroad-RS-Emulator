@@ -8,6 +8,8 @@ import { agentStatus, localListeners } from "./supervisor.mjs";
 import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
 
+// Keep aligned with the Rust management router's DefaultBodyLimit.
+export const AGENT_BODY_LIMIT = 2048;
 const run = promisify(execFile);
 const script = fileURLToPath(new URL("./Restart-LocalAgent.ps1", import.meta.url));
 async function restartAgent(pid) {
@@ -100,21 +102,26 @@ export function localAgent(key, status, audit, restart = restartAgent, request =
                 } finally { restarting = false; }
             }
             if (!["players", "items", "change", "crest", "portraits", "map-tile", "world-report", "bot-chat", "bot-maps"].includes(action)) return error(404, "Unknown operation.");
-            const write = action === "change" || action === "crest";
+            const chatSend = action === "bot-chat" && body?.send != null;
+            const write = action === "change" || action === "crest" || chatSend;
             if (write) changes++;
             try {
+                const json = JSON.stringify(body);
+                if (!json || Buffer.byteLength(json) > AGENT_BODY_LIMIT) return error(413, "Game request too large.");
                 const res = await request("http://127.0.0.1:15337/smc/" + action, {
                     method: "POST", redirect: "error", signal: AbortSignal.timeout(30000),
                     headers: { "Content-Type": "application/json", Authorization: "Bearer " + key },
-                    body: JSON.stringify(body),
+                    body: json,
                 });
+                if (res.status === 413) return error(413, "Game request too large.");
                 if (res.status === 422) return error(400, "Check the submitted values.");
                 if (![200, 400, 409, 503].includes(res.status)) throw new Error();
                 if(action==="bot-chat" && !res.ok)return error(res.status,"Chat unavailable. Refresh and check the current session.");
                 const data = await res.json();
-                if (write && res.ok) audit(action==="crest"?"guild-crest":"player-change", { character: data.id, request: body.request });
+                if (write && !chatSend && res.ok) audit(action==="crest"?"guild-crest":"player-change", { character: data.id, request: body.request });
                 return [res.status, data];
             } catch {
+                if (chatSend) return error(503, "Delivery unknown. Check chat before retrying.");
                 return error(503, write ? "Result unknown. Check the character before retrying." :
                     "Local agent unavailable. Check that the updated agent is running.");
             } finally { if (write) changes--; }

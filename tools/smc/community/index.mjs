@@ -1,3 +1,4 @@
+import {RequestError} from "../request.mjs";
 import {schedulePurge} from "./moderation.mjs";
 import {adminHistory} from "./history.mjs";
 import {gameShop} from "./game-shop.mjs";
@@ -161,13 +162,16 @@ export async function site({agent,settings,root,dir,observe,reply,jsonBody,mailA
             if(send)requireThat(u.verified||!mail.enabled||u.admin,"Confirm your email first.",403);
             await liveMap(pool,settings.server,u,b.id,b.session);
             const [code,result]=await agent.call("bot-chat",{owner:u.id,character:b.id,session:b.session,send});
-            requireThat(code===200,code===409?"Session or scroll count changed. Check chat before retrying.":"Chat unavailable.",code);
+            requireThat(code===200,code===409?"Session or scroll count changed. Check chat before retrying.":
+                code===400||code===413?"Check the chat message and recipient.":
+                send?"Delivery unknown. Check chat before retrying.":"Chat unavailable.",code);
             return result;
         }
         if(path==="botting"){
             requireThat(u,"Sign in first.",401);
             requireThat(b.op==="stop"||u.verified||!mail.enabled||u.admin,"Confirm your email first.",403);
             limit("bot:"+u.id,40);
+            if(["start","offline","stall"].includes(b.op))requireThat(!agent.restarting,"Wait for the game server to restart.",409);
             return botting(pool,settings.server,u,b);
         }
         if(path==="mall"||path==="silk"){
@@ -278,7 +282,7 @@ export async function site({agent,settings,root,dir,observe,reply,jsonBody,mailA
                     }else if(Buffer.isBuffer(data))reply(res,200,data,"image/png");else reply(res,200,data);
                 }
             }catch(err){
-                if(err instanceof InputError)reply(res,err.status,{error:err.message});
+                if(err instanceof InputError || err instanceof RequestError)reply(res,err.status,{error:err.message});
                 else if(err.code==="23505")reply(res,409,{error:"Those details are unavailable. Try linking an existing game account."});
                 else if(err instanceof SyntaxError)reply(res,400,{error:"Invalid request."});
                 else {console.error("Community request failed",/^[0-9A-Z]{5}$/.test(err.code)?err.code:"unavailable");reply(res,503,{error:"Service unavailable. Please try again."})}

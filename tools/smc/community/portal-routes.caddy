@@ -1,5 +1,5 @@
 # Public portal only. Import inside the site's HTTPS block.
-@portal path / /b /genie /admin /community/* /smc.css /smc.js /api/logout /api/config /api/overview /api/players /api/items /api/change /api/settings /api/schedule /api/seasons /api/notice /api/restart
+@portal path / /b /genie /admin /community/* /smc.css /smc.js /api/logout /api/config /api/overview /api/players /api/items /api/change /api/settings /api/schedule /api/seasons /operations.js /api/pvp /api/server-health /api/notice /api/restart
 handle @portal {
     # The canvas encodes 400 x 300 RGBA pixels as 640,000 base64 characters.
     @art path /community/cover /community/notices
