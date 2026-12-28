@@ -32,6 +32,8 @@ mod tomb_tests;
 mod trial_tests;
 #[path = "vault_tests.rs"]
 mod vault_tests;
+#[path = "scene_tests.rs"]
+mod scene_tests;
 #[path = "forgotten_tests.rs"]
 mod forgotten_tests;
 #[path = "cave_tests.rs"]

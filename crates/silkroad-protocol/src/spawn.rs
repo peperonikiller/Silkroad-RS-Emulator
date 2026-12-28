@@ -392,6 +392,7 @@ impl EntitySpawn {
         if let EntityTypeSpawnData::Structure { spawn_event, .. }
             | EntityTypeSpawnData::Captive { spawn_event, .. }
             | EntityTypeSpawnData::GuildSoldier { spawn_event, .. }
+            | EntityTypeSpawnData::Escort { spawn_event, .. }
             | EntityTypeSpawnData::Guard { spawn_event, .. } =
             &mut spawn_data
         {
@@ -530,6 +531,7 @@ impl GroupSpawnDataContent {
         if let EntityTypeSpawnData::Structure { spawn_event, .. }
             | EntityTypeSpawnData::Captive { spawn_event, .. }
             | EntityTypeSpawnData::GuildSoldier { spawn_event, .. }
+            | EntityTypeSpawnData::Escort { spawn_event, .. }
             | EntityTypeSpawnData::Guard { spawn_event, .. } =
             &mut spawn_data
         {
@@ -808,6 +810,12 @@ pub(crate) fn is_ability_pet_ref(id: u32) -> bool {
 /// A monster that a player leads to somebody for a quest (type 1.2.3.6).
 pub(crate) fn is_captive_ref(id: u32) -> bool {
     is_companion_ref(id, &[silkroad_definitions::type_id::ObjectPet::QuestCOS])
+}
+
+/// Somebody who goes with a player for a quest (types 1.2.3.7 and 1.2.3.8).
+pub(crate) fn is_escort_ref(id: u32) -> bool {
+    use silkroad_definitions::type_id::ObjectPet;
+    is_companion_ref(id, &[ObjectPet::QuestNPCCOS, ObjectPet::Unknown])
 }
 
 /// Attack pets and fellow pets: a level, orders and a state byte in 3015.
@@ -1095,6 +1103,22 @@ pub enum EntityTypeSpawnData {
         #[silkroad(when = "ctx.get::<GroupEntityType>().is_none()")]
         spawn_event: Option<u8>,
     },
+    // CICCos subtypes 7 and 8: 009D27D0 returns before the name of the owner, and 009D1E90 reads
+    // the world ID of the owner.
+    #[silkroad(when = "is_escort_ref(tag)")]
+    Escort {
+        #[silkroad(tag)]
+        ref_id: u32,
+        unique_id: u32,
+        position: Position,
+        movement: EntityMovementState,
+        entity_state: EntityState,
+        interaction_options: InteractOptions,
+        owner: u32,
+        /// Only the single 3015 packet has it, as for a captive.
+        #[silkroad(when = "ctx.get::<GroupEntityType>().is_none()")]
+        spawn_event: Option<u8>,
+    },
     #[silkroad(when = "is_npc_ref(tag)")]
     NPC {
         #[silkroad(tag)]
@@ -1218,6 +1242,7 @@ impl EntityTypeSpawnData {
             | EntityTypeSpawnData::Transport { ref_id, unique_id, .. }
             | EntityTypeSpawnData::Captive { ref_id, unique_id, .. }
             | EntityTypeSpawnData::GuildSoldier { ref_id, unique_id, .. }
+            | EntityTypeSpawnData::Escort { ref_id, unique_id, .. }
             | EntityTypeSpawnData::Monster { ref_id, unique_id, .. }
             | EntityTypeSpawnData::Structure { ref_id, unique_id, .. }
             | EntityTypeSpawnData::Guard { ref_id, unique_id, .. }
@@ -1659,7 +1684,7 @@ pub(crate) mod tests {
             let ty = silkroad_definitions::type_id::TypeId(3, 2, 1, kind);
             map.insert(id, ObjectType::from_type_id(&ty).unwrap());
         }
-        for (id, kind) in [(2191, 1), (TEST_TRANSPORT, 2), (TEST_ATTACK_PET, 3), (TEST_ABILITY_PET, 4), (9282, 5), (22656, 6), (TEST_FELLOW, 9), (33739, 10), (33738, 11)] {
+        for (id, kind) in [(2191, 1), (TEST_TRANSPORT, 2), (TEST_ATTACK_PET, 3), (TEST_ABILITY_PET, 4), (9282, 5), (22656, 6), (22658, 7), (22657, 8), (TEST_FELLOW, 9), (33739, 10), (33738, 11)] {
             let ty = silkroad_definitions::type_id::TypeId(1, 2, 3, kind);
             map.insert(id, ObjectType::from_type_id(&ty).unwrap());
         }
@@ -2084,6 +2109,37 @@ pub(crate) mod tests {
             assert_eq!(engine[4..], vehicle(2191)[4..]);
             assert!(matches!(EntityTypeSpawnData::read_from(&mut &engine[..], &SerdeContext::default()),
                 Ok(EntityTypeSpawnData::RidingHorse { .. })));
+        }
+    }
+
+    #[test]
+    fn an_escort_has_no_name_of_its_owner() {
+        use crate::movement::MovementType;
+        use crate::world::{ActionState, AliveState, BodyState};
+        ensure_test_ref_ids();
+        for ref_id in [22657, 22658] {
+            let escort = || EntityTypeSpawnData::Escort {
+                ref_id, unique_id: 20, position: Position::new(1, 2., 3., 4., 5),
+                movement: EntityMovementState::Standing { movement_type: MovementType::Running, unknown: 0, angle: 0 },
+                entity_state: EntityState {
+                    alive: AliveState::Alive, unknown1: 0, action_state: ActionState::None, body_state: BodyState::None,
+                    unknown2: 0, walk_speed: 23., run_speed: 100., berserk_speed: 100., active_buffs: vec![],
+                },
+                interaction_options: InteractOptions::None, owner: 7, spawn_event: None,
+            };
+            let mut single = bytes::BytesMut::new();
+            EntitySpawn::new(escort()).data.write_to(&mut single, &SerdeContext::default()).unwrap();
+            // The end of the state, no buffs, no options, the owner and the event.
+            assert!(single.ends_with(&[&100f32.to_le_bytes()[..], b"\0\0\x07\0\0\0\0"].concat()));
+            let mut data = &single[..];
+            assert!(matches!(EntityTypeSpawnData::read_from(&mut data, &SerdeContext::default()).unwrap(),
+                EntityTypeSpawnData::Escort { owner: 7, spawn_event: Some(0), .. }));
+            assert!(data.is_empty());
+            let mut group = bytes::BytesMut::new();
+            let context = SerdeContext::default();
+            context.set(GroupEntityType::Spawn);
+            GroupSpawnDataContent::spawn(escort()).write_to(&mut group, &context).unwrap();
+            assert_eq!(group[..], single[..single.len() - 1]);
         }
     }
 

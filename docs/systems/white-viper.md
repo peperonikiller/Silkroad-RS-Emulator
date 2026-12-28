@@ -1,0 +1,62 @@
+# The end of the White Viper story
+
+Switch: `quest-fights` under `[game.systems]`, on by default. Quests 304 to 312 end the story of Leebaek, ShinMoo and WalYoung (levels 98 to 100). Four of them play in a copy of the fifth tomb level (region 32771). The scenes for one player are in `silkroad-agent/src/game/instance/scene.rs`, the last fight is one of the [fights of a party](quest-fights.md).
+
+| Quest | What to do | Where it ends |
+| --- | --- | --- |
+| 304 In Search of the White Viper | Leebaek sends the player to the Flame Sprite. ShinMoo speaks, then attacks. The duel ends with a victory or a defeat | Leebaek |
+| 305 To Hotan | Bring a package to Mamoje, return with his two items | Leebaek |
+| 306 Tears of the Tomb Snake | 100 tears from Tomb Snakes (14820, fourth level) | Leebaek |
+| 307 To Flame Sprite 1 | Leebaek opens the way. Give the letter to ShinMoo there | ShinMoo |
+| 308 To Flame Sprite 2 | ShinMoo gives it. Flee with him to the exit to the fourth level | ShinMoo, at the exit |
+| 309 The Truth 1 | A conversation | Leebaek |
+| 310 The Truth 2 | WalYoung leads the player to the tomb. Bring her from the exit to ShinMoo and listen | WalYoung in the village |
+| 311 The Blood of the White Viper | A party defeats ShinMoo, SoSo and BeakYung | WalYoung |
+| 312 Neutralize the Poison | Bring the blood | Sochil |
+
+## From the client data
+
+- `gameworlddata.txt`: worlds 19 to 24 and 28 for one player, 25 to 27 for eight, 100 copies each. The tables name no positions in them.
+- Every speech, page and notice, the items, the rewards and the levels.
+- `CharacterData`: ShinMoo as an enemy (22653, level 100, 46,091,779 HP), as somebody to talk to (23260) and as a companion (22657), WalYoung as a companion (22658), the pursuers of 308 (22655), Tomb Snake Lord (23472), SoSo (22652, 27,655,068 HP) and BeakYung (22654, 183,535,199 HP).
+- The texts of 304 say that the player is "bitterly defeated", and the objective is only the way to the Flame Sprite.
+- The texts of 307 and 308: who fails has to begin again with "To the Flame Sprite". The warnings 10 and 5 minutes before the end.
+- `NpcPos`: the place where ShinMoo (14838) stands in the open tomb, and the gate from the fifth to the fourth level.
+
+**How a companion appears.** 22657 and 22658 have the types 1.2.3.8 and 1.2.3.7. In spawn packets (3015, 3019) such an entry ends, after the usual character part, with the world ID of the owner (u32). There is no name: `009D27D0` returns before it for these two types, and `009D1E90` reads the ID. Only the single 3015 has the spawn event byte behind it. This comes from the program code and was not yet seen on screen in the official client. The Rust client does not know this form yet.
+
+## Inferred
+
+- The Flame Sprite is the place of ShinMoo in the open tomb, and "the exit that leads to the 4th level" is that gate.
+- The pursuers are 22655. The texts say "Death Hand", and this is the only record of the quest that is left for them.
+- The order of the last conversation in 310. The numbers of its speeches do not follow the story.
+- `QuestContentsData` names a receiver of 307 that does not exist, Leebaek for 308 and the herbalist for 312. The speeches name ShinMoo and Sochil, and so does the server.
+
+## Local choices
+
+The numbers are constants in `scene.rs`, and in `vault.rs` for quest 311.
+
+- A victory over ShinMoo in 304 counts like a defeat. A death in this duel costs no experience. Leaving, a lost connection and the end of the time do not count, and Leebaek opens the way again.
+- 20 minutes for a scene, 4 seconds between two lines, 15 seconds until the way back.
+- 308 and 310: two pursuers every 20 seconds, at most six at once. The companion cannot be hurt and appears again next to a player who is too far away. The goal is reached within 200 units.
+- A death in 308 or 310 costs experience as usual, and the scene begins again.
+- 311 plays in one place, where the client has a world for each of the three. The foes come one after the other, with 60 minutes for all.
+- The item of 311 (10579) comes with the third victory. 312 uses the second item of the same name (10580).
+- 311 pays the ring that fits the origin of the player.
+- Leebaek has the map marker for ShinMoo, because the way leads through him.
+
+## The switch
+
+Without `quest-fights` nobody can take 304, 307, 308, 310 and 311, so the others stay locked behind them. A quest that was already taken stays in the book and can be given up.
+
+## Test with the official client
+
+1. Finish 303 at level 98, take 304 and ask Leebaek for the way. ShinMoo must stand there and speak four times, then attack. Lose. After 15 seconds the player is back at Leebaek, alive and with the same experience. Leebaek pays.
+2. Leave the duel once by a scroll and once by signing out. Leebaek must open the way again.
+3. Play 305 and 306.
+4. Take 307, go to ShinMoo, hand over the letter and take 308. ShinMoo must become a companion that walks behind the player. **Look closely at this first appearance of a companion.** Run to the gate to the fourth level. ShinMoo pays there.
+5. Fail 308 once. Leebaek must open the way again.
+6. Read all pages of 309.
+7. Play 310 with WalYoung to the end of the conversation. The lines must make sense in this order.
+8. Play 311 with a party. Only one ring may come, for the right origin.
+9. Bring the blood to Sochil.

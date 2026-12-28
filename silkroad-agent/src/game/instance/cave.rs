@@ -38,7 +38,7 @@ const STRANGER_TIME: Duration = Duration::from_secs(5);
 
 pub(super) static CAVE: Arena = Arena {
     name: "cave-of-discipline", gate: 0, manager: EXIT, party: false, levels: (1, u8::MAX), tomb: None, trial: None, hole: None,
-    vault: None, shadows: false,
+    vault: None, scene: None, shadows: false,
 };
 
 /// `[game.dungeons.cave-of-discipline]`.

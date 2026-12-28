@@ -1,5 +1,6 @@
 //! Opening times, registration and ranking requests.
 use super::matches::Match;
+use super::scheduler::{self, KINDS};
 use super::teams::{self, Game, Rule, Unit};
 use super::world::{call_off, Guests, Obstacle};
 use super::{records, Arena, Capture, Registration, BATTLE_MANAGER, CONTESTS_OPEN, SO_OK, SURVIVAL_MANAGER};
@@ -55,7 +56,14 @@ fn announce(audience: &Audience, level: u8, send: impl Fn(&Client)) {
 fn open_and_close_capture(arena: &mut Arena, settings: &GameConfig, local: NaiveDateTime, audience: &Audience) {
     let config = &settings.capture_the_flag;
     let wanted = CONTESTS_OPEN && settings.systems.capture_the_flag && !arena.missing.capture;
-    let Some(end) = config.schedule.current(local).filter(|_| wanted).map(|opening| opening.end) else {
+    let profile = arena.control.live[5];
+    let planned = if profile.inherited() {
+        config.schedule.current(local).map(|w| w.end)
+    } else {
+        arena.control.opening(5..6, local).map(|(_, end)| end)
+    };
+    let end = arena.capture.as_ref().map(|c| c.end).or(planned);
+    let Some(end) = end.filter(|end| wanted && local < *end) else {
         // `matchmaking` forms the teams once this is gone.
         arena.capture = None;
         return;
@@ -72,7 +80,11 @@ fn open_and_close_capture(arena: &mut Arena, settings: &GameConfig, local: Naive
         current.told = minutes;
         // Not when the server starts in the middle of a window.
         if left > (i64::from(minutes) - 1) * 60 {
-            announce(audience, config.min_level, |client| client.send(event.clone()));
+            announce(
+                audience,
+                profile.custom().map_or(config.min_level, |p| p.level),
+                |client| client.send(event.clone()),
+            );
         }
     }
 }
@@ -85,10 +97,29 @@ pub(super) fn open_and_close(
     let now = time.elapsed();
     let local = clock.map_or_else(|| schedule::now(), |clock| clock.0);
     let open = config.open_until(local).filter(|_| CONTESTS_OPEN);
+    let keep = (
+        arena.battle.is_some(),
+        arena.capture.is_some(),
+        arena.survival.is_some_and(|(_, end)| local < end),
+    );
+    arena.control.sync(keep.0, keep.1, keep.2);
     open_and_close_capture(&mut arena, &settings, local, &audience);
 
-    let survival = open.filter(|_| settings.systems.survival_arena).map(|end| survival_turn(local, end));
-    if survival.map(|(kind, _)| kind) != arena.survival.map(|(kind, _)| kind) {
+    let custom = arena.control.survival(local);
+    let stock = open
+        .map(|end| survival_turn(local, end))
+        .filter(|(k, _)| arena.control.live[if *k == SOLO { 6 } else { 7 }].inherited());
+    let survival = if !CONTESTS_OPEN || !settings.systems.survival_arena {
+        None
+    } else if keep.2 && arena.control.survival_custom {
+        arena.survival
+    } else {
+        custom.or(stock)
+    };
+    arena.control.survival_custom = custom.is_some();
+    if survival.map(|(kind, _)| kind) != arena.survival.map(|(kind, _)| kind)
+        || arena.survival.is_some_and(|(_, end)| local >= end)
+    {
         if let Some((kind, _)) = arena.survival {
             announce(&audience, config.min_level, |client| client.send(SurvivalEvent::Closed { kind }));
             let (closed, kept) = std::mem::take(&mut arena.units).into_iter().partition(|unit| unit.game.wire().is_some());
@@ -100,7 +131,13 @@ pub(super) fn open_and_close(
             }
         }
         if let Some((kind, _)) = survival {
-            announce(&audience, config.min_level, |client| client.send(SurvivalEvent::Opened { kind }));
+            announce(
+                &audience,
+                arena.control.live[if kind == SOLO { 6 } else { 7 }]
+                    .custom()
+                    .map_or(config.min_level, |p| p.level),
+                |client| client.send(SurvivalEvent::Opened { kind }),
+            );
         }
     }
     arena.survival = survival;
@@ -108,9 +145,41 @@ pub(super) fn open_and_close(
     if !settings.systems.battle_arena {
         return;
     }
+    // Custom slots take precedence. Keep the advertised closing time on a mid-window start.
+    if arena.battle.is_none() && CONTESTS_OPEN {
+        if let Some((i, end)) = arena.control.opening(0..5, local) {
+            if arena.matches.iter().any(|m| m.game.is_battle())
+                || (i >= 3 && !settings.systems.jobs)
+                || (i == 4 && arena.missing.styria)
+            {
+                return;
+            }
+            let kind = KINDS[i];
+            let seconds = (end - local).num_seconds().max(1) as u64;
+            arena.battle = Some(Registration {
+                kind,
+                until: now + Duration::from_secs(seconds),
+                told: seconds.div_ceil(60),
+            });
+            let rules = arena.rules();
+            if rules == 0 {
+                arena.battle = None;
+                return;
+            }
+            announce(&audience, arena.control.live[i].level, |client| {
+                client.send(BattleArenaEvent::RegistrationOpen { kind, rules })
+            });
+            return;
+        }
+    }
     // A separate window reserves the manager. Never turn ordinary job registrations into Styria.
-    if arena.battle.is_none() && CONTESTS_OPEN && settings.systems.jobs && !arena.missing.styria
-        && !arena.matches.iter().any(|m| m.game.is_battle()) {
+    if arena.battle.is_none()
+        && arena.control.live[4].inherited()
+        && CONTESTS_OPEN
+        && settings.systems.jobs
+        && !arena.missing.styria
+        && !arena.matches.iter().any(|m| m.game.is_battle())
+    {
         if let Some(window) = config.styria.current(local) {
             let remaining = (window.end - local).num_seconds().clamp(1, 3600) as u64;
             let kind = ArenaType::Styria;
@@ -120,11 +189,37 @@ pub(super) fn open_and_close(
         }
     }
     let rules = arena.rules();
+    let notice_level = arena.battle.as_ref().map_or(config.min_level, |reg| {
+        arena.control.live[scheduler::battle(reg.kind)].custom().map_or(
+            if reg.kind == ArenaType::Styria {
+                70
+            } else {
+                config.min_level
+            },
+            |p| p.level,
+        )
+    });
     let Some(registration) = &mut arena.battle else {
         let length = Duration::from_secs(config.registration_minutes * 60);
         let fits = open.is_some_and(|end| local + Span::minutes(config.registration_minutes as i64) <= end);
         if fits && rules != 0 && !arena.matches.iter().any(|m| m.game.is_battle()) {
-            let turns: Vec<_> = config.teams.iter().map(|teams| teams.kind()).collect();
+            // Do not start an inherited battle just before a scheduled desk reservation.
+            let reserved = config
+                .registration_minutes
+                .saturating_add(config.battle_minutes)
+                .saturating_add(2)
+                .min(1440);
+            if arena.control.live[..5].iter().any(|p| p.custom().is_some())
+                && (1..reserved).any(|m| arena.control.opening(0..5, local + Span::minutes(m as i64)).is_some())
+            {
+                return;
+            }
+            let turns: Vec<_> = config
+                .teams
+                .iter()
+                .map(|teams| teams.kind())
+                .filter(|k| arena.control.live[scheduler::battle(*k)].inherited())
+                .collect();
             // Without outfits nobody can come for a job.
             let possible = |kind: &ArenaType| *kind != ArenaType::Job || settings.systems.jobs;
             let Some(index) = (0..turns.len()).map(|step| (arena.turn + step) % turns.len()).find(|&i| possible(&turns[i]))
@@ -135,7 +230,7 @@ pub(super) fn open_and_close(
             arena.turn = index + 1;
             arena.battle = Some(Registration { kind, until: now + length, told: config.registration_minutes });
             let event = BattleArenaEvent::RegistrationOpen { kind, rules };
-            announce(&audience, config.min_level, |client| client.send(event.clone()));
+            announce(&audience, notice_level, |client| client.send(event.clone()));
         }
         return;
     };
@@ -148,14 +243,14 @@ pub(super) fn open_and_close(
         ] {
             if registration.told > minutes && left <= Duration::from_secs(minutes * 60) {
                 registration.told = minutes;
-                announce(&audience, config.min_level, |client| client.send(event.clone()));
+                announce(&audience, notice_level, |client| client.send(event.clone()));
             }
         }
         return;
     }
     arena.battle = None;
     let event = BattleArenaEvent::RegistrationEnded { kind, rules };
-    announce(&audience, config.min_level, |client| client.send(event.clone()));
+    announce(&audience, notice_level, |client| client.send(event.clone()));
     // Units leave the list in `world::run`, which knows the players.
 }
 
@@ -212,9 +307,12 @@ impl Desk<'_, '_> {
             let mate = entity != master && guilds.0.get(&entity).is_some_and(|own| own.0 == guild);
             (mate && chosen.contains(&player.character.id)).then_some(entity)
         }));
-        let sizes = (0..3).filter(|&size| !self.arena.missing.battle(game, size)).map(|size| game.map(size).team_size);
-        let most = sizes.max().unwrap_or(0).min(GUILD_LIMIT);
-        if members.len() < self.settings.arena.guild_size || members.len() > most {
+        let sizes = (0..3)
+            .filter(|&size| !self.arena.missing.battle(game, size))
+            .map(|size| game.map(size).team_size);
+        let policy = self.arena.control.get(game);
+        let most = sizes.max().unwrap_or(0).min(policy.map_or(GUILD_LIMIT, |p| p.max));
+        if members.len() < policy.map_or(self.settings.arena.guild_size, |p| p.group) || members.len() > most {
             return Err(Refusal::Size);
         }
         Ok((guild, members))
@@ -228,6 +326,18 @@ impl Desk<'_, '_> {
         if game == Game::STYRIA && (self.parties.formed(player).is_some() || !chosen.is_empty()) {
             return Err(Refusal::NoParty);
         }
+        let policy = self.arena.control.get(game);
+        if let Some(p) = policy {
+            let size = game.wire().map_or(2, |(_, s)| usize::from(s));
+            let room = if game.is_solo() {
+                game.map(size).solo_size()
+            } else {
+                game.map(size).team_size
+            };
+            if room < p.min || (game.is_solo() && p.max < 2 * game.target()) {
+                return Err(Refusal::Size);
+            }
+        }
         let mut guild = None;
         let members = if let Game::Battle(ArenaType::Guild, _) = game {
             let (id, members) = self.guild_team(player, game, chosen)?;
@@ -238,8 +348,15 @@ impl Desk<'_, '_> {
             if members[0] != player {
                 return Err(Refusal::NotLeader);
             }
-            let room = game.map(game.wire().map_or(0, |(_, matching)| matching.into())).team_size;
-            let least = if game.wire().is_none() { self.settings.arena.party_size } else { 1 };
+            let room = game
+                .map(game.wire().map_or(0, |(_, matching)| matching.into()))
+                .team_size;
+            let least = if game.wire().is_none() {
+                self.settings.arena.party_size
+            } else {
+                1
+            };
+            let (least, room) = policy.map_or((least, room), |p| (p.group, room.min(p.max)));
             if members.len() < least || members.len() > room {
                 return Err(Refusal::Size);
             }
@@ -252,11 +369,26 @@ impl Desk<'_, '_> {
             if self.arena.game_of(member).is_some() {
                 return Err(Refusal::Member(Obstacle::Situation));
             }
-            let guest = self.guests.check(member, game, &self.settings).map_err(Refusal::Member)?;
+            let guest = self
+                .guests
+                .check(
+                    member,
+                    game,
+                    policy.map_or_else(|| super::world::min_level(game, &self.settings), |p| p.level),
+                )
+                .map_err(Refusal::Member)?;
             levels += u32::from(guest.level);
             side = guest.side;
         }
-        if game == Game::STYRIA && self.arena.units.iter().filter(|u| u.game == game && u.side == side).count() >= 100 {
+        if game == Game::STYRIA
+            && self
+                .arena
+                .units
+                .iter()
+                .filter(|u| u.game == game && u.side == side)
+                .count()
+                >= policy.map_or(100, |p| p.max)
+        {
             return Err(Refusal::Member(Obstacle::Situation));
         }
         Ok(Unit { game, members, levels, since: self.time.elapsed(), side, guild })
@@ -489,11 +621,27 @@ pub(super) fn matchmaking(arena: &mut Arena, settings: &GameConfig, now: Duratio
     let mut lineups = Vec::new();
     if arena.battle.is_none() {
         if !arena.missing.styria && !arena.matches.iter().any(|m| m.game == Game::STYRIA) {
-            let teams = [0, 1].map(|side| arena.units.iter().enumerate()
-                .filter(|(_, unit)| unit.game == Game::STYRIA && unit.side == Some(side)
-                    && guests.check(unit.members[0], unit.game, settings).is_ok_and(|fit| fit.side == Some(side)))
-                .map(|(index, _)| index).take(100).collect::<Vec<_>>());
-            if super::styria::enough(teams.each_ref().map(Vec::len)) {
+            let (min, max, level) = arena
+                .control
+                .get(Game::STYRIA)
+                .map_or((10, 100, 70), |p| (p.min, p.max, p.level));
+            let teams = [0, 1].map(|side| {
+                arena
+                    .units
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, unit)| {
+                        unit.game == Game::STYRIA
+                            && unit.side == Some(side)
+                            && guests
+                                .check(unit.members[0], unit.game, level)
+                                .is_ok_and(|fit| fit.side == Some(side))
+                    })
+                    .map(|(index, _)| index)
+                    .take(max)
+                    .collect::<Vec<_>>()
+            });
+            if teams.iter().all(|t| t.len() >= min) {
                 lineups.push(teams::Lineup { size: 0, teams });
             }
         }
@@ -501,13 +649,23 @@ pub(super) fn matchmaking(arena: &mut Arena, settings: &GameConfig, now: Duratio
             let any = Game::Battle(ArenaType::Random, rule);
             let busy = |size| arena.matches.iter().any(|m| m.game.same_map(m.size, any, size));
             let free = [0, 1, 2].map(|size| !arena.missing.battle(any, size) && !busy(size));
-            lineups.extend(teams::battles(&arena.units, rule, free));
+            let (min, max) = arena
+                .units
+                .iter()
+                .find(|u| matches!(u.game,Game::Battle(_,r) if r==rule))
+                .and_then(|u| arena.control.get(u.game))
+                .map_or((1, usize::MAX), |p| (p.min, p.max));
+            lineups.extend(teams::limited_battles(&arena.units, rule, free, min, max));
         }
     }
     if arena.capture.is_none() && !arena.matches.iter().any(|m| m.game == Game::Capture) {
         let players = arena.units.iter().filter(|unit| unit.game == Game::Capture).count();
-        if players >= settings.capture_the_flag.min_players {
-            lineups.extend(teams::capture(&arena.units));
+        let (min, max) = arena
+            .control
+            .get(Game::Capture)
+            .map_or((settings.capture_the_flag.min_players, 8), |p| (2 * p.min, p.max));
+        if players >= min {
+            lineups.extend(teams::limited_capture(&arena.units, max));
         }
     }
     if let Some((kind, _)) = arena.survival {
@@ -515,7 +673,10 @@ pub(super) fn matchmaking(arena: &mut Arena, settings: &GameConfig, now: Duratio
         for game in (0..3).filter_map(|matching| Game::survival(kind, matching)) {
             let busy = arena.matches.iter().any(|m| m.game.same_map(m.size, game, game.wire().map_or(0, |w| w.1.into())));
             if !busy {
-                lineups.extend(teams::survival(&arena.units, game, now, patience));
+                let (least, most, delay) = arena.control.get(game).map_or((1, usize::MAX, patience), |p| {
+                    (p.min, p.max, Duration::from_secs(p.wait.into()))
+                });
+                lineups.extend(teams::limited_survival(&arena.units, game, now, delay, least, most));
             }
         }
     }
@@ -537,8 +698,11 @@ pub(super) fn matchmaking(arena: &mut Arena, settings: &GameConfig, now: Duratio
             units.iter().flat_map(|&unit| &arena.units[unit].members).filter_map(|&p| guests.member(p)).collect()
         });
         arena.last_match += 1;
-        let fight = Duration::from_secs(minutes.max(1) * 60);
-        arena.matches.push(Match::new(arena.last_match, game, lineup.size, members, fight, now, acts).at_level(level));
+        let policy = arena.control.get(game);
+        let fight = Duration::from_secs(policy.map_or(minutes.max(1), |p| p.minutes.into()) * 60);
+        let mut current = Match::new(arena.last_match, game, lineup.size, members, fight, now, acts).at_level(level);
+        current.policy = policy;
+        arena.matches.push(current);
     }
     let mut index = 0;
     let (open, event_open) = (arena.battle.is_some(), arena.capture.is_some());

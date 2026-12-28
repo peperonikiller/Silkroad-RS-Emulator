@@ -78,7 +78,11 @@ export async function botting(pool,server,u,b){
     if(op==="stall"||op==="start"||op==="offline"||op==="stop"){
         const start=op!=="stop",stall=op==="stall";
         if(stall)checkGoods(b.stall);
-        if(start)requireThat(typeof b.session==="string"&&/^[0-9a-f]{32}$/.test(b.session)&&Number.isSafeInteger(b.revision)&&Number.isSafeInteger(b.command));
+        // Even a stop must refer to the observed command. A stale tab must not close
+        // a later offline hunt or stall. A delayed heartbeat must still allow a stop.
+        requireThat(Number.isSafeInteger(b.command)&&b.command>=0);
+        requireThat((!start&&b.session===null)||(typeof b.session==="string"&&/^[0-9a-f]{32}$/.test(b.session)));
+        if(start)requireThat(Number.isSafeInteger(b.revision)&&b.revision>=0);
         const hunt=start&&!stall;
         const cave=hunt&&b.dungeonKey!=null;
         if(cave) requireThat(typeof b.dungeonKey==="string" && /^\d{5}:\d{1,10}$/.test(b.dungeonKey));
@@ -91,8 +95,9 @@ export async function botting(pool,server,u,b){
             ${op==="offline"?"AND (h.status->>'plusUntil')::bigint > extract(epoch from now())*1000":""}
             ${op==="start"&&!cave&&b.confirmFinalSales!==true?"AND (coalesce(h.settings->'supply'->>'enabled','false')='false' OR coalesce(h.settings->'sellIds','[]'::jsonb)='[]'::jsonb)":""}
             ${stall?"AND h.status->>'town'='true'":""}
-            ${start?"AND coalesce(h.status->>'stall','')='' AND h.session_key=$4 AND h.revision=$5 AND h.command=$6 AND h.heartbeat>now()-interval '5 seconds' AND h.status->>'active'='false' AND (h.status->>'seq')::bigint=h.command":""}`,
-            start?[...args,b.session,b.revision,b.command,...(stall?[JSON.stringify(b.stall)]:cave?[b.dungeonKey]:[])]:args);
+            ${start?"AND coalesce(h.status->>'stall','')='' AND h.session_key=$4 AND h.revision=$5 AND h.command=$6 AND h.heartbeat>now()-interval '5 seconds' AND h.status->>'active'='false' AND (h.status->>'seq')::bigint=h.command":
+                "AND h.command=$5 AND (h.session_key=$4 OR ($4 IS NULL AND (h.heartbeat IS NULL OR h.heartbeat<=now()-interval '5 seconds')))"}`,
+            start?[...args,b.session,b.revision,b.command,...(stall?[JSON.stringify(b.stall)]:cave?[b.dungeonKey]:[])]:[...args,b.session,b.command]);
         requireThat(r.rowCount===1,"The game session changed. Refresh and try again.",409);
     }
     const {rows:[r]}=await pool.query(`SELECT c.charname AS name,c.level,c.character_type AS model,
@@ -150,11 +155,11 @@ export function checkChat(b){
     const s=b.send;
     if(s==null)return null;
     requireThat(["All","Party","Guild","Union","Whisper","Global"].includes(s.channel)
-        && typeof s.text==="string" && s.text.trim() && !/^[./]/.test(s.text.trim()) && !/[\x00-\x1F]/.test(s.text)
+        && typeof s.text==="string" && s.text.trim() && !/^[./]/.test(s.text.trim()) && !/\p{Cc}/u.test(s.text)
         && [...s.text].length<=(s.channel==="Global"?100:255)
-        && Number.isSafeInteger(s.sequence) && s.sequence>0 && typeof s.recipient==="string" && s.recipient.length<=32
-        && (s.channel!=="Whisper"||s.recipient.trim()),"Check the message and recipient. Commands are unavailable.");
-    return {channel:s.channel,text:s.text.trim(),recipient:s.recipient.trim(),sequence:s.sequence};
+        && Number.isSafeInteger(s.sequence) && s.sequence>0 && typeof s.recipient==="string" && (s.channel!=="Whisper" ||
+            (s.recipient.trim() && Buffer.byteLength(s.recipient.trim())<=32 && !/\p{Cc}/u.test(s.recipient))),"Check the message and recipient. Commands are unavailable.");
+    return {channel:s.channel,text:s.text.trim(),recipient:s.channel==="Whisper"?s.recipient.trim():"",sequence:s.sequence};
 }
 export function dungeonTile(query){
     const parts=["map","x","y"].map(k=>query.get(k));
