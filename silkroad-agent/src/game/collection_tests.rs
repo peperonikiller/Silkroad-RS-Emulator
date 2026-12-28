@@ -3,7 +3,6 @@ use crate::game::companions::tests::item;
 use rand::{rngs::StdRng, SeedableRng};
 
 const ELDER: u32 = 33634;
-const SERENESS: u32 = 33652;
 
 fn bag() -> PlayerInventory {
     let mut bag = PlayerInventory::for_test(40);
@@ -64,12 +63,20 @@ fn only_the_last_boss_and_the_boxes_leave_talismans() {
     let mut rng = StdRng::seed_from_u64(7);
     // 0 turns them off, and a high rate makes them certain.
     assert!((0..200).all(|_| spoils(ELDER, 0., &mut rng).is_empty()));
-    for (monster, theme, stars) in [(ELDER, 1, 1), (ELDER + 1, 1, 2), (SERENESS, 4, 1), (SERENESS + 3, 4, 4), (33533, 2, 4), (33629, 3, 4)] {
+    for (monster, theme, stars) in [(ELDER, 1, 1), (ELDER + 1, 1, 2), (33533, 2, 4)] {
         let found = spoils(monster, 100., &mut rng);
         assert_eq!(found.len(), stars, "{monster}");
         assert!(found.iter().all(|&id| Talisman::of(id).unwrap().theme == theme));
     }
     assert!([1, 33633 - 8, 33442, 33538, 33610, 33656].iter().all(|&monster| spoils(monster, 100., &mut rng).is_empty()));
+}
+
+#[test]
+fn shipwreck_has_no_second_roll_in_the_dungeon_handler() {
+    let mut rng = StdRng::seed_from_u64(7);
+    for monster in (33626..=33633).chain(33648..=33655) {
+        assert!(spoils(monster, 100., &mut rng).is_empty(), "{monster}");
+    }
 }
 
 #[test]
@@ -89,6 +96,12 @@ fn packed_talismans_and_their_sources_are_the_ones_of_the_client() {
         let talisman = WorldData::items().find_id(id).unwrap();
         assert!(talisman.common.type_id == TALISMAN, "{id}");
         println!("{id} {} {}", talisman.common.id, themes[Talisman::of(id).unwrap().theme as usize - 1]);
+    }
+    // Verify the separate loot table covers the actual client IDs for both Shipwreck themes.
+    let progression = include_str!("../../../configs/loot/progression.ron");
+    for id in (33626..=33633).chain(33648..=33655) {
+        let code = WorldData::character_code(id).unwrap();
+        assert!(progression.contains(&format!("\"{code}\"")), "{id} {code}");
     }
     for (first, stars, theme, _) in SOURCES {
         for id in first..first + stars {

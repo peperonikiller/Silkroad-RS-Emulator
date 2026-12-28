@@ -69,7 +69,7 @@ data-location = "./Silkroad"
 # minutes = 120
 # gate-minutes = 10
 # pillar-chance = 0.002
-# Multiplies the chances for talismans. 0 turns them off.
+# Multiplies Togui and Flame talisman chances. Shipwreck uses progression.ron.
 # talisman-rate = 1.0
 
 # The soldiers who come "on occasion" in the Test Arena: how many together, after

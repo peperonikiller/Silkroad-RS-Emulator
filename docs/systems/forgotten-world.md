@@ -83,17 +83,17 @@ The client has a book with four themes of eight pages: Phantom of the Crimson Bl
 - **Twice the same page.** `B04C` with error `1818`, "already registered" (`00CDF747`). The talisman stays.
 - **After a login.** The character data has a count, and for each theme u32 theme, u32 time and u32 pages (`009F736F`). The client does not use the time.
 
-Where the talismans come from is a local choice. The numbers are those of a site of players, see [the notes](../../Notes/SROCODEX-MECHANICS.md). Only the last boss of a dungeon and its two treasure boxes leave them. A drop has as many talismans as the dungeon has stars.
+Where the talismans come from is a local choice. The numbers are those of a site of players, see [the notes](../../Notes/SROCODEX-MECHANICS.md). Only the last boss of a dungeon and its two treasure boxes leave them. In Togui Village and Flame Mountain a drop has as many talismans as the dungeon has stars.
 
 | Dungeon | 1 or 2 stars | 3 or 4 stars |
 | --- | ---: | ---: |
 | Togui Village, level 35 / 51 / 61 | 15 / 30 / 60 % | |
 | Flame Mountain, level 71 | 7 % | 14 % |
 | Flame Mountain, level 81 | 15 % | 28 % |
-| Shipwreck, level 91 | 20 % | 40 % |
-| Shipwreck, level 101 | 5.5 % | 11 % |
 
-The first three pages of a theme come with 20 % each, the next three with 10 % and the last two with 5 %. `talisman-rate` under `[game.dungeons.forgotten-world]` multiplies the chances. 0 turns the drops off, and `[game.systems] collection-book = false` turns off the book, the drops and the four quests.
+For those two dungeons, the first three pages of a theme come with 20 % each, the next three with 10 % and the last two with 5 %. `talisman-rate` under `[game.dungeons.forgotten-world]` multiplies the chances. 0 turns the drops off, and `[game.systems] collection-book = false` turns off the book, these drops and the four quests.
+
+Both Shipwreck themes keep their independent [progression loot table](../../configs/loot/progression.ron). Each treasure box and final boss rolls once for a single card at 15%, 20%, 30% or 35% for one through four stars. The book switch and talisman multiplier leave this existing loot unchanged.
 
 ## Quests
 

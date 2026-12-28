@@ -151,7 +151,8 @@ pub(super) fn install(app: &mut App) {
 /// the last boss of a dungeon and its two treasure boxes have talismans. First the monster with the
 /// lowest difficulty, then how many difficulties there are, the theme, and the percentages for one
 /// or two stars and for three or four.
-const SOURCES: [(u32, u32, u32, [f64; 2]); 14] = [
+/// Shipwreck bosses and chests already roll once through configs/loot/progression.ron.
+const SOURCES: [(u32, u32, u32, [f64; 2]); 10] = [
     (33634, 2, 1, [15., 15.]),
     (33636, 2, 1, [30., 30.]),
     (33638, 2, 1, [60., 60.]),
@@ -162,10 +163,6 @@ const SOURCES: [(u32, u32, u32, [f64; 2]); 14] = [
     (33644, 4, 2, [15., 28.]),
     (33530, 4, 2, [7., 14.]),
     (33534, 4, 2, [15., 28.]),
-    (33648, 4, 3, [20., 40.]),
-    (33626, 4, 3, [20., 40.]),
-    (33652, 4, 4, [5.5, 11.]),
-    (33630, 4, 4, [5.5, 11.]),
 ];
 
 /// How often each page of a theme comes, in percent.

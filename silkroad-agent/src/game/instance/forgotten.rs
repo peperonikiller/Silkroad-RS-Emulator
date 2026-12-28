@@ -137,7 +137,7 @@ pub(crate) struct ForgottenConfig {
     pub(crate) gate_minutes: u64,
     /// Chance that a monster of level 35 to 110 leaves a Dimension Pillar. 0 turns it off.
     pub(crate) pillar_chance: f64,
-    /// Multiplies the chances for talismans. 0 turns them off.
+    /// Multiplies Togui and Flame talisman chances. Shipwreck uses progression.ron.
     pub(crate) talisman_rate: f64,
 }
 
