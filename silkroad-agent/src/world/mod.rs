@@ -217,6 +217,7 @@ impl Plugin for WorldPlugin {
             npcs.retain(|spawn| !crate::game::instance::in_tomb(spawn.region.into()));
         }
         crate::game::egypt_temple::place_haroeris(app.world().resource::<GameConfig>(), &mut npcs, &navmesh);
+        crate::game::quest_places::add(systems, &mut npcs);
         if !systems.forgotten_world {
             npcs.retain(|spawn| !crate::game::instance::in_forgotten(spawn.region.into()));
         }
@@ -227,6 +228,9 @@ impl Plugin for WorldPlugin {
         }
         if !systems.quest_fights {
             starter_quests.close_quest_fights();
+        }
+        if !systems.collection_book || !systems.forgotten_world {
+            starter_quests.close_collections();
         }
         if !systems.weekend_gifts {
             starter_quests.close_weekend_gifts();

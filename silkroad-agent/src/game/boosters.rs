@@ -115,15 +115,34 @@ fn offline_hunting_only_for_unexpired_plus() {
     assert_eq!(Boosters::default().offline_hunt_until(1), None);
 }
 
+impl Boost {
+    fn is_plus(&self) -> bool {
+        matches!(self.item, 24305 | 35538 | 40560 | 40561 | 40579 | 40580 | 41008 | 41287 |
+            41358 | 41366 | 42248 | 42249 | 43155 | 43156 | 43976 | 43979)
+    }
+}
+
 impl Boosters {
     /// Explicit Global 1.696 Premium Gold Time PLUS tickets, including event durations.
     /// The subscription expiry, not the daily XP allowance, controls offline access.
     pub(crate) fn offline_hunt_until(&self, now: i64) -> Option<i64> {
-        self.running.iter().filter(|b| b.until > now && matches!(b.kind, Kind::Time | Kind::Expert)
-            && matches!(b.item, 24305 | 35538 | 40560 | 40561 | 40579 | 40580 | 41008 | 41287 |
-                41358 | 41366 | 42248 | 42249 | 43155 | 43156 | 43976 | 43979))
+        self.running.iter().filter(|b| b.until > now && matches!(b.kind, Kind::Time | Kind::Expert) && b.is_plus())
             .map(|b| b.until).max()
     }
+    /// Whether a premium ticket runs, or one of PLUS.
+    pub(crate) fn premium(&self, plus: bool, now: i64) -> bool {
+        self.tickets(plus, now).next().is_some()
+    }
+
+    /// The same, with something left of the Gold Time of the day.
+    pub(crate) fn gold_time(&self, plus: bool, now: i64) -> bool {
+        self.tickets(plus, now).any(|boost| !boost.exhausted(now))
+    }
+
+    fn tickets(&self, plus: bool, now: i64) -> impl Iterator<Item = &Boost> {
+        self.running.iter().filter(move |b| b.until > now && matches!(b.kind, Kind::Time | Kind::SkillTime) && (!plus || b.is_plus()))
+    }
+
     /// The experience of a kill with the scroll of this kind.
     pub(crate) fn raise(&self, kind: Kind, points: u64, now: i64) -> u64 {
         let percent: u32 = self.running.iter().map(|b| b.bonus(kind,now)).sum();

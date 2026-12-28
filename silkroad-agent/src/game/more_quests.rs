@@ -60,6 +60,8 @@ pub(super) enum Deed {
     AcademyFounding,
     /// Defeats players of the other union in the Egypt temple.
     TemplePlayers,
+    /// Has every page of this theme in the collection book.
+    Collection(u32),
     /// Having enough of an item that belongs to the player and is paid at the end.
     Holding(u32),
 }
@@ -123,10 +125,14 @@ pub(super) fn rules() -> impl Iterator<Item = &'static HuntDefinition> {
 /// The Guardrokies of Mount Roc. One lives on each of the seven peaks.
 const GUARDROKIES: std::ops::RangeInclusive<u32> = 5872..=5878;
 
+/// The Ghost Curses of the Shipwreck. Each has as much health as the ruler of the ship.
+const GHOST_CURSES: std::ops::RangeInclusive<u32> = 33610..=33617;
+
 /// How many of a monster stand at each of its places. The client data has the places and the time
-/// to come back, but no number. Local choice: one Guardroky, and as many as usual of the others.
+/// to come back, but no number. Local choice: one Guardroky, one Ghost Curse, and as many as usual
+/// of the others.
 pub(crate) fn crowd(monster: u32, usual: usize) -> usize {
-    if GUARDROKIES.contains(&monster) { usual.min(1) } else { usual }
+    if GUARDROKIES.contains(&monster) || GHOST_CURSES.contains(&monster) { usual.min(1) } else { usual }
 }
 
 /// Whether one of these quests hunts the monster.
@@ -309,6 +315,7 @@ pub(crate) fn credit_deeds(
                     let counted = row.objective_counts.first().copied().unwrap_or(0);
                     held(inventory, item).min(needed.into()).saturating_sub(counted.into())
                 },
+                Deed::Collection(theme) => journal.book.complete(theme).into(),
                 Deed::TemplePlayers => 0,
             };
             for _ in 0..steps {
