@@ -1,14 +1,16 @@
 //! Owners, tax rates and tax income in the database.
 use super::catalog::FORTRESSES;
+use super::blessing::{self, Blessing};
 use super::campaign;
 use super::upgrades::{self, Care, Stored};
+use super::production::{self, Make};
 use super::{guards, Applicant, Holding, Snapshot, Tax};
 use crate::chat::guild_extras::lock_guilds;
 use crate::config::FortressOwners;
 use crate::game::events::schedule::Opening;
 use crate::persistence::WriteOutcome;
 use chrono::NaiveDateTime;
-use silkroad_protocol::fortress::{codes, WarSide};
+use silkroad_protocol::fortress::{codes, Goods, WarSide};
 use silkroad_protocol::guild_events::HistoryRow;
 use sqlx::{PgConnection, PgPool};
 use std::collections::HashSet;
@@ -172,6 +174,9 @@ pub(super) enum Order {
     Employ { npc: u8, gold: u64, points: u32, purse: Purse },
     /// `seen` is the structure as the player knew it.
     Care { structure: u32, seen: Stored, care: Care, purse: Purse },
+    Bless { blessing: Blessing, purse: Purse },
+    /// What the smith shall do.
+    Make { make: Make, now: NaiveDateTime, purse: Purse },
 }
 
 /// What the master carries now.
@@ -195,6 +200,10 @@ pub(super) enum Settled {
     Employed { guild: u32, mask: u8, paid: u64 },
     /// `branch` after an upgrade, `None` after a repair.
     Improved { guild: u32, structure: u32, now: Stored, branch: Option<u8>, paid: u64 },
+    Blessed { guild: u32, blessing: Blessing, paid: u64 },
+    Goods(Option<Goods>),
+    Producing { guild: u32, item: u32, count: u16, paid: u64 },
+    Stopped { item: u32 },
     Refused(u16),
     /// The database may or may not have the change.
     Unknown,
@@ -242,6 +251,12 @@ pub(super) async fn apply(
         },
         Order::Care { structure, seen, care, purse } => {
             return upgrades::care(db, server, fortress, character, structure, seen, care, purse).await;
+        },
+        Order::Bless { blessing, purse } => {
+            return blessing::buy(db, server, character, blessing, purse).await;
+        },
+        Order::Make { make, now, purse } => {
+            return production::make(db, server, fortress, character, make, now, purse).await;
         },
         _ => {},
     }
@@ -314,7 +329,9 @@ pub(super) async fn apply(
         | Order::Withdraw { .. }
         | Order::Refund { .. }
         | Order::Employ { .. }
-        | Order::Care { .. } => Settled::Refused(codes::WRONG_STATE),
+        | Order::Care { .. }
+        | Order::Bless { .. }
+        | Order::Make { .. } => Settled::Refused(codes::WRONG_STATE),
     };
     Ok(settled)
 }

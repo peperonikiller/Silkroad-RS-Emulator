@@ -27,7 +27,7 @@ use crate::game::jobs::side_of;
 use crate::game::recovery::{gate_position, start_scroll_teleport, Recovery, ReturnPointSave};
 use crate::game::target::{Target, MAX_TARGET_DISTANCE};
 use crate::input::PlayerInputEvent;
-use crate::persistence::{BalanceWrite, ProgressionWrites, VitalWrites};
+use crate::persistence::{flush_inventory, BalanceWrite, ProgressionWrites, VitalWrites};
 use crate::server_plugin::ServerId;
 use crate::tasks::TaskCreator;
 use bevy::ecs::system::SystemParam;
@@ -40,18 +40,23 @@ use silkroad_protocol::spawn::STRUCTURE_OPEN;
 use silkroad_protocol::world::{RebirthRequest, NPC_MENU_BIT_SHOP};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::Duration;
+use production::{Claim, Make, Room, MAKERS, SMITH};
 use store::{Order, Purse, Settled, Start};
 use tokio::sync::oneshot::{error::TryRecvError, Receiver};
 use upgrades::{Care, Works, AIDE, BUILDERS};
 
+mod blessing;
 mod campaign;
 pub(crate) mod catalog;
 pub(crate) mod fallen;
+pub(crate) mod field;
 pub(crate) mod guards;
+mod production;
 pub(crate) mod ranks;
 pub(crate) mod sites;
 mod store;
 pub(crate) mod structures;
+mod towers;
 mod upgrades;
 pub(crate) mod war;
 #[cfg(test)]
@@ -73,24 +78,27 @@ pub(super) fn install(app: &mut App) {
         .init_resource::<Work>()
         .init_resource::<war::Wars>()
         .init_resource::<guards::Hiring>()
+        .init_resource::<production::Deliveries>()
+        .init_resource::<blessing::Blessings>()
         .init_resource::<Spent>()
         .add_message::<PlayerInputEvent<FortressReturn>>()
         .add_message::<PlayerInputEvent<ManageRequest>>()
         .add_message::<PlayerInputEvent<ItemUseRequest>>()
         .add_message::<PlayerInputEvent<RebirthRequest>>()
         .add_message::<crate::event::EntityDeath>()
+        .add_message::<crate::event::DamageReceiveEvent>()
         .add_systems(
             Update,
-            (refresh, settle, requests, give_back, return_home)
+            (refresh, settle, blessing::bless, production::deliver, requests, give_back, return_home)
                 .chain()
                 .after(super::inventory::handle_inventory_input)
                 .after(super::recovery::begin_gate_travel)
                 .run_if(enabled),
         )
-        .add_systems(Update, aides.after(refresh).run_if(enabled))
+        .add_systems(Update, staff.after(refresh).run_if(enabled))
         .add_systems(
             Update,
-            (guards::hire, guards::hired, guards::fall, guards::leave)
+            (guards::hire, guards::hired, field::employ, guards::fall, guards::leave)
                 .chain()
                 .after(war::run)
                 .after(super::inventory::handle_item_use_input)
@@ -98,7 +106,7 @@ pub(super) fn install(app: &mut App) {
         )
         .add_systems(
             Update,
-            (ranks::score, sites::build, sites::repair, war::run, sites::clear, fallen::wait, war::people, war::evict, structures::doors)
+            (ranks::score, sites::build, sites::repair, war::run, towers::strike, sites::clear, fallen::wait, war::people, war::evict, structures::doors)
                 .chain()
                 .after(return_home)
                 .after(super::damage::handle_damage)
@@ -130,15 +138,16 @@ pub(crate) fn war_options(npc: u32, code: &str, settings: &FortressConfig) -> u6
     }
 }
 
-/// The battle aide serves nobody until the guild that owns the fortress employs
-/// the aide.
-fn aides(fortresses: Res<Fortresses>, settings: Res<GameConfig>, mut npcs: Query<(&GameEntity, &mut NPC)>) {
-    const SERVICES: u64 = 1 << NPC_MENU_BIT_AIDE | 1 << NPC_MENU_BIT_SHOP;
+/// Battle aide and smith serve nobody until the guild that owns the fortress
+/// employs them.
+fn staff(fortresses: Res<Fortresses>, settings: Res<GameConfig>, mut npcs: Query<(&GameEntity, &mut NPC)>) {
     for (entity, mut npc) in &mut npcs {
-        let Some(fortress) = catalog::of_aide(entity.ref_id) else { continue };
+        let aide = catalog::of_aide(entity.ref_id).map(|one| (one, AIDE, 1 << NPC_MENU_BIT_AIDE | 1 << NPC_MENU_BIT_SHOP));
+        let smith = || catalog::of_smith(entity.ref_id).map(|one| (one, SMITH, 1 << NPC_MENU_BIT_SMITH));
+        let Some((fortress, who, services)) = aide.or_else(smith) else { continue };
         let holding = fortresses.holding(fortress.id).filter(|_| settings.fortress.takes_part(fortress.id));
-        let employed = holding.is_some_and(|holding| holding.employed & AIDE != 0);
-        let mask = if employed { npc.option_mask | SERVICES } else { npc.option_mask & !SERVICES };
+        let employed = holding.is_some_and(|holding| holding.employed & who != 0);
+        let mask: u64 = if employed { npc.option_mask | services } else { npc.option_mask & !services };
         if npc.option_mask != mask {
             npc.option_mask = mask;
         }
@@ -518,6 +527,8 @@ fn settle(
     mut players: Query<(Entity, &Client, &Player, &mut GoldPouch, &mut PlayerInventory, &Position)>,
     directory: Res<Directory>,
     mut spent: ResMut<Spent>,
+    mut blessings: ResMut<blessing::Blessings>,
+    time: Res<Time<Real>>,
     entities: Query<Entity>,
     mut disconnect: MessageWriter<ClientDisconnectedEvent>,
 ) {
@@ -559,9 +570,11 @@ fn settle(
             bag.quest_pending = false;
             match settled {
                 Settled::Levied(amount) | Settled::Refunded { fee: amount, .. } => gold.gain(amount),
-                Settled::Enrolled { paid, .. } | Settled::Employed { paid, .. } | Settled::Improved { paid, .. } => {
-                    gold.spend(paid)
-                },
+                Settled::Enrolled { paid, .. }
+                | Settled::Employed { paid, .. }
+                | Settled::Improved { paid, .. }
+                | Settled::Blessed { paid, .. }
+                | Settled::Producing { paid, .. } => gold.spend(paid),
                 _ => {},
             }
         }
@@ -618,6 +631,17 @@ fn settle(
                     },
                 }
             },
+            Settled::Blessed { guild, blessing, .. } => {
+                spent.0.push(guild);
+                blessings.receive(blessing, time.elapsed());
+                ManageReply::Blessed
+            },
+            Settled::Goods(goods) => ManageReply::Goods { fortress, goods },
+            Settled::Producing { guild, item, count, .. } => {
+                spent.0.push(guild);
+                ManageReply::ProductionStarted { fortress, item, count, elapsed: 0 }
+            },
+            Settled::Stopped { item } => ManageReply::ProductionStopped { fortress, item },
             Settled::Refused(error) => ManageReply::Refused { kind: job.kind.unwrap_or_default(), error },
             Settled::Unknown => {
                 fortresses.change(fortress, |_| {});
@@ -672,7 +696,7 @@ fn order(action: &Manage, gold: u64, account: i32, awaits_war: bool) -> Result<O
             Ok(Order::Refund { side: *side, purse: Purse { gold, account } })
         },
         Manage::CancelApplication { side, .. } => Ok(Order::Withdraw { side: *side }),
-        // Smith, trainer, goods, blessings and the cave belong to steps that are not built.
+        // The cave belongs to a step that is not built.
         _ => Err(codes::WRONG_STATE),
     }
 }
@@ -694,6 +718,8 @@ struct Campaign<'w, 's> {
     settings: Res<'w, GameConfig>,
     directory: Res<'w, Directory>,
     ranks: Res<'w, Queue>,
+    blessings: Res<'w, blessing::Blessings>,
+    time: Res<'w, Time<Real>>,
     structures: Query<'w, 's, (&'static GameEntity, &'static mut structures::Structure)>,
 }
 
@@ -738,10 +764,23 @@ impl Campaign<'_, '_> {
                 }
                 (holding.employed & AIDE == 0).then_some(codes::WRONG_STATE)
             },
+            Manage::Goods { .. }
+            | Manage::Produce { .. }
+            | Manage::StopProduction { .. }
+            | Manage::Collect { .. } => {
+                let holding = self.fortresses.holding(fortress).filter(|holding| Some(holding.guild) == guild);
+                let orders = matches!(action, Manage::Goods { .. }) || self.ranks.siege_role(player, character) & MAKERS != 0;
+                let Some(holding) = holding.filter(|_| orders) else { return Some(codes::NO_PERMISSION) };
+                if self.wars.settling(fortress) {
+                    return Some(codes::NOT_DURING_WAR);
+                }
+                (holding.employed & SMITH == 0).then_some(codes::WRONG_STATE)
+            },
             _ if guild.is_none() || guild != self.fortresses.holding(fortress).map(|holding| holding.guild) => {
                 Some(codes::NOT_MASTER)
             },
             Manage::Schedule { .. } => None,
+            Manage::Bless { .. } if self.ranks.siege_role(player, character) & silkroad_protocol::guild_war::role::COMMANDER == 0 => Some(codes::NOT_MASTER),
             _ => self.wars.settling(fortress).then_some(codes::NOT_DURING_WAR),
         }
     }
@@ -793,17 +832,25 @@ impl Campaign<'_, '_> {
             let place = place.filter(|place| !place.kind.is_put_up()).ok_or(codes::WRONG_STATE)?;
             Ok(Order::Care { structure, seen: upgrades::stored(&self.fortresses.works, place), care, purse })
         };
+        let make = |make| Ok(Order::Make { make, now: self.wars.now(), purse });
         let settings = &self.settings.fortress;
         Some(match *action {
-            // Smith and trainer would have nothing to do.
-            Manage::Employ { fortress, npc: AIDE } if settings.takes_part(fortress) => {
+            // The trainer would have nothing to do.
+            Manage::Employ { fortress, npc: npc @ (AIDE | SMITH) } if settings.takes_part(fortress) => {
                 let (gold, points) = (settings.employment_gold, settings.employment_points);
-                Ok(Order::Employ { npc: AIDE, gold, points, purse })
+                Ok(Order::Employ { npc, gold, points, purse })
             },
             Manage::Upgrade { fortress, structure, branch } => {
                 care(fortress, structure, Care::Upgrade { branch, level, now: self.wars.now() })
             },
             Manage::Repair { fortress, structure } => care(fortress, structure, Care::Repair),
+            Manage::Bless { fortress, buff } => self
+                .blessings
+                .choose(fortress, buff, self.time.elapsed())
+                .map(|blessing| Order::Bless { blessing, purse }),
+            Manage::Goods { .. } => make(Make::Look),
+            Manage::Produce { item, count, .. } => make(Make::Start { item, count }),
+            Manage::StopProduction { item, .. } => make(Make::Stop { item }),
             _ => return None,
         })
     }
@@ -835,6 +882,15 @@ fn war_day(at: NaiveDateTime) -> WarDay {
     WarDay { month, day, weekday: at.weekday().num_days_from_sunday() as u8, hour, minute }
 }
 
+#[cfg(not(test))]
+fn goods_item(id: u32) -> Option<&'static silkroad_data::itemdata::RefItemData> {
+    crate::world::WorldData::items().find_id(id)
+}
+
+/// The tests have no game data.
+#[cfg(test)]
+use tests::goods_item;
+
 type Master = (
     Entity,
     &'static Client,
@@ -853,6 +909,7 @@ fn requests(
     npcs: Query<(&GameEntity, &Position, &NPC), Without<Player>>,
     mut campaign: Campaign,
     mut work: ResMut<Work>,
+    mut deliveries: ResMut<production::Deliveries>,
     mut saves: Saves,
     time: Res<Time<Real>>,
 ) {
@@ -873,6 +930,10 @@ fn requests(
             Manage::Applications | Manage::Apply { .. } | Manage::CancelApplication { .. } => NPC_MENU_BIT_OFFICIAL,
             Manage::Gate { .. } => NPC_MENU_BIT_PULLEY,
             Manage::StructureTimes { .. } | Manage::Upgrade { .. } | Manage::Repair { .. } => NPC_MENU_BIT_AIDE,
+            Manage::Goods { .. }
+            | Manage::Produce { .. }
+            | Manage::StopProduction { .. }
+            | Manage::Collect { .. } => NPC_MENU_BIT_SMITH,
             _ => NPC_MENU_BIT_MANAGER,
         };
         let desk = target.and_then(|target| npcs.get(target.entity()).ok()).filter(|(model, place, npc)| {
@@ -937,6 +998,33 @@ fn requests(
             }
             continue;
         }
+        if let Manage::Collect { item, count, .. } = *action {
+            let reference = production::goods(fortress).find(|good| good.item == item).and_then(|good| goods_item(good.item));
+            // The database knows whether they are there at all.
+            let room = reference.ok_or(codes::NO_GOODS).and_then(|reference| {
+                if !(1..=reference.max_stack_size).contains(&count) {
+                    return Err(codes::TOO_MANY_COLLECTED);
+                }
+                Room::find(&bag, reference, count).ok_or(codes::GOODS_BAG_FULL)
+            });
+            let mut room = match room {
+                Ok(room) => room,
+                Err(error) => {
+                    refuse(error);
+                    continue;
+                },
+            };
+            flush_inventory(&mut saves.progression, &saves.tasks, &saves.pool, player, &mut bag);
+            bag.quest_pending = true;
+            let now = campaign.wars.now();
+            let claim = Claim { server: saves.server.0, fortress, character, item, count, now };
+            let slots = std::mem::take(&mut room.changes);
+            let places = slots.iter().map(production::slot_of).collect();
+            let run = production::hand_over((**saves.pool).clone(), claim, slots);
+            let result = saves.progression.enqueue(&saves.tasks, account, run);
+            deliveries.push(event.player, action.kind(), claim, room.goods, places, result);
+            continue;
+        }
         let awaits_war =
             campaign.fortresses.awaits_war(&campaign.settings.fortress, fortress, campaign.wars.now());
         let purse = Purse { gold: gold.amount(), account };
@@ -956,6 +1044,8 @@ fn requests(
                 | Order::Refund { .. }
                 | Order::Employ { .. }
                 | Order::Care { .. }
+                | Order::Bless { .. }
+                | Order::Make { make: Make::Start { .. }, .. }
         );
         // The transaction checks the rank and the owner again.
         let run = store::run((**saves.pool).clone(), saves.server.0, fortress, character, order);

@@ -140,16 +140,16 @@ pub(super) fn upgrade(
     Ok((form, Stored { ref_id, missing: 0, ready_at }))
 }
 
-struct Price {
-    gold: u64,
-    points: i32,
-    purpose: u8,
-    no_gold: u16,
+pub(super) struct Price {
+    pub(super) gold: u64,
+    pub(super) points: i32,
+    pub(super) purpose: u8,
+    pub(super) no_gold: u16,
 }
 
 /// Takes the gold from the character and the points from the guild. `None` if
 /// both are paid. The caller rolls back otherwise.
-async fn pay(
+pub(super) async fn pay(
     db: &mut PgConnection,
     guild: i32,
     character: i32,
@@ -190,6 +190,9 @@ async fn pay(
     Ok(None)
 }
 
+/// Instead of roles: everybody in the guild. No role has this bit.
+pub(super) const ANYBODY: u8 = 64;
+
 /// The guild of this character, if it owns the fortress and the character has one
 /// of these roles in it. Locks the fortress. The guilds are locked.
 pub(super) async fn seat(
@@ -204,7 +207,7 @@ pub(super) async fn seat(
          JOIN local_guild_member m ON m.guild_id = f.guild_id AND m.character_id = $3
          JOIN characters c ON c.id = m.character_id AND c.deletion_end IS NULL
          WHERE f.server_id = $1 AND f.fortress_id = $2
-         AND ((CASE WHEN m.grade = 3 THEN 1 ELSE m.role END)::integer & $4) <> 0
+         AND (((CASE WHEN m.grade = 3 THEN 1 ELSE m.role END)::integer | 64) & $4) <> 0
          FOR NO KEY UPDATE OF f",
     )
     .bind(server)

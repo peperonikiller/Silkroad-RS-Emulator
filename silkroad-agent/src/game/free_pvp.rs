@@ -160,6 +160,10 @@ impl Fighters<'_, '_> {
             return self.carts.get(raid.cart).is_ok_and(|cart|
                 !cart.in_town && cart.owner == raid.owner && (target == raid.cart || target == raid.owner));
         }
+        if let Some(tower) = self.structure(source) {
+            return self.get(target).is_some_and(|victim| !victim.in_town && !victim.contestant)
+                && tower.fights(self.contests.get(target).ok());
+        }
         if let Some(structure) = self.structure(target) {
             return self.is_player(source) && structure.attack(self.contests.get(source).ok(), None).is_ok();
         }

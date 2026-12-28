@@ -132,7 +132,7 @@ pub(crate) fn player_update_target(
         Option<&ReturnGate>,
         Has<super::companions::raid::Cart>,
         Option<&GameEntity>,
-        (Has<crate::game::fortress::structures::Structure>, Has<crate::game::fortress::guards::Guard>),
+        (Has<crate::game::fortress::structures::Structure>, Option<&crate::game::fortress::guards::Guard>),
         Option<&crate::game::egypt_temple::Board>,
         Option<&crate::game::instance::HoleGate>,
     )>,
@@ -233,7 +233,7 @@ pub(crate) fn player_update_target(
                     cmd.entity(entity).try_insert(Target(target_entity));
                     continue;
                 }
-                if let Some(health) = health.filter(|_| cart || structure || guard) {
+                if let Some(health) = health.filter(|_| cart || structure || guard.is_some_and(|guard| guard.is_soldier())) {
                     // 00DC6520 reads the health and the menu options, without the monster's extra u32.
                     let result = TargetEntityResult::success_transport(target.unique_id, health.current_health);
                     client.send(TargetEntityResponse::new(result));
