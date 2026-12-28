@@ -158,9 +158,12 @@ pub(crate) fn distribute_experience(
                         && super::party::in_range(origin, pos)
                 })
             }).collect();
-            (!eligible.is_empty()).then_some(eligible)
+            // A union shares the experience, but the bonus counts the attacker's own party only.
+            let party = parties.exp_share_members(attacker);
+            let own = eligible.iter().filter(|entity| party.map_or(**entity == attacker, |own| own.contains(entity))).count();
+            (!eligible.is_empty()).then_some((eligible, own))
         });
-        for (eligible, damage) in pools {
+        for ((eligible, own), damage) in pools {
             let count = eligible.len() as u64;
             for (index, entity) in eligible.into_iter().enumerate() {
                 let (object, _, _, level, _, masteries) = receiver_query.get(entity).unwrap();
@@ -172,7 +175,7 @@ pub(crate) fn distribute_experience(
                     mastery,
                     rarity_mult,
                     damage as f32 / total_damage,
-                    party_bonus(count as usize, monster_data.level, level),
+                    party_bonus(own, monster_data.level, level),
                     config.drop.experience * boost,
                     config.drop.sp_experience * boost,
                 );
@@ -463,6 +466,72 @@ pub(crate) mod tests {
             app.update();
             assert_eq!(app.world_mut().resource_mut::<Messages<ReceiveExperienceEvent>>().drain().count(), 0);
         }
+    }
+
+    #[test]
+    #[ignore = "set SILKROAD_MEDIA_PK2 to the 1.696 Media.pk2"]
+    fn a_union_shares_the_experience_but_the_bonus_counts_the_own_party() {
+        use silkroad_game_base::{Heading, LocalPosition};
+        let media = pk2_sync::sync::readonly::Pk2::open_readonly(
+            std::env::var_os("SILKROAD_MEDIA_PK2").unwrap(), "169841",
+        ).unwrap();
+        WorldData::load_data_from(&media).unwrap();
+        let mob = WorldData::characters().iter().find(|m| m.level == 20 && m.exp >= 100 && m.common.type_id.1 == 2).unwrap();
+        // Three hunt in the first party and two in the second. Everybody is near.
+        let gained = |attackers: &[usize], joined: bool| {
+            let mut app = App::new();
+            let mut config = GameConfig::default();
+            (config.drop.experience, config.drop.sp_experience) = (1.0, 1.0);
+            app.insert_resource(config)
+                .init_resource::<EntityLookup>()
+                .add_message::<EntityDeath>()
+                .add_message::<ReceiveExperienceEvent>()
+                .add_systems(Update, distribute_experience);
+            let world = app.world_mut();
+            let at = Position::new(
+                LocalPosition(25255u16.into(), cgmath::Vector3::new(100., 0., 200.)).to_global(), Heading(0.)
+            );
+            let players = [1, 2, 3, 4, 5].map(|uid| {
+                let id = GameEntity { unique_id: uid, ref_id: 1 };
+                let player = (id, Player::for_test("member"), at.clone(), Leveled::new(20, 110), Health::new(100));
+                let player = world.spawn(player).id();
+                world.resource_mut::<EntityLookup>().add_entity(uid, player);
+                player
+            });
+            world.insert_resource(Parties::for_test_union(&[&players[..3], &players[3..]], 5, joined));
+            let mut hits = DamageReceiver::default();
+            for &attacker in attackers {
+                hits.record_damage(attacker as u32 + 1, 100);
+            }
+            let dead = world.spawn((hits, at)).id();
+            let id = GameEntity { unique_id: 9, ref_id: mob.common.ref_id };
+            world.write_message(EntityDeath { died: EntityReference(dead, id), killer: None });
+            app.update();
+            let mut sums = [0; 5];
+            for event in app.world_mut().resource_mut::<Messages<ReceiveExperienceEvent>>().drain() {
+                sums[players.iter().position(|player| *player == event.target.0).unwrap()] += event.sp;
+            }
+            sums
+        };
+        // Skill experience, because players without a mastery gain hardly any other.
+        let single = calculate_exp_and_sp(mob, 20, highest_mastery_level(None), 1.0, 1.0, 1.0, 1.0, 1.0).1;
+        let close = |sum: u64, percent: u64| {
+            let expected = single * percent / 100;
+            assert!(sum.abs_diff(expected) <= 6, "{sum} instead of {expected}");
+        };
+        let all = |gained: [u64; 5]| {
+            assert!(gained.iter().max().unwrap() - gained.iter().min().unwrap() <= 2, "{gained:?}");
+            gained.iter().sum::<u64>()
+        };
+        // Two further members give 40 percent and one gives 20, never 80 for all five.
+        close(all(gained(&[0], true)), 140);
+        close(all(gained(&[3], true)), 120);
+        // Each half of the damage has the bonus of the party that dealt it.
+        close(all(gained(&[0, 3], true)), 130);
+        // Two parties without a union share nothing.
+        let alone = gained(&[0], false);
+        close(alone.iter().sum(), 140);
+        assert_eq!(alone[3..], [0, 0]);
     }
 
     #[test]

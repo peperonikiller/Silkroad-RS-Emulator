@@ -223,6 +223,17 @@ impl Parties {
         parties
     }
 
+    /// These parties, joined in a union that shares experience or not at all.
+    #[cfg(test)]
+    pub(crate) fn for_test_union(groups: &[&[Entity]], settings: u8, joined: bool) -> Self {
+        let mut own = Self::default();
+        let parties = groups.iter().map(|members| own.form_for_test(members, settings)).collect();
+        if joined {
+            own.unions.insert(1, UnionShare { options: UnionShare::EXP, parties });
+        }
+        own
+    }
+
     #[cfg(test)]
     pub(super) fn form_for_test(&mut self, members: &[Entity], settings: u8) -> u32 {
         let id = self.create(members[0], settings);
