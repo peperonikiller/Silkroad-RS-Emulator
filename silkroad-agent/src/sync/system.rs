@@ -289,12 +289,6 @@ pub(crate) fn collect_movement_transitions(
                 continue;
             }
             if !matches!(event.to, AgentState::Moving(_)) {
-                if pos.stopped_at_town() {
-                    // A heading-only stop leaves the local client at its predicted
-                    // position. Replace even very short clicks with a legal location.
-                    collector.send_update(Update::update_all(event.entity, town_stop_packet(game_entity, pos)));
-                    continue;
-                }
                 let reached_destination = match from_target {
                     MovementTarget::Location(dest) => {
                         let dx = pos.location().0.x - dest.0.x;
@@ -337,7 +331,7 @@ pub(crate) fn collect_movement_starts(
 ) {
     for (entity, game_entity, pos, moving) in query.iter_mut() {
         #[cfg(feature = "riding-horses")]
-        let game_entity = &rides.actor(entity, *game_entity);
+        let game_entity = if pos.stopped_at_town() { game_entity } else { &rides.actor(entity, *game_entity) };
         let (self_packet, others_packet) = match moving.parameter {
             MovementTarget::Location(dest) => {
                 let local_dest = dest.to_local();
@@ -435,7 +429,7 @@ pub(crate) fn collect_movement_update(
     }
 }
 
-fn town_stop_packet(actor: &GameEntity, pos: &Position) -> PlayerMovementResponse {
+pub(crate) fn town_stop_packet(actor: &GameEntity, pos: &Position) -> PlayerMovementResponse {
     let here = pos.position().to_local();
     let mut target = here;
     // B021 rounds to whole units. 1919.8 would become 1920, in the next region.

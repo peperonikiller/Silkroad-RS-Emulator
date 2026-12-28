@@ -377,21 +377,29 @@ impl Ride {
 // PostUpdate despawn. An iSRO 1.696 observer crashed in the mount reply
 // handler when the dismount arrived after the rider had left its view.
 fn unlink_transports(
-    rides: Res<Rides>,
+    mut rides: ResMut<Rides>,
     companions: Option<Res<Companions>>,
-    riders: Query<(&Health, &GameEntity), (With<Player>, Without<Recovery>, With<Client>)>,
+    riders: Query<(&Health, &GameEntity, &Position), (With<Player>, Without<Recovery>, With<Client>)>,
     clients: Query<(&Client, &Visibility), Without<Recovery>>,
 ) {
-    for (&owner, ride) in &rides.0 {
+    for (&owner, ride) in &mut rides.0 {
         if !ride.steed.borrowed() { continue; }
+        let stop = riders.get(owner).ok().and_then(|(_, _, pos)| {
+            (ride.steed == Steed::Transport && pos.stopped_at_town())
+                .then(|| crate::sync::town_stop_packet(&ride.horse.object, pos))
+        });
+        ride.ending |= stop.is_some();
         let reference = EntityReference(owner, ride.rider);
         let active = !ride.ending
-            && riders.get(owner).is_ok_and(|(hp, obj)| !hp.is_dead() && *obj == ride.rider)
+            && riders.get(owner).is_ok_and(|(hp, obj, _)| !hp.is_dead() && *obj == ride.rider)
             && companions.as_deref().and_then(|pets| pets.rideable(owner, ride.horse.object.unique_id, None))
                 .is_some_and(|(obj, ..)| obj == ride.rider);
         for &id in &ride.viewers {
             let Ok((client, view)) = clients.get(id) else { continue };
             if !active || (id != owner && !view.entities_in_radius.contains(&reference)) {
+                if let Some(stop) = &stop {
+                    client.send(stop.clone());
+                }
                 client.send(ride.link(false));
             }
         }

@@ -36,6 +36,8 @@ mod system;
 
 pub(crate) use equipment::LastSynchronizedEquipment;
 pub(crate) use system::synchronize_updates;
+#[cfg(feature = "riding-horses")]
+pub(crate) use system::town_stop_packet;
 
 #[cfg(test)]
 pub(crate) fn install_movement_sync(app: &mut App) {

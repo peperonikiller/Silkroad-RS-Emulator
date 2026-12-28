@@ -224,7 +224,7 @@ fn walking_and_running_stop_at_transport_boundary_and_reset_prediction() {
 }
 
 #[test]
-fn town_blocks_a_loaded_thief_and_following_cart_but_not_unloaded_or_hunter() {
+fn town_stops_only_the_thief_transport_with_or_without_goods() {
     use crate::agent::component::{Agent, MovementState};
     use crate::agent::state::{Idle, MovementTarget, Moving, StateTransitionEvent};
     use silkroad_game_base::LocalLocation;
@@ -234,7 +234,7 @@ fn town_blocks_a_loaded_thief_and_following_cart_but_not_unloaded_or_hunter() {
     let road_side = place(0.0).beside((edge + Vector2::new(-1.0, 0.0)).with_y(0.0), place(0.0).rotation());
     let town = edge + Vector2::new(100.0, 0.0);
     assert!(!crate::world::monster_data::is_town(road_side.location().region()));
-    for (kind, loaded, blocked) in [(THIEF, true, true), (THIEF, false, false), (HUNTER, true, false)] {
+    for (kind, loaded, blocked) in [(THIEF, true, true), (THIEF, false, true), (HUNTER, true, false)] {
         let mut game = road(true);
         let cargo = load();
         // The empty mesh used by combat tests rejects every cross-region step.
@@ -249,7 +249,9 @@ fn town_blocks_a_loaded_thief_and_following_cart_but_not_unloaded_or_hunter() {
             cart.position = road_side;
             cart.destination = Some(town.with_y(0.0));
             assert_eq!(pets.town_blocked(owner, &road_side, town), blocked);
-            assert_eq!(pets.tether_limit(owner, &road_side, town).is_some(), blocked);
+            assert!(pets.tether_limit(owner, &road_side, town).is_none());
+            let far = edge + Vector2::new(1100.0, 0.0);
+            assert!(pets.tether_limit(owner, &road_side, far).is_some());
         }
         world.entity_mut(owner).remove::<Idle>().insert((
             road_side, Agent::default(), MovementState::default_player(),
@@ -257,17 +259,116 @@ fn town_blocks_a_loaded_thief_and_following_cart_but_not_unloaded_or_hunter() {
         ));
         world.run_system_once(crate::agent::system::movement).unwrap();
         let position = world.get::<crate::comp::pos::Position>(owner).unwrap();
-        assert_eq!(position.location().0 == road_side.location().0, blocked);
+        assert_eq!(position.location().region(), town.region());
+        game.app.update();
+        let mut pets = game.app.world_mut().resource_mut::<Companions>();
+        let cart = pets.get_mut(owner, Kind::Transport).unwrap();
         if blocked {
-            assert!(position.needs_correction());
-            assert!(position.stopped_at_town());
-            assert!(world.get::<Moving>(owner).is_none());
-            game.app.update();
-            let mut pets = game.app.world_mut().resource_mut::<Companions>();
-            let cart = pets.get_mut(owner, Kind::Transport).unwrap();
             assert_eq!(cart.position.location().0, road_side.location().0);
             assert!(cart.destination.is_none());
+        } else {
+            assert!(cart.destination.is_some() || cart.position.location().region() == town.region());
         }
+    }
+}
+
+#[test]
+fn thief_cart_follows_to_the_gate_then_rejoins_on_the_road() {
+    use cgmath::Vector2;
+    let edge = silkroad_game_base::LocalLocation(24999u16.into(), Vector2::new(0.0, 500.0)).to_global();
+    let at = |x| place(0.0).beside((edge + Vector2::new(x, 0.0)).with_y(0.0), place(0.0).rotation());
+    let mut game = road(true);
+    let (owner, _peer) = game.leader(1, THIEF, &[]);
+    let vehicle = game.cart(owner).unwrap();
+    game.app.world_mut().resource_mut::<Companions>().get_mut(owner, Kind::Transport).unwrap().position = at(-180.);
+    game.app.world_mut().entity_mut(owner).insert(at(250.));
+    game.pause(1);
+    game.pause(15);
+    let position = || game.app.world().resource::<Companions>().position(owner, vehicle).unwrap();
+    assert_eq!(position().location().region(), at(-1.).location().region());
+    assert!(world::apart(&position(), &at(-2.)) < 1.);
+    game.app.world_mut().entity_mut(owner).insert(at(-200.));
+    game.pause(1);
+    game.pause(15);
+    let pos = game.app.world().resource::<Companions>().position(owner, vehicle).unwrap();
+    assert!(world::apart(&pos, &at(-200.)) < 50.);
+}
+
+#[cfg(feature = "riding-horses")]
+#[test]
+fn town_dismounts_thief_for_both_viewers_and_continues_the_same_click() {
+    use crate::agent::component::{Agent, MovementState};
+    use crate::agent::state::{Idle, MovementTarget, Moving, StateTransitionEvent};
+    use crate::comp::{pos::Position, visibility::Visibility};
+    use crate::game::mounts::{install as install_rides, Rides};
+    use silkroad_protocol::{mounts::{RideRequest, RideResponse}, movement::{PlayerMovementRequest, PlayerMovementResponse}};
+    use cgmath::Vector2;
+    let edge = silkroad_game_base::LocalLocation(24999u16.into(), Vector2::new(0.0, 500.0)).to_global();
+    let start = place(0.).beside((edge + Vector2::new(-1., 0.)).with_y(0.), place(0.).rotation());
+    let goal = (edge + Vector2::new(20., 0.)).with_y(0.);
+    for loaded in [false, true] {
+        let mut game = road(true);
+        game.app.add_message::<StateTransitionEvent>().add_message::<PlayerInputEvent<PlayerMovementRequest>>()
+            .insert_resource(Navmesh::flat_for_test(goal.to_location().region()));
+        install_rides(&mut game.app);
+        crate::sync::install_movement_sync(&mut game.app);
+        game.app.configure_sets(PostUpdate, crate::sync::SynchronizationStage::Distribution.before(crate::sync::synchronize_updates));
+        let goods = load();
+        let (owner, first) = game.leader(1, THIEF, if loaded { &goods } else { &[] });
+        let (other, second) = game.join(2, &[]);
+        let vehicle = game.cart(owner).unwrap();
+        let cargo = game.cargo(owner);
+        let rider = *game.app.world().get::<GameEntity>(owner).unwrap();
+        let w = game.app.world_mut();
+        let observer = *w.get::<GameEntity>(other).unwrap();
+        w.get_mut::<Visibility>(owner).unwrap().entities_in_radius.insert(EntityReference(other, observer));
+        w.get_mut::<Visibility>(other).unwrap().entities_in_radius.insert(EntityReference(owner, rider));
+        w.entity_mut(owner).insert(start);
+        w.resource_mut::<Companions>().get_mut(owner, Kind::Transport).unwrap().position = start;
+        let mount = || RideRequest { vehicle, mounted: true };
+        game.send(owner, mount());
+        assert!(game.app.world().resource::<Rides>().on_transport(owner));
+        sent(&first);
+        sent(&second);
+        let w = game.app.world_mut();
+        w.resource_mut::<Time>().advance_by(Duration::from_secs(1));
+        w.entity_mut(owner).remove::<Idle>().insert((
+            Agent::default(), MovementState::default_player(), Moving::new(MovementTarget::Location(goal)),
+        ));
+        w.run_system_once(crate::agent::system::movement).unwrap();
+        assert!(w.get::<Position>(owner).unwrap().stopped_at_town());
+        assert!(w.get::<Moving>(owner).is_some());
+        game.app.update();
+        for peer in [&first, &second] {
+            let packets: Vec<_> = std::iter::from_fn(|| peer.sent()).filter_map(|packet| {
+                let packet = match packet.into_packet::<PlayerMovementResponse>() {
+                    Ok(p) if p.player_id == vehicle => return Some("stop"),
+                    Ok(p) if p.player_id == rider.unique_id => {
+                        assert!(matches!(p.destination, silkroad_protocol::movement::MovementDestination::Location {
+                            region: 24999, x: 20, z: 500, ..
+                        }));
+                        return Some("walk");
+                    }
+                    Ok(_) => return None,
+                    Err(packet) => packet,
+                };
+                match packet.into_packet::<RideResponse>() {
+                    Ok(RideResponse::Success { mounted: false, vehicle: id, .. }) if id == vehicle => Some("unlink"),
+                    _ => None,
+                }
+            }).collect();
+            assert_eq!(packets, ["stop", "unlink", "walk"]);
+        }
+        let w = game.app.world_mut();
+        assert!(!w.resource::<Rides>().mounted(owner));
+        w.run_system_once(crate::agent::system::movement).unwrap();
+        assert_eq!(w.get::<Position>(owner).unwrap().location().region(), goal.to_location().region());
+        game.send(owner, mount());
+        assert!(!game.app.world().resource::<Rides>().mounted(owner));
+        let cart = game.app.world().resource::<Companions>().position(owner, vehicle).unwrap();
+        assert_eq!(cart.location().region(), start.location().region());
+        assert_eq!(game.cargo(owner), cargo);
+        assert!(game.ground().is_empty());
     }
 }
 
