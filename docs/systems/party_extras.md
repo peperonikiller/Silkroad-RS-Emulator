@@ -40,6 +40,7 @@ From the client text:
 - One Union Party Ticket is needed (`ITEM_ETC_UNION_PARTY_TICKET_GUILD` or `ITEM_ETC_UNION_PARTY_TICKET_GOLD`).
 - At most four parties. A party can be in one union only.
 - The host chooses how the union shares (`NIFUnionPartyWnd`, 00F75A87 and 00F760BF). Bit 1 is "Exp Auto Share", bit 2 is "Item Auto Share" and bit 8 is "Distribute items randomly". With bit 1 the experience of a kill is split among all members of the union in range. With bit 2 a shared item goes to the members of all parties in turn, with bit 8 to a random one. Without them each party shares as before.
+- **Bonus of the experience.** The owner decided this, because no client text gives a number for a union. The bonus of 20 percent for each further member counts only the party of the player who dealt the damage, up to 8 members in range, and never the members of the other parties. What that party gains is then split among everybody in the union who is in range. If several parties hurt a monster, each part of the damage has the bonus of its own party.
 - The union ends when the host leaves, when the host party ends or when one party is left.
 
 ## Local choices
@@ -47,7 +48,6 @@ From the client text:
 - The ticket is taken when the other leader accepts, for a new union and for each further party. The players are linked after the database has stored it. If a party ends in that moment, the ticket is used up.
 - Only the host leader can invite. The options cannot be changed later: the client has no request for it.
 - Both leaders must be on the same job side, as inside a party. Otherwise the answer is the one for an invalid player.
-- A union that shares experience counts as one large party, also for the bonus. No client text gives a number for a union. Each further member still lowers the part of the others.
 - Range and pickup rules are those of a party: only the killer's party can pick a shared item up. Quest kills and party monsters look at the own party only.
 - An invitation ends after 30 seconds. The target must be in view.
 - Positions are sent once per second.

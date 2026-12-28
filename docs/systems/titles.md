@@ -2,7 +2,7 @@
 
 Switch: `titles` under `[game.systems]`, on by default. While it is off, the server ignores `7602`, sends no list and shows no title. Stored titles stay.
 
-A character earns a title with an achievement and wears one title in front of the name. Academy and honour ranks are something else and are not touched here.
+A character earns a title with an achievement, or gets one from a crest item for some days, and wears one title in front of the name. Academy and honour ranks are something else and are not touched here.
 
 ## Messages
 
@@ -13,7 +13,7 @@ A character earns a title with an achievement and wears one title in front of th
 | `B602` worn | sent | u8 1, u32 object, u32 title | Read from the client | `00DDC930` |
 | `B602` linked | sent | u8 2, u8 1, u8 count, u32 title each | Read from the client | `00DDCA73` |
 | `3601` gained | sent | u8 1, u32 title, u8 ends, u32 seconds left if it ends | Read from the client | `00DDCB10` |
-| `3601` lost | sent | u8 2, u32 title. Not used | Read from the client | `00DDCC5B` |
+| `3601` lost | sent | u8 2, u32 title. The client takes the own title off if it was worn | Read from the client | `00DDCC5B` |
 | `3601` list | sent | u8 4, u32 count, rows like "gained" | Read from the client | `01083350` |
 | `3612` list | sent | u8 0, u8 count, rows of u32 achievement, u8 state (1 open, 2 complete), u8 count, rows of u32 condition and u64 amount | Read from the client | `00DD2D0A` |
 | `3612` progress | sent | u8 1, u32 condition, u64 amount | Read from the client | `00DD2F9F` |
@@ -24,7 +24,7 @@ The spawn of a player carries the worn title as the last u32 before the two fina
 
 ## Achievement catalog
 
-The 1.696 pack enables 32 achievements with 62 active conditions. Only 14 grant a title, including one reserved for Styria Clash. The other 18 still need progress, a completion notification and a completed state on the next login. Keep disabled rows out, including the level 130 condition. The 288 entries in the title catalog alone grant no ownership.
+The 1.696 pack enables 32 achievements with 62 active conditions. Only 14 grant a title, including title 13 for the Styria Clash. The other 18 still need progress, a completion notification and a completed state on the next login. Keep disabled rows out, including the level 130 condition. The 288 entries in the title catalog alone grant no ownership.
 
 | Achievement IDs | Minimum level | Requirement | Title ID |
 | --- | ---: | --- | --- |
@@ -44,6 +44,20 @@ The 1.696 pack enables 32 achievements with 62 active conditions. Only 14 grant 
 
 The agent reads requirements and rewards at startup. A kill needs the exact monster ID for the difficulty, so only encounters available in the world can be credited. Only Styria Clash can emit its win event. See [Styria Clash](styria.md) for registration, participation and settlement rules.
 
+## Titles from items
+
+Five more titles come from an item. Column 119 of the item names the code of the title. `reftitle.txt` marks these titles as ending (column 5) and has the time in column 6. The unit is not named. Minutes give 28 and 10 days.
+
+| Item | Title | Time | Where the data has the item |
+| --- | --- | --- | --- |
+| 41315 Crest of Justice | 14 | 28 days | Shop of the survival arena |
+| 41339 Crest of Courage | 15 | 28 days | the same |
+| 41340 Crest of Protection | 16 | 28 days | the same |
+| 41341 Crest of Charge | 17 | 28 days | the same |
+| 44137 | 284 | 10 days | Recipe 165 of scroll 44116 |
+
+The client sends the ordinary item use `704C` with slot and type and nothing after it, as for every item without a branch of its own in the writer. For the remaining titles no achievement, item, quest or other table of the client names a source.
+
 ## Rules
 
 - A kill counts for the player who struck the last blow, if that player has the level. Quests count kills the same way.
@@ -54,6 +68,7 @@ The agent reads requirements and rewards at startup. A kill needs the exact mons
 - The client drops progress for an achievement that is in none of its lists, and logs an assertion (`00DD2CA0`). Lists and newly opened achievements therefore go first. What is stored during a teleport comes with the lists of the next world.
 - After a failed or unknown write the server reads the stored titles again and sends the lists again.
 - At most three titles in a chat line. They follow the same rules as [item links](item-links.md).
+- **Crest items.** Title and item change in one transaction, and the bag is locked until its result is known. The time runs by the clock, also offline. When it ends, the title goes from the list, and everybody nearby sees the name without it. The database clears it at the next login at the latest.
 - Titles go with the character when it is deleted.
 
 ## Local choices
@@ -63,10 +78,12 @@ The agent reads requirements and rewards at startup. A kill needs the exact mons
 - Count successful gameplay purchases, fees, NPC sales, rewards and monster gold pickups. Count receipts and payments independently even in one tick. Exclude starting balances, bank moves, GM changes, transfers, player sales, refunds and player-dropped gold.
 - A Fortress War win goes to participating members of the victorious guild still present when settlement succeeds. Conquests, allies and aborted wars give no credit.
 - Only accepted doses of the configured HP and MP item types count. A refill, rejected use or later healing tick gives no additional credit.
+- A crest is refused with `183E` and stays in the bag while the character still has its title. So nobody loses the rest of a running one.
 - At most four selections of a player wait for the database. Titles that could not be read are read again after ten seconds.
 
 ## Inferred
 
+- The time of an ending title is in minutes.
 - That several conditions belong together follows from the names of the achievements. The data has no field for it.
 - The third column of `refachievementconditionmonster.txt` is always 255. It is read as "any rank of the monster".
 
@@ -77,7 +94,7 @@ The agent reads requirements and rewards at startup. A kill needs the exact mons
 
 ## Migration
 
-`20261229000010_titles.sql` adds `character_titles`, `character_worn_title` and `character_title_progress`.
+`20261229000010_titles.sql` adds `character_titles`, `character_worn_title` and `character_title_progress`. `20261231231000_title_end.sql` adds the end of a title.
 
 ## Test with the official client
 
@@ -88,3 +105,4 @@ The agent reads requirements and rewards at startup. A kill needs the exact mons
 5. A walks through a gate and opens the window again. The list is complete.
 6. A links the title in chat. B sees its name in the line.
 7. B at a level below 70 kills the same monster. Nothing is counted.
+8. Give A item 41315 and use it. One item is gone, a message names the title, and the window shows 28 days. Use a second one: it stays in the bag. Set `expires_at` of the row to a moment that has passed and log in: the title is gone.
