@@ -5,6 +5,7 @@ pub mod auth;
 pub mod balloon;
 pub mod battle_arena;
 pub mod block_list;
+pub mod capture_flag;
 pub mod character;
 pub mod chat;
 pub mod guild_crest;

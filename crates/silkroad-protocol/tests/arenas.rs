@@ -149,7 +149,7 @@ fn npc_menus_carry_the_arena_fields_only_where_the_client_reads_them() {
     let plain = StandardNpcTargetMenu::new(3);
     assert_eq!(sized(&plain), [3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
     let mut battle = StandardNpcTargetMenu::new(1 | 1 << NPC_MENU_BIT_BATTLE_ARENA);
-    battle.battle_arena = menu_word(ArenaType::Party, true);
+    battle.battle_arena = menu_word(ArenaType::Party, RULE_SCORE, true);
     let bytes = sized(&battle);
     assert_eq!(bytes, [1, 0, 0, 0x80, 0, 0, 0, 0, 0, 0x21, 0x80, 0, 0, 0, 0]);
     assert_eq!(read::<StandardNpcTargetMenu>(&bytes).unwrap(), battle);
@@ -159,4 +159,68 @@ fn npc_menus_carry_the_arena_fields_only_where_the_client_reads_them() {
     survival.survival_arena = Some(SurvivalMenu { entries: vec![closed, SurvivalMenuEntry { kind: 1, open, ..closed }] });
     let block = [2, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 0x60, 0x35, 1, 0, 0, 0, 0, 0];
     assert_eq!(sized(&survival), [&[1, 0, 0, 0, 0, 0, 0, 0, 0][..], &block, &[0, 0]].concat());
+}
+
+#[test]
+fn the_flag_texts_of_the_battle_arena_match_the_client() {
+    use BattleArenaNotice as Notice;
+    // 00DEF3F0
+    let notice = |notice| sized(&BattleArenaEvent::Notice(notice));
+    let name = || "ab".to_owned();
+    assert_eq!(notice(Notice::NoGuild), [0xff, 0x0c]);
+    assert_eq!(notice(Notice::FlagTaken { name: name() }), [0xff, 0x80, 2, 0, b'a', b'b']);
+    assert_eq!(notice(Notice::FlagLost), [0xff, 0x81]);
+    assert_eq!(notice(Notice::Busy), [0xff, 0x82]);
+    assert_eq!(notice(Notice::FlagDropped), [0xff, 0x83]);
+    assert_eq!(notice(Notice::FlagPlaced { team: 1, name: name() }), [0xff, 0x84, 1, 2, 0, b'a', b'b']);
+    assert_eq!(notice(Notice::TakingElsewhere), [0xff, 0x85]);
+    assert_eq!(notice(Notice::PlacingElsewhere), [0xff, 0x86]);
+    assert_eq!(notice(Notice::HasFlag), [0xff, 0x89]);
+    let both = RULE_SCORE | RULE_FLAG;
+    assert_eq!(menu_word(ArenaType::Job, both, false), 0x63);
+    assert_eq!(sized(&BattleArenaEvent::RegistrationOpen { kind: ArenaType::Guild, rules: both }), [0, 2, 0x60, 0]);
+    // 00DF57D0
+    assert_eq!(sized(&BattleArenaEvent::Left { kind: ArenaType::Job }), [5, 3]);
+}
+
+#[test]
+fn capture_the_flag_matches_the_client() {
+    use silkroad_protocol::capture_flag::{FlagEvent as Event, FlagNotice as Notice, FlagRegistration};
+    // 00D2E18E
+    assert_eq!(read::<FlagRegistration>(&[]).unwrap(), FlagRegistration);
+    // 007695D0
+    for (event, code) in [
+        (Event::TenMinutesLeft, 2),
+        (Event::Started, 4),
+        (Event::HideTimer, 5),
+        (Event::Ended, 9),
+        (Event::FiveMinutesLeft, 0x0d),
+        (Event::OneMinuteLeft, 0x0e),
+    ] {
+        assert_eq!(sized(&event), [code]);
+    }
+    assert_eq!(sized(&Event::Busy { player: 0x0102 }), [0x0a, 2, 1, 0, 0]);
+    let notice = |notice| sized(&Event::Notice(notice));
+    for (text, code) in [
+        (Notice::Registration, 0),
+        (Notice::Closed, 4),
+        (Notice::Level, 5),
+        (Notice::TooFewPlayers, 6),
+        (Notice::DoorLocked, 8),
+        (Notice::FlagLost, 0x0a),
+        (Notice::FlagDropped, 0x0f),
+        (Notice::Won, 0x11),
+        (Notice::TakenElsewhere, 0x12),
+        (Notice::Situation, 0x15),
+        (Notice::Lost, 0x16),
+        (Notice::Draw, 0x17),
+    ] {
+        assert_eq!(notice(text), [0xff, code]);
+    }
+    let name = || "ab".to_owned();
+    assert_eq!(notice(Notice::FlagTaken { name: name() }), [0xff, 9, 2, 0, b'a', b'b']);
+    let key = Notice::KeyTaken { player: 7, team: 1, name: name() };
+    assert_eq!(notice(key), [0xff, 0x0b, 7, 0, 0, 0, 1, 2, 0, b'a', b'b']);
+    assert_eq!(notice(Notice::Timer { elapsed_ms: 1000 }), [0xff, 0x0e, 0xe8, 3, 0, 0]);
+    assert_eq!(notice(Notice::FlagPlaced { team: 0, name: name() }), [0xff, 0x10, 0, 2, 0, b'a', b'b']);
 }

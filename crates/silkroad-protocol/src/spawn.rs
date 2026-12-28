@@ -191,7 +191,10 @@ pub struct CharacterSpawn {
     pub event_mark: u8,
     /// A visual item. Another `u32` would follow a value other than zero.
     pub visual_change: u32,
+    /// The own team in the battle arena, 0xFF for none. The client compares it
+    /// with `unknown_8fa` of other players (00A0D860).
     pub unknown_8fa: u8,
+    /// The same for "Capture the Flag". It counts before the battle arena.
     pub unknown_17: u8,
     pub unknown_18: u64,
     pub jid: u32,
@@ -848,6 +851,9 @@ pub struct CampGuild {
     pub name: Option<String>,
 }
 
+/// A new character object in the client has this in both team bytes (009F1956).
+pub const NO_TEAM: u8 = 0xFF;
+
 /// 30B8 sets the same value at +0x539.
 const STALL_FLAG: u8 = 3;
 
@@ -965,7 +971,9 @@ pub enum EntityTypeSpawnData {
         unknown_344: u32,
         /// 00A12129. Zero for none.
         title: u32,
+        /// Team in the battle arena (00A121DE). 0 red, 1 blue, 0xFF none.
         unknown_8fa: u8,
+        /// Team in "Capture the Flag" (00A121F6), with the same values.
         unknown_8f9: u8,
     },
     // CICCos subtype 1 has no owner name or owner UID. The final event
@@ -1208,8 +1216,8 @@ impl EntityTypeSpawnData {
             unknown_336: 0,
             unknown_344: 0,
             title: 0,
-            unknown_8fa: 0,
-            unknown_8f9: 0,
+            unknown_8fa: NO_TEAM,
+            unknown_8f9: NO_TEAM,
         }
     }
 
@@ -1225,6 +1233,14 @@ impl EntityTypeSpawnData {
     pub fn with_title(mut self, worn: u32) -> Self {
         if let EntityTypeSpawnData::Character { title, .. } = &mut self {
             *title = worn;
+        }
+        self
+    }
+
+    /// The teams in the battle arena and in "Capture the Flag", or [`NO_TEAM`].
+    pub fn with_teams(mut self, battle: u8, capture: u8) -> Self {
+        if let EntityTypeSpawnData::Character { unknown_8fa, unknown_8f9, .. } = &mut self {
+            (*unknown_8fa, *unknown_8f9) = (battle, capture);
         }
         self
     }

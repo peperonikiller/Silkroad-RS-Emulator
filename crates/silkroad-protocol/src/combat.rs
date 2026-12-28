@@ -325,6 +325,9 @@ pub enum PerformActionError {
     /// The seal of the heart is not broken yet (code 0x3046).
     #[silkroad(value = 0x46)]
     SealHolds,
+    /// "Flag carrier cannot attack or use skills" (code 0x3048).
+    #[silkroad(value = 0x48)]
+    FlagCarrier,
     /// "Cannot be used in the current situation".
     #[silkroad(value = 0x49)]
     NotNow,
