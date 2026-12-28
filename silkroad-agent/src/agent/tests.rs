@@ -380,6 +380,112 @@ fn runner(app: &mut App, target: MovementTarget) -> Entity {
 }
 
 #[test]
+fn releasing_up_finishes_only_the_last_announced_leg() {
+    use crate::comp::{net::Client, visibility::Visibility, EntityReference};
+    use silkroad_protocol::movement::{
+        MovementDestination, MovementTarget as Target, PlayerMovementRequest, PlayerMovementResponse, StopMovement,
+    };
+    use skrillax_server::Connection;
+
+    let mut app = world();
+    app.add_message::<PlayerInputEvent<PlayerMovementRequest>>()
+        .add_systems(Update, (super::system::movement_input, apply_goal, run_transitions, movement).chain());
+    crate::sync::install_movement_sync(&mut app);
+    let runner = spawn(&mut app, 1, 0.);
+    let observer = spawn(&mut app, 2, 5.);
+    let peers = [(runner, observer), (observer, runner)].map(|(who, other)| {
+        let (connection, peer) = Connection::detached();
+        let mut view = Visibility::with_radius(1000.);
+        view.entities_in_radius.insert(EntityReference(other, *app.world().get::<GameEntity>(other).unwrap()));
+        let mut player = Player::for_test("walker");
+        player.character.state = silkroad_game_base::SpawningState::Finished;
+        app.world_mut().entity_mut(who).insert((Client(connection), player, view));
+        peer
+    });
+    let send = |app: &mut App, request: PlayerMovementRequest| {
+        app.world_mut().write_message(PlayerInputEvent::new(runner, request));
+    };
+    // Hold for seven seconds, beyond the first 240-unit refresh.
+    for _ in 0..140 {
+        send(&mut app, PlayerMovementRequest { kind: Target::direction(1, 0) });
+        step(&mut app, 50);
+    }
+    let here = |app: &App| app.world().get::<Position>(runner).unwrap().position();
+    assert_eq!(here(&app).0, at(350.).position().0);
+    let [end, seen] = peers.each_ref().map(|peer| {
+        let packets = crate::chat::fixture::received::<PlayerMovementResponse>(peer);
+        assert_eq!(packets.len(), 2);
+        let MovementDestination::Location { region, x, y, z } = packets[1].destination else { panic!() };
+        silkroad_game_base::LocalPosition(region.into(), Vector3::new(x as f32, y as f32, z as f32)).to_global()
+    });
+    assert_eq!(seen.0, end.0);
+    assert_eq!(end.0, at(640.).position().0);
+    for _ in 0..2 {
+        send(&mut app, StopMovement { heading: 0 }.into());
+        step(&mut app, 50);
+    }
+    assert_eq!(here(&app).0, at(355.).position().0);
+    for _ in 0..140 {
+        step(&mut app, 50);
+    }
+    assert_eq!(here(&app).0, end.0);
+    assert!(app.world().entity(runner).contains::<Idle>());
+    for peer in &peers {
+        assert!(peer.sent().is_none(), "no stop or new projection while finishing the leg");
+    }
+    let point = at(600.).as_protocol();
+    send(&mut app, PlayerMovementRequest {
+        kind: Target::targetlocation(point.region, point.pos_x as i32, 0, point.pos_z as i32),
+    });
+    step(&mut app, 50);
+    assert_eq!(here(&app).0, at(637.5).position().0);
+    for peer in &peers {
+        let packets = crate::chat::fixture::received::<PlayerMovementResponse>(peer);
+        assert_eq!(packets.len(), 1);
+        let source = packets[0].source_position.unwrap();
+        assert_eq!(source.x, (here(&app).to_local().1.x * 10.) as i32);
+    }
+}
+
+#[test]
+fn directional_release_respects_walls_and_can_be_redirected() {
+    use silkroad_protocol::movement::{MovementTarget as Target, PlayerMovementRequest, StopMovement};
+    for redirect in [false, true] {
+        let mut app = world();
+        app.add_message::<PlayerInputEvent<PlayerMovementRequest>>()
+            .add_systems(Update, (super::system::movement_input, apply_goal, run_transitions, movement).chain());
+        crate::sync::install_movement_sync(&mut app);
+        let player = runner(&mut app, MovementTarget::Direction(Heading(0.)));
+        let (connection, _peer) = skrillax_server::Connection::detached();
+        app.world_mut().entity_mut(player).insert(crate::comp::net::Client(connection));
+        let send = |app: &mut App, input: PlayerMovementRequest| {
+            app.world_mut().write_message(PlayerInputEvent::new(player, input));
+        };
+        send(&mut app, PlayerMovementRequest { kind: Target::direction(1, 0) });
+        step(&mut app, 50);
+        send(&mut app, StopMovement { heading: 0 }.into());
+        step(&mut app, 50);
+        assert_eq!(app.world().get::<Position>(player).unwrap().location().0, at(5.).location().0);
+        if redirect {
+            let point = at(-20.).as_protocol();
+            send(&mut app, PlayerMovementRequest {
+                kind: Target::targetlocation(point.region, point.pos_x as i32, 0, point.pos_z as i32),
+            });
+        }
+        for _ in 0..180 {
+            step(&mut app, 50);
+        }
+        let x = app.world().get::<Position>(player).unwrap().location().0.x - 10_000.;
+        if redirect {
+            assert_eq!(x, -20.);
+        } else {
+            assert!((190. ..200.).contains(&x), "passed the wall or stopped too early at {x}");
+        }
+        assert!(app.world().entity(player).contains::<Idle>());
+    }
+}
+
+#[test]
 fn a_player_stops_at_a_wall_outdoors() {
     let east = Heading(0.);
     let behind = MovementTarget::Location(at(400.).position());

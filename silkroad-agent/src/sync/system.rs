@@ -333,9 +333,9 @@ pub(crate) fn collect_movement_starts(
     #[cfg(feature = "riding-horses")] rides: Res<crate::game::mounts::Rides>,
     collector: Res<SynchronizationCollector>,
     navmesh: Res<crate::ext::Navmesh>,
-    mut query: Query<(Entity, &GameEntity, &Position, &Moving), Or<(Added<Moving>, Changed<Moving>)>>,
+    mut query: Query<(Entity, &GameEntity, &Position, &mut Moving), Or<(Added<Moving>, Changed<Moving>)>>,
 ) {
-    for (entity, game_entity, pos, moving) in query.iter_mut() {
+    for (entity, game_entity, pos, mut moving) in query.iter_mut() {
         #[cfg(feature = "riding-horses")]
         let game_entity = &rides.actor(entity, *game_entity);
         let (self_packet, others_packet) = match moving.parameter {
@@ -368,7 +368,10 @@ pub(crate) fn collect_movement_starts(
                 let proj_y = navmesh
                     .footing(pos.position(), proj_loc)
                     .unwrap_or(pos.position().0.y);
-                let local_dest = proj_loc.with_y(proj_y).to_local();
+                let mut local_dest = proj_loc.with_y(proj_y).to_local();
+                local_dest.1 = local_dest.1.map(f32::round);
+                // Remember the actual target without causing another B021 next tick.
+                moving.bypass_change_detection().direction_waypoint = Some(local_dest.to_global());
                 let local_cur = pos.position().to_local();
                 let self_pkt = PlayerMovementResponse::new(
                     game_entity.unique_id,

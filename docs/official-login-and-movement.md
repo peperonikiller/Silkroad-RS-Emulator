@@ -18,11 +18,17 @@ For native verification, use Play Local Silkroad and sign in at normal speed. Re
 
 | Request | Server behavior |
 | --- | --- |
-| 0x7023 | Reads a two-byte final heading, preserves movement input order, stops active motion and protects combat and pickup goals. |
+| 0x7023 | Reads a two-byte final heading. On foot, finish the last projected waypoint on arrow release. Other stops retain their immediate halt and combat and pickup protections. |
 | 0x704F | Handles walk, run and sitting through the agent. Successful state changes use 0x30BF. The native 0xB04F handler treats success as unexpected. |
 | 0x747D | Returns an empty mentor page via 0xB47D. No mentor registration or recruitment database exists yet. |
 | Character list action 9 | Refreshes job distribution on startup and calculates both whole percentages from the actual counts. |
 | Character list action 0x10 | Reads a length-prefixed character name followed by 1 for Hunter or 2 for Thief. Validates roster ownership, stores the job for the account and shard, then acknowledges it. |
+
+## Up arrow followed by a mouse click
+
+In the local 1.706 client, holding Up for 6.8 seconds on foot sent 192 four-byte `0x7021` requests (direction, move flag and heading). Release sent one two-byte `0x7023` heading. No current coordinates arrived during the run. Clicking the ground then sent a nine-byte `0x7021` destination.
+
+A directional run projects a `0xB021` destination 40 metres ahead and refreshes it after 24 metres. On release the client finishes the last advertised leg. The agent remembers the rounded destination and continues toward it at the current speed without projecting another one. Walls, new destinations and movement restrictions still apply. The next mouse move starts at the current server position.
 
 ## Hunter selection disconnect
 
