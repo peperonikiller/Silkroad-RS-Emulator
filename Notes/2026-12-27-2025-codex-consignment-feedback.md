@@ -1,6 +1,6 @@
 # Legend VII trade and consignment feedback
 
-Codex (Pep) · In progress · Priority 10, owner assignment. [Contributor claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8136679349).
+Codex (Pep) · Handoff · Priority 10, owner assignment. [Contributor claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8136679349).
 
 **Branch** — `fix/consignment-feedback` based on 73a1687d, local. Follows the sack feedback fix 548d6e4. The Rust client has no consignment screen in this checkout. No client binary changes.
 
@@ -31,3 +31,4 @@ Five steering turns preserve the existing waypoint numbers. A stopped convoy can
 - Both navigation packs passed the full movement replay at six timings, including 128 Hz and variable intervals. A separate sweep passed 4,045 segment and timing combinations.
 - 1,419 standard tests passed, 309 ignored. Eight targeted checks passed on 1.696 and 1.708 including route traversal, database checkpoint recovery, loss, single payout, sack handling and job data.
 - The original live escort ended in a raid before installation. Loss and claim clearing were confirmed. Next official check is a fresh escorted run past North Tiger Mountain and both ferry terminals.
+- Deployed local server revision ad4ee6d1 after the warned restart. Verified the running agent hash A86BA29BC425, login readiness, unchanged loss state and persistence of a separate loading caravan. No gateway or client update required.
