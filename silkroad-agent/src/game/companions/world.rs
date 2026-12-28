@@ -713,6 +713,7 @@ fn collect(
                 return false;
             };
             let Some(stacks) = record.bag.add(item) else { return false };
+            crate::chat::web::picked(owner.client,&item);
             store::save(writes, tasks, pool, owner.player, record);
             for (slot, stack) in stacks {
                 let content = crate::game::chest::build_item_content_data(&stack);

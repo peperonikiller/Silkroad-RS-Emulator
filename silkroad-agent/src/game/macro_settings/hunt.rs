@@ -5,6 +5,8 @@ mod dungeon;
 mod protection;
 mod pursuit;
 mod route;
+mod roam;
+mod travel;
 pub(crate) use pursuit::Approach;
 pub(crate) mod supply;
 use crate::agent::goal::GoalTracker;
@@ -44,6 +46,14 @@ struct Plan {
     training: Option<[f32;2]>,
     dungeon_training: Option<dungeon::Center>,
     web_dungeon: Option<String>,
+    #[serde(default)]
+    destination: Option<String>,
+    #[serde(default)]
+    town_gates: bool,
+    #[serde(default)]
+    gold_reserve: u64,
+    #[serde(default)]
+    allow_keys: bool,
     radius: u32,
     minutes: u32,
     min_hp: u32,
@@ -182,9 +192,19 @@ pub(crate) struct Run {
     pickups: u32,
     last: Option<(Entity, Duration)>,
     skip: Option<(Entity, Duration)>,
+    xp:u64,
+    kills:u64,
+    pub(crate) mail: std::sync::Arc<std::sync::Mutex<crate::chat::web::Mailbox>>,
+    roaming: Option<(Position, Duration)>,
     pursuit: pursuit::Pursuit,
 }
 impl Run {
+    pub(crate) fn gain(&mut self,amount:i64){
+        if self.plan.is_some() && amount>0 {self.xp=self.xp.saturating_add(amount as u64)}
+    }
+    pub(crate) fn kill(&mut self){
+        if self.plan.is_some(){self.kills+=1}
+    }
     pub(crate) fn pet_allows(&self, drop: &Drop, at: &Position, owner: &Position) -> bool {
         self.plan.as_ref().is_none_or(|p| {
             let radius = (p.radius as f32 * 10.).powi(2);
@@ -194,7 +214,7 @@ impl Run {
     pub(crate) fn connected(&self, now: Duration) -> bool {
         now.saturating_sub(self.fresh) < Duration::from_secs(7)
     }
-    fn new(center: Position) -> Self {
+    pub(crate) fn new(center: Position) -> Self {
         Self {
             trip: None,
             radar: None,
@@ -215,6 +235,9 @@ impl Run {
             pickups: 0,
             last: None,
             skip: None,
+            xp:0,kills:0,
+            mail:default(),
+            roaming: None,
             pursuit: default(),
         }
     }
@@ -226,6 +249,7 @@ impl Run {
         self.seq = seq;
         self.trip = None;
         self.plan = None;
+        self.roaming = None;
         self.pursuit = default();
         if start.as_deref() != Some(&self.key) {
             self.state = "Stopped";
@@ -257,6 +281,9 @@ impl Run {
         }
         self.center = at;
         self.since = now;
+        self.xp=0;
+        self.kills=0;
+        self.mail.lock().unwrap().rares.clear();
         self.plan = Some(plan);
         self.next = now;
         self.cursor = 0;
@@ -422,7 +449,7 @@ pub(crate) fn tick(
         };
         if let Some(plan) = &run.plan {
             let stop = unsafe_state.or_else(|| {
-                if !dungeon::same_map(pos, &run.center) {
+                if run.trip.is_none() && !dungeon::same_map(pos, &run.center) {
                     Some("Left the training map")
                 } else if plan.offline && restarting {
                     Some("Offline hunting paused for restart")
@@ -450,6 +477,7 @@ pub(crate) fn tick(
                 run.state = reason;
             }
         }
+        if was || run.plan.is_some(){run.mail.lock().unwrap().active=run.plan.is_some();}
         if was && run.plan.is_none() {
             goal.reset();
             actions.write(PlayerInputEvent::new(entity, PerformAction::Stop));
@@ -465,6 +493,7 @@ pub(crate) fn tick(
         if send && !leaving && (p.character.state == SpawningState::Finished || run.trip.is_some()) {
             ids.push(id);
             owners.push(p.user.id as i32);
+            crate::chat::web::attach(&run.mail,client,&run.key,p.user.id,id);
             keys.push(run.key.clone());
             let skills = mac.saved[1]
                 .as_ref()
@@ -526,7 +555,8 @@ pub(crate) fn tick(
             let effects: Vec<_> = status.buffs.iter().map(|b| (b.skill_id, b.remaining_ms)).collect();
             let active = quests.as_deref().zip(journal).map(|(q,j)|q.web_progress(j));
             let floor = serde_json::to_value(run.radar(nav.as_deref(), pos)).unwrap_or_default();
-            reports.push(json!({"dungeonKey":dungeon::key(pos),"floor":floor,"height":loc.1.y/10.,"quests":active,"bag":supply::inventory(bag),"location":xy(pos),"huntRadius":run.plan.as_ref().map(|p|p.radius),"center":xy(if run.plan.is_some(){&run.center}else{pos}),"region":loc.0.id(),"dungeon":loc.0.is_dungeon(),"town":is_town(loc.0),"points":points,"effects":effects,"rage":p.character.berserk_points,"spirit":crate::game::devil::auto_skill(bag),"speedDrugs":drive::drugs(bag),"stall":sale,"stallOffline":shop_offline,"stallMessage":shop_msg.map(|m|m.0),"inventory":items,"nearby":nearby,"learned":learned(book),"supplies":supplies,"plusUntil":plus,"offline":offline || detach,"active":run.plan.is_some(),"state":run.state,"seq":run.seq,"hp":hp.current_health,"maxHp":hp.max_health,"mp":mp.current_mana,"maxMp":mp.max_mana,"elapsed":now.saturating_sub(run.since).as_secs(),"attempts":run.attempts,"pickups":run.pickups,"native":mac.enabled,"attackIds":skills.attack.skills,"buffIds":skills.buff.skills}).to_string());
+            let stats=json!({"xp":run.xp,"kills":run.kills,"rares":run.mail.lock().unwrap().rares});
+            reports.push(json!({"stats":stats,"dungeonKey":dungeon::key(pos),"floor":floor,"height":loc.1.y/10.,"quests":active,"bag":supply::inventory(bag),"location":xy(pos),"huntRadius":run.plan.as_ref().map(|p|p.radius),"traveling":run.trip.is_some(),"centerRegion":run.center.location().region().id(),"center":xy(if run.plan.is_some(){&run.center}else{pos}),"region":loc.0.id(),"dungeon":loc.0.is_dungeon(),"town":is_town(loc.0),"points":points,"effects":effects,"rage":p.character.berserk_points,"spirit":crate::game::devil::auto_skill(bag),"speedDrugs":drive::drugs(bag),"stall":sale,"stallOffline":shop_offline,"stallMessage":shop_msg.map(|m|m.0),"inventory":items,"nearby":nearby,"learned":learned(book),"supplies":supplies,"plusUntil":plus,"offline":offline || detach,"active":run.plan.is_some(),"state":run.state,"seq":run.seq,"hp":hp.current_health,"maxHp":hp.max_health,"mp":mp.current_mana,"maxMp":mp.max_mana,"elapsed":now.saturating_sub(run.since).as_secs(),"attempts":run.attempts,"pickups":run.pickups,"native":mac.enabled,"attackIds":skills.attack.skills,"buffIds":skills.buff.skills}).to_string());
         }
         if run.trip.is_some() || run.plan.is_none() || now < run.next || status.is_action_blocked() {
             continue;
@@ -565,7 +595,14 @@ pub(crate) fn tick(
                     actions.write(PlayerInputEvent::new(entity, PerformAction::Stop));
                 }
             }
-            if locked.is_none() || goal.waiting_for_skill() || !goal.has_goal() {
+            if let Some((anchor, since)) = run.roaming.filter(|_| locked.is_none()) {
+                if now.saturating_sub(since) > Duration::from_secs(6) && anchor.distance_to(pos) < 25. {
+                    goal.reset();
+                    actions.write(PlayerInputEvent::new(entity, PerformAction::Stop));
+                    run.roaming = None;
+                    continue;
+                }
+            } else if locked.is_none() || goal.waiting_for_skill() || !goal.has_goal() {
                 continue;
             }
         }
@@ -712,6 +749,16 @@ pub(crate) fn tick(
                 }
             }
         }
+        if run.roaming.is_some() && (target.is_some() || loot.is_some() || !goal.has_goal()) {
+            if goal.has_goal() && locked.is_none() {
+                goal.reset();
+                actions.write(PlayerInputEvent::new(entity, PerformAction::Stop));
+                run.roaming=None;
+                run.next=now+Duration::from_millis(150);
+                continue;
+            }
+            run.roaming = None;
+        }
         if let Some((_, uid, e)) =
             loot.filter(|_| locked.is_none() && target.is_none_or(|t| t.0) && bag.empty_slot().is_some())
         {
@@ -789,8 +836,17 @@ pub(crate) fn tick(
                 goal.reset();
                 actions.write(PlayerInputEvent::new(entity, PerformAction::Stop));
             }
-            run.state = "Searching";
             run.last = None;
+            run.state = "Searching";
+            if !moving && !goal.has_goal() && locked.is_none() {
+                if let Some(next) = nav.as_deref().and_then(|mesh| roam::point(mesh, pos, &run.center, radius, rand::random())) {
+                    goal.switch_goal(crate::agent::goal::AgentGoal::moving_to(next));
+                    run.roaming = Some((*pos, now));
+                }
+            }
+            if run.roaming.is_some() {
+                run.state = "Searching on foot";
+            }
         }
     }
     if send {
@@ -820,6 +876,24 @@ mod tests {
     use super::*;
     use silkroad_game_base::{GlobalPosition, Heading};
     pub(super) const SETTINGS: &str = r#"{"radius":30,"minutes":15,"minHp":20,"minMp":0,"pace":1000,"priority":"nearest","avoidBusy":true,"partyMobs":false,"defend":true,"ranks":[0,1],"monsters":[],"exclude":[42],"loot":"allow","items":[15],"lootRadius":15,"fullStop":true,"attack":"basic","buffs":false,"skills":[],"buffSkills":[]}"#;
+    #[test]
+    fn session_counters_only_track_active_hunts_and_reset_on_start() {
+        let at = Position::new(GlobalPosition(cgmath::Vector3::new(10000., 0., 10000.)), Heading(0.));
+        let mut run = Run::new(at);
+        run.gain(10);
+        run.kill();
+        assert_eq!((run.xp, run.kills), (0, 0));
+        run.receive(Duration::ZERO, 1, Some(run.key.clone()), SETTINGS, at);
+        run.gain(150);
+        run.gain(-10);
+        run.kill();
+        assert_eq!((run.xp, run.kills), (150, 1));
+        run.receive(Duration::ZERO, 2, None, SETTINGS, at);
+        run.kill();
+        assert_eq!((run.xp, run.kills), (150, 1));
+        run.receive(Duration::ZERO, 3, Some(run.key.clone()), SETTINGS, at);
+        assert_eq!((run.xp, run.kills), (0, 0));
+    }
     #[test]
     fn offline_keeps_one_player_only_until_expiry_and_refuses_regular_tickets() {
         exercise(false, None)
@@ -1032,6 +1106,24 @@ mod tests {
         assert!(app.world().get::<OfflineHunt>(e).is_some());
         assert!(app.world().get::<Client>(e).unwrap().is_disconnected());
         assert!(app.world().resource::<Messages<ClientDisconnectedEvent>>().is_empty());
+        // Detached hunters must continue to wake nearby nests on the same copy.
+        use crate::game::player_activity::{PlayerActivity,update_player_activity};
+        app.init_resource::<PlayerActivity>().add_systems(Update,update_player_activity);
+        app.update();
+        let here=app.world().get::<Position>(e).unwrap();
+        let activity=app.world().resource::<PlayerActivity>();
+        assert!(activity.active_regions().any(|(copy,r)|copy==here.copy_number() && r==here.location().region()));
+        // Run just the spawn activity system with the detached player on B1.
+        use bevy::ecs::system::RunSystemOnce;
+        let original=*here;
+        let cave=Position::new(silkroad_game_base::LocalLocation(32775u16.into(),cgmath::Vector2::new(-150.,6300.)).to_global().with_y(224.), Heading(0.));
+        app.world_mut().entity_mut(e).insert(cave);
+        app.world_mut().run_system_once(update_player_activity).unwrap();
+        let activity=app.world().resource::<PlayerActivity>();
+        assert!(activity.is_dungeon_part_active(&cave,false));
+        assert!(activity.is_dungeon_part_active(&cave,true));
+        assert!(!activity.is_dungeon_part_active(&original,false));
+        app.world_mut().entity_mut(e).insert(original);
         if let Some(notice) = restart {
             let shutdown = crate::management::ShutdownRequest::default();
             if notice == "shutdown" {

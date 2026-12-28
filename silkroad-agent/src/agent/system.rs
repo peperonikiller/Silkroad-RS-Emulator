@@ -413,6 +413,7 @@ pub(crate) fn may_pick_up(drop: &drop::Drop, entity: Entity, player: &GameEntity
 
 pub(crate) fn receive_pickup(client: &Client, inventory: &mut PlayerInventory, item: Item) -> bool {
     let Some(stacks) = inventory.add_pickup(item) else { return false };
+    crate::chat::web::picked(client,&item);
     for (slot, stack) in stacks {
         let content = crate::game::chest::build_item_content_data(&stack);
         tracing::info!(slot = u8::from(slot), item = content.res_id, total = stack.stack_size(), "B034 pickup");
