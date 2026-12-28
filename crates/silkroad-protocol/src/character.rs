@@ -36,6 +36,9 @@ fn mark_character_list_action(action: &CharacterListAction, ctx: &SerdeContext) 
 #[derive(Clone, Eq, PartialEq, PartialOrd, Copy, Deserialize, Serialize, ByteSize, Debug)]
 #[silkroad(size = 2)]
 pub enum CharacterListError {
+    /// The client shows no message for this one (00FF8230).
+    #[silkroad(value = 0x401)]
+    Nothing,
     #[silkroad(value = 0x403)]
     InvalidCharacterData,
     #[silkroad(value = 0x404)]
