@@ -72,6 +72,7 @@ pub(super) fn install(app: &mut App) {
         .add_message::<PlayerInputEvent<ItemUseRequest>>()
         .add_message::<PlayerInputEvent<RebirthRequest>>()
         .add_message::<crate::event::EntityDeath>()
+        .add_message::<crate::game::titles::Achieved>()
         .add_systems(
             Update,
             (refresh, settle, requests, give_back, return_home)

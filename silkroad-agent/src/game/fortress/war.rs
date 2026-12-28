@@ -24,13 +24,14 @@ use crate::game::recovery::{start_teleport, Recovery, ReturnPointSave};
 #[cfg(not(test))]
 use crate::game::recovery::{gate_position, player_return_point};
 use crate::game::revival::{Restore, RevivalEffect};
+use crate::game::titles::{catalog::Deed, Achieved};
 use crate::server_plugin::ServerId;
 use crate::tasks::TaskCreator;
 use crate::world::EntityLookup;
 use bevy::prelude::*;
 use chrono::{Duration as Span, NaiveDateTime};
 use silkroad_game_base::SpawningState;
-use silkroad_protocol::fortress::{codes, FortressNews, APPLICATION_PERIOD, TAX_PERIOD, WAR_PERIOD};
+use silkroad_protocol::fortress::{codes, FortressNews, WarSide, APPLICATION_PERIOD, TAX_PERIOD, WAR_PERIOD};
 use silkroad_protocol::spawn::STRUCTURE_DESTROYED;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Mutex, PoisonError};
@@ -510,6 +511,20 @@ pub(super) fn run(
             });
             match stored {
                 Some(snapshot) => {
+                    // The applications are still those of this war.
+                    let contested = |id: &u32| {
+                        fortresses.taken.contains_key(id)
+                            || fortresses.applicants.iter().any(|a| a.fortress == *id && a.side == WarSide::Siege)
+                    };
+                    let winners: Vec<u32> = wars
+                        .fronts
+                        .keys()
+                        .filter(|id| contested(id))
+                        .filter_map(|id| snapshot.owned.get(id).map(|holding| holding.guild))
+                        .collect();
+                    for (&player, _) in directory.0.iter().filter(|(_, guild)| winners.contains(&guild.0)) {
+                        commands.write_message(Achieved { player, deed: Deed::FortressWin });
+                    }
                     fortresses.adopt(snapshot);
                     wars.sweeps = wars.fronts.keys().map(|id| (*id, Sweep::End)).collect();
                     wars.fronts.clear();

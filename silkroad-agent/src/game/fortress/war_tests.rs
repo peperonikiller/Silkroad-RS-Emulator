@@ -433,6 +433,9 @@ fn the_end_stores_the_owner_once() {
         app.world_mut().resource_mut::<Wars>().clock = Some(time);
     }
     assert_eq!(news(&seen), [FortressNews::ApplicationBegins]);
+    // The guild that holds it at the end has won, for the title.
+    let won: Vec<_> = app.world_mut().resource_mut::<Messages<crate::game::titles::Achieved>>().drain().map(|a| a.player).collect();
+    assert_eq!(won, [holder]);
     assert_eq!([own, holder].map(|one| way(&app, one)), [Some(Evicted::Town), None]);
     assert!(accepts(&app));
     app.update();

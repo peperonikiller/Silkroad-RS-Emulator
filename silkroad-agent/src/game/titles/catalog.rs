@@ -1,9 +1,10 @@
-//! Titles that the client data ties to a condition the server can check.
+//! Titles that the client data ties to a condition the server can check, or to an item.
 use pk2_sync::sync::Pk2;
 use silkroad_data::FileError;
 use std::collections::{HashMap, HashSet};
 use std::io::Read;
 use std::sync::OnceLock;
+use std::time::Duration;
 
 static CATALOG: OnceLock<Catalog> = OnceLock::new();
 
@@ -14,6 +15,8 @@ pub(crate) enum Deed {
     Slay(u32),
     /// Kind 17, "Win %d Battle Arena matches".
     BattleArenaWin,
+    /// Kind 20, "Win %d Fortress War matches".
+    FortressWin,
     /// Kind 21, "Successfully complete %d consignment trading".
     Consignment,
     /// Kind 22, "Successfully complete %d target trade trading".
@@ -36,9 +39,18 @@ pub(super) struct Achievement {
     pub conditions: Vec<Condition>,
 }
 
+/// A title that ends.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Timed {
+    pub id: u32,
+    pub lasts: Duration,
+}
+
 #[derive(Clone, Debug, Default)]
 pub(super) struct Catalog {
     pub achievements: Vec<Achievement>,
+    /// By the code that an item names.
+    pub timed: HashMap<String, Timed>,
 }
 
 /// Without the tables nobody gains a title. Everything else works.
@@ -85,7 +97,15 @@ fn number<T: std::str::FromStr>(row: &[&str], column: usize) -> Option<T> {
 impl Catalog {
     /// Keeps an achievement only when every active condition is understood.
     pub fn parse(titles: &str, achievements: &str, rewards: &str, conditions: &str, monsters: &str) -> Self {
-        // Column 5 marks a title that ends. None of those has a condition.
+        // Column 5 marks a title that ends and column 6 has its minutes (28 days for the survival
+        // arena). None of those has a condition.
+        let timed = rows(titles)
+            .filter(|row| row.get(4) == Some(&"1"))
+            .filter_map(|row| {
+                let lasts = Duration::from_secs(60 * number::<u64>(&row, 5).filter(|&minutes| minutes > 0)?);
+                Some((row.get(1)?.to_string(), Timed { id: number(&row, 0)?, lasts }))
+            })
+            .collect();
         let titles: HashSet<u32> =
             rows(titles).filter(|row| row.get(4) == Some(&"0")).filter_map(|row| number(&row, 0)).collect();
         let rewards: HashMap<u32, u32> =
@@ -101,6 +121,7 @@ impl Catalog {
                 let deed = match row[3] {
                     "10" => Deed::Slay(*monsters.get(&id)?),
                     "17" => Deed::BattleArenaWin,
+                    "20" => Deed::FortressWin,
                     "21" => Deed::Consignment,
                     "22" => Deed::TargetTrade,
                     _ => return None,
@@ -118,6 +139,6 @@ impl Catalog {
                 Some(Achievement { id, title, level: number(&row, 2)?, conditions })
             })
             .collect();
-        Self { achievements }
+        Self { achievements, timed }
     }
 }

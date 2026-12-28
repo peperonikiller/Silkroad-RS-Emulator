@@ -1043,6 +1043,9 @@ pub(crate) fn handle_item_use_input(
         if settings.systems.balloon_event && super::events::claims_item_use(&inventory, &event.input) {
             continue;
         }
+        if settings.systems.titles && super::titles::crest::claims_item_use(&inventory, &event.input) {
+            continue;
+        }
         if super::boosters::claims_item_use(&inventory, &event.input) || super::quest::claims_item_use(&inventory, &event.input) {
             continue;
         }

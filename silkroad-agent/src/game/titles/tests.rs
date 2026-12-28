@@ -3,7 +3,11 @@ use super::*;
 use crate::chat::fixture::{join, received};
 use crate::comp::EntityReference;
 use crate::game::stall::tests::database::on_test_schema;
+use crate::comp::{inventory::PlayerInventory, Health};
+use crate::game::spend_item::{bag, ticket, Spend};
+use silkroad_definitions::TypeId;
 use silkroad_protocol::chat::ChatTarget;
+use silkroad_protocol::inventory::{ItemUseRequest, ItemUseResponse};
 use silkroad_definitions::rarity::{EntityRarity, EntityRarityType};
 use skrillax_packet::Packet;
 use skrillax_server::DetachedPeer;
@@ -11,12 +15,13 @@ use tokio::runtime::Runtime;
 use tokio::sync::oneshot;
 
 const SNAKE: u32 = 14839;
+const HOUR: Timed = Timed { id: 9, lasts: Duration::from_secs(3600) };
 
 /// One achievement with one monster, one with two, and four that must not
 /// grant anything.
 fn rules() -> Catalog {
     Catalog::parse(
-        "\u{feff}5\tSNAKE\t2\tX\t0\t0\r\n8\tTEMPLE\t2\tX\t0\t0\r\n9\tTIMED\t2\tX\t1\t60\r\n1\tGOLD\t0\tX\t0\t0\r\n",
+        "\u{feff}5\tSNAKE\t2\tX\t0\t0\r\n8\tTEMPLE\t2\tX\t0\t0\r\n9\tTITLE_TIMED\t2\tX\t1\t60\r\n1\tGOLD\t0\tX\t0\t0\r\n",
         "13\tA\t70\t2\t0\ta\tb\t0\t1\r\n18\tB\t95\t2\t0\ta\tb\t0\t1\r\n19\tC\t1\t2\t0\ta\tb\t0\t1\r\n\
          3\tD\t1\t0\t0\ta\tb\t0\t1\r\n20\tE\t1\t0\t0\ta\tb\t0\t0\r\n21\tF\t1\t0\t0\ta\tb\t0\t1\r\n",
         "13\t5\r\n18\t8\r\n19\t9\r\n3\t1\r\n20\t5\r\n",
@@ -28,7 +33,9 @@ fn rules() -> Catalog {
 
 #[test]
 fn only_achievements_with_understood_conditions_count() {
-    let rules = rules().achievements;
+    let rules = rules();
+    assert_eq!(rules.timed, [("TITLE_TIMED".to_owned(), HOUR)].into());
+    let rules = rules.achievements;
     let kept: Vec<_> = rules.iter().map(|a| (a.id, a.title, a.level, a.conditions.len())).collect();
     // Out: a title that ends, one for spent gold, one that is switched off and
     // one without a title.
@@ -55,6 +62,9 @@ impl Game {
             .insert_resource::<DbPool>(pool.into())
             .init_resource::<ProgressionWrites>()
             .init_resource::<Pending>()
+            .init_resource::<crest::Jobs>()
+            .add_message::<PlayerInputEvent<ItemUseRequest>>()
+            .add_message::<crate::event::ClientDisconnectedEvent>()
             .init_resource::<ItemLinks>()
             .init_resource::<Time>()
             .add_message::<PlayerInputEvent<TitleRequest>>()
@@ -173,7 +183,7 @@ fn the_lists_come_once_per_world() {
 
 #[test]
 fn the_list_shows_progress_and_finished_achievements() {
-    let stored = Stored { owned: [8].into(), worn: 0, progress: [(45, 2)].into() };
+    let stored = Stored { owned: [8].into(), progress: [(45, 2)].into(), ..Default::default() };
     let state = |level| {
         rows(&rules(), &stored, level)
             .iter()
@@ -355,7 +365,72 @@ fn a_title_taken_off_during_a_teleport_is_off_afterwards() {
     assert_eq!(received::<TitleResponse>(&peer), [TitleResponse::Worn { unique_id: 1, title: 0 }]);
 }
 
-/// Needs a disposable database with all migrations. Nothing here ran it.
+fn crest_item(amount: u32) -> silkroad_game_base::Item {
+    let mut item = ticket(41315, "ITEM_ETC_TITLE_SURVIVALARENA", amount);
+    let mut reference = item.reference.clone();
+    reference.common.type_id = TypeId(3, 3, 12, 9);
+    reference.linked_skill = Some("TITLE_TIMED".into());
+    item.reference = Box::leak(Box::new(reference));
+    item
+}
+
+fn using(extra: Vec<u8>) -> ItemUseRequest {
+    ItemUseRequest { slot: 20, type_id: TypeId(3, 3, 12, 9).to_packed_le_bytes(), extra }
+}
+
+fn settle_crest(game: &mut Game, outcome: crest::Outcome) {
+    let (send, receive) = oneshot::channel();
+    send.send(outcome).unwrap();
+    game.app.world_mut().resource_mut::<crest::Jobs>().answer_for_test(receive);
+    game.app.update();
+}
+
+#[test]
+fn a_crest_gives_its_title_for_a_time() {
+    let mut game = Game::new();
+    let (player, peer) = game.join(1, 1, owning(&[], 0));
+    let (watcher, near) = game.join(2, 1, owning(&[], 0));
+    game.see(watcher, player);
+    game.app.world_mut().entity_mut(player).insert((bag(&[(20, crest_item(2))]), Health::new(100)));
+    game.app.update();
+    opcodes(&peer);
+    opcodes(&near);
+    let ask = |game: &mut Game, extra| {
+        game.app.world_mut().write_message(PlayerInputEvent::new(player, using(extra)));
+        game.app.update();
+    };
+    let busy = |game: &Game| game.app.world().get::<PlayerInventory>(player).unwrap().busy();
+    ask(&mut game, vec![1]);
+    assert_eq!(received::<ItemUseResponse>(&peer), [ItemUseResponse::Failure { error_code: 0x1803 }]);
+    ask(&mut game, vec![]);
+    assert!(busy(&game) && opcodes(&peer).is_empty(), "nothing shows before it is stored");
+    ask(&mut game, vec![]);
+    assert_eq!(received::<ItemUseResponse>(&peer), [ItemUseResponse::Failure { error_code: 0x181E }]);
+    settle_crest(&mut game, crest::Outcome::Refused);
+    assert!(!busy(&game));
+    opcodes(&peer);
+    ask(&mut game, vec![]);
+    settle_crest(&mut game, crest::Outcome::Done);
+    assert!(!busy(&game));
+    let gained = received::<TitleUpdate>(&peer);
+    assert!(matches!(&gained[..], [TitleUpdate::Gained { title: OwnedTitle { title: 9, remaining: Some(3590..=3600) } }]));
+    ask(&mut game, vec![]);
+    assert_eq!(received::<ItemUseResponse>(&peer), [ItemUseResponse::Failure { error_code: 0x183E }], "the second one stays");
+
+    game.send(player, TitleRequest::Wear { title: 9 });
+    game.answer_wear(9);
+    assert_eq!(received::<TitleResponse>(&near), [TitleResponse::Worn { unique_id: 1, title: 9 }]);
+    opcodes(&peer);
+    // The time ends while another choice is on its way.
+    game.send(player, TitleRequest::Wear { title: 9 });
+    game.app.world_mut().get_mut::<Titles>(player).unwrap().stored.ends.insert(9, Instant::now());
+    game.app.update();
+    assert_eq!(received::<TitleUpdate>(&peer), [TitleUpdate::Lost { title: 9 }]);
+    assert_eq!(received::<TitleResponse>(&near), [TitleResponse::Worn { unique_id: 1, title: 0 }]);
+    game.answer_wear(9);
+    assert_eq!(game.worn(player), 0);
+}
+
 #[test]
 #[ignore = "set SILKROAD_TEST_DATABASE_URL to a disposable migrated database"]
 fn stored_kills_give_one_title() {
@@ -387,20 +462,63 @@ fn stored_kills_give_one_title() {
         wear(&pool, 11, 0).await.unwrap();
         assert_eq!(store::load(&pool, 11).await.unwrap().worn, 0);
         assert_eq!(store::load(&pool, 22).await.unwrap(), Stored::default());
+
+        // A crest and its item go together, and the time ends in the database too.
+        sqlx::raw_sql(
+            "DROP TABLE character_items CASCADE;
+             CREATE TABLE character_items(character_id int,slot smallint,item_obj_id int,amount smallint);
+             INSERT INTO character_items VALUES(22,20,41315,2);
+             ALTER TABLE character_worn_title DROP CONSTRAINT character_worn_title_character_id_title_id_fkey;
+             ALTER TABLE character_worn_title ADD FOREIGN KEY (character_id, title_id)
+                 REFERENCES character_titles(character_id, title_id) ON DELETE CASCADE",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let inventory = |amount| bag(&[(20, crest_item(amount))]);
+        let use_one = async |amount| {
+            let item = Spend::at(&inventory(amount), 20, |_| true).unwrap();
+            let mut tx = pool.begin().await.unwrap();
+            let outcome = crest::write(&mut tx, 22, HOUR, item).await.unwrap();
+            if outcome == crest::Outcome::Done { tx.commit().await.unwrap() } else { tx.rollback().await.unwrap() }
+            outcome
+        };
+        assert_eq!(use_one(1).await, crest::Outcome::Reload, "the stored stack is another one");
+        assert!(store::load(&pool, 22).await.unwrap().owned.is_empty());
+        assert_eq!(use_one(2).await, crest::Outcome::Done);
+        assert_eq!(use_one(1).await, crest::Outcome::Refused, "it still has the title");
+        wear(&pool, 22, 9).await.unwrap();
+        let stored = store::load(&pool, 22).await.unwrap();
+        assert_eq!((stored.owned.clone(), stored.worn), ([9].into(), 9));
+        assert!((3590..=3600).contains(&stored.shown(9).remaining.unwrap()));
+        sqlx::query("UPDATE character_titles SET expires_at=now() WHERE character_id=22").execute(&pool).await.unwrap();
+        assert_eq!(store::load(&pool, 22).await.unwrap(), Stored::default());
+        assert_eq!(use_one(1).await, crest::Outcome::Done, "the last one, after the time");
+        let left: i64 = sqlx::query_scalar("SELECT count(*) FROM character_items").fetch_one(&pool).await.unwrap();
+        assert_eq!(left, 0);
     });
 }
 
 #[test]
 #[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 Media.pk2"]
-fn the_client_tables_tie_eleven_titles_to_deeds() {
+fn the_client_tables_tie_seventeen_titles_to_deeds_and_items() {
     let path = std::env::var_os("SILKROAD_MEDIA_PK2").unwrap();
     let media = pk2_sync::sync::readonly::Pk2::open_readonly(path, "169841").unwrap();
-    let rules = catalog::read(&media).unwrap().achievements;
-    for (title, deed, amount) in [(2, Deed::Consignment, 100), (3, Deed::TargetTrade, 100), (11, Deed::BattleArenaWin, 200)] {
+    let rules = catalog::read(&media).unwrap();
+    let items = silkroad_data::itemdata::load_item_map(&media).unwrap();
+    let days = |days: u64| Duration::from_secs(days * 86400);
+    for (item, title, lasts) in
+        [(41315, 14, days(28)), (41339, 15, days(28)), (41340, 16, days(28)), (41341, 17, days(28)), (44137, 284, days(10))]
+    {
+        let named = items.find_id(item).unwrap().linked_skill.as_deref().unwrap();
+        assert_eq!(rules.timed[named], Timed { id: title, lasts }, "{item}");
+    }
+    let rules = rules.achievements;
+    for (title, deed, amount) in [(2, Deed::Consignment, 100), (3, Deed::TargetTrade, 100), (11, Deed::BattleArenaWin, 200), (12, Deed::FortressWin, 50)] {
         let achievement = rules.iter().find(|a| a.title == title).unwrap();
         assert!(matches!(&achievement.conditions[..], [only] if only.deed == deed && only.amount == amount));
     }
     let mut titles: Vec<_> = rules.iter().map(|a| a.title).collect();
     titles.sort_unstable();
-    assert_eq!(titles, [2, 3, 5, 6, 7, 8, 9, 10, 11, 136, 137]);
+    assert_eq!(titles, [2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 136, 137]);
 }

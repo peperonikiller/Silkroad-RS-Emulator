@@ -1,6 +1,7 @@
-//! Character titles. A title comes only from an achievement whose conditions
-//! the server can check. See docs/systems/titles.md.
+//! Character titles. A title comes from an achievement whose conditions the
+//! server can check, or for some days from a crest item. See docs/systems/titles.md.
 pub(crate) mod catalog;
+pub(crate) mod crest;
 mod store;
 #[cfg(test)]
 mod tests;
@@ -17,11 +18,11 @@ use crate::tasks::TaskCreator;
 use bevy::ecs::schedule::ScheduleConfigs;
 use bevy::ecs::system::{ScheduleSystem, SystemParam};
 use bevy::prelude::*;
-use catalog::{Achievement, Catalog, Deed};
+use catalog::{Achievement, Catalog, Deed, Timed};
 use silkroad_game_base::SpawningState;
 use silkroad_protocol::titles::*;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use store::{Credit, Stored};
 use tokio::sync::oneshot::{error::TryRecvError, Receiver};
 
@@ -84,12 +85,14 @@ struct Pending(Vec<Waiting>);
 
 /// In their order, which the tests share.
 fn systems() -> ScheduleConfigs<ScheduleSystem> {
-    (load, show, settle, request, count_deeds).chain()
+    (load, crest::expire, show, settle, crest::settle, crest::use_item, request, count_deeds).chain()
 }
 
 pub(super) fn install(app: &mut App) {
     app.insert_resource(Rules(Arc::new(catalog::get().clone())))
         .init_resource::<Pending>()
+        .init_resource::<crest::Jobs>()
+        .add_message::<PlayerInputEvent<silkroad_protocol::inventory::ItemUseRequest>>()
         .add_message::<PlayerInputEvent<TitleRequest>>()
         .add_message::<Achieved>()
         .add_systems(
@@ -178,6 +181,8 @@ fn settle(
         let live = titles.shown && player.character.state == SpawningState::Finished;
         match outcome {
             Ok(Applied::Worn(title)) => {
+                // Its time may have ended meanwhile.
+                let title = if titles.owns(title) { title } else { 0 };
                 titles.stored.worn = title;
                 let worn = TitleResponse::Worn { unique_id: identity.unique_id, title };
                 if live {
@@ -203,7 +208,7 @@ fn settle(
                     }
                 }
                 if gained {
-                    client.send(TitleUpdate::Gained { title: lasting(achievement.title) });
+                    client.send(TitleUpdate::Gained { title: titles.stored.shown(achievement.title) });
                 }
             },
             Err(error) => {
@@ -220,10 +225,6 @@ fn settle(
 enum Applied {
     Worn(u32),
     Count(usize, u32, Credit),
-}
-
-fn lasting(title: u32) -> OwnedTitle {
-    OwnedTitle { title, remaining: None }
 }
 
 /// Sends the lists once per world, and achievements that a new level opens.
@@ -244,7 +245,7 @@ fn show(
             let first = titles.level == 0;
             (titles.shown, titles.level) = (true, level);
             client.send(AchievementUpdate::List { rows: rows(&rules.0, &titles.stored, level) });
-            let owned = titles.stored.owned.iter().copied().map(lasting).collect();
+            let owned = titles.stored.owned.iter().map(|&title| titles.stored.shown(title)).collect();
             client.send(TitleUpdate::List { titles: OwnedTitles { titles: owned } });
             let title = titles.stored.worn;
             // In another world zero still matters: the title may have been taken
