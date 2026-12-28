@@ -229,7 +229,7 @@ pub(super) fn build(
             },
             Job::Build(place, side) => {
                 let unique_id = ids.request_id().expect("Should have ID available for structure");
-                let mut bundle = StructureBundle::new(place, unique_id, points);
+                let mut bundle = StructureBundle::new(place, place.ref_id, unique_id, Health::new(points));
                 if place.kind == Kind::Camp {
                     bundle.structure.camp = Some(Camp { guild: *guild, name: name.clone(), side });
                 }
