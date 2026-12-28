@@ -22,7 +22,7 @@ Trading between players (`player-exchange`) and riding horses (`riding-horses`) 
 | Dungeons | [Caves and dungeons](caves.md), [Dungeon calls](dungeon-calls.md), [Battlefield of Infinity](battlefield-of-infinity.md), [Pharaoh's Tomb](pharaoh-tomb.md), [Forgotten World](forgotten-world.md), [Vicious Shadows](vicious-shadows.md), [Test Arena and berserk level](test-arena.md), [Fights of a party for a quest](quest-fights.md), [Egypt temple](egypt-temple.md) |
 | Events | [Overview](events.md) |
 | Not built, layouts only | [Mercenaries](mercenaries.md), [capture the flag](capture-the-flag.md) |
-| Single requests | [Request identification](request-identification.md) |
+| Single requests | [Request identification](request-identification.md), [messages that the server does not send](../official-message-review.md) |
 | Item effects | [Set effects](set-effects.md), [Devil's Spirit and its scrolls](../devil-spirit.md) |
 
 ## How sure a layout is
