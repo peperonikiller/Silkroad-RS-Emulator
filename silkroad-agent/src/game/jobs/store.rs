@@ -48,6 +48,7 @@ pub(super) enum Write {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Outcome {
+    Paid(super::Gain),
     Stored,
     /// Nothing was changed.
     Refused(JobError),
@@ -60,13 +61,13 @@ pub(super) async fn commit(pool: &PgPool, actor: Actor, write: &Write) -> Outcom
         let mut tx = pool.begin().await?;
         sqlx::query("SET LOCAL lock_timeout = '5s'").execute(&mut *tx).await?;
         let outcome = apply(&mut tx, actor, write).await?;
-        if outcome != Outcome::Stored {
+        if !matches!(outcome, Outcome::Stored | Outcome::Paid(_)) {
             tx.rollback().await?;
             return Ok(outcome);
         }
         let committed = tx.commit().await.map(|()| 1);
         Ok::<_, sqlx::Error>(match WriteOutcome::of(committed, actor.character, "job") {
-            WriteOutcome::Stored => Outcome::Stored,
+            WriteOutcome::Stored => outcome,
             WriteOutcome::Rejected => Outcome::Refused(JobError::InvalidOperation),
             WriteOutcome::Uncertain => Outcome::Reload,
         })

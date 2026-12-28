@@ -9,6 +9,7 @@ use crate::ext::Navmesh;
 use crate::game::jobs::{self, Career};
 use crate::world::{monster_data::is_town, WorldData};
 use bevy::prelude::*;
+use cgmath::MetricSpace;
 use rand::{rng, RngExt};
 use silkroad_game_base::{GlobalLocation, SpawningState, Vector2Ext};
 use std::{
@@ -22,14 +23,28 @@ pub(crate) struct Raider {
     pub cart: Entity,
 }
 
-fn stars(amount: u32, capacity: u32) -> u8 {
-    if amount == 0 || capacity == 0 {
-        return 0;
+fn wave_size(amount: u32, factor: u32, double: bool) -> u8 {
+    let attackers = amount.div_ceil(factor.max(1)).min(8) as u8;
+    if double {
+        attackers * 2
+    } else {
+        attackers
     }
-    1 + [14, 32, 50, 75]
-        .into_iter()
-        .filter(|&limit| amount * 100 > capacity * limit)
-        .count() as u8
+}
+
+// Only living, dressed escorts in the same area influence a personal wave.
+fn party_risk(owner: u8, escorts: impl Iterator<Item = u8>, cargo: u8) -> (u8, u8) {
+    escorts.fold((owner, cargo), |(level, count), ally| {
+        (level.max(ally), (count + 1).min(8))
+    })
+}
+
+fn freight(model: u32, target: bool, boxes: u16, danger: u32, safe: bool) -> u32 {
+    match (model, target) {
+        (35752..=35754, true) => u32::from(boxes),
+        (35755..=35761, false) if !safe => danger,
+        _ => 0,
+    }
 }
 
 fn enemy(job: i16, level: u8, variant: u32) -> Option<u32> {
@@ -61,12 +76,12 @@ pub(crate) struct Schedule {
 }
 
 impl Schedule {
-    fn ready(&mut self, id: Entity, now: Duration, busy: bool) -> bool {
-        let due = self.due.entry(id).or_insert(now + Duration::from_secs(45));
+    fn ready(&mut self, id: Entity, now: Duration, busy: bool, interval: Duration) -> bool {
+        let due = self.due.entry(id).or_insert(now + interval);
         if busy || now < *due {
             return false;
         }
-        *due = now + Duration::from_secs(90);
+        *due = now + interval;
         true
     }
 }
@@ -83,7 +98,9 @@ pub(crate) fn waves(
         &PetKeeper,
         &PlayerInventory,
         &Career,
+        Option<&crate::game::quest::QuestJournal>,
     )>,
+    parties: Option<Res<crate::game::party::Parties>>,
     raiders: Query<&Raider>,
     companions: Res<Companions>,
     mesh: Res<Navmesh>,
@@ -94,6 +111,7 @@ pub(crate) fn waves(
         return;
     }
     schedule.next = now + Duration::from_secs(2);
+    let rates = jobs::rates();
     let mut eligible = HashSet::new();
     let mut rng = rng();
     for (id, cart, object, pos, hp) in &carts {
@@ -101,7 +119,7 @@ pub(crate) fn waves(
             continue;
         }
         let owner = cart.owner;
-        let Ok((player, level, health, place, keeper, bag, career)) = players.get(owner) else {
+        let Ok((player, level, health, place, keeper, bag, career, journal)) = players.get(owner) else {
             continue;
         };
         let job = player.user.job;
@@ -118,31 +136,74 @@ pub(crate) fn waves(
         if active.hidden || active.ending || active.object != *object || !active.viewers.contains(&owner) {
             continue;
         }
-        let Some(pet) = keeper.get(active.pet) else { continue };
-        let risk = if career.target_trade && active.pet == super::summons::CALLED {
-            stars(u32::from(career.boxes), 120)
-        } else {
-            stars(
-                pet.bag.items().map(|(_, item)| u32::from(item.stack_size())).sum(),
-                u32::from(pet.bag.size()) * 40,
-            )
-        };
+        if active.pet != super::summons::CALLED || keeper.get(active.pet).is_none() {
+            continue;
+        }
+        let freight = freight(
+            object.ref_id,
+            career.target_trade,
+            career.boxes,
+            journal.map_or(0, |q| q.job_freight(jobs::job_type(job))),
+            journal.is_some_and(crate::game::quest::QuestJournal::safe_mode),
+        );
+        let risk = wave_size(freight, rates.factor as u32, false);
         if risk == 0 {
             continue;
         }
         eligible.insert(id);
-        if !schedule.ready(id, now, raiders.iter().any(|r| r.cart == id)) {
+        if !schedule.ready(
+            id,
+            now,
+            raiders.iter().any(|r| r.cart == id),
+            Duration::from_secs(rates.wave as u64),
+        ) {
             continue;
         }
-        let level = level.current_level().saturating_add(risk - 1).min(140);
-        for i in 0..rng.random_range(risk..=2 * risk) {
+        let escorts = parties
+            .as_ref()
+            .and_then(|p| p.members(owner))
+            .unwrap_or_default()
+            .iter()
+            .filter(|&&e| e != owner)
+            .filter_map(|&e| {
+                let (ally, rank, hp, location, _, kit, _, quest) = players.get(e).ok()?;
+                (ally.user.job == job
+                    && ally.character.state == SpawningState::Finished
+                    && !hp.is_dead()
+                    && jobs::side_of(kit) == Some(jobs::job_type(job))
+                    && !quest.is_some_and(crate::game::quest::QuestJournal::safe_mode)
+                    && !super::raid::in_town(pos, Some(location))
+                    && pos.distance_to(location) <= 1000.0 * 1000.0)
+                    .then(|| rank.current_level())
+            });
+        let (level, count) = party_risk(level.current_level(), escorts, risk);
+        let outside_gate = |point: GlobalLocation| {
+            !WorldData::teleports().values().any(|gate| {
+                gate.active
+                    && gate.spawn_region == point.region()
+                    && crate::game::recovery::teleport_position(gate)
+                        .location()
+                        .0
+                        .distance2(point.0)
+                        < 100.0 * 100.0
+            })
+        };
+        let double = rng.random_range(0..100) < rates.double;
+        let variant = rng.random_range(0..10);
+        for i in 0..if double { count * 2 } else { count } {
             let Some(location) = (0..8)
                 .map(|_| GlobalLocation(pos.location().0.random_in_radius(100.0)))
-                .find(|p| mesh.raider_walk(pos.position(), *p, |step| !is_town(step.region())).is_some())
+                .find(|p| {
+                    outside_gate(*p)
+                        && !p.region().is_dungeon()
+                        && mesh
+                            .raider_walk(pos.position(), *p, |step| !is_town(step.region()))
+                            .is_some()
+                })
             else {
                 continue;
             };
-            let Some(ref_id) = enemy(job, level, rng.random_range(0..10)) else {
+            let Some(ref_id) = enemy(job, level.min(140), (variant + u32::from(i)) % 10) else {
                 continue;
             };
             let target = if i % 2 == 0 { id } else { owner };
@@ -163,19 +224,38 @@ pub(crate) fn waves(
 }
 
 #[test]
+fn personal_road_encounters() {
+    assert_eq!(freight(35752, true, 60, 0, false), 60);
+    assert_eq!(freight(35752, false, 60, 0, false), 0);
+    assert_eq!(freight(35755, false, 60, 15, true), 0);
+    assert_eq!(freight(35755, false, 60, 15, false), 15);
+    assert_eq!(freight(35755, true, 60, 15, false), 0);
+    assert_eq!(freight(42, false, 60, 15, false), 0);
+    assert_eq!(party_risk(73, [42, 95, 68].into_iter(), 3), (95, 6));
+    assert_eq!(party_risk(100, [42, 95, 68].into_iter(), 7), (100, 8));
+}
+
+#[test]
 fn risk_and_wave_cadence() {
     assert_eq!(
-        [0, 1, 14, 15, 32, 33, 50, 51, 75, 76, 100].map(|n| stars(n, 100)),
-        [0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5]
+        [0, 1, 24, 25, 60, 120, 999].map(|n| wave_size(n, 24, false)),
+        [0, 1, 1, 2, 3, 5, 8]
     );
-    assert_eq!(stars(1, 0), 0);
+    assert_eq!(wave_size(60, 24, true), 6);
     let mut waves = Schedule::default();
-    let mut ready = |s, busy| waves.ready(Entity::PLACEHOLDER, Duration::from_secs(s), busy);
+    let mut ready = |s, busy| {
+        waves.ready(
+            Entity::PLACEHOLDER,
+            Duration::from_secs(s),
+            busy,
+            Duration::from_secs(60),
+        )
+    };
     assert!(!ready(0, false));
-    assert!(!ready(44, false));
-    assert!(ready(45, false));
-    assert!(!ready(134, false));
-    assert!(!ready(135, true));
+    assert!(!ready(59, false));
+    assert!(ready(60, false));
+    assert!(!ready(119, false));
+    assert!(!ready(120, true));
     assert!(ready(150, false));
 }
 

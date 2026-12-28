@@ -1,17 +1,17 @@
 //! Requests of the owner. A change of the main bag and the pet bag is one
 //! transaction: both stay locked and unchanged until it is stored.
-use super::cargo::{self, Deal, TRADE_RANGE};
+
 use super::health::Care;
 use super::pet::{may_be_carried, transfer, Kind, Pet, PetKeeper};
 use super::store::{self, Payment, PetWrite};
-use super::world::{apart, Active, Companions};
+use super::world::{Active, Companions};
 use super::*;
 use crate::comp::drop::Drop;
 use crate::comp::exp::Leveled;
 use crate::comp::gold::GoldPouch;
 use crate::comp::inventory::PlayerInventory;
 use crate::comp::net::Client;
-use crate::comp::npc::NPC;
+
 use crate::comp::player::Player;
 use crate::comp::pos::Position;
 use crate::comp::status::ActiveStatusEffects;
@@ -20,8 +20,8 @@ use crate::event::ClientDisconnectedEvent;
 use crate::ext::{DbPool, EntityIdPool};
 use crate::game::drop::SpawnDrop;
 use crate::game::exchange::Exchanges;
-use crate::game::inventory::merchant;
-use crate::game::jobs::{for_goods, side_of, Career, Gain, BUYER_OF_STOLEN_GOODS};
+
+use crate::game::jobs::{for_goods, side_of, Career, Gain};
 use crate::game::recovery::Recovery;
 use crate::game::target::{OpenShop, Target};
 use crate::persistence::{
@@ -29,7 +29,7 @@ use crate::persistence::{
     VitalWrites, WriteOutcome,
 };
 use crate::tasks::TaskCreator;
-use crate::world::{monster_data::is_town, EntityLookup, WorldData};
+use crate::world::{monster_data::is_town, WorldData};
 use bevy::ecs::query::QueryData;
 use bevy::ecs::system::SystemParam;
 use silkroad_game_base::{InventoryChange, SpawningState};
@@ -827,100 +827,34 @@ fn escorts_for_sale(
 }
 
 pub(super) fn bag_operations(
-    parties: Option<Res<crate::game::party::Parties>>,
     mut requests: MessageReader<PlayerInputEvent<InventoryOperation>>,
     mut owners: Query<Owner>,
     exchanges: Res<Exchanges>,
     companions: Res<Companions>,
-    lookup: Res<EntityLookup>,
-    npcs: Query<(&Position, &NPC, &GameEntity)>,
-    settings: Res<GameConfig>,
     mut store: Store,
 ) {
     for event in requests.read() {
-        let mut operation = event.input.data;
-        // The 1.696 shop can leave the transport ID at zero for 7034/13.
-        // Resolve it before validation so B034/13 names the actual animal.
-        if let Operation::BuyCargo { pet, .. } = &mut operation {
-            if *pet == 0 {
-                if let Some((id, _)) = companions.usable_transport(event.player) {
-                    *pet = companions.shown_pet(event.player, id).unwrap_or(0);
-                }
-            }
-        }
-        let Some(uid) = operation.companion() else { continue };
-        // `fellow::gear` answers these.
+        let operation=event.input.data;
         if matches!(operation, Operation::EquipFellow { .. } | Operation::UnequipFellow { .. }) {
             continue;
         }
-        let shares = match operation {
-            Operation::SellCargo { amount, .. } if settings.systems.job_progress =>
-                escorts_for_sale(&owners, parties.as_deref(), event.player, amount),
-            _ => Ok(vec![]),
-        };
-        let Ok(mut owner) = owners.get_mut(event.player) else { continue };
-        let pet = companions.shown_to_owner(event.player, uid);
-        let pet = pet.filter(|&id| id != summons::CALLED || matches!(operation, Operation::BuyCargo { .. } | Operation::SellCargo { .. }))
-            .and_then(|id| owner.keeper.as_ref()?.get(id).cloned());
-        let result = if !owner.may_change(exchanges.busy(event.player)) {
+        let Some(uid)=operation.companion() else {continue};
+        let Ok(mut owner)=owners.get_mut(event.player) else {continue};
+        // Old clients can still submit 7034 purchases/sales directly.
+        if matches!(operation,Operation::BuyCargo{..}|Operation::SellCargo{..}) {
+            owner.client.send(InventoryOperationResult::Failure(Error::NoTradeGoodsDealer));
+            continue
+        }
+        let result=if !owner.may_change(exchanges.busy(event.player)) {
             Err(Error::Busy)
-        } else if let Operation::BuyCargo { npc_unique_id, .. } | Operation::SellCargo { npc_unique_id, .. } = operation {
-            let place = companions.position(event.player, uid);
-            pet.zip(place).ok_or(Error::NoTransport).and_then(|(pet, place)| {
-                if owner.keeper.as_ref().is_some_and(|keeper| keeper.target_trade) {
-                    return Err(Error::Busy);
-                }
-                let side = owner.side().ok_or(Error::NoTransport)?;
-                let context = (owner.health, owner.shop.0, owner.shop.1);
-                let shop = merchant::shop_id(&lookup, &npcs, owner.position, npc_unique_id, context)
-                    .ok_or(Error::InvalidTarget)?;
-                if !owner.career.as_ref().is_some_and(|career| !career.target_trade && career.shop_enabled(shop)) {
-                    return Err(Error::NoTradeGoodsDealer);
-                }
-                if apart(&place, owner.position) > TRADE_RANGE {
-                    return Err(Error::TransportTooFar);
-                }
-                let before = owner.gold.amount();
-                // Local choice: with robbery on, thieves have a buyer of their own.
-                let shop = crate::game::jobs::merchants::catalog(shop, Some(side), settings.systems.job_robbery);
-                let fence = settings.systems.job_robbery && shop == BUYER_OF_STOLEN_GOODS;
-                if settings.systems.job_robbery && fence != (side == JobType::Thief) {
-                    return Err(Error::NoTradeGoodsDealer);
-                }
-                let sold = match operation {
-                    Operation::SellCargo { slot, amount, .. } => pet.bag.get(slot).map(|item| (item.reference.common.ref_id, amount)),
-                    _ => None,
-                };
-                let Deal { pet, gold, reply } = if fence {
-                    cargo::sell(pet, before, operation, shop)?
-                } else {
-                    cargo::plan(owner.player.character.id, pet, before, operation, shop, |tab, slot| {
-                        let offer = WorldData::get_npc_shop_item(shop, tab, slot)?;
-                        Some((offer, WorldData::items().find_id(offer.item_id)?))
-                    })?
-                };
-                let eligible = sold.filter(|(goods, _)| settings.systems.job_progress && !cargo::sold_here(shop, *goods));
-                let gain = eligible.zip(owner.career.as_deref())
-                    .and_then(|((_, units), career)| for_goods(career, units, owner.level.current_level(), fence));
-                let escorts = if eligible.is_some() && side == JobType::Hunter { shares? } else { vec![] };
-                Ok((vec![], pet, Effect::Trade { payment: Payment { before, after: gold }, gain, escorts, reply }))
-            })
         } else {
-            pet.ok_or(Error::InvalidTarget).and_then(|pet| plan_operation(&owner.inventory, *owner.position, pet, operation))
+            companions.shown_to_owner(event.player,uid).filter(|&id|id!=summons::CALLED)
+                .and_then(|id|owner.keeper.as_ref()?.get(id).cloned()).ok_or(Error::InvalidTarget)
+                .and_then(|pet|plan_operation(&owner.inventory,*owner.position,pet,operation))
         };
         match result {
-            Ok((bag, pet, effect)) => {
-                let next = store.pending.0.len();
-                store.submit(event.player, &mut owner, bag, pet, effect);
-                if let Some(Change { effect: Effect::Trade { escorts, .. }, .. }) = store.pending.0.get(next) {
-                    for escort in escorts {
-                        if let Ok(mut peer) = owners.get_mut(escort.entity) {
-                            peer.inventory.quest_pending = true;
-                        }
-                    }
-                }
-            },
-            Err(error) => owner.client.send(InventoryOperationResult::Failure(error)),
+            Ok((bag,pet,effect))=>store.submit(event.player,&mut owner,bag,pet,effect),
+            Err(error)=>owner.client.send(InventoryOperationResult::Failure(error)),
         }
     }
 }

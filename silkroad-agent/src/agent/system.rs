@@ -1256,10 +1256,11 @@ fn compute_combat_damage(
 
 pub(crate) fn movement(
     companions: Option<Res<crate::game::companions::Companions>>,
-    #[cfg(feature = "riding-horses")] rides: Res<crate::game::mounts::Rides>,
+    #[cfg(feature = "riding-horses")] mut rides: ResMut<crate::game::mounts::Rides>,
     settings: Res<crate::config::GameConfig>,
     mut query: Query<
         (Entity, &mut Position, &Agent, &mut Moving, &MovementState, Has<Monster>, Has<crate::game::companions::ambush::Raider>,
+            Has<crate::game::jobs::caravans::Convoy>,
             Option<&Health>, Option<&mut GoalTracker>,
             Option<&ActiveStatusEffects>, Has<Player>),
         Without<Dead>,
@@ -1270,7 +1271,7 @@ pub(crate) fn movement(
     mut transitions: MessageWriter<StateTransitionEvent>,
 ) {
     let delta = time.delta_secs();
-    for (entity, mut pos, agent, mut movement, speed_state, monster, raider, health, goal, status, is_player) in query.iter_mut() {
+    for (entity, mut pos, agent, mut movement, speed_state, monster, raider, convoy, health, goal, status, is_player) in query.iter_mut() {
         if health.is_some_and(Health::is_dead) {
             cmd.entity(entity).try_remove::<Moving>();
             continue;
@@ -1355,13 +1356,17 @@ pub(crate) fn movement(
         let tethered = is_player && !rides.on_transport(entity);
         #[cfg(not(feature = "riding-horses"))]
         let tethered = is_player;
-        let edge = companions.as_deref().filter(|_| is_player).and_then(|pets| {
-            if tethered {
-                pets.tether_limit(entity, &pos, next_location)
-            } else {
-                pets.town_blocked(entity, &pos, next_location).then(|| pos.location())
-            }
-        });
+        #[cfg(feature = "riding-horses")]
+        if is_player && !tethered && companions.as_deref().is_some_and(|pets|pets.town_blocked(entity,&pos,next_location)) {
+            // End the link at the last legal road position. Keep both the
+            // destination and the goal. Changed<Moving> starts the same leg
+            // on the rider's ID and the next tick uses the on-foot speed.
+            rides.leave_at_gate(entity);
+            movement.set_changed();
+            continue;
+        }
+        let edge = companions.as_deref().filter(|_| tethered)
+            .and_then(|pets| pets.tether_limit(entity, &pos, next_location));
         let next_location = edge.unwrap_or(next_location);
         let target_y = if edge.is_some() { None } else { target_y };
         let mut blocked = settings.disabled_regions.contains(&next_location.to_local().0.id())
@@ -1383,7 +1388,11 @@ pub(crate) fn movement(
                 },
             }
         } else if !blocked && monster {
-            let floor = if raider {
+            // Caravans must cross both city gates. Ordinary monsters and
+            // hostile raiders retain their town exclusion.
+            let floor = if convoy {
+                navmesh.raider_walk(pos.position(), next_location, |_| true)
+            } else if raider {
                 navmesh.raider_walk(pos.position(), next_location, |point| !is_town(point.region()))
             } else {
                 navmesh.walkable_height(next_location).filter(|_| !is_town(next_location.region()))

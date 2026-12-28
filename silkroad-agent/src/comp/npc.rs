@@ -46,6 +46,11 @@ impl NpcBundle {
                 menu,
                 option_mask,
                 travel: (menu != NpcMenu::Special).then(|| {
+                    // 1.696 places Yumi in Jangan but only Kartino has a route.
+                    // Share his free route. The selected NPC and range still apply.
+                    if ref_id == 2046 && position.location().region().id() == 24999 {
+                        return Some(34);
+                    }
                     crate::world::WorldData::teleports().values()
                         .find(|gate| gate.travel_npc() == Some(ref_id))
                         .map(|gate| gate.ref_id)
