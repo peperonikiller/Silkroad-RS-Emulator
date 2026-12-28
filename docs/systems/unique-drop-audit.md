@@ -1,6 +1,32 @@
 # Unique drops and Awakening audit
 
-Server gameplay revision d2876a9f, 27 December 2026. This is a measurement of Rusty's generator against the requested progression rules. The tests do not start events, change drop rates, spawn bosses in the world or issue items.
+## Current rules
+
+The startup index reads ItemClass from each record. World gear stops at class 33 even if the
+client shows level 101 on an upgrade item. At level 24 both 3D and 4D are possible. At 100,
+including Roc and BeakYung here, the mix is 10D and 11D. Levels 101–140 use 11D.
+On this pack the Chinese Nova ring is `ITEM_CH_RING_11_A_RARE`, class 31. Egyptian A and B
+also use class 31 but have set IDs 25 and 38. The classifier excludes set names and nonzero set
+IDs even when only one signal is present. Egyptian definitions and existing upgrade paths remain
+available. A verified accessory with a Roc, BeakYung or Medusa name tag gets a separate 10%
+roll for its boss, subject to the same degree ceiling. Neither tested pack has such a candidate.
+
+These are Rusty defaults selected for this server. Edit `configs/loot/progression.ron` to tune them.
+
+| Source | Independent reward |
+| --- | --- |
+| Selket, Neith, Anubis, Isis | 15–25 Silver Coins |
+| Haroeris, Seth | 30–40 Silver Coins and 5–15 Gold Coins |
+| Wreck boxes and Ghost Sereness by star | 15/20/30/35% for one card from the corresponding A or B set, split 70/25/5 across common, special and rare |
+| Ordinary level 101–140 | 1.5% for one Enhancer and 0.1% for one regular Awaken Stone |
+| Unique level 101–140 plus Roc and BeakYung | 35% for 1–3 Enhancers and 10% for one regular Awaken Stone |
+
+Coins become public after 30 seconds. Enhancement bands advance at monster levels 101, 111, 121,
+126, 131 and 136. The final two bands use D16 and D17 Enhancers but retain regular D15 stones,
+since the later transition stones in this pack are restricted from ground loot. No special mall
+stones are selected. No change to general damage credit, optional equipment stats or coin shops.
+
+ The tests do not start events, change drop rates, spawn bosses in the world or issue items.
 
 ## How to reproduce
 
@@ -14,7 +40,7 @@ cargo test --locked -p silkroad-agent packed_upgrade_links_and_relic_prices -- -
 
 The audit examines service-enabled Unique and Unique2 monster templates, including event and unused records. It probes additional rarities on a Tiger. A template is not proof of a working spawn. The focused sweep forces positive chances and alternates the 999/1 general and Seal branches. It reports observed degrees, not guaranteed drops or an exhaustive enumeration of item IDs. Optional natural rolls use the unchanged generator at rate 1 with local stats off. The pass condition checks coverage and eligible gear for the named encounters through level 110, excluding treasure boxes. Passing does not establish balance or official rates.
 
-## Results
+## Historical baseline before the changes (d2876a9f, 27 December 2026)
 
 1.696 with team tables had 779 Unique templates. Rusty 1.708 with installed tables had 781. One template, Fortress Mujigi 140 (22162), lacked a generic plan. Fortress and Winter origins bypass generic payout. Check the separate encounter logic before treating either as a missing reward. The installed base and level profiles lack the team's crafting materials and recipe additions. Boss assignments match apart from line endings.
 
@@ -53,7 +79,7 @@ Each row represents 200,000 simulated deaths per pack at the default rate. These
 
 The installed-table run produced a 14D Seal armor piece from BeakYung and ordinary 12D equipment from Seth and Ghost Sereness B4. The latter two can roll normal 12D equipment in addition to the rare Seal branch. Shadow Cerberus still gets other items.
 
-## Why the progression boundary fails
+### Why the original progression boundary failed
 
 Rusty's PostgreSQL schema has no shard-style ProbGroup or assigned-drop tables. The functional equivalents are the RON level profiles and exact assignments compiled by `silkroad-loot`.
 
@@ -62,7 +88,7 @@ Rusty's PostgreSQL schema has no shard-style ProbGroup or assigned-drop tables. 
 * Both packs contain 11D–17D gear. All 1,974 Awakening links require +7, with 564 from 11D to 12D and 282 at each further step through 17D. Neither pack maps 10D to 11D. The blade example maps normal to A +0, Nova to B +0, rare set A to C +0 and rare set B to C +3. The game checks the material, category, target and success roll. These mappings do not establish a supply of stones.
 * I found no Awakening Stones, dedicated Temple Coins, Roc equipment sets, FGW Talismans or Magic Pop rewards in the inspected monster profiles. Quest, event and exchange systems need separate checks. A future change should keep the items active for upgrades and separate degree and rarity eligibility from the equip requirement in loot selection. No filter or rate change was made.
 
-## Other checks
+### Other baseline checks
 
 * Unique and Unique2 multiply attempts by three, chances by 2.5 and gold amounts by ten. A 90% gold entry at rate 1 gives three attempts at 2.25 bundles each, or six to nine bundles. Through level 70 the level profiles omit gold and use tokens. Potion tiers vary. Magic and attribute stones are active. Tablet definitions exist but no production profile selects them. The pickup test injects a temporary profile.
 * Summoned escorts use their own monster ID and rarity. Champion, Giant and Elite have their own modifiers. Spawn tables determine which appear and the fallback uses Normal. The audit did not run live fights.

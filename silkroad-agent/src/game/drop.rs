@@ -27,15 +27,24 @@ impl SpawnDrop {
     }
 }
 
-pub(crate) fn tick_drop(mut cmd: Commands, time: Res<Time>, mut drops: Query<(Entity, &mut Despawn, Option<&mut Drop>)>) {
+pub(crate) fn tick_drop(
+    mut cmd: Commands,
+    time: Res<Time>,
+    mut drops: Query<(Entity, &mut Despawn, Option<&mut Drop>)>,
+) {
     for (entity, mut despawn, drop) in drops.iter_mut() {
         despawn.0.tick(time.delta());
         if despawn.0.is_finished() {
             cmd.entity(entity).despawn();
         } else if despawn.0.elapsed_secs() >= 30.0 {
             if let Some(mut drop) = drop {
-                if (drop.owner.is_some() || drop.shared_party.is_some()) && !drop.claimed && drop.quest_id.is_none()
-                    && matches!(drop.item.reference.common.id.as_str(), "ITEM_ETC_SD_TOKEN_03" | "ITEM_ETC_SD_TOKEN_04")
+                if (drop.owner.is_some() || drop.shared_party.is_some())
+                    && !drop.claimed
+                    && drop.quest_id.is_none()
+                    && matches!(
+                        drop.item.reference.common.id.as_str(),
+                        "ITEM_ETC_SD_TOKEN_03" | "ITEM_ETC_SD_TOKEN_04"
+                    )
                 {
                     drop.owner = None;
                     drop.owner_character = None;
@@ -131,25 +140,49 @@ fn a_drop_remembers_the_character_who_owns_it() {
 
 #[test]
 fn temple_coins_become_public_after_protection_without_releasing_other_drops() {
-    let mut app=App::new();
-    app.init_resource::<Time>().add_systems(Update,tick_drop);
-    let owner=EntityReference(app.world_mut().spawn_empty().id(),GameEntity{unique_id:10,ref_id:0});
-    for code in ["ITEM_ETC_SD_TOKEN_03","ITEM_ETC_SD_TOKEN_04","ITEM_ETC_OTHER"] {
-        let mut reference=crate::game::loot::fake_gold_item(1);
-        reference.common.id=code.into();
-        let item=Item {magic:[0;11],advanced:0,sockets:[-1;3],reference:Box::leak(Box::new(reference)),variance:None,
-            type_data:silkroad_game_base::ItemTypeData::Consumable{amount:1}};
-        app.world_mut().spawn((Drop{item,owner:Some(owner),owner_character:Some(70),shared_party:Some(2),
-            quest_id:None,trader:None,claimed:false}, Despawn::despawn_after_seconds(90)));
+    let mut app = App::new();
+    app.init_resource::<Time>().add_systems(Update, tick_drop);
+    let owner = EntityReference(
+        app.world_mut().spawn_empty().id(),
+        GameEntity {
+            unique_id: 10,
+            ref_id: 0,
+        },
+    );
+    for code in ["ITEM_ETC_SD_TOKEN_03", "ITEM_ETC_SD_TOKEN_04", "ITEM_ETC_OTHER"] {
+        let mut reference = crate::game::loot::fake_gold_item(1);
+        reference.common.id = code.into();
+        let item = Item {
+            magic: [0; 11],
+            advanced: 0,
+            sockets: [-1; 3],
+            reference: Box::leak(Box::new(reference)),
+            variance: None,
+            type_data: silkroad_game_base::ItemTypeData::Consumable { amount: 1 },
+        };
+        app.world_mut().spawn((
+            Drop {
+                item,
+                owner: Some(owner),
+                owner_character: Some(70),
+                shared_party: Some(2),
+                quest_id: None,
+                trader: None,
+                claimed: false,
+            },
+            Despawn::despawn_after_seconds(90),
+        ));
     }
-    for seconds in [29,1] {
-        app.world_mut().resource_mut::<Time>().advance_by(std::time::Duration::from_secs(seconds));
+    for seconds in [29, 1] {
+        app.world_mut()
+            .resource_mut::<Time>()
+            .advance_by(std::time::Duration::from_secs(seconds));
         app.update();
         for drop in app.world_mut().query::<&Drop>().iter(app.world()) {
-            let protected=seconds==29 || drop.item.reference.common.id=="ITEM_ETC_OTHER";
-            assert_eq!(drop.owner.is_some(),protected);
-            assert_eq!(drop.owner_character.is_some(),protected);
-            assert_eq!(drop.shared_party.is_some(),protected);
+            let protected = seconds == 29 || drop.item.reference.common.id == "ITEM_ETC_OTHER";
+            assert_eq!(drop.owner.is_some(), protected);
+            assert_eq!(drop.owner_character.is_some(), protected);
+            assert_eq!(drop.shared_party.is_some(), protected);
         }
     }
 }
