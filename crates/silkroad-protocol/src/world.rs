@@ -912,6 +912,28 @@ pub fn buff_has_role(skill_id: u32) -> bool {
     ROLE_SKILLS.iter().any(|range| range.contains(&skill_id))
 }
 
+/// Skills with `hitm`, all ranks of Scorn. The client reads the player who
+/// scorned the bearer (00DCDC04) and turns the own character to that player.
+/// If it does not know them it stops (00DCDCA9), so they have to be in sight.
+const SCORN_SKILLS: std::ops::RangeInclusive<u32> = 7921..=7928;
+
+pub fn buff_names_scorner(skill_id: u32) -> bool {
+    SCORN_SKILLS.contains(&skill_id)
+}
+
+/// Skills that ask for RPBU, STDU or DTDR (`getv`): hiding and poison of the
+/// rogue, damage over time of the warlock. The client reads the milliseconds
+/// that a passive adds to the time in the data (00DCDBB1, 00B83320).
+const LONGER_SKILLS: [std::ops::RangeInclusive<u32>; 13] = [
+    7929..=7938, 7957..=7967, 9105..=9265, 35905..=35906, 36434..=36438,
+    36444..=36448, 36454..=36458, 36464..=36468, 36474..=36478, 36484..=36488,
+    36494..=36498, 36504..=36508, 37078..=37079,
+];
+
+pub fn buff_has_added_time(skill_id: u32) -> bool {
+    LONGER_SKILLS.iter().any(|range| range.contains(&skill_id))
+}
+
 /// The client only compares the byte with 1: 1 draws the effects of the caster,
 /// everything else those of a receiver (00A20A29). Without the byte it assumes 2.
 const OWN_BUFF: u8 = 1;
@@ -960,8 +982,9 @@ impl Deserialize for ActiveBuffData {
     }
 }
 
-/// B0BD as the 1.696 client reads it (00DCDA90): the role byte only for the
-/// skills above, and the time left only with timer mode 0.
+/// B0BD as the 1.696 client reads it (00DCDA90): role, added time and scorner
+/// only for the skills above, and the time left only with timer mode 0. The
+/// list of buffs in a spawn message has the role alone (009DF1F0).
 #[cfg(feature = "v657")]
 #[derive(Clone, Copy, Packet, Debug, PartialEq, Eq)]
 #[packet(opcode = 0xB0BD)]
@@ -971,6 +994,11 @@ pub struct BuffAdded {
     pub token: u32,
     /// The bearer cast it. Written only for skills with a role byte.
     pub own: bool,
+    /// Milliseconds that a passive added to the time in the data. The time left
+    /// contains them. Written only for skills with an added time.
+    pub longer_ms: u32,
+    /// Unique ID of the player who scorned the bearer. Written only for Scorn.
+    pub scorned_by: u32,
     /// Milliseconds, or `None` for a buff that lasts until it is switched off.
     pub remaining_ms: Option<u32>,
 }
@@ -978,7 +1006,8 @@ pub struct BuffAdded {
 #[cfg(feature = "v657")]
 impl ByteSize for BuffAdded {
     fn byte_size(&self) -> usize {
-        13 + usize::from(buff_has_role(self.skill_id)) + self.remaining_ms.map_or(0, |_| 4)
+        let words = [buff_has_added_time(self.skill_id), buff_names_scorner(self.skill_id), self.remaining_ms.is_some()];
+        13 + usize::from(buff_has_role(self.skill_id)) + 4 * words.into_iter().filter(|&written| written).count()
     }
 }
 
@@ -991,6 +1020,12 @@ impl Serialize for BuffAdded {
         if buff_has_role(self.skill_id) {
             (if self.own { OWN_BUFF } else { RECEIVED_BUFF }).write_to(writer, ctx)?;
         }
+        if buff_has_added_time(self.skill_id) {
+            self.longer_ms.write_to(writer, ctx)?;
+        }
+        if buff_names_scorner(self.skill_id) {
+            self.scorned_by.write_to(writer, ctx)?;
+        }
         u8::from(self.remaining_ms.is_none()).write_to(writer, ctx)?;
         self.remaining_ms.map_or(Ok(()), |left| left.write_to(writer, ctx))
     }
@@ -1002,9 +1037,11 @@ impl Deserialize for BuffAdded {
         let (entity, skill_id) = (u32::read_from(reader, ctx)?, u32::read_from(reader, ctx)?);
         let token = u32::read_from(reader, ctx)?;
         let own = buff_has_role(skill_id) && u8::read_from(reader, ctx)? == OWN_BUFF;
+        let longer_ms = if buff_has_added_time(skill_id) { u32::read_from(reader, ctx)? } else { 0 };
+        let scorned_by = if buff_names_scorner(skill_id) { u32::read_from(reader, ctx)? } else { 0 };
         let timed = u8::read_from(reader, ctx)? == 0;
         let remaining_ms = if timed { Some(u32::read_from(reader, ctx)?) } else { None };
-        Ok(Self { entity, skill_id, token, own, remaining_ms })
+        Ok(Self { entity, skill_id, token, own, longer_ms, scorned_by, remaining_ms })
     }
 }
 
@@ -1027,7 +1064,7 @@ pub struct TimedItemBuffAdded {
 impl From<TimedItemBuffAdded> for BuffAdded {
     fn from(buff: TimedItemBuffAdded) -> Self {
         let TimedItemBuffAdded { entity, skill_id, token, timer_mode, remaining_ms } = buff;
-        Self { entity, skill_id, token, own: false, remaining_ms: (timer_mode == 0).then_some(remaining_ms) }
+        Self { entity, skill_id, token, own: false, longer_ms: 0, scorned_by: 0, remaining_ms: (timer_mode == 0).then_some(remaining_ms) }
     }
 }
 
@@ -2008,7 +2045,7 @@ mod tests {
             (1168, true, None, vec![1]),
             (7212, true, Some(300_000), vec![0, 0xe0, 0x93, 4, 0]),
         ] {
-            let sent = BuffAdded { entity: 1, skill_id, token: 3, own, remaining_ms };
+            let sent = BuffAdded { entity: 1, skill_id, token: 3, own, longer_ms: 0, scorned_by: 0, remaining_ms };
             let mut bytes = BytesMut::new();
             sent.write_to(&mut bytes, &context).unwrap();
             assert_eq!((&bytes[12..], sent.byte_size()), (&tail[..], bytes.len()), "{skill_id}");
@@ -2017,6 +2054,27 @@ mod tests {
             let read = TimedItemBuffAdded::read_from(&mut Cursor::new(&bytes), &context).unwrap();
             assert_eq!((read.skill_id, read.token), (skill_id, 3));
             assert_eq!((read.timer_mode, read.remaining_ms), (remaining_ms.is_none().into(), remaining_ms.unwrap_or(0)));
+        }
+    }
+
+    /// Hiding, poison and Scorn in the order of 00DCDA90. Without the scorner the
+    /// client took the time left for a player, knew nobody with that number and
+    /// closed (00DCDCA9).
+    #[cfg(feature = "v657")]
+    #[test]
+    fn scorn_names_the_rogue_and_passives_their_added_time() {
+        let context = SerdeContext::default();
+        for (skill_id, word) in [(7921, 0x0102_0304), (7928, 0x0102_0304), (7929, 12_000), (7957, 4_000), (9105, 0)] {
+            let scorn = buff_names_scorner(skill_id);
+            let sent = BuffAdded {
+                entity: 1, skill_id, token: 3, own: false, remaining_ms: Some(3_000),
+                longer_ms: if scorn { 0 } else { word }, scorned_by: if scorn { word } else { 0 },
+            };
+            let mut bytes = BytesMut::new();
+            sent.write_to(&mut bytes, &context).unwrap();
+            let tail = [&word.to_le_bytes()[..], &[0], &3_000u32.to_le_bytes()].concat();
+            assert_eq!((&bytes[12..], sent.byte_size()), (&tail[..], bytes.len()), "{skill_id}");
+            assert_eq!(BuffAdded::read_from(&mut Cursor::new(&bytes), &context).unwrap(), sent);
         }
     }
 

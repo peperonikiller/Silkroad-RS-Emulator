@@ -125,7 +125,7 @@ pub(super) fn improve(buff: &mut ActiveSkillBuff, skill: &RefSkillData, caster: 
     buff.mods.intelligence.0 = buff.mods.intelligence.0.saturating_add(points("HLMI"));
     buff.mods.phy_def_flat += value("HLBP") as f32;
     buff.mods.mag_def_flat += value("HLSM") as f32;
-    buff.remaining_ms = buff.remaining_ms.saturating_add(value("RPBU"));
+    buff.lengthen(value("RPBU"));
     Extra::from_values(caster, skill).mix(&mut buff.imbue_states);
 }
 

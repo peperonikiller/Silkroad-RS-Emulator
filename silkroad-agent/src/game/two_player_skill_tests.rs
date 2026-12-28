@@ -296,6 +296,7 @@ fn packed_scorn_turns_the_victim_to_the_rogue_for_its_time() {
     for person in [&rogue, &victim, &prey] {
         let lines = heard(person);
         assert!(mentions(&lines, "BuffAdded", scorn), "everybody sees the curse {lines:?}");
+        assert!(lines.iter().any(|line| line.contains("scorned_by: 1,")), "it names the rogue {lines:?}");
     }
     world.run(3_500);
     assert!(world.status(victim.entity).buffs.is_empty(), "three seconds");
@@ -303,6 +304,28 @@ fn packed_scorn_turns_the_victim_to_the_rogue_for_its_time() {
     world.act(&victim, DoActionType::Attack { target: ActionTarget::Entity(3) });
     world.run(100);
     assert_eq!(world.aims_at(victim.entity), Some(prey.entity), "free to choose again");
+}
+
+/// The client of the victim closes if Scorn names somebody it does not know.
+#[test]
+#[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 archive"]
+fn packed_scorn_out_of_hiding_shows_the_rogue_first() {
+    load();
+    let [hiding, scorn] = ["SKILL_EU_ROG_STEALTHA_HIDING_A_01", "SKILL_EU_ROG_STEALTHA_CHANGE_A_05"].map(skill);
+    let mut world = field();
+    let [rogue, victim] = [(1, 0.), (2, 60.)].map(|(uid, x)| world.strong(uid, x));
+    world.run(40);
+    world.cast(&rogue, hiding, None);
+    assert!(!world.status(rogue.entity).buffs.is_empty());
+    heard(&victim);
+    teach(&mut world, rogue.entity, scorn);
+    world.app.world_mut().get_mut::<Player>(rogue.entity).unwrap().timers = Default::default();
+    world.act(&rogue, DoActionType::UseSkill { ref_id: scorn.ref_id, target: ActionTarget::Entity(2) });
+    world.run(200);
+    let lines = heard(&victim);
+    let first = |what: &str| lines.iter().position(|line| line.contains(what));
+    let (seen, scorned) = (first("Character {"), first("scorned_by: 1,"));
+    assert!(seen.is_some() && scorned.is_some() && seen < scorned, "{lines:?}");
 }
 
 #[test]

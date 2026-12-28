@@ -476,3 +476,62 @@ fn flat_buffs_pass_a_loading_screen_and_end_with_the_session() {
     app.update();
     assert_eq!((seen(&peer), window(&app)), (vec![], plain));
 }
+
+/// The client looks for the scorner at once and closes if it knows nobody with
+/// that number (00DCDCA9). So the victim hears of Scorn once the rogue is in sight.
+#[test]
+fn scorn_waits_until_its_victim_sees_the_rogue() {
+    const ROGUE: u32 = 5002;
+    let scorn = |app: &mut App, bearer: Entity, token: u32| {
+        let packet = BuffAdded {
+            entity: BEARER, skill_id: 7921, token, own: false, longer_ms: 0, scorned_by: ROGUE, remaining_ms: Some(3_000),
+        };
+        app.world().resource::<SynchronizationCollector>().send_update(Sync::update_all(bearer, packet));
+    };
+    let mut app = field();
+    let (victim, peer) = join(&mut app, BEARER, 1000.0);
+    let rogue = body(&mut app, ROGUE, 5000.0);
+    let friend = join(&mut app, 5003, 1010.0).1;
+    app.update();
+    [&peer, &friend].map(seen);
+    scorn(&mut app, victim, OLD);
+    app.update();
+    assert_eq!((seen(&peer), seen(&friend)), (vec![], vec![Seen::Start(OLD)]));
+    // Over before the rogue came: the client never hears of it.
+    app.world().resource::<SynchronizationCollector>()
+        .send_update(Sync::update_all(victim, SingleBuffRemoved { count: 1, token: OLD }));
+    app.update();
+    assert_eq!(seen(&peer), []);
+    scorn(&mut app, victim, NEW);
+    app.update();
+    assert_eq!(seen(&peer), []);
+    *app.world_mut().get_mut::<crate::comp::pos::Position>(rogue).unwrap() = place(1020.0);
+    app.update();
+    app.update();
+    let news = seen(&peer);
+    assert_eq!(news.iter().filter(|news| **news == Seen::Start(NEW)).count(), 1, "{news:?}");
+    assert!(!news.contains(&Seen::Start(OLD)));
+    scorn(&mut app, victim, NEW + 1);
+    app.update();
+    assert_eq!(seen(&peer), [Seen::Start(NEW + 1)]);
+}
+
+/// The new world is empty while the list of the own buffs is written, so Scorn stays out of it.
+#[test]
+fn the_list_after_loading_leaves_scorn_out() {
+    let (mut app, player, peer) = loading();
+    let mut skill = dummy_skill(SkillType::Action, vec![SkillParam::Duration(3_000)]);
+    for (ref_id, group, token) in [(7921, 8, OLD), (7929, 9, NEW)] {
+        (skill.ref_id, skill.group) = (ref_id, group);
+        let mut buff = build_skill_buff(&skill, token, 100, 100);
+        buff.origin.caster = 5002;
+        buff.lengthen(2_000);
+        app.world_mut().get_mut::<ActiveStatusEffects>(player).unwrap().buffs.push(buff);
+    }
+    app.world_mut().write_message(PlayerInputEvent::new(player, FinishLoading));
+    app.update();
+    let told: Vec<_> = std::iter::from_fn(|| peer.sent())
+        .filter_map(|packet| packet.as_packet::<BuffAdded>().map(|buff| (buff.skill_id, buff.longer_ms, buff.remaining_ms)))
+        .collect();
+    assert_eq!(told, [(7929, 2_000, Some(5_000))]);
+}

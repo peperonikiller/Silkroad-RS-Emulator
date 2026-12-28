@@ -369,6 +369,7 @@ pub(crate) fn build_skill_buff(skill: &RefSkillData, token: u32, max_hp: u32, ma
         origin: Default::default(),
         buff_interference: skill.buff_interference,
         remaining_ms: duration_ms.max(1_000),
+        longer_ms: 0,
         mods,
         imbue_min,
         imbue_max,

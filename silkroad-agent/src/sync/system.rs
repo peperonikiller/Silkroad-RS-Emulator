@@ -25,7 +25,7 @@ use silkroad_protocol::movement::{
 };
 use silkroad_protocol::skill::LevelUpMasteryResponse;
 use silkroad_protocol::world::{
-    AliveState, BodyState, BuffAdded, CharacterPointsUpdate, EntityBarUpdateSource, EntityBarUpdates, EntityBarsUpdate,
+    buff_names_scorner, AliveState, BodyState, BuffAdded, CharacterPointsUpdate, EntityBarUpdateSource, EntityBarUpdates, EntityBarsUpdate,
     EntityUpdateState, LevelUpEffect, MovementTypeUpdate, PlayerPickupAnimation, UpdatedState,
 };
 use std::ops::Deref;
@@ -38,13 +38,21 @@ fn announced(view: &Visibility, buff: &BuffAdded) -> bool {
     view.announced_buffs.contains(&buff.token)
 }
 
+/// Scorn whose victim does not see the rogue yet, who may just come out of hiding.
+/// The official client looks for the rogue at once and closes if it knows nobody
+/// with that number (00DCDCA9).
+pub(crate) type UnseenScorn = Vec<(Entity, BuffAdded)>;
+
 pub(crate) fn synchronize_updates(
     mut update_collector: ResMut<SynchronizationCollector>,
+    mut unseen_scorn: Local<UnseenScorn>,
     source_query: Query<(Option<&Client>, &Visibility, &GameEntity), Without<Recovery>>,
     others: Query<(&Client, &Player, &Visibility), Without<Recovery>>,
     sight: Sight,
 ) {
     let concealed = sight.concealed();
+    let sees_scorner = |victim: Entity, view: &Visibility, buff: &BuffAdded| view.entities_in_radius.iter()
+        .any(|seen| seen.1.unique_id == buff.scorned_by && sight.can_see(victim, seen.0));
     for update in update_collector.collect_updates() {
         if let Ok((client, visibility, identity)) = source_query.get(update.source) {
             if let Some(client) = client {
@@ -54,8 +62,15 @@ pub(crate) fn synchronize_updates(
                         if others.get(update.source).is_ok_and(|(_, player, view)| {
                             player.character.state != silkroad_game_base::SpawningState::Finished || announced(view, buff)
                         }));
-                    if !listed {
-                        client.send(self_packet);
+                    match self_packet {
+                        _ if listed => {},
+                        SelfUpdate::BuffAdded(buff) if buff_names_scorner(buff.skill_id) && !sees_scorner(update.source, visibility, &buff) => {
+                            unseen_scorn.push((update.source, buff));
+                        },
+                        SelfUpdate::SingleBuffRemoved(gone) if unseen_scorn.iter().any(|(_, buff)| buff.token == gone.token) => {
+                            unseen_scorn.retain(|(_, buff)| buff.token != gone.token);
+                        },
+                        packet => client.send(packet),
                     }
                 }
             }
@@ -97,6 +112,14 @@ pub(crate) fn synchronize_updates(
             }
         }
     }
+    unseen_scorn.retain(|&(victim, buff)| {
+        let Ok((Some(client), view, _)) = source_query.get(victim) else { return false };
+        let seen = sees_scorner(victim, view, &buff);
+        if seen {
+            client.send(buff);
+        }
+        !seen
+    });
 }
 
 pub(crate) fn system_collect_bars_update(
