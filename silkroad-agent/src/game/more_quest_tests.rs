@@ -130,6 +130,9 @@ impl Game {
         // Nothing listens there. The answers come from this test.
         let pool = sqlx::postgres::PgPoolOptions::new()
             .connect_lazy_with(sqlx::postgres::PgConnectOptions::new().host("127.0.0.1").port(1));
+        let mut config = GameConfig { max_level: LEVEL, ..GameConfig::default() };
+        // The scenes have tests of their own.
+        config.systems.scenes = false;
         let mut app = App::new();
         app.insert_resource(TaskCreator::from(runtime.clone()))
             .insert_resource::<CharacterPersistenceResource>(
@@ -137,7 +140,7 @@ impl Game {
             )
             .insert_resource::<DbPool>(pool.clone().into())
             .insert_resource(ServerId(1))
-            .insert_resource(GameConfig { max_level: LEVEL, ..GameConfig::default() })
+            .insert_resource(config)
             .insert_resource(StarterQuests(quests))
             .init_resource::<ProgressionWrites>()
             .init_resource::<VitalWrites>()
@@ -150,6 +153,7 @@ impl Game {
             .add_message::<PlayerInputEvent<AcceptQuest>>()
             .add_message::<PlayerInputEvent<SelectQuestReward>>()
             .add_message::<PlayerInputEvent<AbandonQuest>>()
+            .add_message::<PlayerInputEvent<silkroad_protocol::quest::EndScene>>()
             .add_message::<PlayerInputEvent<MentorPageRequest>>()
             .add_message::<PlayerInputEvent<FriendCommand>>()
             .add_message::<EntityDeath>()
@@ -160,7 +164,7 @@ impl Game {
             .add_message::<ClientDisconnectedEvent>()
             .add_systems(
                 Update,
-                (apply_writes, open_dialogue, select_dialogue, abandon, pickup, credit_kills, credit_deeds, credit_temple_kills).chain(),
+                (apply_writes, watch_scenes, open_dialogue, select_dialogue, abandon, pickup, credit_kills, credit_deeds, credit_temple_kills).chain(),
             );
         berserk::register(&mut app);
         captives::register(&mut app);

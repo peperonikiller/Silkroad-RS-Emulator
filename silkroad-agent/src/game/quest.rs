@@ -135,7 +135,7 @@ pub(crate) use more::{credit_deeds, credit_temple_kills, crowd, is_quarry, templ
 mod feats;
 #[path = "quest_pages.rs"]
 mod pages;
-pub(crate) use pages::run_out;
+pub(crate) use pages::{run_out, watch_scenes};
 #[path = "captive_quests.rs"]
 mod captive;
 pub(crate) use captive::{follow_captor, subdue, Captive, Captured};
@@ -806,6 +806,8 @@ pub(crate) struct QuestSession {
     follow: Vec<feats::Follow>,
     /// Quests whose part in the Test Arena went wrong since the login.
     failed: Vec<u32>,
+    /// Quests whose scene was shown since the login.
+    seen: Vec<u32>,
     markers: BTreeMap<u32, QuestMapMarker>,
 }
 
@@ -824,6 +826,15 @@ impl QuestSession {
         if !self.failed.contains(&quest) {
             self.failed.push(quest);
         }
+    }
+
+    /// Whether the scene of this quest is new to the player. It is not any more after this.
+    pub(super) fn sees(&mut self, quest: u32) -> bool {
+        let new = !self.seen.contains(&quest);
+        if new {
+            self.seen.push(quest);
+        }
+        new
     }
 
     /// A change whose answer the test gives.
@@ -882,6 +893,8 @@ enum DialoguePage {
     Question { quest: u32 },
     /// Pages with one answer each. The action follows the last one.
     Steps { quest: u32, action: QuestTransition, steps: &'static [feats::Step] },
+    /// The client plays a scene. `quest_pages.rs` goes on after it.
+    Scene { quest: u32, action: QuestTransition, scene: super::cutscene::Cutscene },
     /// Safe Mode, Danger Mode or no.
     Mode { quest: u32 },
     Message,
@@ -1389,19 +1402,21 @@ fn show_steps(client: &Client, quest: &StarterQuest, action: QuestTransition, st
 }
 
 fn show_quest(
-    quest: &StarterQuest, player: &QuestPlayerItem<'_, '_>, npc: u32, parties: &Parties, failed: &[u32],
+    quest: &StarterQuest, player: &QuestPlayerItem<'_, '_>, npc: u32, parties: &Parties, session: &QuestSession,
 ) -> Option<DialoguePage> {
     let (action, line) = quest_page(quest, player, npc, parties)?;
     let steps = action.and_then(|action| {
         let feat = feats::of(quest.id());
         let steps = match action {
-            QuestTransition::Exchange => feat.and_then(|feat| feat.steps(failed.contains(&quest.id()))),
+            QuestTransition::Exchange => feat.and_then(|feat| feat.steps(session.failed.contains(&quest.id()))),
             QuestTransition::Complete => feat.map(|feat| feat.pill),
             _ => None,
         };
         let row = player.journal.quests.get(&quest.id());
         [steps.unwrap_or(&[]), captive::steps(quest.id(), action), pages::steps(quest.id(), action, row)]
-            .into_iter().find_map(|steps| show_steps(player.client, quest, action, steps))
+            .into_iter()
+            .map(|steps| if session.seen.contains(&quest.id()) { pages::rest(quest.id(), action, steps) } else { steps })
+            .find_map(|steps| show_steps(player.client, quest, action, steps))
     });
     if steps.is_some() {
         return steps;
@@ -1551,7 +1566,7 @@ pub(crate) fn open_dialogue(
             .filter(|quest| quest_page(quest, &player, identity.ref_id, &parties).is_some())
             .collect();
         let page = match candidates.as_slice() {
-            [quest] => show_quest(quest, &player, identity.ref_id, &parties, &session.failed),
+            [quest] => show_quest(quest, &player, identity.ref_id, &parties, &session),
             _ => quest_list(player.client, &rules, identity.ref_id, candidates.iter().map(|q| q.id()).collect(), 0),
         };
         session.dialogue = page.map(|page| Dialogue {
@@ -1639,6 +1654,7 @@ pub(crate) fn select_dialogue(
     npcs: Query<(&NPC, &Position, &GameEntity)>,
     rules: Res<StarterQuests>,
     parties: Res<Parties>,
+    settings: Res<GameConfig>,
     time: Res<Time<Real>>,
     progress: Query<crate::persistence::Progress>,
     mut writes: QuestWrites,
@@ -1665,7 +1681,8 @@ pub(crate) fn select_dialogue(
             input.reply(player.client, false);
             continue;
         }
-        let Some(dialogue) = session.dialogue.take() else {
+        // Nothing can be answered during a scene.
+        let Some(dialogue) = session.dialogue.take_if(|dialogue| !matches!(dialogue.page, DialoguePage::Scene { .. })) else {
             continue;
         };
         let Ok((npc, position, identity)) = npcs.get(dialogue.npc) else {
@@ -1679,6 +1696,16 @@ pub(crate) fn select_dialogue(
             continue;
         }
         let page = match dialogue.page {
+            DialoguePage::Steps { quest, action, .. } if selection == FIRST_CHOICE && pages::film(quest, action).is_some_and(|film| {
+                let shown = settings.systems.scenes && session.sees(quest);
+                if shown {
+                    let now = time.elapsed();
+                    let scene = super::cutscene::Cutscene::play(player.client, film.name, film.seconds, now);
+                    let page = DialoguePage::Scene { quest, action, scene };
+                    session.dialogue = Some(Dialogue { npc: dialogue.npc, page, expires: Duration::MAX });
+                }
+                shown
+            }) => continue,
             DialoguePage::Steps { quest, action, steps } if selection == FIRST_CHOICE => {
                 let next = rules.by_id(quest).and_then(|rule| show_steps(player.client, rule, action, &steps[1..]));
                 if next.is_some() {
@@ -1754,7 +1781,7 @@ pub(crate) fn select_dialogue(
                 let selected = selection.checked_sub(FIRST_CHOICE)
                     .and_then(|i| quest_choices(&ids, offset).into_iter().nth(i.into()));
                 let page = match selected {
-                    Some(PageChoice::Quest(id)) => rules.by_id(id).and_then(|quest| show_quest(quest, &player, identity.ref_id, &parties, &session.failed)),
+                    Some(PageChoice::Quest(id)) => rules.by_id(id).and_then(|quest| show_quest(quest, &player, identity.ref_id, &parties, &session)),
                     Some(PageChoice::Page(page)) => quest_list(player.client, &rules, identity.ref_id, ids, page),
                     _ => None,
                 };
@@ -1968,7 +1995,7 @@ pub(crate) fn select_dialogue(
                     close_dialogue(player.client);
                 }
             },
-            DialoguePage::Message | DialoguePage::Steps { .. } | DialoguePage::Select { .. } | DialoguePage::Question { .. } => {
+            DialoguePage::Message | DialoguePage::Steps { .. } | DialoguePage::Scene { .. } | DialoguePage::Select { .. } | DialoguePage::Question { .. } => {
                 close_dialogue(player.client);
             },
         }

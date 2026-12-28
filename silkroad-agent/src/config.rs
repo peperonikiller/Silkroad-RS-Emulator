@@ -288,7 +288,7 @@ pub(crate) struct SystemsConfig {
     pub(crate) weather: bool,
     /// The bar while a quest item gathers something. Without it the item works at once.
     pub(crate) gathering: bool,
-    /// The scenes in front of the summoning rituals.
+    /// The scenes that the client plays for quests: the summoning rituals and the White Viper story.
     pub(crate) scenes: bool,
     /// The four boxes on level 2 of the Tomb of Qin-Shi.
     pub(crate) treasure_boxes: bool,

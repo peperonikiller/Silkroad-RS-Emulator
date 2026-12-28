@@ -105,6 +105,7 @@ mod reflect;
 mod pace_tests;
 mod pulses;
 pub(crate) mod player_activity;
+mod cutscene;
 pub(crate) mod quest;
 pub(crate) mod quest_places;
 #[cfg(test)]
@@ -279,7 +280,7 @@ impl Plugin for GamePlugin {
                     (
                         quest::watch_gift_hours.run_if(|settings: Res<crate::config::GameConfig>| settings.systems.weekend_gifts),
                         quest::apply_writes,
-                        quest::open_dialogue,
+                        (quest::watch_scenes, quest::open_dialogue).chain(),
                         quest::select_dialogue,
                         quest::abandon,
                         quest::pickup,
