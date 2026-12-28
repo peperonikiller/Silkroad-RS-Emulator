@@ -1027,6 +1027,8 @@ pub enum EntityTypeSpawnData {
         // 00A11D51 and the decoration at 00A11D6E.
         #[silkroad(when = "stall_flag == STALL_FLAG")]
         stall: Option<StallSign>,
+        /// Seconds left of the bar over the character. 00A11F1D hands the byte to
+        /// 00A12B80, the same setter that `CountdownStart` (3041) uses. Zero for none.
         unknown_8a4: u8,
         unknown_336: u8,
         unknown_344: u32,
@@ -1369,6 +1371,14 @@ impl EntityTypeSpawnData {
     pub fn with_title(mut self, worn: u32) -> Self {
         if let EntityTypeSpawnData::Character { title, .. } = &mut self {
             *title = worn;
+        }
+        self
+    }
+
+    /// The seconds left of a running countdown, for somebody who arrives later.
+    pub fn with_countdown(mut self, seconds: u8) -> Self {
+        if let EntityTypeSpawnData::Character { unknown_8a4, .. } = &mut self {
+            *unknown_8a4 = seconds;
         }
         self
     }

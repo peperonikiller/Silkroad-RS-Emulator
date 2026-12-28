@@ -117,6 +117,7 @@ pub(crate) fn player_visibility_update(
     guilds: Res<crate::chat::guild::Directory>,
     parties: Res<super::party::Parties>,
     settings: Option<Res<crate::config::GameConfig>>,
+    time: Option<Res<Time>>,
     mut query: Query<(Entity, &Client, &GameEntity, &Player, &mut Visibility, super::jobs::Dress), Without<Recovery>>,
     lookup: Query<
         (
@@ -218,6 +219,7 @@ pub(crate) fn player_visibility_update(
                     )
                     .with_level(level.map_or(1, |level| level.current_level()))
                     .with_title(titles.map_or(0, |titles| titles.worn()))
+                    .with_countdown(pvp.zip(time.as_deref()).map_or(0, |(pvp, time)| pvp.countdown(time.elapsed())))
                     .with_teams(teams.battle, teams.capture)
                     .with_stall(stall.map(|banner| banner.0.clone()))));
                 } else if let Some((guard, agent)) = guard.filter(|guard| guard.is_soldier()).zip(agent_opt) {

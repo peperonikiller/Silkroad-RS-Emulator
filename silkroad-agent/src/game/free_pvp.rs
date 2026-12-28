@@ -61,6 +61,12 @@ impl FreePvp {
         }
     }
 
+    /// The whole seconds that a running countdown still takes, 0 without one.
+    pub(crate) fn countdown(&self, now: Duration) -> u8 {
+        let left = self.change.map_or(Duration::ZERO, |change| change.due.saturating_sub(now));
+        left.as_millis().div_ceil(1000).min(COUNTDOWN_SECS.into()) as u8
+    }
+
     #[cfg(test)]
     pub(crate) fn in_team(team: u8) -> Self {
         Self { team, ..default() }

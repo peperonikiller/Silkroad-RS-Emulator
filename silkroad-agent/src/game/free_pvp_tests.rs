@@ -1026,3 +1026,40 @@ fn a_player_in_the_look_of_a_monster_strikes_a_gate_for_its_side() {
         assert_eq!(hits, usize::from(lands), "{side} {skill}");
     }
 }
+
+/// The spawn holds the seconds that are left, so the bar ends at the same time for everybody.
+#[test]
+fn a_late_viewer_sees_the_rest_of_the_countdown() {
+    use crate::game::visibility::player_visibility_update;
+    use silkroad_protocol::spawn::{EntityTypeSpawnData, GroupEntitySpawnData, GroupSpawnDataContent};
+    let mut app = arena();
+    app.init_resource::<crate::chat::guild_extras::Plates>().init_resource::<crate::chat::guild::Directory>();
+    let (fighter, _peer) = player(&mut app, 1, 0, field(0.));
+    let mut seen = |app: &mut App, uid| {
+        let (viewer, peer) = player(app, uid, 0, field(10.));
+        app.world_mut().get_mut::<Visibility>(viewer.0).unwrap().added_entities.push(fighter);
+        app.world_mut().run_system_once(player_visibility_update).unwrap();
+        std::iter::from_fn(|| peer.sent())
+            .filter_map(|packet| packet.into_packet::<GroupEntitySpawnData>().ok())
+            .flat_map(|group| group.content)
+            .find_map(|content| match content {
+                GroupSpawnDataContent::Spawn { data: EntityTypeSpawnData::Character { unknown_8a4, .. } } => Some(unknown_8a4),
+                _ => None,
+            })
+            .expect("a spawn")
+    };
+    let ask = |app: &mut App, team| {
+        app.world_mut().write_message(PlayerInputEvent::new(fighter.0, FreePvpRequest { team }));
+        step(app, 0);
+    };
+    assert_eq!(seen(&mut app, 2), 0);
+    ask(&mut app, 1);
+    assert_eq!(seen(&mut app, 3), COUNTDOWN_SECS);
+    step(&mut app, 3_500);
+    assert_eq!(seen(&mut app, 4), 7);
+    step(&mut app, 7_000);
+    assert_eq!(seen(&mut app, 5), 0);
+    ask(&mut app, 0);
+    ask(&mut app, 0);
+    assert_eq!(seen(&mut app, 6), 0, "taken back");
+}

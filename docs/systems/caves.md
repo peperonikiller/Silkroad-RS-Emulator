@@ -92,6 +92,7 @@ A field region keeps its short coordinates. All of these bytes are unchanged. A 
 - **Floors.** All rooms of a dungeon are loaded with their triangles, walls and one-way ledges. Only the camps of the event cave have such a line. It lets people out. Several floors can lie above each other. A height always belongs to the floor within 50 units.
 - **Walking.** Players, monsters and drops stay on their floor. A step without a floor or through a wall stops the walk, and the player gets the server's place with `B023`.
 - **Monsters.** They spawn on the floor of their spawn point, see nobody through a wall and find the way around corners. Attacks and skills do not pass walls or floors.
+- **Pets.** They find the way around corners like monsters, to their owner, a target or a drop, and stay on their floor. See [how a pet walks in a dungeon](companions.md#how-a-pet-walks-in-a-dungeon).
 - **Death.** A dead player can return to the town. The choice to rise on the spot exists only up to level 10, as outside, so in a cave it takes the resurrection skill of another player.
 - **Scrolls.** Return scrolls and guild recall work from inside. Reverse scrolls can save a point in an open cave and lead to one. The client's own table has four such places (Donwhang cave, tomb levels 2 to 4). A scroll into a cave needs the level of its gates. The client has a text for exactly that rule.
 - **Vehicles.** Horses and transports cannot be called in a dungeon (`1879`). Nobody rides in.
@@ -115,7 +116,6 @@ A field region keeps its short coordinates. All of these bytes are unchanged. A 
 - How many players of each job union are in the temple. The server does not count them.
 - The 59 quests of the tomb.
 - Real contents for the [treasure boxes](treasure-boxes.md) on level 2 of the tomb.
-- Pets walk straight to their owner and can cross a corner of a wall.
 - Wall edges with flag 32 in the files. They are treated as open.
 
 ## Test with the official client
@@ -124,7 +124,7 @@ Start the agent with the default settings. The log line "World navigation loaded
 
 1. **Way in.** With a level 50 character walk to the cave entrance in region 27028, around 1403, 1845. The loading screen appears and the character stands in the cave. With level 49 nothing may happen except a message.
 2. **Walking.** Walk by mouse and by keys, along walls and around corners. The character must not jump back in the open and must not pass a wall. A second player must see the same walk.
-3. **Monsters.** They stand on the floor. Hit one, run around a corner, and check that it follows. Pick up its drop.
+3. **Monsters.** They stand on the floor. Hit one, run around a corner, and check that it follows. Pick up its drop. With a pet out, walk around corners, send it to a drop and an attack pet to a monster behind one. It never crosses a wall, and a second player sees the same walk.
 4. **Skills.** Use a skill that jumps or blinks. Attack around a corner, which must fail or make the character walk.
 5. **Death.** Die and revive in town. Die again and let another player use the resurrection skill.
 6. **Scrolls.** Use a return scroll inside. Save a reverse point inside and use it from a town. Use the reverse scroll to the cave from the list, and to a party member inside. Let the guild master use a recall scroll while you are inside.
