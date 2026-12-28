@@ -96,6 +96,9 @@ pub(crate) struct GameConfig {
     pub(crate) fortress: FortressConfig,
     #[serde(default)]
     pub(crate) egypt_temple: crate::game::egypt_temple::TempleConfig,
+    /// Which boxes can be opened. None until the owner lists them.
+    #[serde(default)]
+    pub(crate) boxes: crate::game::item_boxes::BoxConfig,
 }
 
 #[derive(Deserialize, Clone)]
@@ -225,6 +228,8 @@ pub(crate) struct SystemsConfig {
     pub(crate) companions: bool,
     pub(crate) jobs: bool,
     pub(crate) item_extras: bool,
+    /// Has no effect until `[game.boxes]` names a box.
+    pub(crate) item_boxes: bool,
     pub(crate) free_pvp: bool,
     pub(crate) stalls: bool,
     pub(crate) consignment: bool,
@@ -271,6 +276,7 @@ impl SystemsConfig {
             companions: on,
             jobs: on,
             item_extras: on,
+            item_boxes: on,
             free_pvp: on,
             stalls: on,
             consignment: on,

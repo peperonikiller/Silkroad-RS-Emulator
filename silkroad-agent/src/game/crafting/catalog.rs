@@ -1,6 +1,6 @@
 //! Recipes from the `refalchemy_mk_*` tables of Media 1.696.
-//! Only recipes that an NPC or a recipe scroll teaches are kept. The others
-//! belong to trade and the fortress, which this system does not handle.
+//! Kept are the recipes that an NPC or a recipe scroll teaches, and those of the
+//! trade jobs, which nobody teaches.
 use crate::game::alchemy::stones::catalog::table;
 use pk2_sync::sync::Pk2;
 use silkroad_data::itemdata::RefItemData;
@@ -18,6 +18,17 @@ pub(super) const MAX_SLOTS: usize = 6;
 pub(super) const RECIPE_SCROLL: TypeId = TypeId(3, 3, 11, 11);
 const ELEMENT: TypeId = TypeId(3, 3, 11, 5);
 
+/// Who knows a recipe.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Learned {
+    /// From an NPC or a scroll.
+    Taught,
+    /// With any trade job.
+    AnyJob,
+    /// With this job, as in `Player::user.job`.
+    Job(i16),
+}
+
 /// Items that fit in one slot, and the amount of each that one craft uses.
 pub(super) type Choice = Vec<(u32, u16)>;
 
@@ -28,9 +39,15 @@ pub(super) struct Recipe {
     /// Character level needed to learn it.
     pub level: u8,
     pub duration: Duration,
+    /// Time until the same character can use the recipe again.
+    pub cooldown: Duration,
+    pub learned: Learned,
     /// One craft fills every slot with one of its items.
     pub slots: Vec<Choice>,
-    /// Item code, amount and chance. Each row is rolled on its own.
+    /// The craft brings exactly one of the results, and the chances are weights.
+    /// Otherwise each row is rolled on its own.
+    pub one_of: bool,
+    /// Item code, amount and chance.
     pub results: Vec<(String, u16, f64)>,
 }
 
@@ -91,7 +108,7 @@ impl Catalog {
         for row in rows(materials).filter(|row| row.len() >= 4 && row[0] == "1") {
             // One unusable row makes the whole group unusable.
             let entry = known(row[2])
-                .filter(|item| matches!(item.common.type_id, TypeId(3, 3, _, _)))
+                .filter(|item| matches!(item.common.type_id, TypeId(3, 3 | 4, _, _)))
                 .zip(row[3].parse::<u16>().ok().filter(|&n| n > 0))
                 .filter(|(item, amount)| *amount <= item.max_stack_size)
                 .map(|(item, amount)| {
@@ -111,7 +128,7 @@ impl Catalog {
                 // Equipment does not stack.
                 .filter(|(item, amount)| match item.common.type_id {
                     TypeId(3, 3, ..) => true,
-                    TypeId(3, 1, ..) => *amount == 1,
+                    TypeId(3, 1 | 4, ..) => *amount == 1,
                     _ => false,
                 })
                 .map(|(_, amount)| amount)
@@ -141,7 +158,7 @@ impl Catalog {
             if let Some(&scroll) = scroll {
                 catalog.scrolls.insert(scroll, recipe.id);
             }
-            if scroll.is_some() || sellers.keys().any(|(_, sold)| *sold == recipe.id) {
+            if recipe.learned != Learned::Taught || scroll.is_some() || sellers.keys().any(|(_, sold)| *sold == recipe.id) {
                 catalog.recipes.insert(recipe.id, recipe);
             }
         }
@@ -155,15 +172,24 @@ impl Catalog {
     }
 }
 
-/// Columns: 1 ID, 2 code, 9 level, 12 way to learn (1 is by NPC), 13 cooldown,
-/// 14 seconds, 15 to 20 three pairs of group and kind, 21 results, 22 kind.
+/// Columns: 1 ID, 2 code, 7 category, 9 level, 12 way to learn (1 is by NPC, 3 by
+/// job, 5 for the fortress), 13 cooldown and 14 duration in seconds, 15 to 20 three pairs of group and kind, 21 results, 22 kind.
 fn parse_recipe(
     row: &[&str],
     materials: &HashMap<&str, Option<Vec<Material>>>,
     results: &HashMap<&str, Option<Vec<(String, u16, f64)>>>,
 ) -> Option<Recipe> {
-    // Kind 2 picks one row of its group. Neither an NPC nor a scroll teaches such a recipe.
-    if row[12] != "1" || row[13] != "0" || !matches!(row[22], "1" | "3") {
+    let learned = match (row[12], row[7]) {
+        ("1" | "5", _) => Learned::Taught,
+        // "Middle" and "Highest" cost the same as the plain recipe and bring up to
+        // five times as much. When a character may use them is not in the data.
+        ("3", "2") if row[2].ends_with("_2") || row[2].ends_with("_3") => return None,
+        ("3", "2") => Learned::AnyJob,
+        ("3", "3" | "4" | "5") => Learned::Job(1),
+        ("3", "6" | "7" | "8") => Learned::Job(2),
+        _ => return None,
+    };
+    if !matches!(row[22], "1" | "2" | "3") {
         return None;
     }
     let mut slots: Vec<Choice> = Vec::new();
@@ -184,8 +210,11 @@ fn parse_recipe(
         code: row[2].to_owned(),
         level: row[9].parse().ok()?,
         duration: Duration::from_secs(row[14].parse().ok()?),
+        cooldown: Duration::from_secs(row[13].parse().ok()?),
+        learned,
         slots,
-        results: results.get(row[21])?.clone().filter(|list| !list.is_empty())?,
+        one_of: row[22] == "2",
+        results: results.get(row[21])?.clone().filter(|list| list.iter().any(|row| row.2 > 0.0))?,
     };
     (1..=MAX_SLOTS).contains(&recipe.slots.len()).then_some(recipe)
 }
