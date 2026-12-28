@@ -26,6 +26,9 @@ mod weekend_gifts;
 #[path = "race_quest_tests.rs"]
 mod race;
 
+#[path = "white_viper_tests.rs"]
+mod white_viper;
+
 const LEVEL: u8 = 110;
 const GOLD: u64 = 1_000_000;
 

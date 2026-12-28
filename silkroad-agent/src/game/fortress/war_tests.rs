@@ -38,7 +38,7 @@ const FIELD: u16 = 25001;
 const GATE: u16 = 17488;
 
 pub(in super::super) fn field(fortress: &Fortress, _: &Navmesh) -> Option<Position> {
-    assert_eq!((fortress.id, fortress.field_gate()), (BANDIT, 142));
+    assert_eq!(fortress.id == BANDIT, fortress.field_gate() == 142);
     Some(inside(FIELD))
 }
 
@@ -1344,5 +1344,83 @@ fn a_kit_repairs_a_structure_in_four_pulses() {
     assert_eq!(points(&app), 0);
 }
 
+/// The other three are off by default. This is the way through a war for each of them.
+#[test]
+fn every_fortress_can_be_defended_and_lost() {
+    use crate::game::fortress::structures::Kind;
+    for (id, name) in [(1, FortressName::Jangan), (3, FortressName::Hotan), (4, FortressName::Constantinople)] {
+        assert!(!FortressConfig::default().takes_part(id));
+        let (mut app, _runtime) = battle();
+        app.world_mut().resource_mut::<GameConfig>().fortress.fortresses = vec![name];
+        let applicant = |guild| Applicant { guild, fortress: id, side: WarSide::Siege, alliance: 0 };
+        let state = |taken: Option<u32>| Snapshot {
+            owned: [(id, holding(7, 0))].into(),
+            taken: taken.map(|guild| (id, Some(held_by(guild)))).into_iter().collect(),
+            applicants: vec![applicant(9), applicant(10)],
+            ..default()
+        };
+        app.world_mut().resource_mut::<Fortresses>().adopt(state(None));
+        pass(&mut app, "20:00:00");
+        let mut wars = app.world_mut().resource_mut::<Wars>();
+        let Phase::Opening(_, errand) = &mut wars.phase else { panic!("no war for {id}") };
+        *errand = answered(Some(state(None)));
+        app.update();
+        assert!(app.world().resource::<Wars>().rages(id) && !app.world().resource::<Wars>().rages(BANDIT));
+        let all: Vec<_> = places(id).filter(|place| !place.kind.is_put_up()).map(|place| (place.id, place.kind)).collect();
+        assert_eq!(buildings(&mut app), all.len());
+        let of = |kind| all.iter().filter(move |one| one.1 == kind).map(|one| one.0).collect::<Vec<_>>();
+        let (heart, towers, gates) = (of(Kind::Heart)[0], of(Kind::Tower), of(Kind::Gate));
+        let region = places(id).find(|place| place.id == heart).unwrap().stand().location().region().id();
+        let people = [(1, 7), (2, 9), (3, 10)].map(|(person, guild)| {
+            let entity = login(&mut app, person, Some(guild), region).0;
+            app.world_mut().resource_mut::<Wars>().admit_for_test(id, entity);
+            entity
+        });
+        app.update();
+        let sides = |app: &App| people.map(|one| app.world().get::<Contests>(one).unwrap().side(ContestKind::Fortress, id.into()));
+        assert_eq!(sides(&app), [Some(DEFENDERS), Some(9), Some(10)], "{id}");
+        for part in towers.iter().chain(&gates) {
+            assert_eq!(click(&mut app, people[1], *part, None), Ok(()), "{id} {part}");
+            assert_eq!(click(&mut app, people[0], *part, None), Err(PerformActionError::OwnStructure));
+        }
+        assert_eq!(app.world().resource::<Navmesh>().doors_for_test(), gates.len());
+        destroy(&mut app, gates[0]);
+        app.update();
+        app.update();
+        assert_eq!(app.world().resource::<Navmesh>().doors_for_test(), gates.len() - 1, "{id}: the way is free");
+        for tower in &towers {
+            assert_eq!(click(&mut app, people[1], heart, None), Err(PerformActionError::TowersStand));
+            destroy(&mut app, *tower);
+            app.update();
+        }
+        pass(&mut app, "20:02:59");
+        assert_eq!(click(&mut app, people[1], heart, None), Err(PerformActionError::SealHolds));
+        pass(&mut app, "20:03:00");
+        assert_eq!(click(&mut app, people[1], heart, None), Ok(()));
+        let (entity, ..) = building(&mut app, heart);
+        app.world_mut().get_mut::<DamageReceiver>(entity).unwrap().record_damage(2, 300);
+        app.update();
+        destroy(&mut app, heart);
+        app.update();
+        let mut wars = app.world_mut().resource_mut::<Wars>();
+        let (ranking, errand) = wars.fronts.get_mut(&id).unwrap().conquest.as_mut().expect("the heart fell");
+        assert_eq!(*ranking, [9]);
+        *errand = answered(Some((Some(9), state(Some(9)))));
+        app.update();
+        app.update();
+        assert_eq!(app.world().resource::<Fortresses>().side(id, 9), Some(DEFENDERS));
+        assert_eq!(buildings(&mut app), all.len(), "whole again");
+        pass(&mut app, "22:00:00");
+        app.update();
+        assert_eq!(buildings(&mut app), 0);
+    }
+}
+
 #[path = "guard_tests.rs"]
 mod guards;
+
+#[path = "tower_tests.rs"]
+mod towers;
+
+#[path = "field_tests.rs"]
+mod field;

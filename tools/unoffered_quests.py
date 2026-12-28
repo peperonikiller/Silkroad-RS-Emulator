@@ -4,13 +4,9 @@ Every quest without a rule needs a reason here. A reason names what is closed
 or what the client data does not say.
 """
 LEVEL_CAP = 110
-VIPER = "Follows quest 304, whose scene with ShinMoo is not in the client data"
-SCENE = "A played scene in a place of its own. The client has the words, but not the course, the companions or the end of the duel with ShinMoo"
 
 REASONS = {
     "1": "A guide entry, not a quest",
-    "304": SCENE,
-    "305-312": VIPER,
     "826 876": "Every monster of level 111 and above stands in Arabia, the Sky Temple or a dungeon above level 110, and those are closed",
     "1121 1127": "Only a notice. It has no receiver and no reward",
 }

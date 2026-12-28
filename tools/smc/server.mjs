@@ -1,3 +1,4 @@
+import { jsonBody, RequestError } from "./request.mjs";
 import { createServer } from "node:http";
 import { spawn } from "node:child_process";
 import { randomBytes, timingSafeEqual } from "node:crypto";
@@ -6,11 +7,13 @@ import { isIPv4 } from "node:net";
 import { resolve, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { healthMonitor } from "./health.mjs";
+import { pvpManager } from "./pvp.mjs";
 import { manager as seasonalManager } from "./seasons.mjs";
 import { agentOverlay, fields, validateSettings } from "./settings.mjs";
 import { systems } from "./systems.mjs";
 import { noticeSender } from "./notices.mjs";
-import { agentKey, localAgent } from "./local-agent.mjs";
+import { AGENT_BODY_LIMIT, agentKey, localAgent } from "./local-agent.mjs";
 import { localAccess } from "./auth.mjs";
 import { scheduler } from "./scheduler.mjs";
 import { scheduledWorldRestart } from "./world-restart.mjs";
@@ -164,6 +167,8 @@ const schedule = args.local && scheduler({
     restart: at => agent.scheduledRestart(pid => scheduledWorldRestart(localRoot, localDir, pid, at)),
 });
 
+const pvp = args.local && pvpManager(localDir);
+const health = args.local && healthMonitor(localRoot, observedStatus);
 const seasons = args.local && seasonalManager(localDir,agent);
 const access = args.local && localAccess(localDir);
 const siteFile = args.local && join(localDir, "community.json");
@@ -173,6 +178,7 @@ const community = siteFile && existsSync(siteFile) && await (await import("./com
 const secret = !args.local && randomBytes(32).toString("hex");
 const host = "127.0.0.1:" + port(args.port, "SMC port");
 const staticFiles = new Map([
+    ...(args.local ? [["/operations.js",["operations.js","text/javascript; charset=utf-8"]]] : []),
     ["/", [args.local ? "local.html" : "index.html", "text/html; charset=utf-8"]],
     ["/smc.css", [args.local ? "local.css" : "smc.css", "text/css; charset=utf-8"]],
     ["/smc.js", [args.local ? "local.js" : "smc.js", "text/javascript; charset=utf-8"]],
@@ -201,20 +207,6 @@ function authorized(request) {
         && timingSafeEqual(Buffer.from(header, "latin1"), Buffer.from(expected));
 }
 
-async function jsonBody(request, limit = 262144) {
-    if (request.headers["content-type"]?.split(";")[0] !== "application/json") {
-        throw new Error("Expected JSON.");
-    }
-    let length = 0;
-    const chunks = [];
-    for await (const chunk of request) {
-        length += chunk.length;
-        if (length > limit) throw new Error("Request too large.");
-        chunks.push(chunk);
-    }
-    return JSON.parse(Buffer.concat(chunks).toString("utf8"));
-}
-
 const server = createServer(async (request, response) => {
     try {
         const authority = request.headers.host;
@@ -229,7 +221,7 @@ const server = createServer(async (request, response) => {
         // cookie and one-use order nonce. A supplied Origin must still match.
         const nativeForm = viaHttps && request.method === "POST" && /^\/community\/game-shop\/[0-9a-f]{32}$/.test(request.url)
             && request.headers.origin === undefined && !request.headers["sec-fetch-site"];
-        if (!nativeForm && (request.headers.origin !== undefined || (community && request.method !== "GET"))
+        if (!nativeForm && (request.headers.origin !== undefined || (community && request.method !== "GET" && !(request.method === "HEAD" && request.url === "/b")))
             && request.headers.origin !== origin) {
             return reply(response, 403, { error: "Invalid origin" });
         }
@@ -288,6 +280,20 @@ const server = createServer(async (request, response) => {
             const current = await observedStatus();
             return reply(response, 200, { current, admin: true, agent: agent.state, schedule: schedule.view() });
         }
+        if (health && route === "/api/server-health" && request.method === "GET") {
+            return reply(response,200,await health());
+        }
+        if (pvp && route === "/api/pvp") {
+            if(request.method==="GET")return reply(response,200,pvp.view());
+            if(request.method==="PUT"){
+                const [code,result]=pvp.save(await jsonBody(request,8192));
+                if(code===200){
+                    audit("pvp-settings",{revision:result.revision,updates:result.updates});
+                    await community?.history?.record(operator,"PvP schedule updated",result.updates.join(" · "));
+                }
+                return reply(response,code,result);
+            }
+        }
         if (seasons && route === "/api/seasons") {
             if(request.method==="GET")return reply(response,200,await seasons.view());
             if(request.method==="PUT"){
@@ -309,7 +315,7 @@ const server = createServer(async (request, response) => {
             return reply(response, code, result);
         }
         if (agent && request.method === "POST" && ["/api/players", "/api/items", "/api/change", "/api/restart"].includes(route)) {
-            const body = await jsonBody(request);
+            const body = await jsonBody(request, AGENT_BODY_LIMIT);
             if (route === "/api/change") await community?.history?.prepare(operator,body);
             const [code, result] = await agent.call(route.slice(5), body, settings.revision);
             if (code===200 && route==="/api/players") await community?.history?.record(operator,"Player lookup");
@@ -369,6 +375,7 @@ const server = createServer(async (request, response) => {
         }
         return reply(response, 404, { error: "Not found" });
     } catch (error) {
+        if (!response.headersSent && error instanceof RequestError) return reply(response, error.status, { error: error.message });
         if (!response.headersSent) reply(response, 400, { error: args.local ? "Check the submitted values." : error.message });
         else response.end();
     }

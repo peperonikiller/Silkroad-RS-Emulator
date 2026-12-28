@@ -5897,6 +5897,20 @@ const MORE: &[More] = &[
     },
     More {
         rule: HuntDefinition {
+            id: 304, code: "QNO_TQ_BAEKRYOUNG_10", race: None, previous: &[303],
+            giver: 2021, turn_in: 2021, turn_in_line: 9, ready_line: 16,
+            monsters: &[(0, 1)], collection: None,
+            packages: &[], exp: 4000100, sp: 0, item_reward: None,
+        },
+        talk: "QNO_TQ_BAEKRYEONG_10", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 4, progress: 15, full: 15 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[2021], receivers: &[2021],
+        sp_exp: 0, gold: 0, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
             id: 355, code: "QNO_CH_HWAN_2_2", race: Some(Race::Chinese), previous: &[354],
             giver: 2019, turn_in: 2017, turn_in_line: 5, ready_line: 4,
             monsters: &[(0, 1)], collection: None,
@@ -5939,6 +5953,21 @@ const MORE: &[More] = &[
     },
     More {
         rule: HuntDefinition {
+            id: 305, code: "QNO_TQ_BAEKRYOUNG_11", race: None, previous: &[304],
+            giver: 2021, turn_in: 2021, turn_in_line: 9, ready_line: 11,
+            monsters: &[(0, 1)], collection: None,
+            packages: &[10573], exp: 4660100, sp: 0, item_reward: None,
+        },
+        talk: "QNO_TQ_BAEKRYEONG_11", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 5 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[2021], receivers: &[2021],
+        sp_exp: 0, gold: 0, also: &[], returns: &[10574, 10575],
+        visits: &[
+            Visit { npcs: &[2075], takes: &[10573], gives: &[10574, 10575], done: 1, speech: 6, given: 6, after: 7, full: 8, notice: None },
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
             id: 356, code: "QNO_CH_HWAN_2_3", race: Some(Race::Chinese), previous: &[355],
             giver: 2017, turn_in: 2017, turn_in_line: 5, ready_line: 8,
             monsters: &[(0, 1)], collection: Some(CollectionDefinition { items: &[23341], sources: &[] }),
@@ -5975,6 +6004,20 @@ const MORE: &[More] = &[
         talk: "QNO_SD_MA_027", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
         limit: QuestLimit::Once, same_day: &[], givers: &[26758], receivers: &[26758],
         sp_exp: 0, gold: 5118, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 306, code: "QNO_TQ_BAEKRYOUNG_12", race: None, previous: &[305],
+            giver: 2021, turn_in: 2021, turn_in_line: 6, ready_line: 7,
+            monsters: &[(14820, 100)], collection: Some(CollectionDefinition { items: &[10576], sources: &[(14820, 100)] }),
+            packages: &[], exp: 5050200, sp: 0, item_reward: None,
+        },
+        talk: "QNO_TQ_BAEKRYEONG_12", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 5 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[2021], receivers: &[2021],
+        sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
         job: None, deed: None, select: &[],
@@ -6023,6 +6066,20 @@ const MORE: &[More] = &[
     },
     More {
         rule: HuntDefinition {
+            id: 307, code: "QNO_TQ_BAEKRYOUNG_13", race: None, previous: &[306],
+            giver: 2021, turn_in: 23260, turn_in_line: 11, ready_line: 5,
+            monsters: &[(0, 1)], collection: None,
+            packages: &[10577], exp: 4000100, sp: 0, item_reward: None,
+        },
+        talk: "QNO_TQ_BAEKRYEONG_13", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 4, progress: 5, full: 12 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[2021], receivers: &[23260],
+        sp_exp: 0, gold: 0, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
             id: 358, code: "QNO_CH_HWAN_2_5", race: Some(Race::Chinese), previous: &[357],
             giver: 2017, turn_in: 2017, turn_in_line: 7, ready_line: 8,
             monsters: &[(0, 1)], collection: Some(CollectionDefinition { items: &[23345], sources: &[(23481, 100)] }),
@@ -6044,6 +6101,20 @@ const MORE: &[More] = &[
         },
         talk: "QNO_EU_HWAN_2_5", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 5, progress: 3, full: 6 },
         limit: QuestLimit::Once, same_day: &[], givers: &[7505], receivers: &[7505],
+        sp_exp: 0, gold: 0, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 308, code: "QNO_TQ_BAEKRYOUNG_14", race: None, previous: &[307],
+            giver: 23260, turn_in: 23260, turn_in_line: 9, ready_line: 9,
+            monsters: &[(0, 1)], collection: None,
+            packages: &[], exp: 4000100, sp: 0, item_reward: None,
+        },
+        talk: "QNO_TQ_BAEKRYEONG_14", lines: Lines { offer: 8, again: 8, accepted: 18, refused: 20, progress: 18, full: 18 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[23260], receivers: &[23260],
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
@@ -6079,6 +6150,20 @@ const MORE: &[More] = &[
     },
     More {
         rule: HuntDefinition {
+            id: 309, code: "QNO_TQ_BAEKRYOUNG_15", race: None, previous: &[308],
+            giver: 2021, turn_in: 2021, turn_in_line: 36, ready_line: 15,
+            monsters: &[(0, 1)], collection: None,
+            packages: &[], exp: 4000100, sp: 0, item_reward: None,
+        },
+        talk: "QNO_TQ_BAEKRYEONG_15", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 16, progress: 36, full: 36 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[2021], receivers: &[2021],
+        sp_exp: 0, gold: 0, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
             id: 659, code: "QNO_SD_HW_017", race: Some(Race::Chinese), previous: &[359],
             giver: 2019, turn_in: 26756, turn_in_line: 5, ready_line: 4,
             monsters: &[(0, 1)], collection: None,
@@ -6107,6 +6192,20 @@ const MORE: &[More] = &[
     },
     More {
         rule: HuntDefinition {
+            id: 310, code: "QNO_TQ_BAEKRYOUNG_16", race: None, previous: &[309],
+            giver: 23258, turn_in: 23258, turn_in_line: 19, ready_line: 10,
+            monsters: &[(0, 1)], collection: None,
+            packages: &[], exp: 4000100, sp: 0, item_reward: Some((10578, 5)),
+        },
+        talk: "QNO_TQ_BAEKRYEONG_16", lines: Lines { offer: 1, again: 1, accepted: 5, refused: 41, progress: 40, full: 20 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[23258], receivers: &[23258],
+        sp_exp: 0, gold: 0, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
             id: 643, code: "QNO_SD_HW_001", race: None, previous: &[659, 663],
             giver: 26756, turn_in: 26758, turn_in_line: 5, ready_line: 4,
             monsters: &[(0, 1)], collection: None,
@@ -6121,6 +6220,20 @@ const MORE: &[More] = &[
     },
     More {
         rule: HuntDefinition {
+            id: 311, code: "QNO_TQ_BAEKRYOUNG_17", race: None, previous: &[310],
+            giver: 23258, turn_in: 23258, turn_in_line: 6, ready_line: 16,
+            monsters: &[(0, 1)], collection: Some(CollectionDefinition { items: &[10579], sources: &[] }),
+            packages: &[], exp: 6740100, sp: 0, item_reward: None,
+        },
+        talk: "QNO_TQ_BAEKRYEONG_17", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 5 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[23258], receivers: &[23258],
+        sp_exp: 0, gold: 0, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[(1828, "SN_ITEM_CH_RING_10_C"), (14530, "SN_ITEM_EU_RING_10_C")],
+    },
+    More {
+        rule: HuntDefinition {
             id: 644, code: "QNO_SD_HW_002", race: None, previous: &[643],
             giver: 26758, turn_in: 26758, turn_in_line: 5, ready_line: 6,
             monsters: &[(32742, 100)], collection: Some(CollectionDefinition { items: &[24985], sources: &[(32742, 100), (32781, 100)] }),
@@ -6129,6 +6242,20 @@ const MORE: &[More] = &[
         talk: "QNO_SD_HW_002", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
         limit: QuestLimit::Once, same_day: &[], givers: &[26758], receivers: &[26758],
         sp_exp: 0, gold: 4900, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 312, code: "QNO_TQ_BAEKRYOUNG_18", race: None, previous: &[311],
+            giver: 23258, turn_in: 2039, turn_in_line: 6, ready_line: 7,
+            monsters: &[(0, 1)], collection: None,
+            packages: &[10580], exp: 4865100, sp: 0, item_reward: None,
+        },
+        talk: "QNO_TQ_BAEKRYEONG_18", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 5 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[23258], receivers: &[2039],
+        sp_exp: 10000, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
         job: None, deed: None, select: &[],

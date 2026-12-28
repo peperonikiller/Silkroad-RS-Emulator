@@ -7,6 +7,15 @@ const num=v=>v==null?"—":/^-?\d+$/.test(v)?BigInt(v).toLocaleString(locale):e(
 const when=v=>new Date(v).toLocaleString(locale,{month:"short",day:"numeric",year:"numeric",hour:"numeric",minute:"2-digit"});
 
 let user,mail,local,sequence=0,toastTimer;
+// Invalidate the other tabs' views without sending account data or tokens.
+const sessionEvents=typeof BroadcastChannel==="function"?new BroadcastChannel("rusty-session"):null;
+function clearAccountView(){
+    ++sequence;
+    user=null;
+    main.replaceChildren();
+    $("access").replaceChildren();
+}
+if(sessionEvents)sessionEvents.onmessage=()=>{clearAccountView();render()};
 function toast(text){
     $("toast").textContent=translate(text);$("toast").hidden=false;clearTimeout(toastTimer);
     toastTimer=setTimeout(()=>$("toast").hidden=true,5200);
@@ -14,9 +23,13 @@ function toast(text){
 async function api(path,body){
     const response=await fetch("/community/"+path,{method:body?"POST":"GET",headers:{"Content-Type":"application/json"},
         mode:"same-origin",referrerPolicy:"same-origin",redirect:"error",body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(26000)});
-    if(response.status===413)throw Error("The website rejected the upload size. Ask the administrator to check the image upload limit.");
+    if(response.status===413)throw Error(path==="notices"||path==="cover"?"The image exceeds the upload limit.":"The request is too large. Shorten it and try again.");
     const data=await response.json().catch(()=>{throw Error("The server did not finish the request (HTTP "+response.status+"). Please try again.")});
     if(!response.ok)throw Error(data.error||"Request failed.");
+    if(body&&["login","signup","password","reset","logout"].includes(path)){
+        sessionEvents?.postMessage("refresh");
+        if(path==="logout")clearAccountView();
+    }
     return data;
 }
 const btn=(title,target,primary=false)=>`<a class="btn ${primary?"":"outline"}" href="${e(target)}">${e(title)}</a>`;
@@ -295,7 +308,9 @@ async function render(){
     const n=++sequence;
     let [page,a,b,filters]=(location.hash.slice(1)||"home").split("/");
     try{
-        ({user,mail,local}=await api("me"));
+        const identity=await api("me");
+        if(n!==sequence)return;
+        ({user,mail,local}=identity);
         if(!user&&["moderation","review","history","account","botting","security","new","silk","mall","notices","sender","verify","player","guild"].includes(page))page="login";
         if(user&&["login","signup","link"].includes(page))page="account";
         appearance();access(page);localize($("access"));
@@ -403,11 +418,13 @@ document.addEventListener("click",async ev=>{
 });
 setInterval(async()=>{
     const current=$("metrics");if(document.hidden||$("world")||!current)return;
-    try{current.outerHTML=metrics(await api("stats"))}catch{current.outerHTML=metrics({online:false})}
+    const data=await api("stats").catch(()=>({online:false}));
+    if(!current.isConnected)return;
+    current.outerHTML=metrics(data);
     localize($("metrics"));
 },30000);
 addEventListener("hashchange",render);
-addEventListener("pageshow",ev=>{if(ev.persisted)render()});
+addEventListener("pageshow",ev=>{if(ev.persisted){clearAccountView();render()}});
 render();
 
 async function convertIcon(file){

@@ -1,6 +1,6 @@
 # NPC quest coverage in 1.696
 
-The [quest index](quest-coverage.tsv) lists all 1,248 records by ID, title, level, NPCs and availability. The level 110 server offers **982 quests** across the two origins. A character sees a subset based on origin, prerequisites, level and completion history.
+The [quest index](quest-coverage.tsv) lists all 1,248 records by ID, title, level, NPCs and availability. The level 110 server offers **991 quests** across the two origins. A character sees a subset based on origin, prerequisites, level and completion history.
 
 The regional table uses the extracted Media data. Run `python tools/regional_quests.py PATH_TO_TEXTDATA --check` to validate the checked-in rules and print a route audit. Omit `--check` to regenerate after updating the extraction. The generator reads QuestData, QuestContentsData, Quest, CharacterData, ItemData, RefQuestReward, RefQuestRewardItems, NpcPos and the English quest text tables. The published client catalogue contains 1,248 active quest records.
 
@@ -13,11 +13,11 @@ The regional table uses the extracted Media data. Run `python tools/regional_que
 | Inventory expansions with monster drops | 6 |
 | Goods Supplier equipment gifts | 64 |
 | Egypt field quests | 116 |
-| Hunts, collections, deliveries and errands with limits, jobs or deeds | 447 |
+| Hunts, collections, deliveries and errands with limits, jobs or deeds | 456 |
 | Egypt temple | 27 |
 | Genie's Lamp, see [genie](systems/genie.md) | 35 |
 | Weekend gifts of Event So-Ok | 4 |
-| **Total rules** | **997** |
+| **Total rules** | **1,006** |
 
 The original regional records span CH, WC, EU, CA and KT. Of these, 108 records require at least one predecessor. A character must return to the specified NPC and complete the earlier quest to unlock the next step. The existing normal, non-party monster credit rule is retained. Media lists collection sources without disclosing server drop odds. The local policy is 100% for eligible kills, except for the existing 50% Movoi/Elemental Roots quest (1245). Earth Ghosts (1179) uses the monster named in the objective since its field marker includes three other enemy types.
 
@@ -52,7 +52,7 @@ The server offers five Chinese or nine European weapons. It resolves a six-piece
 
 ## Further quests
 
-`tools/more_quests.py` generates 447 rules: the way to the berserk level (28, see [Test Arena](systems/test-arena.md)), Tomb of Qin-Shi (50), Roc Mountain (38, six of them for the [key of the peak](#the-key-of-mount-roc)), Taklamakan (9), Egypt (83), [Forgotten World](systems/forgotten-world.md) (98), beginner support (6), job quests (96), trade markets (3), potion merchants (3), first steps (4) and daily quests (30). Its tables name the quests and the speeches. Targets, amounts, people, limits and rewards come from the client data. Run `python tools/more_quests.py PATH_TO_TEXTDATA --check`. None of these quests was tested with the official client yet.
+`tools/more_quests.py` generates 456 rules: the way to the berserk level (28, see [Test Arena](systems/test-arena.md)), Tomb of Qin-Shi (59), Roc Mountain (38, six of them for the [key of the peak](#the-key-of-mount-roc)), Taklamakan (9), Egypt (83), [Forgotten World](systems/forgotten-world.md) (98), beginner support (6), job quests (96), trade markets (3), potion merchants (3), first steps (4) and daily quests (30). Its tables name the quests and the speeches. Targets, amounts, people, limits and rewards come from the client data. Run `python tools/more_quests.py PATH_TO_TEXTDATA --check`. None of these quests was tested with the official client yet.
 
 **Repeats.** The limit is the one in the client text: once, a number of times, without limit, or once a day. `character_quests` counts the completions. A quest can be taken again only after the reward of the last time was stored. Giving up a repeated quest keeps the count.
 
@@ -80,7 +80,9 @@ The server offers five Chinese or nine European weapons. It resolves a six-piece
 
 **Items that work in one place.** 140 (essences on the seven peaks, in the order of the speech), 286 (pickaxes on the third and fourth level of the tomb) and 418 (a flag in front of the Donwhang cave).
 
-**Fights of a party.** 141, 276, 287 and 294, see [Fights of a party for a quest](systems/quest-fights.md).
+**Fights of a party.** 141, 276, 287, 294 and 311, see [Fights of a party for a quest](systems/quest-fights.md).
+
+**Played scenes.** 304, 307, 308 and 310 play with ShinMoo and WalYoung in a copy of the tomb, see [the end of the White Viper story](systems/white-viper.md). That page also says what of 304 to 312 was read and what was chosen.
 
 **Monsters by level.** Some collections name levels instead of monsters. They count every ordinary monster of these levels that appears in the fields, the Donwhang cave, the tomb down to level 4 and the temple.
 
@@ -201,14 +203,14 @@ Run the ignored `packed_quest_routes` test from the server project with `--nocap
 
 | Index status | Count | Meaning |
 | --- | ---: | --- |
-| AVAILABLE | 982 | The configured world has the required route, subject to individual eligibility. 15 lamp quests of the levels 71 to 100 count here, although the test itself asks at level 110 |
+| AVAILABLE | 991 | The configured world has the required route, subject to individual eligibility. 15 lamp quests of the levels 71 to 100 count here, although the test itself asks at level 110 |
 | ROUTE | 15 | Has a rule, but a target has no place, or it is a lamp quest above level 110. The last column has the reason |
 | REQUIRES | 0 | Has a rule, but the chain before it cannot be started. The last column has the reason |
-| NO_RULE | 251 | Catalogued without a server rule. The last column has the reason |
+| NO_RULE | 242 | Catalogued without a server rule. The last column has the reason |
 
 ## Quests that are not offered
 
-251 records have no rule. 237 of them are above level 110. The other 14 are listed below. The [index](quest-coverage.tsv) has the reason for each quest, taken from `tools/unoffered_quests.py`.
+242 records have no rule. 237 of them are above level 110. The other 5 are listed below. The [index](quest-coverage.tsv) has the reason for each quest, taken from `tools/unoffered_quests.py`.
 
 | Quests up to level 110 | Offered | Not offered | Main reasons |
 | --- | ---: | ---: | --- |
@@ -216,7 +218,7 @@ Run the ignored `packed_quest_routes` test from the server project with `--nocap
 | Egypt | 226 | 0 | |
 | Hwan | 28 | 0 | |
 | Roc Mountain | 37 | 0 | |
-| Tomb of Qin-Shi | 50 | 9 | Quest 304 is a played scene with ShinMoo without a known course, and eight quests follow it |
+| Tomb of Qin-Shi | 59 | 0 | |
 | Genie's Lamp | 20 | 0 | |
 | Tutorial | 4 | 2 | Notices without a receiver and a reward |
 | Taklamakan | 9 | 0 | |
@@ -249,3 +251,4 @@ Run the ignored `packed_quest_routes` test from the server project with `--nocap
 20. Take 29 from a potion merchant at level 20 and bring ten Cursed Hearts.
 21. Start a premium ticket and take 224. Turn in 100 seeds: 300 skill points. Without a ticket nobody offers it.
 22. With a new character take 1116 or 1122, then 1117 or 1123. Read the pages of the Medicine Supplier.
+23. Play 304 to 312 with the steps in [the end of the White Viper story](systems/white-viper.md).

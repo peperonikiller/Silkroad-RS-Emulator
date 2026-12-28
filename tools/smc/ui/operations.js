@@ -1,0 +1,254 @@
+// Loaded after local.js. API calls reuse the authenticated console session.
+(()=>{
+    const node=(tag,content,cls)=>{
+        const el=document.createElement(tag);
+        if(content!=null)el.textContent=content;
+        if(cls)el.className=cls;
+        return el;
+    };
+    const format=(value,precision=0)=>Number.isFinite(value)?value.toLocaleString("en-US",{maximumFractionDigits:precision}):"—";
+    const percent=n=>Number.isFinite(n)?format(n,1)+"%":"—";
+    function bytes(n){
+        if(!Number.isFinite(n))return "—";
+        let i=0;
+        while(n>=1024&&i<4){n/=1024;i++}
+        return format(n,1)+" "+["B","KiB","MiB","GiB","TiB"][i];
+    }
+    const rate=n=>Number.isFinite(n)?bytes(n)+"/s":"Sampling…";
+    const age=s=>!Number.isFinite(s)?"—":s<60?"<1m":(s>=86400?Math.floor(s/86400)+"d ":"")+Math.floor(s%86400/3600)+"h "+Math.floor(s%3600/60)+"m";
+    let samples=[];
+    function meter(label,value,detail,key,scale){
+        const box=node("div"),svg=document.createElementNS("http://www.w3.org/2000/svg","svg");
+        svg.setAttribute("viewBox","0 0 240 52");
+        svg.setAttribute("preserveAspectRatio","none");
+        svg.setAttribute("aria-hidden","true");
+        const values=samples.map(s=>s[key]),max=scale||Math.max(1,...values.filter(Number.isFinite));
+        let path="",gap=true;
+        values.forEach((v,i)=>{
+            if(!Number.isFinite(v)){gap=true;return}
+            const x=240-(values.length-1-i)*4;
+            path+=(gap?"M":"L")+x+" "+(49-46*Math.min(1,v/max)).toFixed(2);
+            gap=false;
+        });
+        const stroke=document.createElementNS(svg.namespaceURI,"path");
+        stroke.setAttribute("d",path);
+        svg.append(stroke);
+        box.append(node("span",label),node("strong",value),node("span",detail),svg);
+        return box;
+    }
+    function health(data){
+        if(samples.at(-1)?.at!==data.at){
+            if(data.at-samples.at(-1)?.at>20000)samples=[];
+            samples.push({...data,memory:100*data.used/data.ram,storage:data.disk?100*(1-data.disk.free/data.disk.total):null});
+            samples=samples.slice(-61);
+        }
+        const last=samples.at(-1);
+        const alerts=[];
+        if(!data.accepting)alerts.push("Check login readiness");
+        if(data.cpu>=90)alerts.push("High CPU");
+        if(last.memory>=90)alerts.push("High RAM use");
+        if(last.storage>=90)alerts.push("Low disk space");
+        if(data.services.some(s=>["Unknown","Degraded","Offline"].includes(s.state)))alerts.push("Check services");
+        const state=$("healthState");
+        state.className=alerts.length?"error":"live";
+        state.textContent=(alerts.join(" · ")||"Accepting logins")+" · "+new Date(data.at).toLocaleTimeString();
+        $("healthMetrics").replaceChildren(
+            meter("Processor",data.cpu==null?"Sampling…":percent(data.cpu),"Host CPU · last 5 min","cpu",100),
+            meter("Memory",percent(last.memory),bytes(data.used)+" of "+bytes(data.ram),"memory",100),
+            meter("Inbound",rate(data.rx),"Host network","rx"),
+            meter("Outbound",rate(data.tx),"Host network","tx"),
+            meter("Server drive",data.disk?bytes(data.disk.free):"—","Free of "+bytes(data.disk?.total),"storage",100)
+        );
+        text("hostUptime","Host uptime · "+age(data.uptime));
+        text("healthPresence",format(data.sessions)+" sessions   ·   "+format(data.offline)+" offline hunters   ·   "+format(data.pending)+" pending logins   ·   "+format(data.regions)+" regions");
+        $("serviceList").replaceChildren(...data.services.map(s=>{
+            const tr=node("tr");
+            const ok=["Listening","Healthy","Accepting logins"].includes(s.state);
+            tr.append(node("th",s.name),node("td",s.state,ok?"live":"error"),node("td",percent(s.cpu)),node("td",bytes(s.mem)),node("td",age(s.age)));
+            return tr;
+        }));
+    }
+
+    let plan,selected=0,report,modified=false,saving=false;
+    const days=["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
+    const clock=n=>[Math.floor(n/60),n%60].map(v=>String(v).padStart(2,"0")).join(":");
+    function nextOpening(p){
+        const parts=new Intl.DateTimeFormat("en-US",{timeZone:"America/Chicago",weekday:"short",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts();
+        const {weekday,hour,minute}=Object.fromEntries(parts.map(({type,value})=>[type,value]));
+        const today=days.indexOf(weekday);
+        for(let d=0;d<=7;d++){
+            const day=(today+d)%7;
+            if(!(p.days&(1<<day)))continue;
+            for(let r=0;r<p.runs;r++){
+                const time=p.start+p.every*r;
+                if(d>0||time>=Number(hour)*60+Number(minute))
+                    return "Next · "+days[day]+" "+clock(time);
+            }
+        }
+        return "No scheduled window";
+    }
+    function status(){
+        if(!plan)return;
+        const pending=report?.revision!==plan.revision;
+        text("arenaState",!report?"Agent report unavailable":report.invalid?"Schedule rejected by game agent":pending?"Waiting for agent":"Agent synced · "+new Date(report.at).toLocaleTimeString());
+        text("fortressWindow",!report?"Awaiting server status":report.fortress||"No upcoming war reported");
+        const r=report?.rows[selected];
+        text("queueReport",r?(r.enabled?format(r.waiting)+" queued · "+format(r.active)+" in matches"+(r.closes?" · Registration closes "+r.closes:""):"Unavailable · check server switches and maps"):"Live counts unavailable");
+        plan.modes.forEach(({id},i)=>{
+            const live=report?.rows[i],p=plan.events[i];
+            text("row-"+id,live?.closes?"Open until "+live.closes:live?.active?live.active+" playing":
+                p.source==="off"?"Off":p.source==="custom"?nextOpening(p):live?.server||(live?"No scheduled window":"Server settings"));
+        });
+    }
+    function select(i){
+        if(saving||modified&&!confirm("Discard unsaved changes to this event?"))return;
+        selected=i;
+        editor();
+    }
+    function editor(){
+        modified=false;
+        const i=selected,mode=plan.modes[i],draft={...plan.events[i]},form=$("arenaForm");
+        const fields=$("arenaSettings"),custom=node("div",null,"arenaFields");
+        fields.replaceChildren();
+        text("arenaTitle",mode.name);
+        text("arenaDesk",["Arena Manager","Event So-Ok","Survival Manager"][mode.desk]);
+        text("arenaResult","");
+        $("arenaSave").disabled=true;
+        $("arenaNav").replaceChildren(...plan.modes.map(({name,id},k)=>{
+            const button=node("button");
+            button.type="button";
+            button.setAttribute("aria-pressed",String(k===i));
+            button.append(node("strong",name),node("span"));
+            button.lastChild.id="row-"+id;
+            button.onclick=()=>select(k);
+            return button;
+        }));
+        function preview(){
+            const p=draft;
+            custom.hidden=p.source!=="custom";
+            custom.querySelectorAll("input,select").forEach(el=>el.disabled=custom.hidden);
+            const times=Array.from({length:Math.min(Math.max(p.runs,0),48)},(_,k)=>p.start+k*p.every);
+            const desc=times.at(-1)>=1440?"Last start must fall before midnight.":
+                days.filter((_,n)=>p.days&(1<<n)).join(" ")+" · "+times.map(clock).join(", ");
+            const stock=report?.rows[i]?.server;
+            text("arenaPreview",p.source==="custom"?desc:p.source==="off"?"New registrations disabled. Current matches finish normally.":
+                stock?"Server window · "+stock+(i===5||i===4?"":" · Teams rotate within this window."):"Uses the server configuration. No upcoming window reported.");
+        }
+        function change(){
+            modified=true;
+            $("arenaSave").disabled=saving;
+            text("arenaResult","Unsaved changes");
+            preview();
+        }
+        function input(key,title,min,max,options){
+            const label=node("label",title),el=node(options?"select":"input");
+            if(options){
+                for(const [value,caption] of options)el.add(new Option(caption,value));
+            } else if(key==="start")el.type="time";
+            else Object.assign(el,{type:"number",min,max,step:1});
+            el.name=key;
+            el.value=key==="start"?clock(draft[key]):draft[key];
+            el.required=true;
+            el.oninput=()=>{
+                draft[key]=key==="source"?el.value:key==="start"?el.valueAsNumber/60000:Number(el.value);
+                change();
+            };
+            label.append(el);
+            (key==="source"?fields:custom).append(label);
+        }
+        input("source","Registration",0,0,[["server","Use server settings"],["custom","Custom schedule"],["off","Off"]]);
+        const group=node("fieldset");
+        group.append(node("legend","Registration days"));
+        for(let d=0;d<7;d++){
+            const l=node("label"),el=node("input");
+            el.type="checkbox";el.checked=Boolean(draft.days&(1<<d));
+            el.onchange=()=>{draft.days^=1<<d;change()};
+            l.append(el,node("span",days[d]));
+            group.append(l);
+        }
+        custom.append(group);
+        input("start","First opening");
+        input("runs","Openings per day",1,48);
+        input("every","Repeat every (min)",1,1440);
+        input("signup",i>=6?"Queue window (min)":"Registration (min)",1,180);
+        input("minutes",i>=6?"Round length (min)":"Match length (min)",1,i===5?20:i>=6?30:60);
+        input("level","Minimum level",i===4?70:1,140);
+        const unit=i===6?" players":" per side";
+        input("min","Minimum"+unit,i===6?2:1,mode.cap);
+        input("max","Maximum"+unit,1,mode.cap);
+        if([1,2,7].includes(i))input("group",i===2?"Guild minimum":"Party minimum",1,i===2?16:8);
+        if(i>=6)input("wait","Wait for full queue (sec)",0,1800);
+        if(i<4)input("rules","Battle rules",0,0,[[3,"Score and flag"],[1,"Score only"],[2,"Flag only"]]);
+        fields.append(custom);
+        const help=node("p",i>=6?"Survival uses the selected map’s capacity and survivor target. A full queue starts immediately.":
+            "Custom slots take priority over the rotation. Allow two extra minutes per match for entry and results.","opsNote");
+        custom.append(help);
+        preview();status();
+        form.onsubmit=async event=>{
+            event.preventDefault();
+            if(saving||!modified)return;
+            if(draft.source==="custom"&&!draft.days)return text("arenaResult","Choose a registration day.");
+            const events=plan.events.slice();
+            events[i]=draft.source==="custom"?draft:{...events[i],source:draft.source};
+            saving=true;
+            form.querySelectorAll("input,button,select").forEach(n=>n.disabled=true);
+            try{
+                const saved=await api("pvp","PUT",{revision:plan.revision,events});
+                plan={...plan,...saved};
+                editor();
+                text("arenaResult","Saved. Open registrations and matches retain their settings.");
+            }catch(err){text("arenaResult",err.message)}
+            finally{
+                saving=false;
+                form.querySelectorAll("input,button,select").forEach(n=>n.disabled=Boolean(n.closest(".arenaFields[hidden]")));
+                $("arenaSave").disabled=!modified;
+            }
+        };
+    }
+
+    let page,loading=false;
+    async function refreshOps(reset=false){
+        if(loading||!admin||document.hidden||page==="overview")return;
+        loading=true;
+        const p=page;
+        try{
+            const data=await api(p==="health"?"server-health":"pvp");
+            if(p!==page||!admin)return;
+            if(p==="health")health(data);
+            else{
+                report=data.report;
+                if(!plan||reset||(!modified&&!saving&&data.revision!==plan.revision)){
+                    plan=data;
+                    editor();
+                    $("pvpLayout").hidden=false;
+                }
+                status();
+            }
+        }catch(e){
+            text(p==="health"?"healthState":"arenaState","Update failed · "+e.message);
+        }finally{
+            loading=false;
+            if(p!==page)refreshOps();
+        }
+    }
+    function route(){
+        page=["#pvp","#health"].includes(location.hash)?location.hash.slice(1):"overview";
+        for(const link of document.querySelectorAll(".opsLinks a")){
+            const key=link.hash.slice(1);
+            $(key+"Page").hidden=key!==page;
+            if(key===page)link.setAttribute("aria-current","page");
+            else link.removeAttribute("aria-current");
+        }
+        if(page!=="overview"||location.hash==="#overview")window.scrollTo(0,0);
+        refreshOps();
+    }
+    $("arenaReload").onclick=()=>{
+        if(!saving&&(!modified||confirm("Discard unsaved settings?")))refreshOps(true);
+    };
+    addEventListener("hashchange",route);
+    document.addEventListener("visibilitychange",()=>refreshOps());
+    new MutationObserver(()=>refreshOps()).observe($("dashboard"),{attributes:true,attributeFilter:["hidden"]});
+    setInterval(()=>refreshOps(),5000);
+    new MutationObserver(()=>{if(admin)refreshOps()}).observe($("tuning"),{attributes:true,attributeFilter:["hidden"]});
+    route();
+})();

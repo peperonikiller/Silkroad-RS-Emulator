@@ -117,9 +117,15 @@ pub(super) struct Fit {
     pub side: Option<usize>,
 }
 
-fn min_level(game: Game, settings: &GameConfig) -> u8 {
-    if game == Game::STYRIA { return 70; }
-    if game == Game::Capture { settings.capture_the_flag.min_level } else { settings.arena.min_level }
+pub(super) fn min_level(game: Game, settings: &GameConfig) -> u8 {
+    if game == Game::STYRIA {
+        return 70;
+    }
+    if game == Game::Capture {
+        settings.capture_the_flag.min_level
+    } else {
+        settings.arena.min_level
+    }
 }
 
 fn contest(game: Game) -> ContestKind {
@@ -168,7 +174,7 @@ impl Guests<'_, '_> {
     }
 
     /// Whether a player may register or enter.
-    pub(super) fn check(&self, player: Entity, game: Game, settings: &GameConfig) -> Result<Fit, Obstacle> {
+    pub(super) fn check(&self, player: Entity, game: Game, minimum: u8) -> Result<Fit, Obstacle> {
         let guest = self.players.get(player).map_err(|_| Obstacle::Situation)?;
         #[cfg(feature = "riding-horses")]
         let riding = self.rides.as_ref().is_some_and(|rides| rides.mounted(player));
@@ -186,7 +192,7 @@ impl Guests<'_, '_> {
         let checks = [
             (guest.player.character.state != SpawningState::Finished, Obstacle::Situation),
             (guest.loading || guest.saving || guest.contestant, Obstacle::Situation),
-            (level < min_level(game, settings), Obstacle::Level),
+            (level < minimum, Obstacle::Level),
             (guest.health.is_dead(), Obstacle::Dead),
             (!for_job && outfit.is_some(), Obstacle::JobOutfit),
             (for_job && side.is_none(), Obstacle::NoOutfit),
@@ -378,8 +384,16 @@ fn perform(
                 }
             },
             Act::Enter { player, team, place } => {
-                let Some(current) = current.as_deref_mut() else { continue };
-                match guests.check(player, current.game, settings) {
+                let Some(current) = current.as_deref_mut() else {
+                    continue;
+                };
+                match guests.check(
+                    player,
+                    current.game,
+                    current
+                        .policy
+                        .map_or_else(|| min_level(current.game, settings), |p| p.level),
+                ) {
                     // Nobody changes the side of their job on the way.
                     Ok(fit) if fit.side.is_none() || fit.side == team => {
                         let Ok(guest) = guests.players.get(player) else { continue };
