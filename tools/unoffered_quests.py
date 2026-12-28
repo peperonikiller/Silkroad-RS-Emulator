@@ -7,7 +7,6 @@ LEVEL_CAP = 110
 HAROERIS = "Hunts Haroeris, which has no place in the client data. The configuration can name one"
 TALISMANS = "Collects the talismans of the Forgotten World. Where they drop is not in the client data, and the server has no collection book"
 MARKET = "Opens a trade market for merchants only. The server has no merchant job, and the texts do not say what opens"
-WEEKEND = "An event gift of So-Ok, once in the named hour of Friday, Saturday and Sunday. The rule is clear, but whether this event runs is a decision of the owner"
 EXCHANGE = "The monster that drops the spoils stands nowhere in the client data"
 
 REASONS = {
@@ -17,7 +16,6 @@ REASONS = {
     "162": "The Slave Watchers to hunt are not in the client data",
     "211-213": MARKET,
     "377-384": EXCHANGE,
-    "420-423": WEEKEND,
     "556": HAROERIS,
     "557": "Follows quest 556",
     "558": "Follows quest 557",

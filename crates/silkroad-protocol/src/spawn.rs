@@ -387,9 +387,10 @@ fn track_entity_spawn(packet: &EntitySpawn, ctx: &SerdeContext) -> Result<(), Se
 impl EntitySpawn {
     pub fn new(mut spawn_data: EntityTypeSpawnData) -> Self {
         if let EntityTypeSpawnData::Structure { spawn_event, .. }
-        | EntityTypeSpawnData::Captive { spawn_event, .. }
-        | EntityTypeSpawnData::Escort { spawn_event, .. }
-        | EntityTypeSpawnData::Guard { spawn_event, .. } = &mut spawn_data
+            | EntityTypeSpawnData::Captive { spawn_event, .. }
+            | EntityTypeSpawnData::Escort { spawn_event, .. }
+            | EntityTypeSpawnData::Guard { spawn_event, .. } =
+            &mut spawn_data
         {
             *spawn_event = Some(0);
         }
@@ -524,9 +525,10 @@ impl GroupSpawnDataContent {
 
     pub fn spawn(mut spawn_data: EntityTypeSpawnData) -> Self {
         if let EntityTypeSpawnData::Structure { spawn_event, .. }
-        | EntityTypeSpawnData::Captive { spawn_event, .. }
-        | EntityTypeSpawnData::Escort { spawn_event, .. }
-        | EntityTypeSpawnData::Guard { spawn_event, .. } = &mut spawn_data
+            | EntityTypeSpawnData::Captive { spawn_event, .. }
+            | EntityTypeSpawnData::Escort { spawn_event, .. }
+            | EntityTypeSpawnData::Guard { spawn_event, .. } =
+            &mut spawn_data
         {
             *spawn_event = None;
         }

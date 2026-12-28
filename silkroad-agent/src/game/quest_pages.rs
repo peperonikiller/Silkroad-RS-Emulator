@@ -130,7 +130,7 @@ pub(super) fn counts(quest: u32, rarity: EntityRarity) -> bool {
 
 /// What is said when the time of a quest is over.
 fn failed(quest: u32) -> Option<u8> {
-    (quest == 39).then_some(9)
+    (quest == 39).then_some(9).or(more::weekend::late(quest))
 }
 
 /// Ends quests whose time is over, and the waiting of those who chose to wait. Both also happen to

@@ -128,7 +128,7 @@ pub(crate) fn player_visibility_update(
             Option<&MovementState>,
             Option<&ActiveStatusEffects>,
             Option<&crate::comp::player::Buffed>,
-            (super::jobs::Dress, Option<&crate::game::free_pvp::FreePvp>, Option<&crate::game::stall::StallBanner>, Option<&crate::comp::exp::Leveled>, Option<&super::titles::Titles>, Option<&super::ground::GroundSkill>, Option<(&super::fortress::structures::Structure, &crate::comp::Health)>, Option<&super::hwan::BerserkLevel>, Option<&super::disguise::Disguise>, (Option<&super::quest::Captive>, Option<&super::fortress::guards::Guard>, Option<&super::instance::Escort>)),
+            (super::jobs::Dress, Option<&crate::game::free_pvp::FreePvp>, Option<&crate::game::stall::StallBanner>, Option<&crate::comp::exp::Leveled>, Option<&super::titles::Titles>, Option<&super::ground::GroundSkill>, Option<(&super::fortress::structures::Structure, &crate::comp::Health)>, Option<&super::hwan::BerserkLevel>, Option<&super::disguise::Disguise>, Option<&super::quest::Captive>, Option<&super::fortress::guards::Guard>, Option<&super::instance::Escort>),
         ),
         (Without<Invisible>, Without<Recovery>),
     >,
@@ -141,7 +141,7 @@ pub(crate) fn player_visibility_update(
         for reference in visibility.added_entities.iter() {
             let added = reference.0;
             let entity = reference.1;
-            if let Ok((pos, inventory_opt, agent_opt, player_opt, monster_opt, item_opt, npc_opt, (gate, hole), dead, moving, seated, speed, status_opt, consumables, (dress, pvp, stall, level, titles, ground, structure, berserk, disguise, (captive, guard, escort)))) =
+            if let Ok((pos, inventory_opt, agent_opt, player_opt, monster_opt, item_opt, npc_opt, (gate, hole), dead, moving, seated, speed, status_opt, consumables, (dress, pvp, stall, level, titles, ground, structure, berserk, disguise, captive, guard, escort))) =
                 lookup.get(added)
             {
                 // The spawn has no field for burns, poison and the like.
