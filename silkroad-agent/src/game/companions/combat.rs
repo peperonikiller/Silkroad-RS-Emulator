@@ -3,6 +3,7 @@
 //! see `defence` and `health`.
 use super::pet::{Kind, Pet, FULL_HUNGER};
 use super::store;
+use super::way::Step;
 use super::world::{apart, beside, flat, Collector, Companions, LOST};
 use super::*;
 use crate::agent::state::Dead;
@@ -118,7 +119,8 @@ pub(super) fn fight(
         }
     }
 
-    for (&(entity, _), active) in companions.of_kind(Kind::Attack) {
+    let (pets, searches) = companions.with_searches(Kind::Attack);
+    for (&(entity, _), active) in pets {
         let Some(prey) = active.fight.prey else { continue };
         let Ok((owner, view)) = owners.get(entity) else {
             active.fight.engaged = None;
@@ -153,7 +155,19 @@ pub(super) fn fight(
         let reach = AttackSkill::get_range_for_attack(skill, None) + SPARE_RANGE;
         let near = apart(position, &active.position) <= reach;
         if !near || !nav.clear_segment(&active.position, position, |_| true) {
-            if near {
+            if active.in_dungeon() {
+                if !active.body.rooted() {
+                    match active.approach(&nav, position.position(), reach / 2.0, reach, time.elapsed(), searches) {
+                        Step::Go(message) => {
+                            for client in active.viewers.iter().filter_map(|&viewer| clients.get(viewer).ok()) {
+                                client.send(message.clone());
+                            }
+                        },
+                        Step::Stay => {},
+                        Step::NoWay => (active.fight.prey, active.fight.engaged) = (None, None),
+                    }
+                }
+            } else if near {
                 // It stands behind something.
                 active.fight.engaged = None;
                 active.fight.prey = None;
