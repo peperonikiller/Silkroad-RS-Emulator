@@ -29,11 +29,65 @@ pub struct ReceiveExperienceEvent {
     pub sp: u64,
 }
 
-/// Computes authoritative RE-verified EXP and SP gain for a player from a monster kill:
-/// - Base EXP from `CharacterData.txt` (`monster.exp`, fallback `level * 60`)
-/// - Base SP-EXP derived from Silkroad 1:1 base pool scaled by Mastery Gap (`0x005B4860`)
-/// - Level-difference scaling (`0x004938F0` / smooth decay for grey mobs)
-/// - Damage contribution ratio & Party Auto-Share bonus (see `party_bonus`)
+fn monster_exp(monster: &RefCharacterData) -> f32 {
+    if monster.exp > 0 {
+        monster.exp as f32
+    } else {
+        f32::from(monster.level.max(1)) * 60.0
+    }
+}
+
+// Estimated from Hebe solo kills. Interpolate unobserved ordinary mobs at -6
+// and +5 through +7. Keep the existing 10% floor and 130% ceiling outside the sample.
+fn kill_level_factor(monster: &RefCharacterData, level: u8) -> f32 {
+    let delta = i16::from(monster.level) - i16::from(level);
+    match delta {
+        ..=-10 => 0.10,
+        -9 => 0.12,
+        -8 => 0.23,
+        -7 => 0.35,
+        // The only -6 observation was an event Snow Slave.
+        -6 if monster.common.id == "MOB_EV_WINTER_SNOWMAN" => 0.82,
+        -6 => 0.575,
+        -5 => 0.80,
+        -4 => 0.83,
+        -3 => 0.92,
+        -2 => 0.94,
+        -1 => 0.975,
+        0 => 1.0,
+        1..=3 => 1.0 + 0.03 * f32::from(delta),
+        4..=8 => 1.0 + 0.0275 * f32::from(delta),
+        _ => (1.22 + 0.02 * f32::from(delta - 8)).min(1.30),
+    }
+}
+
+pub(crate) fn kill_reference(level: u8) -> u64 {
+    WorldData::levels().get(&level).map_or(0, |row| row.mob_exp)
+}
+
+/// Calculate both rewards from the same unrounded kill, before the player levels up.
+/// A same-level reference mob pays 100 skill EXP at gap zero and unit rates.
+pub(crate) fn player_kill_reward(
+    monster: &RefCharacterData,
+    level: u8,
+    highest_mastery: u8,
+    reference: u64,
+    rarity: f32,
+    contribution: f32,
+    party: f32,
+    (exp_rate, skill_rate): (f32, f32),
+) -> (u64, u64) {
+    let gap = f32::from(level.saturating_sub(highest_mastery.max(1)).min(9));
+    let pool = monster_exp(monster) * rarity * contribution.clamp(0.05, 1.0) * party
+        * kill_level_factor(monster, level);
+    // Missing or zero LevelData retains the legacy 1:1 base conversion.
+    let reference = if reference == 0 { 100.0 } else { reference as f32 };
+    let exp = pool * (10.0 - gap) / 10.0 * exp_rate;
+    let skill = pool * (10.0 + gap) * 10.0 / reference * skill_rate;
+    (exp.floor().max(1.0) as u64, skill.floor() as u64)
+}
+
+/// Companions keep their own progression and rounding rules.
 pub(crate) fn calculate_exp_and_sp(
     monster: &RefCharacterData,
     player_level: u8,
@@ -44,11 +98,7 @@ pub(crate) fn calculate_exp_and_sp(
     exp_rate: f32,
     sp_rate: f32,
 ) -> (u64, u64) {
-    let base_exp = if monster.exp > 0 {
-        monster.exp as f32
-    } else {
-        f32::from(monster.level.max(1)) * 60.0
-    };
+    let base_exp = monster_exp(monster);
     let (gap_exp_mult, gap_sp_mult) = calc_mastery_gap_multipliers(player_level, highest_mastery);
     let level_diff_mult = calc_level_diff_bonus(i32::from(monster.level), i32::from(player_level)).clamp(0.10, 1.30);
 
@@ -95,6 +145,9 @@ fn party_bonus(members: usize, monster: u8, member: u8) -> f32 {
 // Preserve the sum for equal modifiers and keep the existing one-point minimum.
 // Resolve indivisible points in stable party order, independent of attacker order.
 fn member_share(total: u64, count: u64, index: u64) -> u64 {
+    if total == 0 {
+        return 0;
+    }
     (total / count + u64::from(index < total % count)).max(1)
 }
 
@@ -175,15 +228,15 @@ pub(crate) fn distribute_experience(
                 let (object, _, _, level, _, masteries) = receiver_query.get(entity).unwrap();
                 let (object, level, mastery) = (*object, level.current_level(), highest_mastery_level(masteries));
                 // Compute each member's effective pool at their own level/mastery.
-                let (exp, sp) = calculate_exp_and_sp(
+                let (exp, sp) = player_kill_reward(
                     monster_data,
                     level,
                     mastery,
+                    kill_reference(level),
                     rarity_mult,
                     damage as f32 / total_damage,
                     party_bonus(own, monster_data.level, level),
-                    config.drop.experience * boost,
-                    config.drop.sp_experience * boost,
+                    (config.drop.experience * boost, config.drop.sp_experience * boost),
                 );
                 experience_writer.write(ReceiveExperienceEvent {
                     source: Some(event.died),
@@ -424,7 +477,9 @@ pub(crate) mod tests {
         );
         for (settings, x, shares) in [(4, 101., false), (6, 101., false), (5, 850., true), (7, 851., false)] {
             let mut app = App::new();
-            app.init_resource::<GameConfig>()
+            let mut config = GameConfig::default();
+            (config.drop.experience, config.drop.sp_experience) = (1.0, 1.0);
+            app.insert_resource(config)
                 .init_resource::<EntityLookup>()
                 .add_message::<EntityDeath>()
                 .add_message::<ReceiveExperienceEvent>()
@@ -520,7 +575,7 @@ pub(crate) mod tests {
             sums
         };
         // Skill experience, because players without a mastery gain hardly any other.
-        let single = calculate_exp_and_sp(mob, 20, highest_mastery_level(None), 1.0, 1.0, 1.0, 1.0, 1.0).1;
+        let single = player_kill_reward(mob, 20, highest_mastery_level(None), kill_reference(20), 1.0, 1.0, 1.0, (1.0, 1.0)).1;
         let close = |sum: u64, percent: u64| {
             let expected = single * percent / 100;
             assert!(sum.abs_diff(expected) <= 6, "{sum} instead of {expected}");
@@ -550,7 +605,7 @@ pub(crate) mod tests {
         let pools = damage_pools(&distribution, |_| Some(Entity::PLACEHOLDER));
         assert_eq!(pools.len(), 1);
         let ratio = pools[&Entity::PLACEHOLDER] as f32 / distribution.total_damage() as f32;
-        let (exp, sp) = calculate_exp_and_sp(&mob, 20, 20, 1.0, ratio, party_bonus(8, 20, 20), 1.0, 1.0);
+        let (exp, sp) = player_kill_reward(&mob, 20, 20, 100, 1.0, ratio, party_bonus(8, 20, 20), (1.0, 1.0));
         for pool in [exp, sp] {
             assert_eq!(pool, 2402);
             assert_eq!((0..8).map(|index| member_share(pool, 8, index)).sum::<u64>(), pool);
@@ -583,16 +638,112 @@ pub(crate) mod tests {
         assert_eq!(pools, HashMap::from([(party, 995), (solo, 5)]));
         let ratio = pools[&solo] as f32 / distribution.total_damage() as f32;
         assert_eq!(
-            calculate_exp_and_sp(&test_mob(20, 1000), 20, 20, 1.0, ratio, 1.0, 1.0, 1.0),
+            player_kill_reward(&test_mob(20, 1000), 20, 20, 100, 1.0, ratio, 1.0, (1.0, 1.0)),
             (50, 50)
         );
     }
 
     #[test]
+    fn hebe_kill_rewards_follow_level_rank_and_mastery() {
+        // First observed kills. Scales are session estimates, never server defaults.
+        // LevelData.mob_exp indexed by the character's level before the kill.
+        let reference = [0, 24, 47, 71, 94, 118, 141, 165, 188, 212, 235];
+        // Character, highest mastery, mob level, base, rank factor, scale, EXP, skill EXP.
+        let cases = [
+            (1, 0, 1, 24, 1.0, 1.09, 26, Some(109)), // Mangyang
+            (2, 0, 3, 71, 1.0, 1.09, 71, Some(186)), // Big-eyed Ghost
+            (2, 0, 1, 24, 1.0, 1.09, 22, Some(59)), // Mangyang
+            (2, 0, 1, 24, 2.0, 1.09, 45, Some(119)), // Mangyang
+            (2, 0, 2, 47, 1.0, 1.09, 46, Some(119)), // Small-eyed Ghost
+            (3, 0, 1, 24, 1.0, 1.09, 19, Some(41)), // Mangyang
+            (3, 0, 2, 47, 1.0, 1.09, 39, Some(84)), // Small-eyed Ghost
+            (3, 0, 7, 165, 1.0, 1.09, 159, Some(337)), // Water Ghost
+            (4, 3, 1, 24, 1.0, 1.09, 21, Some(28)), // Mangyang
+            (4, 4, 4, 94, 1.0, 1.3, 122, Some(130)), // Old Weasel
+            (5, 5, 8, 188, 1.0, 1.3, 265, Some(225)), // Broken Stone Ghost
+            (5, 5, 1, 24, 1.0, 1.3, 25, Some(21)), // Mangyang
+            (5, 5, 4, 94, 1.0, 1.3, 118, Some(100)), // Old Weasel
+            (5, 5, 5, 118, 1.0, 1.3, 153, Some(130)), // Weasel
+            (6, 5, 8, 188, 1.0, 1.3, 232, Some(201)), // Broken Stone Ghost
+            (6, 5, 1, 24, 1.0, 1.3, 22, Some(19)), // Mangyang
+            (6, 5, 9, 212, 1.0, 1.3, 270, Some(234)), // Tomb Stone
+            (6, 5, 8, 188, 1.0, 1.3, 232, Some(201)), // Tomb Stone Ghost
+            (6, 5, 7, 165, 1.0, 1.3, 199, Some(172)), // Water Ghost
+            (6, 5, 6, 141, 1.0, 1.3, 165, Some(142)), // Water Ghost slave
+            (6, 5, 5, 118, 1.0, 1.3, 134, Some(116)), // Weasel
+            (6, 5, 5, 118, 2.0, 1.3, 270, Some(234)), // Weasel
+            (7, 7, 1, 24, 1.0, 1.3, 25, Some(15)), // Snow Slave
+            (7, 5, 7, 165, 2.0, 1.3, 344, Some(313)), // Water Ghost
+            (7, 5, 7, 165, 1.0, 1.3, 171, Some(156)), // Water Ghost
+            (7, 5, 6, 141, 1.0, 1.3, 142, Some(129)), // Water Ghost slave
+            (8, 8, 10, 235, 1.0, 1.3, 324, Some(171)), // Decayed Yeoha
+            (8, 8, 1, 24, 1.0, 1.3, 10, Some(6)), // Mangyang
+            (8, 8, 10, 235, 1.0, 1.3, 324, Some(171)), // Yeoha
+            (9, 9, 11, 259, 1.0, 1.3, 356, Some(168)), // Bandit surbodinate
+            (9, 9, 10, 235, 1.0, 1.3, 315, Some(148)), // Decayed Yeoha
+            (9, 9, 10, 235, 1.0, 1.3, 315, Some(148)), // Yeoha
+            (10, 9, 12, 282, 1.0, 0.545, 145, Some(75)), // Bandit archer
+            (10, 9, 11, 259, 1.0, 0.545, 130, Some(67)), // Bandit surbodinate
+            (10, 9, 3, 71, 1.0, 0.545, 12, Some(6)), // Big-eyed Ghost
+            (10, 9, 1, 24, 1.0, 0.545, 1, None), // Mangyang
+            (10, 9, 2, 47, 1.0, 0.545, 5, Some(2)), // Small-eyed Ghost
+            (10, 9, 7, 165, 1.0, 0.545, 74, Some(38)), // Water Ghost
+            (10, 9, 6, 141, 1.0, 0.545, 57, Some(29)), // Water Ghost slave
+            (10, 9, 18, 423, 1.0, 1.09, 506, Some(263)), // White Tiger
+            (10, 9, 10, 235, 1.0, 1.09, 230, Some(119)), // Yeoha
+        ];
+        let (mut exact_exp, mut exact_skill, mut logged_skill) = (0, 0, 0);
+        for (level, mastery, mob, base, rank, scale, exp, skill) in cases {
+            let mut monster = test_mob(mob, base);
+            if mob == 1 && level == 7 {
+                monster.common.id = "MOB_EV_WINTER_SNOWMAN".into();
+            }
+            let got = player_kill_reward(&monster, level, mastery, reference[level as usize], rank, 1.0, 1.0, (scale, scale));
+            exact_exp += usize::from(got.0 == exp);
+            // Hebe's intermediate rounding is unknown. A missing skill message isn't zero.
+            assert!(got.0.abs_diff(exp) <= 1, "level {level}, mob {mob}: {got:?} vs {exp}");
+            if let Some(skill) = skill {
+                logged_skill += 1;
+                exact_skill += usize::from(got.1 == skill);
+                assert!(got.1.abs_diff(skill) <= 1, "level {level}, mob {mob}: {got:?} vs {skill}");
+            }
+        }
+        eprintln!("Exact Hebe rewards: {exact_exp}/{} EXP, {exact_skill}/{logged_skill} SXP", cases.len());
+    }
+
+    #[test]
+    fn unit_rates_use_pre_kill_level_and_a_minimum_effective_mastery_of_one() {
+        let mob = test_mob(1, 24);
+        let reward = |level, mastery, reference| {
+            player_kill_reward(&mob, level, mastery, reference, 1.0, 1.0, 1.0, (1.0, 1.0))
+        };
+        assert_eq!(reward(1, 0, 24), (24, 100));
+        assert_eq!(reward(2, 0, 47), (21, 54));
+        assert_eq!(reward(2, 1, 47), (21, 54));
+        assert_eq!(reward(2, 2, 47), (23, 49));
+        assert_eq!(reward(2, 3, 47), (23, 49));
+        assert_eq!(reward(1, 1, 0), (24, 24));
+        assert_eq!(reward(20, 20, 470), (2, 0));
+        assert_eq!(member_share(0, 1, 0), 0);
+        assert_eq!(calculate_exp_and_sp(&mob, 2, 2, 1.0, 1.0, 1.0, 1.0, 1.0), (24, 24));
+    }
+
+    #[test]
+    fn mastery_changes_both_rewards_before_independent_rates_and_flooring() {
+        let mob = test_mob(7, 165);
+        let reward = |mastery, rates| player_kill_reward(&mob, 7, mastery, 165, 1.0, 1.0, 1.0, rates);
+        assert_eq!(reward(5, (1.3, 1.3)), (171, 156));
+        assert_eq!(reward(7, (1.3, 1.3)), (214, 130));
+        assert_eq!(reward(5, (2.0, 0.5)), (264, 60));
+    }
+
+    #[test]
     fn mastery_gap_9_shifts_monster_exp_into_sp() {
         let mob = test_mob(20, 1000);
-        let (exp_gap0, sp_gap0) = calculate_exp_and_sp(&mob, 20, 20, 1.0, 1.0, 1.0, 1.0, 1.0);
-        let (exp_gap9, sp_gap9) = calculate_exp_and_sp(&mob, 20, 11, 1.0, 1.0, 1.0, 1.0, 1.0);
+        let reward = |mastery| player_kill_reward(&mob, 20, mastery, 100, 1.0, 1.0, 1.0, (1.0, 1.0));
+        let (exp_gap0, sp_gap0) = reward(20);
+        let (exp_gap9, sp_gap9) = reward(11);
+        assert_eq!(reward(0), reward(11));
 
         assert_eq!(exp_gap0, 1000);
         assert_eq!(sp_gap0, 1000);
