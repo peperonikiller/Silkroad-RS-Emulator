@@ -1,12 +1,13 @@
 "use strict";
 const roadBot=(()=>{
     let context;
-    const sections=["Training","Targets","Skills","Loot","Protection","Activity","Presets","Stall","Loop","Inventory","Quests"];
+    const sections=["Training","Targets","Skills","Loot","Protection","Activity","Presets","Stall","Loop","Inventory","Quests","Chat"];
     const icons=["M12 2v5m0 10v5M2 12h5m10 0h5M4 12a8 8 0 1 0 16 0 8 8 0 1 0-16 0M11 12h2","M4 4h5M4 4v5m16-5h-5m5 0v5M4 20h5m-5 0v-5m16 5h-5m5 0v-5M9 12a3 3 0 1 0 6 0 3 3 0 1 0-6 0","M14 2 4 14h7l-1 8 10-13h-7z","m3 8 9-5 9 5-9 5zM3 8v9l9 5 9-5V8m-9 5v9","M12 2 4 5v6q0 7 8 11 8-4 8-11V5zM9 12l2 2 4-5","M2 13h5l3-9 4 16 3-7h5","M4 4h13l3 3v13H4zM8 4v6h8V4M8 20v-6h8v6"];
     icons.push("M3 10l2-6h14l2 6Q19 14 15 11Q12 14 9 11Q5 14 3 10M5 13v7h14v-7M10 20v-5h4v5");
     icons.push("M3 12a9 9 0 0 1 15-7l3 3m0-5v5h-5M21 12a9 9 0 0 1-15 7l-3-3m0 5v-5h5");
     icons.push("M8 7V5a4 3 0 0 1 8 0v2M5 7h14l2 14H3zM8 10v2m8-2v2",
         "M9 5H5v16h14V5h-4M9 3h6v4H9zM8 12l2 2 5-5M8 17h8");
+    icons.push("M4 4h16v12H9l-5 4zM8 8h8M8 12h5");
     const icon=i=>'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="'+icons[i]+'"/></svg>';
     async function view(id,helpers){
         if(!Number.isSafeInteger(id)||id<=0)throw Error("Select a character in Account.");
@@ -38,10 +39,12 @@ const roadBot=(()=>{
         <div class="btWho"><img src="/community/portrait?id=${Number(data.model)}" alt=""><div><h2 translate="no">${e(data.name)}</h2><small>Level ${e(data.level)} · <b id="btState" role="status">Checking</b></small></div></div>
         <div class="btVitals">${["HP","MP"].map(k=>`<label>${k}<progress id="bt${k}" max="100" value="0"></progress><span id="bt${k}Text">—</span></label>`).join("")}</div>
         <div class="btControls"><button data-do="start" disabled>▷ Start hunt</button><button class="outline" data-do="offline" disabled>Hunt offline</button><button data-do="stop" class="outline" disabled>■ Stop</button></div>
+        <div class="btStats"><span>Session XP <b id="btXP">0</b></span><span>Kills <b id="btKills">0</b></span><span>Rare pickups <b id="btRares">None</b></span></div>
         </section>
         <div class="btHint" id="btHint"></div>
         <section class="card btRadar" aria-label="Training map" hidden>
           <div class="btChart">
+            <select id="btPicker" aria-label="Browse training maps"><option value="">Current location</option><option value="world">World map</option></select>
             <canvas id="btMap" tabindex="0" aria-label="Drag the terrain or use arrow keys to set a training center. Select a marker for details."></canvas>
             <div class="btZoom"><button class="outline" data-scale="0.72" aria-label="Zoom out">−</button><button class="outline" data-scale="1">Fit</button><button class="outline" data-scale="1.4" aria-label="Zoom in">+</button></div>
             <span id="btPosition" dir="ltr"></span>
@@ -61,8 +64,11 @@ const roadBot=(()=>{
         </section>
         <div class="btLayout"><nav aria-label="Botting settings">${sections.map((n,i)=>`<button type="button" class="outline" data-tab="${i}" aria-pressed="${i===0}">${icon(i)}${n}</button>`).join("")}</nav>
         <article class="card btMain">
-        ${pane(0,"Training area","Drag the map and press Set, or use your position at Start. Dungeon and outdoor centers are saved separately. From town, enable Loop and save a wilderness center. Walking manually ends the hunt.",
+        ${pane(0,"Training area","Drag the map and press Set, or use your position at Start. Choose a floor or gate on the map. Set makes it your destination. Start online to travel through public gates. Closed or private areas require manual entry. Walking manually ends the hunt.",
             number("radius","Hunting radius",5,100,"m")+number("minutes","Session limit",1,480,"min")+
+            toggle("townGates","Use faster town gates")+number("goldReserve","Keep at least",0,1000000000000,"gold")+
+            toggle("allowKeys","Allow required keys or tickets")+
+            '<small class="btWide">Gate fares must leave your reserve intact. Supply purchases have their own settings. A party, timed entry or a private instance can require manual entry.</small>'+
             number("pace","Decision interval",700,5000,"ms")+select("priority","Choose targets by",{nearest:"Nearest to me",weak:"Lowest current HP",rare:"Higher rank first",center:"Nearest to center"})+
             toggle("defend","Prioritize monsters attacking me")+toggle("avoidBusy","Skip monsters fighting others")+
             '<small class="btWide">The interval controls how often to look for the next action. Skill cooldowns and attack speed still apply.</small>')}
@@ -122,6 +128,17 @@ const roadBot=(()=>{
             '<div class="btWide"><h3>Sale rules</h3><div id="btRules" class="btControls"></div><p id="btEstimate"></p>'+
             '<div class="btScroll" id="btStock"></div><small>Equipped, rare, enhanced, bound and quest items are protected. Selected supplies are reserved. Saving rules never sells anything immediately.</small></div>')}
         ${pane(10,"Active quests","Your in-game journal refreshes while you play. Quests ready to turn in appear first.",'<div class="btWide" id="btJournal"></div>')}
+        ${pane(11,"In-game chat","Only messages delivered to this character during this login are shown. Select a name to whisper.",`
+          <div id="btChat" class="btWide">
+            <div class="btControls" aria-label="Chat channels">${["All","Party","Guild","Union","Whisper","Log"].map((c,i)=>'<button type="button" class="outline" aria-pressed="'+(!i)+'" data-chat="'+c+'">'+c+'</button>').join("")}</div>
+            <div id="btLines" role="log" aria-live="polite" tabindex="0"></div>
+            <form id="btCompose">
+              <label id="btTo" hidden>Whisper to<input maxlength="32" autocomplete="off" id="btRecipient" placeholder="Character name"></label>
+              <label id="btGlobal" class="btCheck" hidden><input type="checkbox" id="btSpend"><span id="btScrolls"></span></label>
+              <div class="btWrite"><input type="text" id="btMessage" maxlength="255" autocomplete="off" placeholder="Message" aria-label="Chat message" required><button id="btSend" type="submit">Send</button></div>
+            </form>
+            <small id="btChatState" role="status"></small>
+          </div>`)}
         <footer><span id="btNote" role="status"></span><button class="outline" data-do="reset">Undo edits</button><button data-do="save">Save settings</button></footer>
         </article></div></div>`;
     }
@@ -164,9 +181,72 @@ const roadBot=(()=>{
                 select.add(new Option(pretty+" · "+id,id));
             }
         }
+        let channel="All", chat=null, chatSession=null, chatting=false, logStamp="";
+        const lines=q("#btLines"),message=q("#btMessage"),recipient=q("#btRecipient"),spend=q("#btSpend");
+        function chatView(){
+            const global=channel==="All"&&!!chat?.scrolls;
+            if(!global)spend.checked=false;
+            q("#btGlobal").hidden=!global;
+            q("#btTo").hidden=channel!=="Whisper";
+            q("#btCompose").hidden=channel==="Log";
+            message.maxLength=spend.checked?100:255;
+            set("Scrolls","Global · "+(chat?.scrolls||0)+" scrolls left");
+            set("Send",spend.checked?"Send Global":"Send");
+            q("#btSend").disabled=chatting||!chat||chat.pending||!current.session||stale||failed;
+            for(const tab of all("[data-chat]"))tab.setAttribute("aria-pressed",String(tab.dataset.chat===channel));
+            const entries=(chat?.lines||[]).filter(([kind])=>channel==="All"||kind===channel);
+            if(channel==="Log")for(const entry of all("#btEvents li").reverse())entries.push(["Log","","",entry.textContent,0]);
+            const stamp=JSON.stringify([channel,entries]);
+            if(stamp===logStamp)return;
+            const end=lines.scrollTop+lines.clientHeight>=lines.scrollHeight-30;
+            logStamp=stamp;
+            lines.replaceChildren();
+            for(const [kind,from,to,text,time] of entries){
+                const line=document.createElement("div");
+                line.dataset.channel=kind;
+                if(time)line.append(new Date(time).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})+"  ");
+                line.append("["+kind+"] ");
+                if(from){
+                    const who=document.createElement("button");
+                    who.type="button";who.className="link";who.textContent=to?"To "+to:from;
+                    who.disabled=!to&&from===data.name;
+                    who.onclick=()=>{recipient.value=to||from;changeChannel("Whisper");message.focus()};
+                    line.append(who,"  ");
+                }
+                line.append(text);lines.append(line);
+            }
+            if(!entries.length)lines.textContent="No messages yet.";
+            if(end)lines.scrollTop=lines.scrollHeight;
+        }
+        function changeChannel(next){channel=next;spend.checked=false;chatView();lines.scrollTop=lines.scrollHeight}
+        for(const tab of all("[data-chat]"))tab.onclick=()=>changeChannel(tab.dataset.chat);
+        spend.onchange=chatView;
+        async function refreshChat(send){
+            if(chatting||!root.isConnected||q('[data-pane="11"]').hidden)return;
+            const session=current.session;
+            if(!session||failed){chat=null;chatView();set("ChatState","Waiting for your character.");return}
+            chatting=true;chatView();
+            try{
+                const result=await api("bot-chat",{id:data.id,session,send});
+                if(current.session!==session||!root.isConnected)return;
+                chatSession=session;chat=result;
+                if(send){if(message.value.trim()===send.text)message.value="";spend.checked=false}
+                set("ChatState",result.pending?"Waiting for the game…":"");
+            }catch(err){chat=null;set("ChatState",err.message)}
+            finally{chatting=false;chatView()}
+        }
+        q("#btCompose").onsubmit=ev=>{
+            ev.preventDefault();
+            if(q("#btSend").disabled||chatSession!==current.session||channel==="Log")return;
+            const text=message.value.trim(),to=recipient.value.trim();
+            if(!text||channel==="Whisper"&&!to||/^[./]/.test(text)){set("ChatState","Enter a message and, for whispers, a name. Chat commands are disabled.");return}
+            if(spend.checked&&!confirm("Spend one Global scroll to send this message server-wide?"))return;
+            refreshChat({channel:spend.checked?"Global":channel,recipient:channel==="Whisper"?to:"",text,sequence:chat.sequence+1});
+        };
         function showTab(i){
             for(const t of all("[data-tab]"))t.setAttribute("aria-pressed",String(t.dataset.tab===i));
             for(const p of all("[data-pane]"))p.hidden=p.dataset.pane!==i;
+            if(i==="11")refreshChat();
         }
         function collect(){
             const s={};
@@ -196,6 +276,7 @@ const roadBot=(()=>{
                 }
                 s[bar+"Potion"]=slot;
             }
+            s.destination=destination;
             s.training=training;
             s.dungeonTraining=dungeonTraining;
             s.sellIds=[...sellIds];
@@ -216,7 +297,7 @@ const roadBot=(()=>{
                 row.querySelector("select").dataset.selected=slot.item;
                 row.querySelector("[type=range]").value=slot.percent;
             }
-            training=values.training??null;dungeonTraining=values.dungeonTraining??null;draft=null;
+            destination=values.destination??null;training=values.training??null;dungeonTraining=values.dungeonTraining??null;draft=null;
             sellIds=new Set(values.sellIds||[]);
             for(const n of all("[data-supply]")){
                 const k=n.dataset.supply;
@@ -271,8 +352,8 @@ const roadBot=(()=>{
                         localStorage.setItem(presetKey,JSON.stringify(list));refreshPresets(list);note("Preset deleted.");
                     }else{
                         if(dirty&&!confirm("Replace unsaved edits with this preset?"))return;
-                        found.values={sellIds:[],skipLoot:[],supply:{...original.supply,enabled:false},imbue:0,speedSkill:0,speedDrug:0,alwaysSpeed:false,devil:false,berserk:false,...found.values};
-                        if(!Object.entries(original).every(([k,v])=>Array.isArray(v)?Array.isArray(found.values[k]):typeof found.values[k]===typeof v))throw Error("This preset is incompatible.");
+                        found.values={townGates:false,goldReserve:0,allowKeys:false,destination:null,sellIds:[],skipLoot:[],supply:{...original.supply,enabled:false},imbue:0,speedSkill:0,speedDrug:0,alwaysSpeed:false,devil:false,berserk:false,...found.values};
+                        if(!Object.entries(original).every(([k,v])=>k==="destination"||Array.isArray(v)?k==="destination"||Array.isArray(found.values[k]):typeof found.values[k]===typeof v))throw Error("This preset is incompatible.");
                         reset(found.values);name.value=found.name;radiusOnly=false;dirty=true;render();showTab("0");
                         note("Review the preset, then save settings.");
                     }
@@ -281,21 +362,63 @@ const roadBot=(()=>{
         }
         const canvas=q("#btMap"),ctx=canvas.getContext("2d"),tiles=new Map();
         let zoom=1,field=null,markers=[],mapSession=null;
-        let training=original.training??null,dungeonTraining=original.dungeonTraining??null,draft=null,drag=null,metres=1;
-        const area=s=>s.dungeon?(dungeonTraining?.region===s.region?dungeonTraining.point:null):training;
-        const dungeonName=id=>id>=0x8002&&id<=0x8007?"Jangan Cave · B"+(0x8008-id):
-            ({32769:"Donwhang Stone Cave",32784:"Egypt Temple"})[id]||"Dungeon "+id;
+        let destination=original.destination??null, training=original.training??null,dungeonTraining=original.dungeonTraining??null,draft=null,drag=null,metres=1;
+        const picker=q("#btPicker");
+        const places=new Map();
+        function addMap(group,id,name,region,location,height=0){
+            const choice=new Option(name,id);
+            group.append(choice);places.set(String(id),{name,region,location,height,map:region?Number(id):0});
+        }
+        function group(label){
+            const el=document.createElement("optgroup");el.label=label;picker.append(el);return el;
+        }
+        const floors=group("Dungeons");
+        const names=["Donwhang Cave · F1","Donwhang Cave · F2","Donwhang Cave · F3","Donwhang Cave · F4",
+            ...Array.from({length:6},(_,i)=>"Jangan Cave · B"+(i+1)),
+            "Temple · Selket","Temple · Neith","Temple · Anubis","Temple · Isis","Temple · Haroeris","Temple · Seth","Egypt Temple",
+            "Cave of Discipline","Flame Mountain","Jupiter · A1","Jupiter · A2","Jupiter · A3","Jupiter · B","Kalia’s Hideout","Dungeon of Vicious Shadows","Secret Tomb · Upper","Secret Tomb · Lower"];
+        const anchors=[[101,-86],[286,-126],[286,-126],[286,-126],[-15,630],[-1367,560],[35,8],[1827,1434],[-133,64],[-98,674],
+            [-805,234],[-363,348],[29,-244],[193,-95],[824,4],[0,-82],[286,98],[278,-86],[94,-1246],
+            [94,98],[94,98],[94,98],[90,98],[45,57],[95.8,121.3],[94,98],[94,98]];
+        const decks=[0,13,27,40];
+        names.forEach((name,i)=>addMap(floors,2001+i,name,i<4?32769:i<10?32779-i:i<23?32768+i:32770+i,anchors[i],i===24?-13.4:decks[i]||0));
+        const town={1:"Jangan",2:"Donwhang",5:"Hotan",8:"Thief Town",20:"Constantinople",25:"Samarkand",55:"Jangan Cave entrance",11:"Donwhang Cave entrance",175:"Alexandria South",176:"Alexandria North"};
+        api("bot-maps").then(({fields})=>{
+            if(!root.isConnected||!fields)return;
+            const towns=group("Towns & entrances"),gates=group("Other teleport locations");
+            for(const [id,code,x,y] of fields.sort((a,b)=>a[1].localeCompare(b[1]))){
+                const label=town[id]||code.replace(/^GATE_(NPC_)?/,"").toLowerCase().replaceAll("_"," ").replace(/\b[a-z]/g,x=>x.toUpperCase());
+                addMap(town[id]?towns:gates,"g"+id,label,0,[x,y]);
+            }
+        }).catch(()=>{});
+        const mapFor=s=>s.region===32769?2001+decks.reduce((best,y,i)=>Math.abs(s.height-y)<Math.abs(s.height-decks[best])?i:best,0):
+            [...places.values()].find(m=>m.region===s.region)?.map;
+        picker.onchange=()=>{draft=null;drag=null;zoom=1;render()};
+        function project(s){
+            if(!s?.location)return null;
+            const liveMap=s.dungeon?mapFor(s):0;
+            const dest=places.get(picker.value);
+            if(!dest && picker.value!=="world")return {...s,map:liveMap};
+            const indoor=!!dest?.region,remote=indoor?liveMap!==dest.map:!!s.dungeon;
+            const anchor=dest?.location||training||[6444,1059];
+            return {...s,map:dest?.map||0,remote,anchor,dungeon:indoor,region:dest?.region||(remote?0:s.region),
+                location:remote?anchor:s.location,points:remote?[]:s.points,floor:remote?null:s.floor,
+                height:remote?dest?.height||0:s.height,town:!remote&&s.town};
+        }
+        const area=s=>s.dungeon?(dungeonTraining?.region===s.region && (s.region!==32769||mapFor(dungeonTraining)===s.map)?dungeonTraining.point:null):training;
+        const dungeonName=id=>(dungeonTraining?.region===id&&places.get(String(mapFor(dungeonTraining)))?.name)||"Dungeon "+id;
         const setting=q("#btSet"),follow=q("#btFollow"),cancel=q("#btCancel");
-        const shownCenter=s=>s.active?s.center:draft||area(s)||s.location;
+        const shownCenter=s=>s.active&&!s.traveling&&!s.remote?s.center:draft||(picker.value.startsWith("g")?s.anchor:area(s))||s.anchor||s.location;
         const formatPoint=p=>p.map(v=>Number(v.toFixed(1))).join(" / ");
         function areaInfo(s){
-            const locked=!!(busy||stale||s.active||(s.dungeon&&!s.dungeonKey)||s.seq!==current.command);
+            const locked=!!(busy||stale||s.active||(!s.remote&&s.dungeon&&!s.dungeonKey)||s.seq!==current.command);
             const center=shownCenter(s);
             const dist=Math.round(Math.hypot(center[0]-s.location[0],center[1]-s.location[1]));
-            set("Center",(s.active?"Hunting":draft?"Preview":area(s)?"Saved":"Player")+" · "+formatPoint(center)+" · "+dist+" m away");
+            set("Center",(s.active?"Hunting":draft?"Preview":area(s)?"Saved":"Player")+" · "+formatPoint(center)+(s.remote?" · preview":" · "+dist+" m away"));
             setting.disabled=locked;follow.disabled=locked||(!area(s)&&!draft);cancel.hidden=!draft;cancel.disabled=locked;
             canvas.classList.toggle("btPan",!locked);
-            set("AreaInfo",s.active?"Stop the hunt to change its center.":draft?"Press Set to save this center and radius.":s.dungeon?(area(s)?"Drag to move your dungeon center. Follow me clears it.":"Drag the floor under the circle and press Set, or start here. Gold shading shows nearby floor space.") :training?"Drag to change the saved area. Use Follow me to clear it.":"Drag the terrain under the circle and press Set. The blue dot is your character.");
+            const target=destination==="dungeon"?dungeonName(dungeonTraining.region):destination==="world"?"World map":"Here";
+            set("AreaInfo",s.active?"Stop the hunt to change its center.":draft?"Press Set to save this center and radius.":"Destination · "+target+". Drag to position the circle and press Set.");
         }
         const bound=(v,n)=>Math.max(-n*192,Math.min((n===135?121:36)*192-.1,Math.round(v*10)/10));
         function pan(point){
@@ -333,10 +456,10 @@ const roadBot=(()=>{
             const onlyRadius=dirty&&radiusOnly;
             busy=true;epoch++;render();
             try{
-                const change=field.dungeon?{dungeonTraining:point?{region:field.region,point,height:field.height}:null}:{training:point};
+                const change=point?(field.dungeon?{destination:"dungeon",dungeonTraining:{region:field.region,point,height:field.height}}:{destination:"world",training:point}):{destination:null,training:null,dungeonTraining:null};
                 const result=await api("botting",{op:"save",id:data.id,revision,settings:{...original,...change,radius:radius.valueAsNumber}});
                 current=result;original=result.settings;revision=result.revision;
-                training=original.training;dungeonTraining=original.dungeonTraining;draft=null;failed=false;if(onlyRadius)dirty=false;radiusOnly=false;
+                destination=original.destination;if(!point)picker.value="";else if(!field.dungeon)picker.value="world";training=original.training;dungeonTraining=original.dungeonTraining;draft=null;failed=false;if(onlyRadius)dirty=false;radiusOnly=false;
                 note(point?"Training area saved.":"Hunt at your starting position.");
             }catch(err){set("AreaInfo",err.message);note(err.message)}
             finally{busy=false;render()}
@@ -344,16 +467,18 @@ const roadBot=(()=>{
         setting.onclick=()=>saveCenter(shownCenter(field).map(v=>Math.round(v*10)/10));
         follow.onclick=()=>saveCenter(null);
         function paint(s){
-            field=s?.location?s:null;
+            picker.disabled=!!(busy||stale||s?.active);
+            if(s?.active)picker.value="";
+            field=s=project(s);
             q(".btRadar").hidden=!field;
             if(!field)return;
             areaInfo(s);
             set("MapTitle",s.dungeon?"Dungeon map":"Field map");
-            set("Zone",s.dungeon?dungeonName(s.region)+" · "+formatPoint([s.height??0])+" m elevation":(s.town?"Town":"Wilderness")+" · "+s.region);
+            set("Zone",s.dungeon?(places.get(String(s.map))?.name||dungeonName(s.region))+(s.remote?" · preview":" · "+formatPoint([s.height??0])+" m elevation"):s.remote?"World · preview":(s.town?"Town":"Wilderness")+" · "+s.region);
             const mobs=s.points.filter(p=>p[1]==="mob");
             set("MobCount",mobs.length+(mobs.length===1?" monster · ":" monsters · ")+mobs.filter(p=>p[5]).length+" hostile");
             set("DropCount",(s.points.length-mobs.length)+(s.points.length-mobs.length===1?" personal drop":" personal drops"));
-            set("Position",s.location.map(Math.round).join("  /  ")+"   ·   "+(s.active?(s.huntRadius||current.settings.radius):q("[data-n=radius]").value)+" m");
+            set("Position",(s.remote?shownCenter(s):s.location).map(Math.round).join("  /  ")+"   ·   "+(s.active?(s.huntRadius||current.settings.radius):q("[data-n=radius]").value)+" m");
             const effects=s.effects.map(([id,ms])=>(s.learned.find(a=>a[0]===id)?.[1]||"#"+id)+" "+(ms===4294967295?"active":Math.ceil(ms/1000)+"s"));
             set("Effects","Berserk "+s.rage+"/5  ·  Spirit "+(s.spirit?"equipped":"unavailable")+(effects.length?"  ·  "+effects.join("  ·  "):""));
             focus(mobs.find(p=>p[6]));draw();
@@ -389,21 +514,23 @@ const roadBot=(()=>{
                         ctx.fillRect(left+(i-.5)*side,bottom-(j+.5)*side,side+.5,side+.5);
                     }
                 }
-            }else if(!s.dungeon){
-                const west=Math.max(0,Math.floor((x-w/2/scale)/192)+135),east=Math.min(255,Math.floor((x+w/2/scale)/192)+135);
-                const south=Math.max(0,Math.floor((y-h/2/scale)/192)+92),north=Math.min(127,Math.floor((y+h/2/scale)/192)+92);
+            }
+            if(!s.dungeon||s.map){
+                const ox=s.dungeon?128:135,oy=s.dungeon?128:92;
+                const west=Math.max(0,Math.floor((x-w/2/scale)/192)+ox),east=Math.min(255,Math.floor((x+w/2/scale)/192)+ox);
+                const south=Math.max(0,Math.floor((y-h/2/scale)/192)+oy),north=Math.min(s.dungeon?145:127,Math.floor((y+h/2/scale)/192)+oy);
                 for(let tx=west;tx<=east;tx++)for(let ty=south;ty<=north;ty++){
-                    const id=tx+ty*256;
-                    const [a,b]=pt([(tx-135)*192,(ty-91)*192]);
+                    const id=s.dungeon?"map="+s.map+"&x="+tx+"&y="+ty:"region="+(tx+ty*256);
+                    const [a,b]=pt([(tx-ox)*192,(ty+1-oy)*192]);
                     if(a>w||b>h||a+size<0||b+size<0)continue;
                     let img=tiles.get(id);
                     if(!img){
-                        img=new Image();img.onload=draw;
-                        img.src="/community/bot-map?id="+data.id+"&region="+id;
-                        if(tiles.size>=48)tiles.delete(tiles.keys().next().value);
+                        img=new Image();img.onload=()=>{if(root.isConnected)draw()};
+                        img.src="/community/bot-map?id="+data.id+"&"+id;
+                        if(tiles.size>=128)tiles.delete(tiles.keys().next().value);
                         tiles.set(id,img);
                     }
-                    if(img.complete&&img.naturalWidth)ctx.drawImage(img,a,b,size+1,size+1);
+                    if(img.complete&&img.naturalWidth)ctx.drawImage(img,Math.floor(a),Math.floor(b),Math.ceil(a+size)-Math.floor(a),Math.ceil(b+size)-Math.floor(b));
                 }
             }
             ctx.fillStyle="rgba(5,6,4,.34)";ctx.fillRect(0,0,w,h);
@@ -429,7 +556,7 @@ const roadBot=(()=>{
                     disc(a,b,p[7]?5:4,p[5]?"#ff574d":"#ffce65","#352211");
                 }
             }
-            disc(...pt(s.location),8,"#101219","#fff");disc(...pt(s.location),4,"#86deff","#86deff");
+            if(!s.remote){disc(...pt(s.location),8,"#101219","#fff");disc(...pt(s.location),4,"#86deff","#86deff");}
             if(!s.active){
                 ctx.beginPath();
                 for(const d of [-1,1]){
@@ -593,15 +720,15 @@ const roadBot=(()=>{
         }
         function render(){
             const r=current,s=failed?null:r.status,active=!!s?.active;
-            if(field?.dungeonKey!==s?.dungeonKey||field?.dungeon&&current.session!==mapSession){
+            if(field?.dungeonKey!==s?.dungeonKey||current.session!==mapSession){
                 draft=null;drag=null;
             }
             mapSession=current.session;
             const pending=s&&s.seq!==r.command;
             const ready=!busy&&!stale&&!dirty&&s&&!active&&!pending&&r.session;
-            const needsLoop=s?.town&&(!original.training||!original.supply.enabled);
+            const needsLoop=s?.town&&!original.destination&&(!original.training||!original.supply.enabled);
             button("start").disabled=!ready||!!s?.stall||!!needsLoop||!!draft||!!(s?.dungeon&&!s.dungeonKey);
-            button("offline").disabled=button("start").disabled||!r.plus||(!s?.dungeon&&original.supply.enabled);
+            button("offline").disabled=button("start").disabled||!r.plus||s?.town||(original.destination==="dungeon"&&s?.region!==original.dungeonTraining?.region)||(!s?.dungeon&&original.supply.enabled);
             button("stop").disabled=busy||!r.revision||(!pending&&!active&&!s?.stall&&!failed&&!!s);
             button("save").disabled=busy||stale||!!pending||(!dirty&&!!revision);
             button("reset").disabled=busy||!dirty;
@@ -623,6 +750,9 @@ const roadBot=(()=>{
             choices("skills",s?.learned?.filter(a=>a[2]==="Attack"),"learned attacks");
             choices("buffSkills",s?.learned?.filter(a=>["Buff","Support","Speed"].includes(a[2])),"learned buffs");
             choices("items",s?.supplies,"inventory items");
+            set("XP",num(s?.stats?.xp||0));set("Kills",num(s?.stats?.kills||0));
+            set("Rares",(s?.stats?.rares||[]).map(([id,code,n])=>itemName(s,id,code)+(n>1?" ×"+n:"")).join(" · ")||"None");
+            if(chatSession!==current.session){chat=null;chatSession=current.session;recipient.value="";message.value="";chatView()}
             paint(s);
             skills(s);
             shop(s,pending);
@@ -654,6 +784,7 @@ const roadBot=(()=>{
             const dungeonKey=current.status?.dungeonKey;
             const loop=op==="start"&&!current.status?.dungeon&&original.supply.enabled;
             const confirmFinalSales=loop&&!!original.sellIds?.length;
+            if(op==="start"&&(original.destination||original.training)&&(original.townGates||original.allowKeys)&&!confirm("Start travel to your saved destination?"+(original.townGates?" Town gate fares can spend gold above your reserve of "+num(original.goldReserve)+".":"")+(original.allowKeys?" Required keys or tickets may be used.":"")))return;
             if(loop&&!confirm("Start with automatic resupply? This spends character gold on supplies and repairs. Travel uses the fastest town scroll first, including Silk, and restocks one standard scroll if empty."))return;
             if(confirmFinalSales&&!confirm("Automatic sales are FINAL. No buyback.\n\nSell every eligible stack of these items, including future pickups, at the blacksmith on every trip this hunt?\n\n"+original.sellIds.map(id=>(current.saleNames?.[id]||itemName(current.status,id))+" (#"+id+")").join(", ")))return;
             if(op==="offline"&&!window.confirm("Disconnect "+data.name+" and keep hunting? The character can die and lose XP. Hunting ends on Stop, session timeout or PLUS expiry."))return;
@@ -710,7 +841,7 @@ const roadBot=(()=>{
                 try{
                     const result=await api("botting?id="+data.id);
                     if(request===epoch&&root.isConnected){
-                        current=result;stale=result.revision!==revision;failed=false;render();
+                        current=result;stale=result.revision!==revision;failed=false;render();refreshChat();
                     }
                 }catch{if(request===epoch){failed=true;render()}}
             }

@@ -439,6 +439,7 @@ pub(super) async fn load_world_join(
         .await
         .map_err(CharacterReadError::from)?;
     character.quests = super::quest::load(&mut transaction, character_id).await?;
+    character.account_quests = super::quest::load_account(&mut transaction, owner.user_id).await?;
     let collections: Vec<(i16, i32, chrono::DateTime<chrono::Utc>)> = sqlx::query_as(
         "SELECT theme, pages, started_at FROM character_collections WHERE character_id = $1 ORDER BY theme",
     )
@@ -625,6 +626,7 @@ fn world_join_character(
         return_teleport_id: None,
         reverse_points: [None; 5],
         quests: Vec::new(),
+        account_quests: Vec::new(),
         collections: Vec::new(),
         mall_bag_expanded: false,
         academy_xp: 0,

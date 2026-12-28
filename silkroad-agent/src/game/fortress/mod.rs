@@ -588,7 +588,11 @@ fn settle(
         if let (true, Some((_, _, _, gold, bag, _))) = (wallet, &mut player) {
             bag.quest_pending = false;
             match settled {
-                Settled::Levied(amount) | Settled::Refunded { fee: amount, .. } => gold.gain(amount),
+                Settled::Levied(amount) => gold.gain(amount),
+                Settled::Refunded { fee, .. } => {
+                    let after = gold.amount().saturating_add(fee);
+                    gold.transfer(after);
+                },
                 Settled::Enrolled { paid, .. } | Settled::Employed { paid, .. } | Settled::Improved { paid, .. } => {
                     gold.spend(paid)
                 },

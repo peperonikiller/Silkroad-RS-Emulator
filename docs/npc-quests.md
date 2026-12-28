@@ -13,11 +13,11 @@ The regional table uses the extracted Media data. Run `python tools/regional_que
 | Inventory expansions with monster drops | 6 |
 | Goods Supplier equipment gifts | 64 |
 | Egypt field quests | 116 |
-| Hunts, collections, deliveries and errands with limits, jobs or deeds | 423 |
+| Hunts, collections, deliveries and errands with limits, jobs or deeds | 447 |
 | Egypt temple | 27 |
 | Genie's Lamp, see [genie](systems/genie.md) | 35 |
 | Weekend gifts of Event So-Ok | 4 |
-| **Total rules** | **973** |
+| **Total rules** | **997** |
 
 The original regional records span CH, WC, EU, CA and KT. Of these, 108 records require at least one predecessor. A character must return to the specified NPC and complete the earlier quest to unlock the next step. The existing normal, non-party monster credit rule is retained. Media lists collection sources without disclosing server drop odds. The local policy is 100% for eligible kills, except for the existing 50% Movoi/Elemental Roots quest (1245). Earth Ghosts (1179) uses the monster named in the objective since its field marker includes three other enemy types.
 
@@ -114,7 +114,11 @@ The server offers five Chinese or nine European weapons. It resolves a six-piece
 | 422 | 19:00 to 20:00 | Skill experience, 10% (24641) | `skill-scrolls` |
 | 423 | 23:00 to 24:00 | Beginner Scroll of Experience, 100% (24196) | `experience-scrolls` |
 
-**From the client data.** The days, the hours, So-Ok as giver and receiver, the scrolls and their number. The quest text says "Can be performed once every Friday, Saturday and Sunday", so every character gets each gift once on each of the three days. The level in the quest table is 1 and there is no upper limit, although the title says "for Beginners".
+**From the client data.** The days, the hours, So-Ok as giver and receiver, the scrolls and their number. The quest text says "Can be performed once every Friday, Saturday and Sunday", so each gift comes once on each of the three days. The level in the quest table is 1 and there is no upper limit, although the title says "for Beginners".
+
+**Once per account.** The owner decided that a gift counts for the account, whichever character takes it. It counts when the scrolls are handed over, in the same transaction, in `account_event_claims` under `quest-420` to `quest-423`. A quest that is given up, runs out or does not fit in the bag costs nothing. The other characters of the account are not offered a gift that the account has had that day. If two of them took the quest before that, the first to hand it over gets the scrolls, and the quest of the other ends with its hour.
+
+**Only in the hour.** The owner decided that nothing can be redeemed for an event that is over. So-Ok neither offers nor hands over a gift after its hour, also not after a new login.
 
 **Clock.** The hours use the clock of the machine that runs the agent, like the balloon event, the arenas and the fortress war (`game/events/schedule.rs`). `[game.events.weekend-gifts]` changes days and hours, and an empty list ends a gift. `weekend-gifts = false` under `[game.systems]` turns all of them off.
 
@@ -238,7 +242,7 @@ Run the ignored `packed_quest_routes` test from the server project with `--nocap
 13. Take 298 from Leebaek at level 98. Select a Tomb Snake Master and use the powder. The caught snake must walk behind the character with the name of the character, also for a second player and for somebody who arrives later. Use a gate. Sign out: the snake is gone and the quest starts again.
 14. Take 39 from Mamoje and wait two hours, or bring the teeth in time.
 15. Take 137 from Bukra once with feathers. Read all pages of 138 to 140.
-16. Talk to Event So-Ok on a Friday, Saturday or Sunday at 11, 15, 19 or 23 o'clock. Accept the gift, talk to her again and take the three scrolls. She must not offer it again until the next day, also after signing in again. Accept one just before the hour ends and wait: the quest must leave the list. Outside of the hour there must be no offer and no marker. To try it on another day, change `[game.events.weekend-gifts]`.
+16. Talk to Event So-Ok on a Friday, Saturday or Sunday at 11, 15, 19 or 23 o'clock. Accept the gift, talk to her again and take the three scrolls. She must not offer it again until the next day, also after signing in again and also not to another character of the same account. Accept one just before the hour ends and wait: the quest must leave the list. Outside of the hour there must be no offer and no marker. To try it on another day, change `[game.events.weekend-gifts]`.
 17. Go through the gate to the peak of Mount Roc. Look for the Roc, Devil Shaitan and the four spirits. Check that each is drawn, stands on the ground and can be hit, and that the bar of the Roc starts at about 8 %.
 18. Take 162 from Shiphr after 134 and hunt ten Slave Watchers beside the Wing Tribe Chasers.
 19. As a hunter take 211 from Seopok at level 20. Come back too early after each half: the speech names the missing one.
