@@ -118,6 +118,16 @@ SPEECHES = {
     '300': dict(turn=21, ready=22),
     '301 302': {},
     '303': dict(full=5, turn=11, ready=13),
+    # The scenes with ShinMoo. The pages are in quest_pages.rs, the notices in instance/scene.rs.
+    '304': dict(refused=4, progress=15, turn=9, ready=16),
+    '305': dict(full=5, turn=9, ready=11),
+    '306': dict(full=5, turn=6, ready=7),
+    '307': dict(refused=4, progress=5, full=12, turn=11, ready=5),
+    '308': dict(offer=8, accepted=18, refused=20, progress=18, turn=9, ready=9),
+    '309': dict(refused=16, progress=36, turn=36, ready=15),
+    '310': dict(accepted=5, refused=41, progress=40, full=20, turn=19, ready=10),
+    '311': dict(full=5, turn=6, ready=16),
+    '312': dict(full=5, turn=6, ready=7),
 }
 # The name of an earlier quest in brackets behind the repeat limit. Other
 # prerequisites are the links in QuestContentsData.
@@ -136,6 +146,7 @@ ITEMS = {
     137: ['01'],  # 02 is the reward.
     142: ['01'],  # 02 is the reward. 03 is the bundle that 141 needs.
     277: ['01'],  # 02 is the reward.
+    310: [],  # The reward.
 }
 # "Capture": the player brings a living monster. What it takes is in captive_quests.rs.
 CAPTURES = {131: 'MOB_QT_01_ANTELOPE_CLON', 265: 'MOB_QT_TQ_THIEF_01', 298: 'MOB_TQ_SNAKEMAN_CLON'}
@@ -143,9 +154,10 @@ CAPTURES = {131: 'MOB_QT_01_ANTELOPE_CLON', 265: 'MOB_QT_TQ_THIEF_01', 298: 'MOB
 # the item it needs, and how many. The texts have the numbers of 286 and 294, and 287 needs the blood
 # of four monsters. The tablets of 276 change together.
 PLACES = {140: ([f'{n:02}' for n in range(1, 8)], 1), 418: ([], 1), 141: ([], 1), 276: (['02'], 1), 286: (['02'], 10),
-          287: (['02'], 4), 294: ([], 4)}
-# An item of another quest. 41 asks for the same eyes as 40.
-BORROWED = {41: ['ITEM_QNO_KT_SMITH_2_01']}
+          287: (['02'], 4), 294: ([], 4), 311: (['01'], 1)}
+# An item of another quest. 41 asks for the same eyes as 40. 312 delivers the blood of 311, of which the client
+# has two items with one name. The second one is not used elsewhere.
+BORROWED = {41: ['ITEM_QNO_KT_SMITH_2_01'], 312: ['ITEM_QNO_TQ_BAEKRYEONG_17_02']}
 # The player collects something or waits. The second objective belongs to the waiting.
 OR_WAITS = {137}
 # The Forgotten World. Quest.txt has no monsters for these quests, so they come from the task text,
@@ -168,7 +180,7 @@ FORGOTTEN = {
 FORGOTTEN_MAPS = {'Phantom of the Crimson Blood': 'TOGUI', 'Burning Abyss': 'FLAME', 'Green Abyss': 'GHOST',
                   'Sea of Resentment': 'GHOST'}
 FORGOTTEN_LEVELS = {'35~50': 'A', '51~60': 'B', '61~70': 'C', '71~80': 'A', '81~90': 'B', '91~100': 'A', '101~110': 'B'}
-REWARD_ITEM = {142: 1, 277: 1, 287: 3, 294: 5, 130: 5, 131: 3, 137: 3, 265: 1, 269: 10, 123: 1, 413: 10, 414: 10, 416: 10, 417: 10, 418: 1, 419: 10, 374: 5, 375: 3, 376: 1}
+REWARD_ITEM = {142: 1, 277: 1, 287: 3, 294: 5, 310: 5, 130: 5, 131: 3, 137: 3, 265: 1, 269: 10, 123: 1, 413: 10, 414: 10, 416: 10, 417: 10, 418: 1, 419: 10, 374: 5, 375: 3, 376: 1}
 GUILD_MANAGERS = ['NPC_CA_GUILD', 'NPC_EU_GUILD', 'NPC_WC_GUILD', 'NPC_KT_GUILD', 'NPC_SD_M_AREA_GUILD',
                   'NPC_SD_T_AREA_GUILD2', 'NPC_AR_GUILD', 'NPC_CH_GENARAL_SP']
 # The quests for the berserk level. The client has no text for their objectives, only one key for
@@ -211,6 +223,7 @@ ERRANDS = {
     138: ([], [(['NPC_KT_MINISTER'], [], [], [0], 5, 9, 10, 4, None)], []),
     # Each of the entertainers has a speech for knowing something and one for knowing nothing.
     303: (['01', '03'], [(['NPC_CH_MOONSHADOW'], ['01', '03'], ['02'], [0], 6, 8, 9, 10, None)], ['02']),
+    305: (['01'], [(['NPC_KT_ACCESSORY'], ['01'], ['02', '03'], [0], 6, 6, 7, 8, None)], ['02', '03']),
     300: ([], [(['NPC_CH_KISAENG1'], [], [], [0], 6, 6, 8, 4, None),
                (['NPC_CH_KISAENG2'], [], [], [1], 10, 10, 12, 4, None),
                (['NPC_CH_KISAENG3'], [], [], [2], 14, 14, 14, 4, None),
@@ -239,8 +252,15 @@ SEVERAL_GIFTS = [96, 128]
 # Paid with the marks that quest 96 gives.
 MARKS = {374: 'ITEM_QNO_RM_MEETROC_ECT_01', 375: 'ITEM_QNO_RM_MEETROC_ECT_02', 376: 'ITEM_QNO_RM_MEETROC_ECT_03'}
 # QuestContentsData names the slave on the way as the receiver of 91. The speeches 08 and 09 belong
-# to the chief.
-RECEIVER = {91: 'NPC_RM_VILLAGECHIEF'}
+# to the chief. The receiver of 307 has a code that does not exist, and the texts of 307 and 308 name
+# ShinMoo. The texts of 312 name Sochil, not the herbalist.
+RECEIVER = {91: 'NPC_RM_VILLAGECHIEF', 307: 'NPC_CH_QT_FLAMEMASTER', 308: 'NPC_CH_QT_FLAMEMASTER',
+            312: 'NPC_CH_BEGGARBOY'}
+GIVER = {308: 'NPC_CH_QT_FLAMEMASTER'}
+# Somebody who only stands in a copy of a map, see instance/scene.rs.
+STAGED = ['NPC_CH_QT_FLAMEMASTER']
+# The reward has one ring for each people.
+BY_RACE = [311]
 # The quest table names the tomb, not the monsters. They are in the texts: the
 # objective names the god, and the speeches of 644 to 649 name the monsters.
 TOMB_ZONES = {'SN_ZONE_21836_10': '', 'SN_ZONE_21836_11': '_2', 'SN_ZONE_21836_12': '_3'}
@@ -461,10 +481,10 @@ def quest(data, i, lines, previous, bands, daily):
         codes = [n.strip() for n in names.lstrip('(').rstrip(')').split(',')]
         renamed = ARENA_PEOPLE if code.startswith('QNO_EU_HWAN_') else RENAMED
         found = [actor[n] for n in (renamed.get(n, n) for n in codes) if n in actor]
-        found = [n for n in found if reachable(data, n)]
+        found = [n for n in found if reachable(data, n) or n in (actor[name] for name in STAGED)]
         require(found, (code, names))
         return found
-    givers, receivers = people(info[-2]), people(RECEIVER.get(i, info[-1]))
+    givers, receivers = people(GIVER.get(i, info[-2])), people(RECEIVER.get(i, info[-1]))
     if len(receivers) > 1 and len(givers) == 1:
         # The marker leads back to the giver.
         receivers.sort(key=lambda n: n not in givers)
@@ -592,6 +612,9 @@ def quest(data, i, lines, previous, bands, daily):
     elif i in SEVERAL_GIFTS:
         require(all(r[4] == 'xxx' for r in data.gifts[i]), (code, data.gifts[i]))
         reward = f'Some(({data.items[data.gifts[i][0][3]]}, {data.gifts[i][0][7]}))'
+    elif i in BY_RACE:
+        require(all(r[7] == '1' and r[4] == 'xxx' for r in data.gifts[i]), (code, data.gifts[i]))
+        select = [(data.items[r[3]], f'"{data.names[r[3]]}"') for r in data.gifts[i]]
     elif code.startswith('QNO_FW_') and data.gifts[i]:
         # "Select 1". Every item of the list has the amount 1.
         note = plain(data.texts[row[8]])
