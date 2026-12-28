@@ -17,6 +17,7 @@ const SWEEP_TIME: Duration = Duration::from_secs(60);
 const BATTLEFIELD_WARNINGS: &[u8] = &[30, 20, 10, 5];
 const TOMB_WARNINGS: &[u8] = &[30, 10, 5];
 const FORGOTTEN_WARNINGS: &[u8] = &[60, 10, 5];
+const CAVE_WARNINGS: &[u8] = &[10, 5, 1];
 
 impl MapCopy {
     fn warning(&mut self, now: Duration) -> Option<u8> {
@@ -30,6 +31,8 @@ impl MapCopy {
             TOMB_WARNINGS
         } else if self.arena.hole.is_some() {
             FORGOTTEN_WARNINGS
+        } else if self.arena.is_cave() {
+            CAVE_WARNINGS
         } else {
             BATTLEFIELD_WARNINGS
         };
@@ -76,7 +79,8 @@ pub(super) fn keep(
         if let Some(minutes) = copy.warning(now) {
             messages.push((*number, minutes));
         }
-        now < copy.closes_at && now < empty_since + EMPTY_TIME
+        // A cave is paid for until its end, also while everybody is outside.
+        now < copy.closes_at && (copy.arena.is_cave() || now < empty_since + EMPTY_TIME)
     });
     for (number, minutes) in messages {
         for (player, ..) in inside.get(&number).into_iter().flatten() {

@@ -101,6 +101,9 @@ pub(in crate::game) fn replicate(
             active.hide(&clients);
         }
         if active.hidden {
+            if transport && active.side.is_some_and(|side| super::commands::town_blocks_transport(side, position.location().region())) {
+                return true;
+            }
             // Ask for the new ID first. The old one could come straight back.
             let Some(unique_id) = ids.request_id() else { return true };
             let _ = ids.return_id(active.object.unique_id);

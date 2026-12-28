@@ -48,6 +48,8 @@ impl DbOptions {
 #[derive(Deserialize, Default, Clone, Resource)]
 #[serde(rename_all = "kebab-case")]
 pub(crate) struct GameConfig {
+    #[serde(default)]
+    pub(crate) caravans: crate::game::jobs::Rates,
     pub(crate) max_level: u8,
     pub(crate) client_timeout: u8,
     pub(crate) logout_duration: u8,

@@ -41,6 +41,7 @@ fn item_row(
     elements[33] = required_level.to_string();
     elements[57] = max_stack.to_string();
     elements[58] = String::from("2");
+    elements[61] = if ref_id == 20 { "4" } else { "10" }.into();
     elements[63] = String::from("20");
     elements[64] = String::from("30");
     elements[94] = String::from("0");
@@ -685,7 +686,6 @@ fn rejects_equipment_selector_without_matches() {
         entries: [(
             weight: 1,
             generator: Equipment((
-                required_level: AroundMonster(min: -3, max: 2),
                 origins: [Chinese],
                 kinds: [Weapon],
                 item_rarities: [Roc],
@@ -706,7 +706,16 @@ fn rejects_equipment_selector_without_matches() {
     let error = compile_in(dir.path(), &catalog).unwrap_err();
     assert!(first_issue(&error).contains("matches no items"), "{}", error);
 
-    // A selector matching only level-20 items cannot serve a level-10 monster.
+    // Class 10 cannot serve a level-10 monster, regardless of equip level.
+    let mut catalog = catalog;
+    catalog.items = Box::leak(Box::new(DataMap::new(
+        catalog
+            .items
+            .iter()
+            .filter(|it| it.common.ref_id != 20)
+            .cloned()
+            .collect(),
+    )));
     let dir = tempfile::tempdir().unwrap();
     write_definitions(
         dir.path(),
@@ -719,7 +728,6 @@ fn rejects_equipment_selector_without_matches() {
         entries: [(
             weight: 1,
             generator: Equipment((
-                required_level: AroundMonster(min: 0, max: 0),
                 origins: [Chinese, European],
                 kinds: [Weapon, Shield, Clothing, Jewelry],
                 item_rarities: [General],
@@ -760,7 +768,6 @@ fn compiles_equipment_plan_for_matching_levels() {
         entries: [(
             weight: 1,
             generator: Equipment((
-                required_level: AroundMonster(min: -10, max: 25),
                 origins: [Chinese, European],
                 kinds: [Weapon, Shield, Clothing, Jewelry],
                 item_rarities: [General],
@@ -920,7 +927,9 @@ fn tablet_catalogue_has_all_recipes_without_inventing_drop_rates() {
         assert!((1..=12).contains(&degree) && degrees.insert(degree));
         let mut codes = std::collections::HashSet::new();
         for entry in &pool.entries {
-            let GeneratorDef::Item(item) = &entry.generator else { panic!("expected tablet") };
+            let GeneratorDef::Item(item) = &entry.generator else {
+                panic!("expected tablet")
+            };
             assert!(matches!(item.amount, DistributionDef::Fixed(1)));
             assert_eq!(entry.weight, 1);
             assert!(codes.insert(item.code.as_str()));
@@ -935,14 +944,15 @@ fn tablet_catalogue_has_all_recipes_without_inventing_drop_rates() {
 
 #[test]
 fn shipped_seals_replace_gear_instead_of_adding_a_second_roll() {
-    let base: crate::definition::LootFileV1 =
-        ron::from_str(include_str!("../../../../configs/loot/base.ron")).unwrap();
+    let base: crate::definition::LootFileV1 = ron::from_str(include_str!("../../../../configs/loot/base.ron")).unwrap();
     let pool = base.pools.iter().find(|p| p.name == "equipment-general").unwrap();
     assert_eq!(pool.entries.len(), 2);
     use crate::definition::ItemRarityDef::{General, Seal};
     for (entry, weight, kind) in [(&pool.entries[0], 999, General), (&pool.entries[1], 1, Seal)] {
         assert_eq!(entry.weight, weight);
-        let crate::definition::GeneratorDef::Equipment(selector) = &entry.generator else { panic!("expected gear") };
+        let crate::definition::GeneratorDef::Equipment(selector) = &entry.generator else {
+            panic!("expected gear")
+        };
         assert_eq!(selector.item_rarities, [kind]);
     }
     let bands: crate::definition::LootFileV1 =
@@ -956,8 +966,80 @@ fn shipped_seals_replace_gear_instead_of_adding_a_second_roll() {
         assert!(gear.next().is_none());
         if profile.name == "rigid-lv81-90" {
             assert_eq!(roll.chance, 0.0053);
-            assert_eq!(profile.rolls.iter().find(|r| r.pool == "elixirs-reinforce").unwrap().chance, 0.0024);
+            assert_eq!(
+                profile
+                    .rolls
+                    .iter()
+                    .find(|r| r.pool == "elixirs-reinforce")
+                    .unwrap()
+                    .chance,
+                0.0024
+            );
         }
     }
     assert_eq!(count, 12);
+}
+
+#[test]
+fn acquisition_routing_keeps_sets_and_awakened_accessories_out_of_world_loot() {
+    use super::generators::{equipment_source, EquipmentSource::*};
+    let mut ring =
+        RefItemData::from_str(&item_row(99, "ITEM_CH_RING_11_A_RARE", (3, 1, 5, 3), 1, 1, 2, 101, 1)).unwrap();
+    for class in 1..=u8::MAX {
+        ring.combat.item_class = class;
+        assert_eq!(equipment_source(&ring), if class <= 33 { World } else { Upgrade });
+    }
+    ring.combat.item_class = 31;
+    ring.combat.set_id = 25;
+    assert_eq!(equipment_source(&ring), SetExchange);
+    ring.combat.set_id = 0;
+    for (code, source) in [
+        ("ITEM_EU_RING_11_SET_A_RARE", SetExchange),
+        ("ITEM_CH_RING_11_SET_B_RARE", SetExchange),
+        ("ITEM_CH_RING_11_C_RARE", World),
+        ("ITEM_CH_ROC_RING", Boss("MOB_RM_ROC")),
+        ("ITEM_EU_MEDUSA_RING", Boss("MOB_TQ_WHITESNAKE")),
+        ("ITEM_CH_BEAKYUNG_RING", Boss("MOB_TQ_WHITESNAKE")),
+    ] {
+        ring.common.id = code.into();
+        assert_eq!(equipment_source(&ring), source);
+    }
+}
+
+#[test]
+fn assigned_rolls_validate_quantities_and_do_not_inherit_unique_multipliers() {
+    use silkroad_definitions::rarity::{EntityRarity, EntityRarityType};
+    let catalog = catalog();
+    let dir = tempfile::tempdir().unwrap();
+    let file = r#"(
+        version: 1, default_profile: Some("base"),
+        pools: [
+            (name:"gold",entries:[(weight:1,generator:Gold)]),
+            (name:"bonus",entries:[(weight:1,generator:Item((code:"ITEM_ETC_HP_POTION_01",amount:Fixed(1))))]),
+        ],
+        profiles:[
+            (name:"base",rolls:[(pool:"gold",attempts:1,chance:1.0)]),
+            (name:"gift",rolls:[(pool:"bonus",attempts:1,chance:1.0)]),
+        ],
+        extra_rewards:[(source:Monsters(["MOB_TEST_YOUNG"]),profile:"gift",copies:(min:15,max:15))],
+        rarity_modifiers:[(rarity:Unique,attempts_multiplier:3,chance_multiplier:2.5,
+            gold_amount_multiplier:10.0,stack_amount_multiplier:3.0,equipment_upgrade_bonus:Fixed(0))],
+    )"#;
+    write_definitions(dir.path(), file);
+    let tables = compile_in(dir.path(), &catalog).unwrap();
+    let rarity = EntityRarity::new(false, EntityRarityType::Unique);
+    for (id, count) in [(100, 15), (101, 0)] {
+        let items = tables.generate(id, rarity, &mut crate::SystemRandom);
+        let gifts: Vec<_> = items.iter().filter(|i| i.reference.common.ref_id == 10).collect();
+        assert_eq!(gifts.len(), count);
+        assert!(gifts.iter().all(|item| item.stack_size() == 1));
+        assert!(matches!(
+            items[0].type_data,
+            silkroad_game_base::ItemTypeData::Gold { .. }
+        ));
+    }
+    for bad in ["min:0,max:2", "min:8,max:2", "min:1,max:128"] {
+        write_definitions(dir.path(), &file.replace("min:15,max:15", bad));
+        assert!(compile_in(dir.path(), &catalog).is_err());
+    }
 }

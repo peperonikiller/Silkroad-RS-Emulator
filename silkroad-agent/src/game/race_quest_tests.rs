@@ -66,12 +66,9 @@ impl Published {
     }
 }
 
-/// Haroeris has no place in the client data, so 556 is not offered, and the others follow it.
-const OF_HAROERIS: [u32; 3] = [556, 557, 558];
-
 /// The lamp quests belong to a season and a level range. `more_quest_tests` checks them.
 fn audited(id: u32) -> bool {
-    !OF_HAROERIS.contains(&id) && more::lamp_range(id).is_none()
+    more::lamp_range(id).is_none()
 }
 
 fn race_origin(race: Race) -> RefOrigin {
@@ -423,8 +420,9 @@ fn audit(race: Race) {
         WorldData::load_data_from(&media).unwrap();
         crate::game::caves::load(&media).unwrap();
         let mut npcs: NpcPositionList = NpcPosition::from(&media).unwrap().into();
-        crate::game::quest_places::add(&crate::config::GameConfig::default().systems, &mut npcs);
+        crate::game::quest_places::add(&GameConfig::default().systems, &mut npcs);
         let mesh = silkroad_navmesh::builder::NavmeshBuilder::build_filtered(&open("SILKROAD_DATA_PK2"), |_| true).unwrap();
+        crate::game::egypt_temple::place_haroeris(&GameConfig::default(), &mut npcs, &mesh);
         let rules = StarterQuests::from_world(&npcs, &mesh, true);
         (npcs, rules, mesh)
     };

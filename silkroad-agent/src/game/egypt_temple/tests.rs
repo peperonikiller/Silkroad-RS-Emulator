@@ -477,7 +477,9 @@ fn the_configuration_names_times_and_a_place_for_haroeris() {
     assert_eq!(config.haroeris_row().unwrap(), "26681\t32782\t1\t2\t3\t10800\t10800");
     assert!(config.schedule(1).current(at(18, 0)).is_some());
     let built = TempleConfig::default();
-    assert_eq!(built.haroeris_row(), None);
+    assert_eq!(built.haroeris_row(), None, "the row of the table counts");
+    let place = built.haroeris_spawn().unwrap();
+    assert_eq!((place.npc_id, place.region), (HAROERIS, HAROERIS_REGION));
     assert!([15, 16, 21, 22].iter().all(|&hour| built.schedule(0).current(at(hour, 0)).is_some()));
     assert!([17, 18, 22, 23].iter().all(|&hour| built.schedule(1).current(at(hour, 0)).is_some()));
 }
@@ -527,16 +529,12 @@ fn the_real_temple_has_floors_gods_and_quests() {
     let (media, mesh) = real_data();
     let mut npcs: NpcPositionList = NpcPosition::from(&media).unwrap().into();
     let offered = |npcs: &NpcPositionList, mesh: &GlobalNavmesh| StarterQuests::from_world(npcs, mesh, true).offered(110);
+    let without = offered(&npcs, &mesh);
+    place_haroeris(&GameConfig::default(), &mut npcs, &mesh);
     let quests = offered(&npcs, &mesh);
+    assert_eq!(quests.difference(&without).copied().collect::<Vec<_>>(), [556]);
     let temple: Vec<u32> = (552..=558).chain(613..=641).filter(|id| quests.contains(id)).collect();
-    // 557 and 558 follow 556, so nobody gets to them yet.
-    let expected: Vec<u32> = (552..=555).chain([557, 558]).chain(613..=617).chain(619..=623).chain(631..=635).chain(637..=641).collect();
-    // A place for Haroeris opens the rest.
-    let mut settings = GameConfig::default();
-    settings.egypt_temple.haroeris_place = Some(SHRINES[4].arrival.1);
-    place_haroeris(&settings, &mut npcs, &mesh);
-    let with = offered(&npcs, &mesh);
-    assert_eq!(with.difference(&quests).copied().collect::<Vec<_>>(), [556]);
+    let expected: Vec<u32> = (552..=558).chain(613..=617).chain(619..=623).chain(631..=635).chain(637..=641).collect();
     assert_eq!(temple, expected);
 
     let navmesh = Navmesh::from(mesh);
