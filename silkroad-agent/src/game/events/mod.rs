@@ -46,6 +46,7 @@ pub(super) fn install(app: &mut App) {
         .init_resource::<seasonal::Seasonal>()
         .add_systems(Update, (
             seasonal::tick.before(doors::watch),
+            seasonal::announce_bonus.after(seasonal::tick),
             seasonal::spawns.after(seasonal::tick),
             seasonal::kills.after(seasonal::tick),
             seasonal::expire.after(seasonal::tick).after(checkout::finish),

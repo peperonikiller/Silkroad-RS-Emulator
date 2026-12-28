@@ -60,7 +60,7 @@ The client reads a player with a hunter or thief outfit differently: three more 
 - **Alias.** The first one is free, as the client says. It must be unique and must not be the name of another character. It cannot be taken while the outfit is worn (9008). A second one is refused with 5. The client has the text "Only 1 alias can be created per job", but not in the list of this reply. A change costs a permit, see [renaming](renaming.md). The client also has a change window with a price in gold. Its price was not traced, so it is not built.
 - **Promotion.** The job level table says which rank a level needs, and the promotion table says what a rank costs. Both come from the client's data. Gold, items and rank change in one transaction.
 - **Leaving.** It costs 10,000,000 gold, as the client's question says. It removes the job and the job data of all characters of the account on that server. It is refused if one of them wears an outfit (9014), if a transport is out (9016) or if a transport of one of them still holds goods (9018).
-- **Outfit.** It can only be put on or taken off in a town (`18A2`), outside a party (`18A0`) and not while riding. It needs an alias (`189F`) and the right job (`18A3`). Another outfit cannot replace a worn one (`1846`). After taking it off a player waits ten minutes (`1870`).
+- **Outfit.** It can only be put on or taken off in a town (`18A2`), outside a party (`18A0`) and not while riding. It needs an alias (`189F`) and the right job (`18A3`). Another outfit cannot replace a worn one (`1846`). After taking it off a player waits ten minutes (`1870`). For 20 seconds after a blow given or taken it cannot be taken off (`1848`, "Cannot unarm for 20 seconds after the end of combat.", `00CDE810`). This is checked at the request and again when the ten seconds of changing are over. No text forbids putting it on after a fight, so that stays possible. The Merchant Pipe and the Caravan Bugle call nothing in the same 20 seconds (`3028`, "This skill cannot be used in battle.", `00CDDAB3`).
 - **While it is worn.** Others see the alias. A party or a trade works only between players of the same side. Two players without an outfit are the same side.
 - **Logout.** Wearing a Hunter or Thief outfit sets the countdown to 60 seconds even without a transport or cargo (local rule). With no job outfit the configured duration applies. For 10 seconds after a blow given or taken a logout is refused with `0801` "Cannot close the game during combat." (`00CD88DF`). The 10 seconds are a local choice. Poison and other damage over time do not count, and the dead may leave. A blow during a countdown does not stop it. Closing the window still ends the session at once.
 - **Active cargo on exit (local rule).** A completed logout or dropped connection dismisses the active transport. After pending trades settle, each remaining stack falls at the animal's last position. The pickup rules below apply even if combat robbery is off. No kill reward applies. Cancelling logout leaves the animal alone. An already dismissed animal, a sealed Trader Sack and an investment are separate and unchanged.
@@ -223,10 +223,9 @@ The entries `2D` and `2E` for sealed runes are not built.
 ## Not built
 
 - **Class and tier in 3541.** Nothing says how a class is earned.
-- **Twenty seconds after a fight.** The client has a message for it (`1848`). The server does not record when a fight ended.
 - **Class and tier.** Two u8 in the spawn data that the client stores. They are sent as 0, for the own character and for others.
 - Chat and mail continue to use the account character name where required.
-- An alias with letters outside ASCII gets no answer, because the client sends it in its own code page.
+- An alias with letters outside ASCII. The client sends it in its own code page, which the server cannot know. The answer is `9013`, "not allowed".
 
 ## Test with the official client
 

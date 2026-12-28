@@ -278,7 +278,7 @@ fn commands(
                     client.send(RideResponse::Failure { reason: CANNOT_RIDE_IT });
                     continue;
                 }
-                if combats.boarding_blocked(request.player, time.elapsed())
+                if combats.just_fought(request.player, time.elapsed())
                     || companions.as_deref().is_some_and(|pets|
                         pets.boarding_blocked(request.player, request.input.vehicle, time.elapsed()))
                 {

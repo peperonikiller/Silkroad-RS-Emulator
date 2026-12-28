@@ -15,7 +15,7 @@ use bevy::prelude::*;
 use rand::RngExt;
 use silkroad_definitions::rarity::EntityRarityType;
 use silkroad_game_base::MovementSpeed;
-use silkroad_protocol::world::{BerserkRequest, BodyState, CharacterPointsUpdate, EntityUpdateState};
+use silkroad_protocol::world::{BerserkRequest, BerserkResponse, BodyState, CharacterPointsUpdate, EntityUpdateState};
 use std::{collections::HashMap, time::Duration};
 
 /// The rank of the berserk mode, 0 to 6. The quests of the Test Arena and those after them give it,
@@ -163,13 +163,15 @@ pub(crate) fn update(
             points = player.character.berserk_points,
             "70A7 Berserk"
         );
-        if event.input.0 != 1
-            || player.character.berserk_points < 5
-            || hp.is_dead()
-            || status.is_action_blocked()
-            || status.is_berserk()
-            || super::disguise::is_disguised(&status)
-        {
+        if event.input.0 != 1 || player.character.berserk_points < 5 || hp.is_dead() || status.is_berserk() {
+            continue;
+        }
+        // The client waits for nothing and has no text for the other reasons.
+        if super::disguise::is_disguised(&status) {
+            client.send(BerserkResponse::TRANSFORMED);
+            continue;
+        }
+        if status.is_action_blocked() {
             continue;
         }
         player.character.berserk_points = 0;
@@ -184,6 +186,53 @@ pub(crate) fn update(
         ));
     }
 }
+/// The gauge stays full, and only the owner reads why. Without a fitting text nothing is sent.
+#[test]
+fn a_transformed_player_reads_why_no_berserk_starts() {
+    let runtime = std::sync::Arc::new(tokio::runtime::Runtime::new().unwrap());
+    let _guard = runtime.enter();
+    let pool = sqlx::postgres::PgPoolOptions::new()
+        .connect_lazy_with(sqlx::postgres::PgConnectOptions::new().host("127.0.0.1").port(1));
+    let mut app = App::new();
+    app.init_resource::<Time>()
+        .init_resource::<ProgressionWrites>()
+        .init_resource::<SynchronizationCollector>()
+        .insert_resource(TaskCreator::from(runtime.clone()))
+        .insert_resource::<DbPool>(pool.into())
+        .add_message::<EntityDeath>()
+        .add_message::<PlayerInputEvent<BerserkRequest>>()
+        .add_systems(Update, update);
+    let [(player, peer), (_, other)] = [1, 2].map(|id| {
+        let (player, peer) = crate::chat::fixture::join(&mut app, id, &format!("Rage{id}"));
+        app.world_mut().entity_mut(player).insert((
+            GameEntity { unique_id: id, ref_id: 1907 },
+            (Health::new(100), ActiveStatusEffects::default(), MovementState::default_player(), Leveled::new(95, 95)),
+        ));
+        (player, peer)
+    });
+    let ask = |app: &mut App, points, mode| {
+        app.world_mut().get_mut::<Player>(player).unwrap().character.berserk_points = points;
+        app.world_mut().write_message(PlayerInputEvent::new(player, BerserkRequest(mode)));
+        app.update();
+        crate::chat::fixture::received::<BerserkResponse>(&peer)
+    };
+    let look = super::disguise::monster_look_for_test();
+    app.world_mut().get_mut::<ActiveStatusEffects>(player).unwrap().buffs.push(look);
+    for _ in 0..2 {
+        assert_eq!(ask(&mut app, 5, 1), [BerserkResponse::TRANSFORMED]);
+        assert_eq!(app.world().get::<Player>(player).unwrap().character.berserk_points, 5);
+        assert!(!app.world().get::<ActiveStatusEffects>(player).unwrap().is_berserk());
+    }
+    assert!(ask(&mut app, 4, 1).is_empty(), "the look is not the reason");
+    assert!(ask(&mut app, 5, 0).is_empty());
+    app.world_mut().get_mut::<ActiveStatusEffects>(player).unwrap().buffs.clear();
+    assert!(ask(&mut app, 4, 1).is_empty());
+    assert!(ask(&mut app, 5, 1).is_empty(), "the body state tells of a success");
+    assert!(app.world().get::<ActiveStatusEffects>(player).unwrap().is_berserk());
+    assert!(ask(&mut app, 5, 1).is_empty());
+    assert!(crate::chat::fixture::received::<BerserkResponse>(&other).is_empty());
+}
+
 #[test]
 fn swing_recovery_ends_exactly_on_time_and_does_not_block_support_casts() {
     let ms = Duration::from_millis;

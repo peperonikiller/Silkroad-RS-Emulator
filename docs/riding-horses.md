@@ -14,7 +14,7 @@ The local REA image identification matches [the request review](official-request
 | Removal | 00DD3CD0 | 30C9 takes a vehicle ID and operation 1. |
 | World spawn | 00DD91C0, 00DDD140, vehicle table 0144F6A0, 009D1E90, 009D27D0, 009D26C0 | Subtype 1 uses position, movement, entity state, interaction options and a spawn event. The rider link is separate. |
 
-The server checks the actual slot, item code, type, level and vehicle data before consuming a scroll. It uses the player's path and visibility set, the horse's movement speed and a temporary world ID. The current design dismisses the horse on dismount, death or session end. No transport inventory, cargo, feeding, pet AI or database changes are included.
+The server checks the actual slot, item code, type, level and vehicle data before consuming a scroll. It uses the player's path and visibility set, the horse's movement speed and a temporary world ID. For 20 seconds after the last blow that the player gave or took the scroll is refused with 1878 and kept (00CDECCF, "Cannot summon a vehicle or a pet to move or transport for 20 seconds after the end of combat."). The current design dismisses the horse on dismount, death or session end. No transport inventory, cargo, feeding, pet AI or database changes are included.
 
 | Riding scroll | Item IDs | Horse | Minimum level |
 | --- | --- | --- | --- |

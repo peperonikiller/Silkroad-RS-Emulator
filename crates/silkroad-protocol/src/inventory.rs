@@ -662,6 +662,9 @@ pub enum InventoryOperationError {
     InvalidStorageItem,
     #[silkroad(value = 0x1846)]
     OutfitWorn,
+    /// "Cannot unarm for 20 seconds after the end of combat." (00CDE810)
+    #[silkroad(value = 0x1848)]
+    OutfitAfterFight,
     #[silkroad(value = 0x1870)]
     OutfitPause,
     #[silkroad(value = 0x189F)]

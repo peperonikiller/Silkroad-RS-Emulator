@@ -73,6 +73,9 @@ const NAME_NOT_ALLOWED: u16 = 0x440e;
 pub(crate) const NO_TELEPORT_WITH_TRANSPORT: u16 = 0x185e;
 /// "Cannot summon a vehicle to move or transport in the dungeon."
 pub(crate) const NO_VEHICLE_IN_DUNGEON: u16 = 0x1879;
+/// UIIT_MSG_COS_CAN_NOT_CREATE_BATTLE (00CDECCF). The Korean text names animals to ride,
+/// transports and pets.
+pub(crate) const SUMMON_AFTER_FIGHT: u16 = 0x1878;
 
 pub(crate) fn install(app: &mut App) {
     let enabled = |settings: Res<GameConfig>| settings.systems.companions;

@@ -26,12 +26,14 @@ The handler is `00D9E880` with the jump table `00DA2724`. These kinds announce s
 | Kind | Client address | What it announces | Why it is not sent |
 | --- | --- | --- | --- |
 | `0C07` | `00D9FBDA` | Guild badge event of 2005, Blue Dragon to Turtle | No such event |
-| `0C0E`, `0C0F` | `00DA0198`, `00DA04A8` | Start and end of a period with more gold, items, experience, job or party experience, or giants (u8 1 to 6) | The rates are fixed in the configuration |
+| `0C0E`, `0C0F` with 1, 2, 4, 5 or 6 | `00DA0198`, `00DA04A8` | Start and end of a period with more gold, more items, more job experience, more party experience or giants | These rates are fixed in the configuration |
 | `0C14`, `0C15` | `00D9E91F`, `00D9EAF2` | Minutes until Roc fights, rages and flies away | Roc (3877) never appears |
 | `0C16` | `00D9EC03` | Any text by its key, used with the `UIIT_MSG_QUEST_ROC_*` texts | The same |
 | `0C1C` | `00DA1D16` | Any text by its key, in the chat (1) or as a banner (2) | No text is known to belong to it |
 | `0C1D` | `00DA1E99` | End of investments and start and end of the consignment of a whole profession, per town | Here each consignment belongs to one character and has its own 30 minutes |
 | `0C1E` | `00DA261A` | Minutes until Death Bone flies away | Death Bone never appears |
+
+Kind `0C0E` with 3, "Experience point increase event has begun.", and `0C0F` with 3, "... has ended.", are sent for the hour of more experience that the Snowflake goal of the winter event starts. Everybody in the world gets each of them once. More time for a running bonus is no new start. A player who comes later is not told. After a restart during that hour the start is announced again.
 
 ## Not built: Christmas socks
 

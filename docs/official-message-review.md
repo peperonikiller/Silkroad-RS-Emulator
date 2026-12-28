@@ -26,8 +26,8 @@ The layouts come from the handler at the given address in the client named in [s
 | `3E70`, `3E71` | `00DB9A50`, `00E00910` | Part. u8 kind, changes of a guild and of an academy | The guild and academy messages that the server sends |
 | `385E` | `00DE6FF0` | Part. u8 kind, state of the fortress war | See [fortress war](systems/fortress-war.md) |
 | `3070` to `3072`, `30C1` to `30C3`, `30E0` to `30E2`, `3C52` to `3C54` | `00DCC7B0`, `00DD6830`, `00DFE700`, `00DE6E40` | Start, parts and end of a long message | The short form of the same message. It has been enough so far |
-| `B04F` | `00DCC500` | u8 not 1, u16 code | Sitting down is refused without a text. The codes are not known |
-| `B0A7` | `00DD4BE0` | u8 not 1, u16 code of error table 19 | Berserk is refused without a text. The codes are not known. A 1 is an error in the client |
+| `B04F` | `00DCC500` | u8 not 1, u16 code | Not sent on purpose. The handler has texts only for riding (codes 4, `E406` to `E408`, `E40B`, `E40C`) and none for sitting. The sender `009FA680` waits for nothing, so a refusal without an answer leaves nothing open. A 1 is an error in the client |
+| `B0A7` | `00DD4BE0` | u8 not 1, u16 code of error table 19 | Sent with 5 for a transformed player who has a full gauge ("Berserk gage cannot be used under the transformation state."). The table has no text for another reason, so nothing is sent then. The sender `0085A8E0` waits for nothing. A 1 is an error in the client |
 
 ## The client does nothing with it
 

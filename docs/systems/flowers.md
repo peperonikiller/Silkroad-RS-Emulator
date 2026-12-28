@@ -23,9 +23,11 @@ All five have a circle of 20 metres around the flower for at most eight targets 
 | A monster stays slow for up to four seconds after it leaves the circle. The data says ten minutes, the text says "within the range" | Local choice |
 | The Evil Scented Flower works only while the planter is in the circle. Monsters turn to the planter and not to the flower | Inferred: the text gives the "aggro buff" to the player |
 | Refused in towns, the Temple of Destruction (`TEMPLE_*`) and the Secret Tomb (`SECRET_TOMB_*`) with `187A`, "The item cannot be used at the moment." The scroll is kept | The places are in the text, the code is a local choice |
+| Refused inside a fortress while its war goes on, with `18EE`, "Unable to summon during fortress war." (`00CDF51E`). The scroll is kept. The flags of the war are not affected | The rule is in the text of the scroll. The code is the only one of the item table that fits |
 | The effect returns after a new sign-in while the flower stands | Follows from the flower keeping the character, not the session |
 
 ## Unknown
 
-- Whether the forbidden places have an error code of their own. The text also names the fortress war, which the server does not have yet.
+- Whether towns, the temple and the tomb have an error code of their own.
+- Whether the original also refuses the scroll in a fortress without a war. The text names only the war.
 - `mc` and `tmc` on these skills. The server ignores them.

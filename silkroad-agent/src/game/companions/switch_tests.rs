@@ -6,7 +6,7 @@ use crate::agent::component::Agent;
 use crate::agent::goal::GoalTracker;
 use crate::agent::state::AgentStateQueue;
 use crate::comp::status::ActiveStatusEffects;
-use crate::comp::{exp::SP, Mana};
+use crate::comp::{exp::{Leveled, SP}, inventory::PlayerInventory, pos::Position, Mana};
 use crate::event::{DamageReceiveEvent, EntityDeath};
 use crate::ext::{ActionIdCounter, Navmesh};
 use crate::sync::SynchronizationCollector;
@@ -82,6 +82,80 @@ fn all_systems(companions: bool) -> (Game, Entity, DetachedPeer) {
         (crate::comp::player::Buffed::default(), GoalTracker::default(), AgentStateQueue::default()),
     ));
     (game, owner, peer)
+}
+
+/// The refusal code, or how many are left.
+fn use_one(game: &mut Game, who: Entity, peer: &DetachedPeer, slot: u8) -> Result<u16, u16> {
+    let bag = game.app.world().get::<PlayerInventory>(who).unwrap();
+    let type_id = bag.get_item_at(bag_slot(bag, slot)).unwrap().reference.common.type_id.to_packed_le_bytes();
+    game.send(who, ItemUseRequest { slot, type_id, extra: vec![] });
+    let mut used = std::iter::from_fn(|| peer.sent()).filter_map(|packet| packet.into_packet().ok()).map(|reply| match reply {
+        ItemUseResponse::Success { remaining_amount, .. } => Ok(remaining_amount),
+        ItemUseResponse::Failure { error_code } => Err(error_code),
+    });
+    let answer = used.next().expect("every request gets an answer");
+    assert!(used.next().is_none());
+    answer
+}
+
+fn with_items(game: &mut Game, id: u32, items: &[(u8, Item)]) -> (Entity, DetachedPeer) {
+    let (player, peer) = game.join(id, items);
+    game.app.world_mut().entity_mut(player).insert((
+        Leveled::new(100, 100),
+        (Mana::with_max(100), ActiveStatusEffects::default(), Agent::default(), SP::new(0)),
+        (crate::comp::player::Buffed::default(), GoalTracker::default(), AgentStateQueue::default()),
+    ));
+    (player, peer)
+}
+
+fn load_media() {
+    let path = std::env::var_os("SILKROAD_MEDIA_PK2").unwrap();
+    WorldData::load_data_from(&pk2_sync::sync::readonly::Pk2::open_readonly(path, "169841").unwrap()).unwrap();
+}
+
+fn named(code: &str) -> Item {
+    scroll(packed_test_items().iter().find(|item| item.common.id == code).unwrap().common.ref_id)
+}
+
+#[test]
+#[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 archive"]
+fn a_flower_scroll_is_kept_where_a_fortress_war_rages() {
+    use crate::game::fortress::{catalog, war::Wars};
+    load_media();
+    catalog::set_regions_for_test();
+    let (mut game, _, _peer) = all_systems(false);
+    game.app.init_resource::<Wars>();
+    let flower = named("ITEM_ETC_SUMMON_FLOWER_01");
+    let [(inside, one), (outside, two)] = [2, 3].map(|id| with_items(&mut game, id, &[(17, flower), (18, flower)]));
+    let yard = silkroad_game_base::LocalPosition(17230.into(), cgmath::Vector3::new(900., 0., 900.)).to_global();
+    *game.app.world_mut().get_mut::<Position>(inside).unwrap() = Position::new(yard, silkroad_game_base::Heading(0.));
+    game.app.world_mut().resource_mut::<Wars>().rage_for_test(1);
+    assert_eq!(use_one(&mut game, inside, &one, 17), Ok(0), "another fortress is at war");
+    game.wait(3_600_000);
+    game.app.world_mut().resource_mut::<Wars>().rage_for_test(6);
+    for _ in 0..2 {
+        assert_eq!(use_one(&mut game, inside, &one, 18), Err(0x18EE));
+        let bag = game.app.world().get::<PlayerInventory>(inside).unwrap();
+        assert_eq!(bag.get_item_at(bag_slot(bag, 18)).unwrap().stack_size(), 1);
+    }
+    assert_eq!(use_one(&mut game, outside, &two, 17), Ok(0), "the war is somewhere else");
+}
+
+#[cfg(feature = "riding-horses")]
+#[test]
+#[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 archive"]
+fn twenty_seconds_after_a_fight_only_the_fighter_calls_no_horse() {
+    load_media();
+    let (mut game, _, _peer) = all_systems(false);
+    let [(fighter, one), (other, two)] = [2, 3].map(|id| with_items(&mut game, id, &[(17, scroll(2137))]));
+    game.last_blow(fighter);
+    for _ in 0..2 {
+        assert_eq!(use_one(&mut game, fighter, &one, 17), Err(0x1878));
+        game.wait(9_999);
+    }
+    assert_eq!(use_one(&mut game, other, &two, 17), Ok(0));
+    game.wait(2);
+    assert_eq!(use_one(&mut game, fighter, &one, 17), Ok(0));
 }
 
 #[test]

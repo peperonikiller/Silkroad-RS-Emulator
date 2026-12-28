@@ -87,6 +87,19 @@ pub(super) fn is_disguised(status: &ActiveStatusEffects) -> bool {
     is(status, &[MONSTER, COPY, ILLUSION, DUNGEON])
 }
 
+#[cfg(test)]
+pub(super) fn monster_look_for_test() -> ActiveSkillBuff {
+    use crate::game::status::{build_skill_buff, tests::dummy_skill};
+    use silkroad_data::skilldata::SkillParam;
+    let look = SkillParam::Extension { tag: "msch".into(), values: vec![MONSTER, 60] };
+    let mut skill = dummy_skill(silkroad_data::skilldata::SkillType::Action, vec![SkillParam::Duration(60_000), look]);
+    (skill.ref_id, skill.group) = (7126, 7126);
+    let skill = Box::leak(Box::new(skill));
+    let mut buff = build_skill_buff(skill, 9, 0, 0);
+    buff.origin.skill = Some(skill);
+    buff
+}
+
 /// Why the state of the caster forbids this skill.
 pub(super) fn skill_refusal(status: &ActiveStatusEffects, skill: &RefSkillData) -> Option<Error> {
     if forbids(status, skill) {

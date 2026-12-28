@@ -12,6 +12,7 @@ use silkroad_data::DataEntry;
 use silkroad_game_base::{Item, SpawningState};
 use silkroad_protocol::chat::{ChatSource, ChatUpdate};
 use silkroad_protocol::inventory::InventoryOperationResult;
+use silkroad_protocol::world::{bonus, GameNotification};
 use std::{collections::BTreeMap, fs, path::PathBuf, time::Duration};
 
 const TEMPLATE: &str = include_str!("../../../../tools/smc/seasons.json");
@@ -254,8 +255,20 @@ pub(crate) struct Seasonal {
     error: bool,
     pending: u8,
     retry_at: Duration,
+    /// Whether the players were told that the bonus runs. Not saved: nobody is online over a restart.
+    told: bool,
 }
 impl Seasonal {
+    /// The notice that is due. More time for a running bonus is no new start.
+    fn bonus_notice(&mut self, now: i64) -> Option<GameNotification> {
+        let runs = self.progress.until > now;
+        if std::mem::replace(&mut self.told, runs) == runs {
+            return None;
+        }
+        let kind = bonus::EXPERIENCE;
+        Some(if runs { GameNotification::BonusStarted { kind } } else { GameNotification::BonusEnded { kind } })
+    }
+
     pub(crate) fn has_cleaning_credit(&self, id: u32, claims: &super::claims::Claims) -> bool {
         self.progress.credits.get(&id).copied().unwrap_or(0) > 0 && claims.allows(&self.progress.cleaning(id))
     }
@@ -420,6 +433,16 @@ pub(super) fn trade(
 pub(super) fn notice(client: &Client, msg: String) {
     client.send(ChatUpdate::new(ChatSource::Notice, msg));
 }
+/// The client shows it as a banner and in the chat, like its own bonus events.
+pub(super) fn announce_bonus(mut s: ResMut<Seasonal>, players: Query<(&Client, &Player)>) {
+    let Some(news) = s.bonus_notice(chrono::Utc::now().timestamp_millis()) else { return };
+    for (client, player) in &players {
+        if player.character.state == SpawningState::Finished {
+            client.send(news.clone());
+        }
+    }
+}
+
 fn tell(players: &Query<(&Client, &Player)>, msg: String) {
     for (client, p) in players {
         if p.character.state == SpawningState::Finished {
@@ -987,6 +1010,34 @@ mod tests {
         assert_eq!(s.multiplier_at(3601000), 1.);
         assert!(s.progress.defeat(0) && s.progress.defeat(1));
         assert_eq!((s.progress.queued, s.progress.remaining), (0, 7));
+    }
+    #[test]
+    fn everybody_in_the_world_hears_once_when_the_bonus_starts_and_ends() {
+        let mut app = App::new();
+        app.init_resource::<Seasonal>().add_systems(Update, announce_bonus);
+        let peers = [1, 2, 3].map(|id| crate::chat::fixture::join(&mut app, id, &format!("Player{id}")));
+        app.world_mut().get_mut::<Player>(peers[2].0).unwrap().character.state = SpawningState::Loading;
+        let mut heard = |until: i64| {
+            app.world_mut().resource_mut::<Seasonal>().progress.until = until;
+            app.update();
+            peers.each_ref().map(|(_, peer)| {
+                crate::chat::fixture::received::<GameNotification>(peer).into_iter().map(|news| match news {
+                    GameNotification::BonusStarted { kind: 3 } => true,
+                    GameNotification::BonusEnded { kind: 3 } => false,
+                    news => panic!("{news:?}"),
+                }).collect::<Vec<_>>()
+            })
+        };
+        let now = chrono::Utc::now().timestamp_millis();
+        let nothing = || [(); 3].map(|()| Vec::<bool>::new());
+        assert_eq!(heard(0), nothing());
+        assert_eq!(heard(now - 1), nothing(), "it ended while the server was off");
+        assert_eq!(heard(now + 600_000), [vec![true], vec![true], vec![]]);
+        assert_eq!(heard(now + 600_000), nothing());
+        assert_eq!(heard(now + 900_000), nothing(), "more time is no new start");
+        assert_eq!(heard(now - 1), [vec![false], vec![false], vec![]]);
+        assert_eq!(heard(now - 1), nothing());
+        assert_eq!(heard(now + 600_000), [vec![true], vec![true], vec![]]);
     }
     #[tokio::test]
     #[ignore = "requires SILKROAD_TEST_DATABASE_URL"]

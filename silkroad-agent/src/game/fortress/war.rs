@@ -308,7 +308,7 @@ impl Wars {
     }
 
     #[cfg(test)]
-    pub(super) fn rage_for_test(&mut self, fortress: u32) {
+    pub(in crate::game) fn rage_for_test(&mut self, fortress: u32) {
         let now = self.now();
         self.phase = Phase::Running(Opening { start: now, end: now + Span::hours(2) });
         self.fronts.insert(fortress, Front::new());

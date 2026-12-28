@@ -1,6 +1,36 @@
 //! Native 1.696 job messages. See docs/systems/jobs.md.
 use skrillax_packet::Packet;
-use skrillax_serde::{ByteSize, Deserialize, Serialize};
+use skrillax_serde::{ByteSize, Deserialize, SerdeContext, SerializationError, Serialize};
+
+/// A text in the code page of the client. The server cannot know which one that is, so it only
+/// reads ASCII and UTF-8. Every other byte becomes U+FFFD, and the request still gets its answer.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, ByteSize)]
+pub struct TypedText(String);
+
+impl std::ops::Deref for TypedText {
+    type Target = str;
+
+    fn deref(&self) -> &str {
+        &self.0
+    }
+}
+
+impl From<&str> for TypedText {
+    fn from(text: &str) -> Self {
+        Self(text.to_owned())
+    }
+}
+
+impl Deserialize for TypedText {
+    fn read_from<T: std::io::Read + skrillax_serde::__internal::byteorder::ReadBytesExt>(
+        reader: &mut T,
+        ctx: &SerdeContext,
+    ) -> Result<Self, SerializationError> {
+        let mut bytes = vec![0; u16::read_from(reader, ctx)?.into()];
+        reader.read_exact(&mut bytes)?;
+        Ok(Self(String::from_utf8_lossy(&bytes).into_owned()))
+    }
+}
 
 /// Every action names the NPC whose menu was used.
 #[derive(Clone, Debug, PartialEq, Eq, Packet, Serialize, Deserialize, ByteSize)]
@@ -11,7 +41,7 @@ pub enum JobRequest {
     Leave { npc: u32 },
     /// 00D413B0
     #[silkroad(value = 2)]
-    SetAlias { npc: u32, alias: String },
+    SetAlias { npc: u32, alias: TypedText },
     /// 00D412E0
     #[silkroad(value = 3)]
     Promote { npc: u32 },
@@ -159,7 +189,6 @@ pub fn register_agent_packets(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use skrillax_serde::SerdeContext;
 
     #[test]
     fn every_menu_action_is_read_completely() {
@@ -182,6 +211,21 @@ mod tests {
             assert_eq!(request, expected);
         }
         assert!(JobRequest::read_from(&mut &[9u8, 0, 0, 0, 0][..], &ctx).is_err());
+    }
+
+    /// Three Cyrillic letters in code page 1251 are no UTF-8. The request still has to arrive.
+    #[test]
+    fn an_alias_in_the_code_page_of_the_client_is_read() {
+        let ctx = SerdeContext::default();
+        let wire = [2, 4, 3, 2, 1, 3, 0, 0xC8, 0xEC, 0xFF];
+        let mut input = &wire[..];
+        let request = JobRequest::read_from(&mut input, &ctx).unwrap();
+        assert!(input.is_empty());
+        let JobRequest::SetAlias { npc: 0x0102_0304, alias } = request else { panic!("{request:?}") };
+        assert!(!alias.is_ascii());
+        for end in 5..wire.len() {
+            assert!(JobRequest::read_from(&mut &wire[..end], &ctx).is_err(), "{end}");
+        }
     }
 
     #[test]

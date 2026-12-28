@@ -550,6 +550,14 @@ impl Game {
         self.app.insert_resource(ProgressionWrites::default());
     }
 
+    /// The last blow of this player falls now.
+    pub(in crate::game) fn last_blow(&mut self, player: Entity) {
+        use crate::game::logout::Combats;
+        let now = self.app.world().resource::<Time>().elapsed();
+        self.app.init_resource::<Combats>();
+        self.app.world_mut().resource_mut::<Combats>().strike_for_test(player, now);
+    }
+
     fn use_scroll(&mut self, player: Entity) {
         let mut type_id = TypeId(3, 2, 1, 2).to_packed_le_bytes();
         // Flags of the item, as the client sends them.
@@ -595,6 +603,38 @@ impl Game {
         world.get_mut::<PetKeeper>(player).unwrap().locked = true;
         answer
     }
+}
+
+#[test]
+fn twenty_seconds_after_a_fight_only_the_fighter_calls_no_pet() {
+    let mut game = Game::new();
+    let [(fighter, peer), (other, _peer)] = [1, 2].map(|id| game.join(id, &[(17, scroll())]));
+    game.last_blow(fighter);
+    for _ in 0..2 {
+        game.use_scroll(fighter);
+        let codes: Vec<_> = std::iter::from_fn(|| peer.sent()).filter_map(|packet| packet.into_packet().ok()).collect();
+        assert!(matches!(codes[..], [ItemUseResponse::Failure { error_code: 0x1878 }]), "{codes:?}");
+        assert!(game.shown(fighter).is_none());
+        let bag = game.app.world().get::<PlayerInventory>(fighter).unwrap();
+        assert!(!bag.busy() && bag.get_item_at(bag_slot(bag, 17)).is_some());
+        game.wait(9_999);
+    }
+    game.use_scroll(other);
+    assert!(game.shown(other).is_some());
+    game.wait(2);
+    game.use_scroll(fighter);
+    assert!(game.shown(fighter).is_some());
+}
+
+/// Nobody summons after a journey. The pet comes along.
+#[test]
+fn a_pet_still_follows_its_owner_out_of_a_fight() {
+    let mut game = Game::new();
+    let (owner, _peer) = game.join(1, &[(17, scroll())]);
+    game.last_blow(owner);
+    game.app.world_mut().get_mut::<PetKeeper>(owner).unwrap().resume.push(PET);
+    game.app.update();
+    assert!(game.shown(owner).is_some());
 }
 
 pub(super) enum Sent {
