@@ -1,8 +1,8 @@
 # The end of the White Viper story, quests 304 to 312
 
-Claude (RobinNoop) · In progress · Roadmap "official-client compatibility", assigned by the owner. The last nine quests of the chain in the Tomb of Qin-Shi are playable from the offer to the reward.
+Claude (RobinNoop) · Handoff · Roadmap "official-client compatibility", assigned by the owner. The last nine quests of the chain in the Tomb of Qin-Shi are playable from the offer to the reward.
 
-**Branch and pull request:** `feature/baekryoung-finale`, builds on `feature/weekend-gifts` (https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/180), which goes first. Claim: https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8138851595
+**Branch and pull request:** `feature/baekryoung-finale`, https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/191 (draft). Claim: https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8138851595
 
 **Matching work in the other repository:** none. The Rust client does not know the spawn form of the quest companions yet (types 1.2.3.7 and 1.2.3.8).
 
@@ -14,7 +14,7 @@ Quests 304 to 312 can be played. New are scenes for one player in a copy of the 
 
 ## Verification
 
-Full local check: running.
+Full local check on commit 656b28f8 passed: 1716 default tests, 327 with client data or database, and the play scenarios. A test finds the way on foot from ShinMoo to the exit on the real map. Not run: two winter event tests (need a newer Media.pk2), one GM test, 7 portal test files (npm packages missing). Not tested in the official client or in the Rust client.
 
 ## Next
 
