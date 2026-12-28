@@ -30,13 +30,17 @@ fn at(x: f32) -> Position {
 }
 
 fn strike() -> &'static RefSkillData {
+    Box::leak(Box::new(plain_strike()))
+}
+
+fn plain_strike() -> RefSkillData {
     let mut skill = dummy_skill(SkillType::Action, vec![SkillParam::FixedDamage(10)]);
     skill.requires_target = true;
     skill.target = TargetOption::ENEMY_MONSTER | TargetOption::ENEMY_PLAYER;
     skill.range = 50;
     skill.timings.duration = 0;
     skill.consumed_mp = 0;
-    Box::leak(Box::new(skill))
+    skill
 }
 
 fn monster() -> Monster {
@@ -977,4 +981,117 @@ fn job_raiders_follow_over_grassland_bridges() {
             assert_eq!(arrived.location().0, end.0, "stuck at {x} direction {dir}");
         }
     }
+}
+
+/// An attacker with a client that keeps using this skill on a monster within reach.
+fn attacker(timings: [u32; 4]) -> (App, Entity, skrillax_server::DetachedPeer) {
+    let mut app = world();
+    app.add_systems(Update, (apply_goal, run_transitions, action).chain());
+    let player = spawn(&mut app, 1, 0.);
+    let (connection, peer) = skrillax_server::Connection::detached();
+    app.world_mut().entity_mut(player).insert((
+        Player::for_test("attacker"),
+        crate::comp::net::Client(connection),
+        crate::comp::inventory::PlayerInventory::for_test(20),
+        crate::comp::Mana::with_max(100),
+    ));
+    let mob = spawn(&mut app, 2, 10.);
+    app.world_mut().entity_mut(mob).insert(monster());
+    let mut skill = plain_strike();
+    skill.mastery = std::num::NonZeroU16::new(1);
+    let [preparation, cast, duration, cooldown] = timings;
+    skill.timings.preparation_time = preparation;
+    skill.timings.cast_time = cast;
+    skill.timings.duration = duration as i32;
+    skill.timings.cooldown = cooldown;
+    app.world_mut().get_mut::<GoalTracker>(player).unwrap()
+        .switch_goal(AgentGoal::attacking_with(mob, Box::leak(Box::new(skill))));
+    (app, player, peer)
+}
+
+/// Preparation, cast, duration and cooldown of the normal attacks in the skill data of 1.696.
+const NORMAL_ATTACKS: [(&str, [u32; 4]); 11] = [
+    ("sword and blade", [0, 0, 1200, 1200]),
+    ("spear and glaive", [0, 0, 1166, 1166]),
+    ("bow", [0, 0, 840, 840]),
+    ("one-handed sword", [0, 0, 1333, 1333]),
+    ("two-handed sword", [0, 0, 2000, 2000]),
+    ("axe", [0, 0, 1500, 1500]),
+    ("dagger", [0, 0, 1000, 1000]),
+    ("harp", [0, 0, 2000, 2000]),
+    ("cleric rod and warlock staff", [0, 801, 865, 1666]),
+    ("wizard staff", [0, 934, 732, 1666]),
+    ("crossbow", [0, 553, 780, 1333]),
+];
+
+#[test]
+fn a_normal_attack_goes_on_with_every_weapon() {
+    for (weapon, timings) in NORMAL_ATTACKS {
+        let (mut app, player, _peer) = attacker(timings);
+        let mut blows = 0;
+        for _ in 0..timings[3] * 10 / 20 {
+            step(&mut app, 20);
+            blows += hits(&mut app);
+        }
+        assert!((8..=10).contains(&blows), "{weapon}: {blows} blows in the time of ten");
+        assert!(app.world().get::<GoalTracker>(player).unwrap().has_goal(), "{weapon}");
+    }
+}
+
+#[test]
+fn the_reuse_time_counts_from_the_start_of_the_cast() {
+    let (mut app, player, _peer) = attacker([0, 200, 500, 3000]);
+    let again = |app: &mut App, ms| {
+        let mut blows = 0;
+        for _ in 0..ms / 10 {
+            step(app, 10);
+            blows += hits(app);
+        }
+        let refused = !app.world().get::<GoalTracker>(player).unwrap().has_goal();
+        (blows, refused)
+    };
+    // The second one comes right after the recovery and is refused.
+    assert_eq!(again(&mut app, 2900), (1, true));
+    let target = app.world_mut().query_filtered::<Entity, With<Monster>>().single(app.world()).unwrap();
+    let mut skill = plain_strike();
+    skill.mastery = std::num::NonZeroU16::new(1);
+    skill.timings.cast_time = 200;
+    let skill: &'static RefSkillData = Box::leak(Box::new(skill));
+    let goal = || AgentGoal::attacking_with(target, skill);
+    app.world_mut().get_mut::<GoalTracker>(player).unwrap().switch_goal(goal());
+    assert_eq!(again(&mut app, 50), (0, true));
+    step(&mut app, 100);
+    app.world_mut().get_mut::<GoalTracker>(player).unwrap().switch_goal(goal());
+    assert_eq!(again(&mut app, 250).0, 1);
+}
+
+/// Somebody without a client who goes behind a player, with a wall between them.
+#[test]
+fn a_companion_finds_the_way_around_a_wall_in_a_dungeon() {
+    let region = silkroad_definitions::Region::new(0x8007);
+    let place = |x: f32, z: f32| {
+        Position::new(silkroad_game_base::LocalPosition(region, Vector3::new(x, 0., z)).to_global(), Heading(0.))
+    };
+    let mut mesh = GlobalNavmesh::default();
+    let floor = [([-500., -500.], [500., 500.], 0.)];
+    mesh.insert_dungeon(region, silkroad_navmesh::dungeon::DungeonMesh::flat(&floor, &[([0., -500.], [0., 50.], 0.)]));
+    let mut app = world();
+    app.insert_resource(Navmesh::from(mesh))
+        .add_systems(Update, (apply_goal, run_transitions, movement).chain());
+    app.world_mut().resource_mut::<GameConfig>().max_follow_distance = 300.;
+    let owner = spawn(&mut app, 1, 0.);
+    app.world_mut().entity_mut(owner).insert((Player::for_test("owner"), place(60., -40.)));
+    let companion = spawn(&mut app, 2, 0.);
+    app.world_mut().entity_mut(companion).insert(place(-60., -40.));
+    let mut near = false;
+    for _ in 0..200 {
+        let mut goal = app.world_mut().get_mut::<GoalTracker>(companion).unwrap();
+        if !goal.has_goal() {
+            goal.switch_goal(AgentGoal::follow(owner, 20.));
+        }
+        step(&mut app, 50);
+        let here = app.world().get::<Position>(companion).unwrap();
+        near |= here.distance_to(app.world().get::<Position>(owner).unwrap()) <= 25. * 25.;
+    }
+    assert!(near, "stopped at {}", app.world().get::<Position>(companion).unwrap().position().to_local());
 }
