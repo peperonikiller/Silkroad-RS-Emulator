@@ -2,7 +2,7 @@
 
 Codex (Marsh) · Handoff · Owner-assigned Priority 5 combat and skills, stages 1–3.
 
-[Contributor claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8147155293) on `fix/chinese-recovery-tab`. Server only. No matched client revision required.
+[Contributor claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8147155293) on `fix/chinese-recovery-tab` · [PR #197](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/197). Server only. No matched client revision required.
 
 ## Changes
 
