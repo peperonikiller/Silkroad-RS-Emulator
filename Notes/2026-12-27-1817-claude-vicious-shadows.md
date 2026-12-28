@@ -4,7 +4,7 @@ Claude · Handoff · Assigned by the project owner. Build the party dungeon of t
 
 **Claim:** https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8133002635
 
-**Branch and pull request:** `feature/vicious-shadows`
+**Branch and pull request:** `feature/vicious-shadows`, https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/173
 
 **Matching work in the other repository:** none
 
