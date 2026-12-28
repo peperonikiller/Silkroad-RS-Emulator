@@ -125,6 +125,7 @@ mod supplier;
 
 #[path = "more_quests.rs"]
 mod more;
+pub(crate) use more::weekend::watch as watch_gift_hours;
 pub(crate) use more::{credit_deeds, credit_temple_kills, crowd, is_quarry, temple_union, Dismantled, TEMPLE_POINTS};
 
 #[path = "berserk_quests.rs"]
@@ -188,6 +189,8 @@ struct StarterQuest {
     turn_in_marker: Option<QuestMapMarker>,
     /// Nobody can begin it or go into the Test Arena for it. Whoever has it can give it up.
     closed: bool,
+    /// Only for the quests with fixed hours, while one of these is open.
+    gift_hour: Option<more::weekend::GiftHour>,
 }
 
 struct HuntObjective {
@@ -322,6 +325,7 @@ impl StarterQuests {
                 offer_marker: giver_pos.map(|p| place_marker(definition.id, 1, p)),
                 turn_in_marker: turn_in_pos.map(|p| place_marker(definition.id, 3, p)),
                 closed: false,
+                gift_hour: None,
             });
         }
         for quest in &quests {
@@ -475,9 +479,15 @@ impl StarterQuest {
         self.more.map_or(QuestLimit::Once, |more| more.limit)
     }
 
-    /// Whether the player may take the quest as far as earlier times count.
+    /// Whether the hours of the quest allow it now. Most have none.
+    fn in_time(&self) -> bool {
+        self.gift_hour.is_some() || !more::weekend::is_gift(self.id())
+    }
+
+    /// Whether the player may take the quest as far as its hours and earlier times count.
     fn open(&self, journal: &QuestJournal, today: i32) -> bool {
-        self.limit().open(journal.quests.get(&self.id()), today)
+        let today = self.gift_hour.map_or(today, |hour| hour.day);
+        self.in_time() && self.limit().open(journal.quests.get(&self.id()), today)
             && !self.more.is_some_and(|more| more.taken_elsewhere(journal, today) || !more.has_turn(journal))
     }
 
@@ -491,7 +501,8 @@ impl StarterQuest {
             job,
             berserk_level: feats::level_of(self.id()),
             temple: super::egypt_temple::points_of(self.id()),
-            due_at: None,
+            due_at: self.gift_hour.map(|hour| hour.ends),
+            day: self.gift_hour.map(|hour| hour.day),
         }
     }
 
@@ -1280,7 +1291,7 @@ fn quest_page(
             let alone = quest.more.and_then(more::More::party_line).filter(|_| !shares).map(|line| (None, line));
             unfit.or(alone).or(Some((Some(QuestTransition::Accept), line)))
         },
-        Some(QuestState::Ready) if at_receiver => {
+        Some(QuestState::Ready) if at_receiver && quest.in_time() => {
             unfit.or(Some((Some(QuestTransition::Complete), quest.definition.turn_in_line)))
         },
         Some(QuestState::Ready) => Some((None, row.and_then(pages::ready).unwrap_or(quest.definition.ready_line))),

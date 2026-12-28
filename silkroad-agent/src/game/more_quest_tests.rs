@@ -20,6 +20,9 @@ mod berserk;
 #[path = "captive_quest_tests.rs"]
 mod captives;
 
+#[path = "weekend_gift_tests.rs"]
+mod weekend_gifts;
+
 #[path = "race_quest_tests.rs"]
 mod race;
 
@@ -73,6 +76,7 @@ fn stand_in_quest(definition: &'static HuntDefinition) -> StarterQuest {
         offer_marker: Some(marker(1)),
         turn_in_marker: Some(marker(3)),
         closed: false,
+        gift_hour: None,
     }
 }
 
@@ -109,7 +113,11 @@ struct Game {
 }
 
 impl Game {
-    fn new(quests: Vec<StarterQuest>) -> Self {
+    fn new(mut quests: Vec<StarterQuest>) -> Self {
+        // The weekend gifts are open unless a test says otherwise.
+        for quest in quests.iter_mut().filter(|quest| more::weekend::is_gift(quest.id())) {
+            quest.gift_hour = Some(more::weekend::GiftHour { day: quest_day(), ends: quest_now() + 3600 });
+        }
         let runtime = Arc::new(tokio::runtime::Runtime::new().unwrap());
         let _guard = runtime.enter();
         // Nothing listens there. The answers come from this test.
@@ -704,7 +712,7 @@ fn the_further_rules_are_consistent() {
             assert_eq!(more.same_day, other.same_day);
             assert_eq!((rule.sp, rule.monsters), (other.rule.sp, other.rule.monsters));
         }
-        if more.limit == QuestLimit::Daily && !rule.code.starts_with("QNO_FW_") {
+        if more.limit == QuestLimit::Daily && !rule.code.starts_with("QNO_FW_") && !more::weekend::is_gift(rule.id) {
             assert!(more.same_day.contains(&rule.id));
         } else {
             assert!(more.same_day.is_empty());

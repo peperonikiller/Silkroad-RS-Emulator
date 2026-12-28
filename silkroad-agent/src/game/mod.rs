@@ -265,6 +265,7 @@ impl Plugin for GamePlugin {
                     (hawk::strike,reflect::reflect,damage::advance_pushbacks,handle_damage).chain().after(AgentSet::Execute),
                     (unique::initialize_summoners,unique_minion_waves,unique::cleanup_escorts).chain().after(handle_damage),
                     (
+                        quest::watch_gift_hours.run_if(|settings: Res<crate::config::GameConfig>| settings.systems.weekend_gifts),
                         quest::apply_writes,
                         quest::open_dialogue,
                         quest::select_dialogue,
