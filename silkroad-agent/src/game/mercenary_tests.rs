@@ -247,6 +247,39 @@ fn they_fight_what_the_master_fights_and_nobody_else() {
 }
 
 #[test]
+fn a_second_player_sees_whose_mercenary_it_is_and_that_it_goes() {
+    use crate::game::player_activity::{update_player_activity, PlayerActivity};
+    use crate::game::visibility::{clear_visibility, player_visibility_update, visibility_update};
+    use silkroad_protocol::spawn::{EntityTypeSpawnData as Data, GroupEntitySpawnData, GroupSpawnDataContent as Content};
+    let mut app = game();
+    app.init_resource::<PlayerActivity>()
+        .init_resource::<crate::chat::guild_extras::Plates>()
+        .init_resource::<crate::chat::guild::Directory>()
+        .init_resource::<crate::game::party::Parties>()
+        .add_systems(Update, (update_player_activity, visibility_update).chain().after(lead))
+        .add_systems(PostUpdate, player_visibility_update)
+        .add_systems(Last, clear_visibility);
+    let (master, peer) = login(&mut app, 1, "Dawn", FIRST);
+    let (_, seen) = login(&mut app, 2, "Dusk", FIRST);
+    assert_eq!(call(&mut app, master, &peer), None);
+    let body = bodies(&mut app)[0].1;
+    app.update();
+    let groups = received::<GroupEntitySpawnData>(&seen);
+    let is_ours = |entry: &&Content| {
+        matches!(entry, Content::Spawn {
+            data: Data::GuildSoldier { ref_id, unique_id, owner_name, body: 1907, owner: 71, spawn_event: None, .. },
+        } if *ref_id == body.ref_id && *unique_id == body.unique_id && owner_name == "Dawn")
+    };
+    assert_eq!(groups.iter().flat_map(|group| &group.content).filter(is_ours).count(), 1);
+    assert!(received::<RidingInfo>(&seen).is_empty(), "the window is for the master only");
+    app.world_mut().entity_mut(master).despawn();
+    app.update();
+    app.update();
+    let gone = received::<GroupEntitySpawnData>(&seen);
+    assert!(gone.iter().flat_map(|group| &group.content).any(|entry| matches!(entry, Content::Despawn { id } if *id == body.unique_id)));
+}
+
+#[test]
 #[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 archive"]
 fn the_shipped_scrolls_name_mercenaries_of_every_level() {
     use crate::world::WorldData;
