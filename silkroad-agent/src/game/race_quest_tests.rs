@@ -340,7 +340,9 @@ impl Audit {
             if matches!(game.rule(id).limit(), QuestLimit::Once | QuestLimit::Daily) {
                 for npc in givers(game.rule(id)) {
                     game.talk(npc);
-                    if names(game, id) {
+                    // After 307 Leebaek still opens the way to ShinMoo, until 308 is done.
+                    let way = id == 307 && game.offered() == Some(QuestTransition::Exchange);
+                    if names(game, id) && !way {
                         wrong.push(format!("{npc} offers it again"));
                     }
                 }
@@ -484,7 +486,8 @@ fn audit(race: Race) {
             .filter(|&id| id != 0 && !((23473..=23483).contains(&id) && npcs.positions_of(id).next().is_none())).collect();
         for npc in people.into_iter().filter(|&npc| npc != 0).collect::<BTreeSet<_>>() {
             let mask = WorldData::character_code(npc).map_or(0, |code| WorldData::npc_option_mask(npc, code));
-            if !npcs.positions_of(npc).any(|spawn| stands(spawn)) {
+            // ShinMoo only stands in his scene, see instance/scene_tests.rs.
+            if npc != crate::game::instance::SHINMOO && !npcs.positions_of(npc).any(|spawn| stands(spawn)) {
                 audit.fault(race, id, format!("{npc} stands nowhere"));
             }
             if mask & 1 << NPC_MENU_BIT_TALK_START == 0 {

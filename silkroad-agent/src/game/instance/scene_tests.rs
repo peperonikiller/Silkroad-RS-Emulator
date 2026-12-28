@@ -421,8 +421,9 @@ fn the_scenes_of_the_client_data() {
     let texts: std::collections::BTreeSet<String> = {
         let read = |file: &str| crate::game::alchemy::stones::catalog::table(&media, file).unwrap();
         // The table is a list of its parts.
-        read("textquest_speech&name.txt").lines().flat_map(|part| {
+        read("textquest_queststring.txt").lines().flat_map(|part| {
             let part = read(part.trim());
+            // Some texts have line breaks, so only the start of a row is sure.
             part.lines().filter_map(|line| line.split('\t').nth(2).map(String::from)).collect::<Vec<_>>()
         }).collect()
     };
