@@ -220,7 +220,7 @@ pub(crate) fn player_visibility_update(
                     .with_title(titles.map_or(0, |titles| titles.worn()))
                     .with_teams(teams.battle, teams.capture)
                     .with_stall(stall.map(|banner| banner.0.clone()))));
-                } else if let Some((guard, agent)) = guard.zip(agent_opt) {
+                } else if let Some((guard, agent)) = guard.filter(|guard| guard.is_soldier()).zip(agent_opt) {
                     let state = entity_state_from_agent(agent, dead, status_opt, entity.unique_id);
                     announced.extend(state.active_buffs.iter().map(|buff| buff.token));
                     spawns.push(GroupSpawnDataContent::spawn(EntityTypeSpawnData::guard(
