@@ -82,6 +82,7 @@ impl WorldData {
         }
         crate::game::crafting::catalog::load(media_pk2, &items);
         crate::game::item_exchange::catalog::load(media_pk2, &items);
+        crate::game::item_boxes::load(media_pk2, &items);
         crate::game::avatar_options::load(media_pk2);
         crate::game::consignment::catalog::load(media_pk2);
         crate::game::titles::catalog::load(media_pk2);

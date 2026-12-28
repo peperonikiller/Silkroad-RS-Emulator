@@ -176,6 +176,7 @@ fn place(
     if matches!(reference.common.type_id, TypeId(3, 1, ..)) {
         item.type_data = ItemTypeData::Equipment { upgrade_level: gift.upgrade, durability: None };
         item.variance = Some(0);
+        item.set_magic(&gift.magic);
         let slot = bag.empty_slot().ok_or(Error::InventoryFull)?;
         bag.set_item(slot, item).map_err(|_| Error::Unusable)?;
         return Ok(slot.as_raw());
