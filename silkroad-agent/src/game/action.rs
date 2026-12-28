@@ -30,7 +30,7 @@ use silkroad_protocol::combat::{
     ActionTarget, ActionType, DoActionResponseCode, DoActionType, PerformAction, PerformActionError,
     PerformActionResponse, PerformActionUpdate, SkillCastType,
 };
-use silkroad_protocol::world::{SingleBuffRemoved, TimedItemBuffAdded};
+use silkroad_protocol::world::SingleBuffRemoved;
 use tracing::warn;
 
 #[path="support.rs"]
@@ -129,11 +129,9 @@ pub(super) fn apply_buff(actor: Entity, source: u32, status: &mut ActiveStatusEf
 
 /// Everybody sees the curse on its victim, a player or a monster.
 fn apply_curse(victim: Entity, victim_uid: u32, caster: u32, status: &mut ActiveStatusEffects,
-               curse: crate::comp::status::ActiveSkillBuff, collector: &SynchronizationCollector) {
-    let packet = TimedItemBuffAdded {
-        entity: victim_uid, skill_id: curse.skill_id, token: curse.token,
-        timer_mode: 0, remaining_ms: curse.remaining_ms,
-    };
+               mut curse: crate::comp::status::ActiveSkillBuff, collector: &SynchronizationCollector) {
+    curse.origin.caster = caster;
+    let packet = curse.added(victim_uid);
     for token in status.add_curse(curse, caster) {
         collector.send_update(Update::update_all(victim, SingleBuffRemoved { count: 1, token }));
     }

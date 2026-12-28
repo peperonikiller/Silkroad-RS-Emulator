@@ -20,7 +20,7 @@ use bevy::prelude::*;
 use silkroad_game_base::SpawningState;
 use silkroad_protocol::character::FinishLoading;
 use silkroad_protocol::chat::{ChatSource, ChatUpdate};
-use silkroad_protocol::world::{AliveState, BuffAdded, CharacterFinished, EntityUpdateState, TimedItemBuffAdded};
+use silkroad_protocol::world::{buff_names_scorner, AliveState, BuffAdded, CharacterFinished, EntityUpdateState, TimedItemBuffAdded};
 use skrillax_packet::Packet;
 use std::time::Duration;
 use tokio::sync::oneshot::{error::TryRecvError, Receiver};
@@ -121,7 +121,11 @@ pub(crate) fn load_finished(
             client.send(buff);
         };
         for buff in &status.buffs {
-            tell(buff.added(game_entity.unique_id));
+            // The new world is still empty, and the client needs to know the rogue.
+            // Scorn ends with the journey anyway.
+            if !buff_names_scorner(buff.skill_id) {
+                tell(buff.added(game_entity.unique_id));
+            }
         }
         // The new world knows no burns or poison either. The next tick sends them.
         status.last_sent_bad_status_mask = 0;
@@ -131,6 +135,8 @@ pub(crate) fn load_finished(
                 skill_id: flower.skill_id,
                 token: flower.token,
                 own: false,
+                longer_ms: 0,
+                scorned_by: 0,
                 remaining_ms: Some(flower.expires_at.saturating_sub(game_time.elapsed())
                     .as_millis().clamp(1, u32::MAX as u128) as u32),
             });
@@ -145,6 +151,8 @@ pub(crate) fn load_finished(
                     skill_id: sd.skill_id,
                     token: sd.token,
                     own: false,
+                    longer_ms: 0,
+                    scorned_by: 0,
                     remaining_ms: Some(remaining_ms),
                 });
             }

@@ -103,6 +103,7 @@ fn buff(id: u32, token: u32, remaining_ms: u32) -> ActiveSkillBuff {
         origin: Default::default(),
         buff_interference: 0,
         remaining_ms,
+        longer_ms: 0,
         mods,
         imbue_min: 0,
         imbue_max: 0,

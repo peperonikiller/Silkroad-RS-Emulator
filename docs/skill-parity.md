@@ -283,6 +283,11 @@ Effects: `odar` absorbs physical (mask 4) or magical (8) damage, `hr` hit rate, 
 
 **B0BD and the buff list of a spawn** carry one more byte for the 139 skills with `efta`: all songs and dances and the group recovery of the cleric. 1 is the own skill, everything else is not. The client draws the music around the player with 1 and the effect of a listener around everybody else (00A20A29). Both packets work alike, only the opening effect is missing for who arrives later (009DCC4D). Without it the client read the timer mode as that byte and the first byte of the time left as the timer mode (00DCDA90, 009DF1F0). A skill that stays on has timer mode 1 and no time.
 
+B0BD has two more optional fields between that byte and the timer mode (00DCDA90). The list of a spawn has neither.
+
+- **Added time**, u32, for the 226 skills that ask for RPBU, STDU or DTDR: the milliseconds that a passive of the caster adds to the time in the data. The time left contains them. The icon subtracts one from the other (00B83320).
+- **Scorner**, u32, for the eight ranks of Scorn (`hitm`, 7921 to 7928): the unique ID of the rogue. The victim's client drops another target, turns the view to the rogue and prints who cast the skill. If it does not know the rogue it closes. That happened with every Scorn while the field was missing, because the client took the time left for the ID. So the server holds the message back until the victim sees the rogue, who may just come out of hiding, and leaves Scorn out of the list after loading.
+
 ### Links (`lnks`)
 
 | Skill | Effect | Source |
