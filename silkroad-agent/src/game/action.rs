@@ -170,7 +170,7 @@ pub(super) fn dash(pos: &Position, end: silkroad_game_base::GlobalLocation, nav:
     if pos.location().region().is_dungeon() {
         return nav.walk(pos, end, |_| true).map(|height| end.with_y(height));
     }
-    if !nav.clear_segment(pos.location(), end, |_| true) {
+    if super::arena::forbidden(pos.location(), end) || !nav.clear_segment(pos.location(), end, |_| true) {
         return None;
     }
     Some(end.with_y(nav.walkable_height_near(end, pos.position().0.y)?))

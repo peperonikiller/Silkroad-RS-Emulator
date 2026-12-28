@@ -57,7 +57,8 @@ pub(super) fn click(
 ) {
     for click in clicks.read() {
         let (Ok((object, there)), Ok(here)) = (objects.get(click.object), players.get(click.player)) else { continue };
-        if here.gap_to(there) > REACH {
+        let reach = if matches!(object.thing, Thing::Treasure(_)) { 50. * 50. } else { REACH };
+        if here.gap_to(there) > reach {
             continue;
         }
         if let Some(current) = arena.matches.iter_mut().find(|current| current.id == object.game) {
@@ -184,9 +185,127 @@ pub(super) fn guard_fell(arena: &mut Arena, died: Entity, guards: &Guards) {
 /// The monsters of a match leave with it.
 pub(super) fn dismiss_guards(arena: Res<Arena>, guards: Query<(Entity, &SpawnedBy)>, mut commands: Commands) {
     for (entity, by) in &guards {
+        if let SpawnedBy::Styria { game, .. } = by {
+            if !arena.matches.iter().any(|m| m.id == *game && m.is_fighting()) {
+                commands.entity(entity).despawn();
+            }
+            continue;
+        }
         let SpawnedBy::KeyGuard { game, .. } = by else { continue };
         if !arena.matches.iter().any(|current| current.id == *game) {
             commands.entity(entity).despawn();
         }
     }
+}
+
+/// Keep the five client effects independent even though they share skill group 1231.
+pub(super) fn bless(
+    arena: Res<Arena>,
+    mut deaths: MessageReader<crate::event::EntityDeath>,
+    guards: Query<&SpawnedBy>,
+    mut players: Query<(&GameEntity, &Health, &mut ActiveStatusEffects)>,
+    ids: Res<ActionIdCounter>,
+    collector: Res<SynchronizationCollector>,
+) {
+    for death in deaths.read() {
+        let Ok(&SpawnedBy::Styria { game, team }) = guards.get(death.died.0) else {
+            continue;
+        };
+        let Some(current) = arena.matches.iter().find(|m| m.id == game && m.is_fighting()) else {
+            continue;
+        };
+        if !current
+            .members
+            .iter()
+            .any(|m| m.team == team as usize && Some(m.player) == death.killer.map(|k| k.0))
+        {
+            continue;
+        }
+        for member in current
+            .members
+            .iter()
+            .filter(|m| m.team == team as usize && m.loaded && m.alive)
+        {
+            let Ok((identity, health, mut status)) = players.get_mut(member.player) else {
+                continue;
+            };
+            for id in 34622..=34626 {
+                let Some(skill) = WorldData::skill(id) else { continue };
+                let mut buff = build_skill_buff(skill, toggles::next_token(&ids), health.max_health, 0);
+                buff.origin.skill = Some(skill);
+                set_blessing(&mut buff);
+                apply_buff(member.player, identity.unique_id, &mut status, buff, &collector);
+            }
+        }
+    }
+    for current in arena
+        .matches
+        .iter()
+        .filter(|m| m.game == Game::STYRIA && !m.is_fighting())
+    {
+        for member in &current.members {
+            if let Ok((_, _, mut status)) = players.get_mut(member.player) {
+                let tokens = toggles::end(&mut status, |b| (34622..=34626).contains(&b.skill_id));
+                toggles::ended(member.player, tokens, &collector);
+            }
+        }
+    }
+}
+
+fn set_blessing(buff: &mut crate::comp::status::ActiveSkillBuff) {
+    // Generic skill parsing can turn the same bonus into a flat stat.
+    // Each Styria effect must contribute exactly once, in percentage points.
+    let id = buff.skill_id;
+    buff.mods = default();
+    buff.bonus_hp = 0;
+    buff.bonus_mp = 0;
+    buff.remaining_ms = 120_000;
+    buff.group_id = 0x70000000 + id;
+    buff.buff_interference = 0;
+    match id {
+        34622 => buff.mods.damage_dealt_pct = 30.,
+        34623 => {
+            buff.mods.absorb_physical_pct = 30.;
+            buff.mods.absorb_magical_pct = 30.;
+        },
+        34624 => {
+            buff.bonus_hp = 1000;
+            buff.bonus_mp = 1000;
+        },
+        34625 => buff.mods.hit_rate_pct = 20.,
+        _ => buff.mods.parry_rate_pct = 20.,
+    }
+}
+
+#[test]
+fn blessing_refreshes_as_five_effects_without_double_counting() {
+    use silkroad_data::skilldata::{SkillParam, SkillType};
+    let mut status = ActiveStatusEffects::default();
+    for _ in 0..2 {
+        for id in 34622..=34626 {
+            let mut skill = crate::game::status::tests::dummy_skill(
+                SkillType::Action,
+                vec![SkillParam::IncreaseHitRate {
+                    attack_rate: 20,
+                    hit_rate: 0,
+                }],
+            );
+            skill.ref_id = id;
+            let mut buff = build_skill_buff(&skill, id, 100, 100);
+            set_blessing(&mut buff);
+            status.add_or_replace_buff(buff);
+        }
+    }
+    assert_eq!(status.buffs.len(), 5);
+    let mods = status.aggregate_modifiers();
+    assert_eq!(mods.damage_dealt_pct, 30.);
+    assert_eq!(status.after_absorption(100, false), 70);
+    assert_eq!(status.after_absorption(100, true), 70);
+    assert_eq!(
+        (mods.hit_rate_flat, mods.hit_rate_pct, mods.parry_rate_pct),
+        (0., 20., 20.)
+    );
+    assert_eq!((status.total_bonus_hp(), status.total_bonus_mp()), (1000, 1000));
+    assert!(status.tick_buffs(119999).is_empty());
+    assert_eq!(status.tick_buffs(1).len(), 5);
 }

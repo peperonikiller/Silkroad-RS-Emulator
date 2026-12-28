@@ -281,6 +281,7 @@ impl ActiveStatusEffects {
         // applied." What a stance costs stays, or the monster would spare it.
         let most = if is_monster(self) { 0.0 } else { f32::INFINITY };
         for buff in &self.buffs {
+            mods.damage_dealt_pct += buff.mods.damage_dealt_pct.min(most);
             mods.phy_atk_pct += buff.mods.phy_atk_pct.min(most);
             mods.mag_atk_pct += buff.mods.mag_atk_pct.min(most);
             mods.phy_atk_flat += buff.mods.phy_atk_flat.min(most);
