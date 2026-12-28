@@ -15,12 +15,12 @@ A dungeon is one region with bit 15 set in its number. `dungeon/dungeoninfo.txt`
 | 8006 | Tomb of Qin-Shi, level 2 | `jinsi_floor02` | 388 | 85 to 90 | 70 | Open. 20 rooms, joined by gates |
 | 8005 | Tomb of Qin-Shi, level 3 | `jinsi_floor03` | 643 | 90 to 95 | 70 | Open. One row at 0, 0, 0 is left out |
 | 8004 | Tomb of Qin-Shi, level 4 | `jinsi_floor04` | 534 | 95 to 99 | 70 | Open |
-| 8003 | Tomb of Qin-Shi, level 5 | `jinsi_floor05` | 5 | 98 to 100 | none | Closed. Nothing in the data says what opens the gate on level 4 |
+| 8003 | Tomb of Qin-Shi, level 5 | `jinsi_floor05` | 5 | 98 to 100 | none | Closed. No link leads there, see [closed places](closed-places.md#levels-5-and-6-of-the-tomb) |
 | 8002 | Tomb of Qin-Shi, level 6 | `jinsi_floor06` | 4 | 90 to 100 | none | Closed, it lies behind level 5 |
 | 8010 | Egypt temple | `pha_cv` | 73 | 105 to 110 | 105 | Open through two buildings |
 | 800A to 800F | Shrines of the temple | `selkis`, `neith`, `anubis`, `isis`, `haro`, `st_seth` | 33 | 105 to 110 | 105 | Open through portals in the temple. See [Egypt temple](egypt-temple.md) |
-| 8012 | Flame Mountain | `flame` | 608 | 71 to 89 | none | Closed. No gate leads there, it is an instance with a ticket |
-| 8011 | Cave of Discipline | `fortress_dungeon` | 86 | 60 to 106 | none | Closed. A fortress creates it as an instance |
+| 8012 | Flame Mountain | `flame` | 608 | 71 to 89 | 75 | Copies of the [Forgotten World](forgotten-world.md) |
+| 8011 | Cave of Discipline | `fortress_dungeon` | 86 | 60 to 105 | none | Copies that the owner of a fortress opens, see [Cave of Discipline](fortress-war.md#cave-of-discipline) |
 | 8009 | Event cave | `event` | 0 | | none | Closed, no gate and no monsters |
 | 8017, 8018 | GM room, prison | `gm_event`, `prison` | 0 | | none | Closed, no gate |
 | 801A | Vicious Shadows | `boss_dungeon` | 6 stones | | none | Not built, see [its page](vicious-shadows.md) |
@@ -29,7 +29,7 @@ A dungeon is one region with bit 15 set in its number. `dungeon/dungeoninfo.txt`
 | 801B, 801C | Secret tomb | | 46 | 150 to 170 | | Not enterable at the level cap of 110 |
 | 8008 | | `gngwc` | | | | Switched off in the client's own list |
 
-`configs/cluster/region_bind_assoc.toml` still decides which areas load. The areas above level 110 stay off there.
+`configs/cluster/region_bind_assoc.toml` still decides which areas load. The areas above level 110 stay off there. [Closed places](closed-places.md) lists every gate and world of the client that nobody can enter, with the reason.
 
 ## Gates
 
@@ -112,7 +112,6 @@ A field region keeps its short coordinates. All of these bytes are unchanged. A 
 ## Not known or not built
 
 - What opens the gate from level 4 to level 5 of the tomb. The client has the texts "Gate of Sarin Tribe has opened" and "closed", but the condition is not in its files. Levels 5 and 6 stay closed until then.
-- How players get into Flame Mountain and the Cave of Discipline.
 - How many players of each job union are in the temple. The server does not count them.
 - The 59 quests of the tomb.
 - The treasure boxes on level 2 of the tomb stand there but do nothing.
