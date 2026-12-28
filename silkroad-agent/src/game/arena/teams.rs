@@ -10,6 +10,7 @@ use std::time::Duration;
 pub(super) enum Rule {
     Score,
     Flag,
+    Styria,
 }
 
 impl Rule {
@@ -17,6 +18,7 @@ impl Rule {
 
     pub(super) fn of(number: u8) -> Option<Self> {
         match number {
+            silkroad_protocol::battle_arena::REGISTER_STYRIA => Some(Self::Styria),
             REGISTER_SCORE => Some(Self::Score),
             REGISTER_FLAG => Some(Self::Flag),
             _ => None,
@@ -25,6 +27,7 @@ impl Rule {
 
     pub(super) fn mask(self) -> u16 {
         match self {
+            Self::Styria => silkroad_protocol::battle_arena::RULE_STYRIA,
             Self::Score => RULE_SCORE,
             Self::Flag => RULE_FLAG,
         }
@@ -60,6 +63,8 @@ impl Game {
         }
     }
 
+    pub(super) const STYRIA: Self = Self::Battle(ArenaType::Styria, Rule::Styria);
+
     pub(super) fn is_battle(self) -> bool {
         matches!(self, Self::Battle(..))
     }
@@ -86,6 +91,7 @@ impl Game {
 
     pub(super) fn map(self, size: usize) -> &'static Map {
         match self {
+            Self::Battle(_, Rule::Styria) => &super::maps::STYRIA,
             Self::Battle(_, Rule::Score) => &BATTLE[size],
             Self::Battle(_, Rule::Flag) => &FLAG[size],
             Self::Capture => &CAVE,
@@ -167,6 +173,7 @@ pub(super) fn battles(units: &[Unit], rule: Rule, mut free: [bool; 3]) -> Vec<Li
     let Some(Game::Battle(kind, _)) = waiting.first().map(|&first| units[first].game) else { return Vec::new() };
     let form: fn(&[(usize, &Unit)], usize) -> [Vec<usize>; 2] = match kind {
         ArenaType::Guild => guilds,
+        ArenaType::Styria => return Vec::new(),
         ArenaType::Job => jobs,
         ArenaType::Random | ArenaType::Party => split,
     };

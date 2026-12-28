@@ -1371,7 +1371,8 @@ pub(crate) fn movement(
             .and_then(|pets| pets.tether_limit(entity, &pos, next_location));
         let next_location = edge.unwrap_or(next_location);
         let target_y = if edge.is_some() { None } else { target_y };
-        let mut blocked = settings.disabled_regions.contains(&next_location.to_local().0.id())
+        let mut blocked = (is_player && crate::game::arena::forbidden(pos.location(), next_location))
+            || settings.disabled_regions.contains(&next_location.to_local().0.id())
             || navmesh.leaves_navmesh(pos.location(), next_location);
         if blocked && is_player {
             pos.interrupt_route();
