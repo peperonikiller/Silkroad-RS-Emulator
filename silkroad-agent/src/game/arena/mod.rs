@@ -32,6 +32,7 @@ mod maps;
 mod matches;
 mod records;
 mod teams;
+mod styria;
 mod world;
 #[cfg(test)]
 mod tests;
@@ -39,6 +40,7 @@ mod tests;
 pub(crate) use config::{ArenaConfig, CaptureConfig};
 pub(crate) use field::{FlagCarrier, FlagClick, FlagObject};
 pub(crate) use maps::contains;
+pub(crate) use styria::{forbidden, permits};
 pub(crate) use world::{Contestant, TeamMarks};
 
 /// `NPC_BATTLE_ARENA_MANAGER` and `NPC_SURVIVAL_ARENA_MANAGER`.
@@ -84,6 +86,7 @@ struct Missing {
     battle: [bool; 3],
     flag: [bool; 3],
     survival: [bool; 3],
+    styria: bool,
     capture: bool,
 }
 
@@ -99,9 +102,11 @@ fn find_missing_maps(mut arena: ResMut<Arena>, navmesh: Res<Navmesh>) {
         battle: [0, 1, 2].map(|size| !maps::BATTLE[size].is_loaded(&navmesh)),
         flag: [0, 1, 2].map(|size| !maps::FLAG[size].is_loaded(&navmesh)),
         survival: [0, 1, 2].map(|size| !maps::SURVIVAL[size].is_loaded(&navmesh)),
+        styria: !maps::STYRIA.is_loaded(&navmesh) || [31986, 32241].iter().any(|&id|
+            navmesh.mesh_ref_for(silkroad_definitions::Region::new(id)).is_none()),
         capture: !maps::CAVE.is_loaded(&navmesh),
     };
-    let Missing { battle, flag, survival, capture } = &arena.missing;
+    let Missing { battle, flag, survival, capture, .. } = &arena.missing;
     if [battle, flag, survival].into_iter().flatten().chain([capture]).any(|missing| *missing) {
         tracing::warn!(?battle, ?flag, ?survival, capture, "Some arena maps are not loaded and stay closed");
     }
@@ -110,6 +115,9 @@ fn find_missing_maps(mut arena: ResMut<Arena>, navmesh: Res<Navmesh>) {
 impl Arena {
     /// The rules that the battle arena offers. Both register at the same time.
     fn rules(&self) -> u16 {
+        if self.battle.as_ref().is_some_and(|r| r.kind == ArenaType::Styria) {
+            return Rule::Styria.mask();
+        }
         let open = |rule: &Rule| (0..3).any(|size| !self.missing.battle(Game::Battle(ArenaType::Random, *rule), size));
         Rule::ALL.iter().filter(|rule| open(rule)).map(|rule| rule.mask()).sum()
     }
@@ -144,7 +152,7 @@ pub(super) fn install(app: &mut App) {
             (
                 (
                     desk::open_and_close, desk::recheck_parties, desk::battle, desk::survival, desk::capture,
-                    desk::rankings, world::run, records::start, records::settle, field::furnish, field::bar_doors,
+                    desk::rankings, world::run, records::start, records::settle, styria::settle, field::bless, field::furnish, field::bar_doors,
                     field::mark_carriers, field::dismiss_guards,
                 )
                     .chain()

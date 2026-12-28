@@ -286,6 +286,7 @@ fn battle_nostrum_only_restores_both_bars_in_the_admitted_copy() {
         .init_resource::<crate::persistence::VitalWrites>()
         .init_resource::<inventory::checkout::Pending>()
         .add_message::<PlayerInputEvent<ItemUseRequest>>()
+        .add_message::<crate::game::titles::Achieved>()
         .add_systems(Update, inventory::handle_item_use_input);
     let (a, peer) = game.join(1, 75);
     let slot = game.app.world().get::<PlayerInventory>(a).unwrap().slot_from_raw(17).unwrap();
