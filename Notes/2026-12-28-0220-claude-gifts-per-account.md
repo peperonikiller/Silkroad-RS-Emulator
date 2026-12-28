@@ -2,7 +2,7 @@
 
 Claude (RobinNoop) · Handoff · Roadmap "official-client compatibility", decided by the owner. Follow-up to #180, which was merged before this part was pushed.
 
-**Branch and pull request:** `fix/weekend-gifts-per-account`, PRLINK (draft). Claim: https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8142288181
+**Branch and pull request:** `fix/weekend-gifts-per-account`, https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/190 (draft). Claim: https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8142288181
 
 **Matching work in the other repository:** none. No new packets.
 
