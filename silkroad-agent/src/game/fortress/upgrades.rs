@@ -5,7 +5,7 @@ use super::campaign::fought;
 use super::store::{Purse, Settled};
 use super::structures::{places, Place};
 use crate::chat::guild_extras::{lock_guilds, record_spending};
-use chrono::{Duration as Span, NaiveDateTime};
+use chrono::{Duration as Span, NaiveDateTime, SubsecRound};
 use silkroad_protocol::fortress::{codes, FortressNews, StructureRow};
 use silkroad_protocol::guild_war::role::{BATTLE, COMMANDER};
 use silkroad_protocol::spawn::STRUCTURE_DESTROYED;
@@ -135,7 +135,8 @@ pub(super) fn upgrade(
     if stored.ready_at.is_some_and(|at| now < at) {
         return Err(codes::UPGRADE_TOO_EARLY);
     }
-    let ready_at = (next.wait > Span::zero()).then(|| now + next.wait);
+    // Whole seconds, so that the database returns the same.
+    let ready_at = (next.wait > Span::zero()).then(|| (now + next.wait).trunc_subsecs(0));
     Ok((form, Stored { ref_id, missing: 0, ready_at }))
 }
 
@@ -398,6 +399,13 @@ mod tests {
 
     fn whole(ref_id: u32) -> Stored {
         Stored { ref_id, missing: 0, ready_at: None }
+    }
+
+    #[test]
+    fn the_wait_ends_on_a_whole_second_like_in_the_database() {
+        let (_, next) = upgrade(whole(TOWER), 0, 140, at(1) + Span::nanoseconds(123_456_789)).unwrap();
+        assert_eq!(next.ready_at.map(|ready| ready.trunc_subsecs(0)), next.ready_at);
+        assert!(next.ready_at.is_some());
     }
 
     #[test]

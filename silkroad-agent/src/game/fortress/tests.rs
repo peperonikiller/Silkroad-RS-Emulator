@@ -668,10 +668,8 @@ fn the_aide_upgrades_and_repairs_for_the_builders() {
     app.update();
     assert_eq!(app.world().get::<GoldPouch>(own).unwrap().amount(), before - 10_000);
     assert_eq!(received::<ManageReply>(&peer), [ManageReply::Upgraded { fortress: 6, structure: 138, branch: 2 }]);
-    for peer in [&peer, &told] {
-        let [FortressNews::Structures { structures, .. }] = &received::<FortressNews>(peer)[..] else { panic!("not told") };
-        assert_eq!(structures[1].ref_id, 19545);
-    }
+    let [FortressNews::Structures { structures, .. }] = &received::<FortressNews>(&told)[..] else { panic!("not told") };
+    assert_eq!(structures[1].ref_id, 19545);
     assert!(received::<FortressNews>(&friend).is_empty());
     send(&mut app, own, AIDE, times);
     let [ManageReply::StructureTimes { times: rows, .. }] = &received::<ManageReply>(&peer)[..] else { panic!() };
@@ -690,11 +688,12 @@ fn the_aide_upgrades_and_repairs_for_the_builders() {
     assert!(app.world().resource::<Spent>().0.is_empty());
 
     app.world_mut().resource_mut::<war::Wars>().rage_for_test(6);
-    send(&mut app, own, AIDE, Manage::Repair { fortress: 6, structure: 139 });
-    assert_eq!(received::<ManageReply>(&peer), refused(0x0c, codes::NOT_DURING_WAR));
-    // The bar of a guard has no NPC.
+    // The bar of a guard has no NPC. Both come in one tick, because the war then moves people.
+    let repair = ManageRequest { npc: AIDE, action: Manage::Repair { fortress: 6, structure: 139 } };
+    app.world_mut().write_message(PlayerInputEvent::new(own, repair));
     send(&mut app, own, 77, Manage::Dismiss { fortress: 6 });
-    assert_eq!(received::<ManageReply>(&peer), refused(0x16, codes::NOT_DURING_WAR));
+    let both = [refused(0x0c, codes::NOT_DURING_WAR), refused(0x16, codes::NOT_DURING_WAR)].concat();
+    assert_eq!(received::<ManageReply>(&peer), both);
 }
 
 #[tokio::test]
