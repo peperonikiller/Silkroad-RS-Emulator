@@ -100,6 +100,10 @@ impl Plugin for WorldPlugin {
         let settings = app.world().resource::<GameConfig>();
         settings.events.check(WorldData::items()).unwrap_or_else(|error| panic!("Invalid events configuration: {error}"));
         settings.arena.check(WorldData::items()).unwrap_or_else(|error| panic!("Invalid arena configuration: {error}"));
+        settings
+            .capture_the_flag
+            .check(WorldData::items())
+            .unwrap_or_else(|error| panic!("Invalid capture the flag configuration: {error}"));
         let mut effective_disabled_regions = settings.disabled_regions.clone();
         if let Ok(bind_cfg_raw) = config::Config::builder()
             .add_source(config::File::with_name("configs/cluster/region_bind_assoc").required(false))

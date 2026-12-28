@@ -233,7 +233,7 @@ mod tests {
     fn pursuit_never_leaves_the_hunt_circle_to_go_around_a_wall() {
         let here = at(0., 0.);
         let mut nav = Navmesh::flat_for_test(here.location().region());
-        nav.close(vec![crate::ext::Door::new(
+        nav.close(crate::ext::Gates::Fortress, vec![crate::ext::Door::new(
             at(50., 0.).position(),
             0.,
             [-10., 10., -110., 110.],

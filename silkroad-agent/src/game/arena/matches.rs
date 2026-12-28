@@ -1,9 +1,13 @@
 //! One match from the call to the way home. It knows no world: it answers
 //! events with [`Act`]s, and `world.rs` carries them out.
-use super::teams::Game;
+use super::flag::{Flag, News, Thing};
+use super::maps::Spot;
+use super::teams::{Game, Rule};
+use crate::comp::pos::Position;
 use bevy::prelude::Entity;
 use silkroad_definitions::Region;
 use silkroad_protocol::battle_arena::{BattleArenaEvent, BattleArenaNotice, BattleResult, RankRow, RANK_ROWS};
+use silkroad_protocol::capture_flag::{FlagEvent, FlagNotice};
 use silkroad_protocol::survival_arena::{FightStart, Standing, SurvivalEvent};
 use std::time::Duration;
 
@@ -17,6 +21,15 @@ pub(super) const RESULT: Duration = Duration::from_secs(10);
 pub(super) const REVIVAL: Duration = Duration::from_secs(10);
 /// `MSG_ARENA_JOIN_WINDOW_DESCRIPTION_SCORE` of the client.
 const KILL_POINTS: u32 = 6;
+/// `MSG_ARENA_JOIN_WINDOW_DESCRIPTION_FLAG` of the client.
+const FLAG_KILL_POINTS: u32 = 1;
+const FLAG_POINTS: u32 = 1000;
+/// "Capture the Flag": back in the camp after 30 seconds (announcement of
+/// 2008) and home one minute after the result (`UIIT_MSG_FLAGWAR_GAME_WIN`).
+pub(super) const CAMP: Duration = Duration::from_secs(30);
+pub(super) const FAREWELL: Duration = Duration::from_secs(60);
+/// The timer that the client starts for `FF 0E` (007695D0).
+pub(super) const CAPTURE_TIMER: Duration = Duration::from_secs(20 * 60);
 /// Local choice. Best of three between parties, a single one in a solo match.
 const ROUNDS: u8 = 3;
 
@@ -49,6 +62,9 @@ impl Outcome {
 pub(super) enum Act {
     Battle(Entity, BattleArenaEvent),
     Survival(Entity, SurvivalEvent),
+    Capture(Entity, FlagEvent),
+    /// The monsters that guard the keys appear.
+    Guards,
     /// Take the player to the arena. Who cannot go is dropped from the match.
     Enter { player: Entity, team: Option<usize>, place: usize },
     /// Bring the player back to the start, alive and with full HP and MP.
@@ -84,6 +100,45 @@ impl Member {
     }
 }
 
+/// Something that players can click on.
+#[derive(Clone, Copy)]
+pub(super) struct Object {
+    pub thing: Thing,
+    pub ref_id: u32,
+    pub at: Place,
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Place {
+    /// Of the map.
+    Fixed(Spot),
+    /// Where somebody fell.
+    Here(Position),
+}
+
+/// The looks of the objects in the 1.696 data. A pair is without and with the flag.
+struct Models {
+    poles: [[u32; 2]; 2],
+    centre: [u32; 2],
+    loose: u32,
+}
+
+/// `NPC_BATTLE_ARENA_FLAGWAR_*`
+const ARENA_MODELS: Models = Models { poles: [[26785, 26786], [26783, 26784]], centre: [26787, 26788], loose: 26789 };
+/// `NPC_EVENT_FLAGWAR_*`
+const EVENT_MODELS: Models = Models { poles: [[24138, 24139], [24136, 24137]], centre: [24140, 24141], loose: 24142 };
+/// Red first.
+const DOORS: [u32; 2] = [24144, 24143];
+const KEY: u32 = 24135;
+
+/// What a match about a flag has beyond the others.
+struct Field {
+    flag: Flag,
+    /// Whether the door of each team is open. Always, where there are none.
+    open: [bool; 2],
+    keys: [Option<Position>; 2],
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Stage {
     Called,
@@ -98,11 +153,14 @@ pub(super) struct Match {
     pub game: Game,
     pub size: usize,
     pub members: Vec<Member>,
+    /// Average of the players at the start.
+    pub level: u32,
     stage: Stage,
     until: Duration,
     fight: Duration,
     round: u8,
     wins: [u8; 2],
+    field: Option<Field>,
 }
 
 impl Match {
@@ -117,13 +175,23 @@ impl Match {
         }
         for member in &members {
             acts.push(match game {
-                Game::Battle(kind) => {
+                Game::Battle(kind, _) => {
                     Act::Battle(member.player, BattleArenaEvent::Notice(BattleArenaNotice::MovingSoon { kind }))
                 },
+                // The client has no text for this.
+                Game::Capture => continue,
                 _ => Act::Survival(member.player, SurvivalEvent::MovingIn { seconds: CALL.as_secs() as u8 }),
             });
         }
-        Self { id, game, size, members, stage: Stage::Called, until: now + CALL, fight, round: 1, wins: [0; 2] }
+        let field = game.has_flag().then(|| {
+            let event = game == Game::Capture;
+            Field { flag: Flag::new(event), open: [!event; 2], keys: [None; 2] }
+        });
+        Self { id, game, size, members, level: 0, stage: Stage::Called, until: now + CALL, fight, round: 1, wins: [0; 2], field }
+    }
+
+    pub(super) fn at_level(self, level: u32) -> Self {
+        Self { level, ..self }
     }
 
     /// The side for `Contests`. In a solo match everybody is alone.
@@ -221,6 +289,10 @@ impl Match {
 
     fn begin(&mut self, now: Duration, acts: &mut Vec<Act>) {
         (self.stage, self.until) = (Stage::Fighting, now + self.fight);
+        if self.game == Game::Capture {
+            acts.push(Act::Guards);
+            self.tell_capture(FlagEvent::Started, acts);
+        }
         for member in self.members.iter().filter(|member| member.loaded) {
             self.show_fight(member, now, acts);
         }
@@ -232,7 +304,7 @@ impl Match {
         let team = member.team as u8;
         let seconds = left.as_secs() as u32;
         acts.push(match self.game {
-            Game::Battle(kind) => {
+            Game::Battle(kind, _) => {
                 let total_ms = self.fight.as_millis() as u32;
                 let elapsed_ms = total_ms.saturating_sub(left.as_millis() as u32);
                 Act::Battle(
@@ -246,11 +318,18 @@ impl Match {
             },
             Game::Party(_) => Act::Survival(player, SurvivalEvent::Fight(FightStart::Party { team, seconds })),
             Game::Solo(_) => Act::Survival(player, SurvivalEvent::Fight(FightStart::Solo { seconds })),
+            Game::Capture => {
+                let elapsed_ms = CAPTURE_TIMER.saturating_sub(left).as_millis() as u32;
+                Act::Capture(player, FlagEvent::Notice(FlagNotice::Timer { elapsed_ms }))
+            },
         });
     }
 
     fn show_standing(&self, acts: &mut Vec<Act>) {
-        if let Game::Battle(_) = self.game {
+        if self.game == Game::Capture {
+            return;
+        }
+        if self.game.is_battle() {
             let [red, blue] = self.scores();
             let mut best: Vec<_> = self.members.iter().collect();
             best.sort_by_key(|member| std::cmp::Reverse(member.score));
@@ -281,6 +360,149 @@ impl Match {
         acts.extend(self.loaded().map(|member| Act::Survival(member.player, event.clone())));
     }
 
+    fn tell_capture(&self, event: FlagEvent, acts: &mut Vec<Act>) {
+        acts.extend(self.loaded().map(|member| Act::Capture(member.player, event.clone())));
+    }
+
+    /// After this time the dead return to their start. `None` where nobody does.
+    fn revival(&self) -> Option<Duration> {
+        match self.game {
+            Game::Battle(..) => Some(REVIVAL),
+            Game::Capture => Some(CAMP),
+            _ => None,
+        }
+    }
+
+    /// Everything that stands or lies in the arena now.
+    pub(super) fn objects(&self) -> Vec<Object> {
+        let Some(field) = self.field.as_ref().filter(|_| self.stage != Stage::Called) else { return Vec::new() };
+        let Some(places) = self.game.map(self.size).flag else { return Vec::new() };
+        let event = self.game == Game::Capture;
+        let models = if event { &EVENT_MODELS } else { &ARENA_MODELS };
+        let fixed = |thing, ref_id, spot| Object { thing, ref_id, at: Place::Fixed(spot) };
+        let mut objects =
+            vec![fixed(Thing::Centre, models.centre[usize::from(field.flag.in_centre())], places.centre)];
+        for team in [0, 1] {
+            let planted = usize::from(field.flag.planted() == Some(team));
+            objects.push(fixed(Thing::Pole(team), models.poles[team][planted], places.poles[team]));
+            if let (Some(doors), false) = (places.doors, field.open[team]) {
+                objects.push(fixed(Thing::Door(team), DOORS[team], doors[team]));
+            }
+            if let Some(at) = field.keys[team] {
+                objects.push(Object { thing: Thing::Key(team), ref_id: KEY, at: Place::Here(at) });
+            }
+        }
+        if let Some(at) = field.flag.lies_at() {
+            objects.push(Object { thing: Thing::Loose, ref_id: models.loose, at: Place::Here(at) });
+        }
+        objects
+    }
+
+    /// Doors that nobody can pass now.
+    pub(super) fn closed_doors(&self) -> impl Iterator<Item = Spot> + '_ {
+        let doors = self.game.map(self.size).flag.and_then(|places| places.doors);
+        let open = self.field.as_ref().map_or([true; 2], |field| field.open);
+        doors.into_iter().flatten().zip(open).filter(|(_, open)| !open).map(|(door, _)| door)
+    }
+
+    pub(super) fn carrier(&self) -> Option<Entity> {
+        self.field.as_ref().filter(|_| self.is_fighting())?.flag.carrier()
+    }
+
+    /// Where a member stands now.
+    pub(super) fn track(&mut self, player: Entity, here: Position) {
+        if let Some(field) = &mut self.field {
+            field.flag.track(player, here);
+        }
+    }
+
+    /// A member beside this object has clicked on it.
+    pub(super) fn click(&mut self, player: Entity, thing: Thing, here: Position, now: Duration, acts: &mut Vec<Act>) {
+        let fighting = self.is_fighting();
+        let Some(member) = self.members.iter().find(|member| member.player == player) else { return };
+        let Some(field) = self.field.as_mut().filter(|_| fighting && member.alive && member.loaded) else { return };
+        match thing {
+            Thing::Door(team) if !field.open[team] => {
+                acts.push(Act::Capture(player, FlagEvent::Notice(FlagNotice::DoorLocked)));
+            },
+            Thing::Key(team) if team == member.team && field.keys[team].take().is_some() => {
+                field.open[team] = true;
+                let taken = FlagNotice::KeyTaken { player: member.uid, team: team as u8, name: member.name.clone() };
+                let mates = self.members.iter().filter(|mate| mate.loaded && mate.team == team);
+                acts.extend(mates.map(|mate| Act::Capture(mate.player, FlagEvent::Notice(taken.clone()))));
+            },
+            Thing::Door(_) | Thing::Key(_) => {},
+            _ => {
+                let news = field.flag.click(thing, player, member.team, here, now);
+                self.tell_flag(news, acts);
+            },
+        }
+    }
+
+    /// A monster that guards the key of this team has died here. `drops` says
+    /// whether it had the key.
+    pub(super) fn guard_fell(&mut self, team: usize, drops: bool, here: Position) {
+        if let Some(field) = self.field.as_mut().filter(|field| drops && !field.open[team]) {
+            field.keys[team].get_or_insert(here);
+        }
+    }
+
+    fn tell_flag(&mut self, news: Option<News>, acts: &mut Vec<Act>) {
+        let Some(news) = news else { return };
+        let capture = self.game == Game::Capture;
+        let one = |player, battle, event| {
+            if capture { Act::Capture(player, event) } else { Act::Battle(player, BattleArenaEvent::Notice(battle)) }
+        };
+        match news {
+            News::Busy(player) => {
+                let uid = self.member(player).map_or(0, |member| member.uid);
+                acts.push(one(player, BattleArenaNotice::Busy, FlagEvent::Busy { player: uid }));
+            },
+            // The event has no words of its own for these.
+            News::HasFlag(player) if !capture => acts.push(one(player, BattleArenaNotice::HasFlag, FlagEvent::HideTimer)),
+            News::PlacingElsewhere(player) if !capture => {
+                acts.push(one(player, BattleArenaNotice::PlacingElsewhere, FlagEvent::HideTimer));
+            },
+            News::HasFlag(_) | News::PlacingElsewhere(_) => {},
+            News::TakingElsewhere(player) => {
+                let event = FlagEvent::Notice(FlagNotice::TakenElsewhere);
+                acts.push(one(player, BattleArenaNotice::TakingElsewhere, event));
+            },
+            News::Taken(player) => {
+                let Some(taker) = self.member(player) else { return };
+                acts.extend(self.loaded().map(|member| {
+                    let name = taker.name.clone();
+                    if member.team == taker.team {
+                        let battle = BattleArenaNotice::FlagTaken { name: name.clone() };
+                        one(member.player, battle, FlagEvent::Notice(FlagNotice::FlagTaken { name }))
+                    } else {
+                        one(member.player, BattleArenaNotice::FlagLost, FlagEvent::Notice(FlagNotice::FlagLost))
+                    }
+                }));
+            },
+            News::Dropped => {
+                acts.extend(self.loaded().map(|member| {
+                    one(member.player, BattleArenaNotice::FlagDropped, FlagEvent::Notice(FlagNotice::FlagDropped))
+                }));
+            },
+            News::Planted(player) => {
+                let Some(owner) = self.members.iter_mut().find(|member| member.player == player) else { return };
+                let (team, name) = (owner.team as u8, owner.name.clone());
+                if !capture {
+                    owner.score += FLAG_POINTS;
+                    let gained = BattleArenaNotice::PointsGained { points: FLAG_POINTS };
+                    acts.push(Act::Battle(player, BattleArenaEvent::Notice(gained)));
+                }
+                acts.extend(self.loaded().map(|member| {
+                    let battle = BattleArenaNotice::FlagPlaced { team, name: name.clone() };
+                    let event = FlagEvent::Notice(FlagNotice::FlagPlaced { team, name: name.clone() });
+                    one(member.player, battle, event)
+                }));
+                self.show_standing(acts);
+            },
+        }
+    }
+
     /// The client of this player has loaded the arena, for the first time or
     /// after a revival. It has forgotten its timer and its windows.
     pub(super) fn arrived(&mut self, player: Entity, now: Duration, acts: &mut Vec<Act>) {
@@ -289,9 +511,10 @@ impl Match {
         let member = &self.members[index];
         let team = member.team as u8;
         match (self.stage, self.game) {
-            (Stage::Waiting, Game::Battle(kind)) => {
+            (Stage::Waiting, Game::Battle(kind, _)) => {
                 acts.push(Act::Battle(player, BattleArenaEvent::Entered { kind, team }));
             },
+            (Stage::Waiting, Game::Capture) => {},
             (Stage::Waiting, _) => {
                 acts.push(Act::Survival(player, SurvivalEvent::Waiting { team }));
                 let millis = self.left(now).as_millis() as u32;
@@ -316,12 +539,16 @@ impl Match {
         let Some(index) = self.members.iter().position(|member| member.player == player && member.alive) else { return };
         self.members[index].alive = false;
         let team = self.members[index].team;
-        if let Game::Battle(_) = self.game {
-            self.members[index].revive_at = Some(now + REVIVAL);
+        if fighting {
+            self.lose_flag(player, now, acts);
+        }
+        if let Some(revival) = self.revival() {
+            self.members[index].revive_at = Some(now + revival);
             let scorer = self.members.iter_mut().find(|member| Some(member.player) == killer && member.team != team);
-            if let Some(scorer) = scorer.filter(|_| fighting) {
-                scorer.score += KILL_POINTS;
-                let gained = BattleArenaNotice::PointsGained { points: KILL_POINTS };
+            if let (Some(scorer), Game::Battle(_, rule)) = (scorer.filter(|_| fighting), self.game) {
+                let points = if rule == Rule::Flag { FLAG_KILL_POINTS } else { KILL_POINTS };
+                scorer.score += points;
+                let gained = BattleArenaNotice::PointsGained { points };
                 acts.push(Act::Battle(scorer.player, BattleArenaEvent::Notice(gained)));
                 self.show_standing(acts);
             }
@@ -344,7 +571,10 @@ impl Match {
 
     /// The player has gone or was taken out. Once a match has begun, that is a
     /// loss, and what happens to the others is decided by the next step.
-    pub(super) fn drop_out(&mut self, player: Entity, acts: &mut Vec<Act>) {
+    pub(super) fn drop_out(&mut self, player: Entity, now: Duration, acts: &mut Vec<Act>) {
+        if self.stage == Stage::Fighting {
+            self.lose_flag(player, now, acts);
+        }
         let Some(index) = self.members.iter().position(|member| member.player == player) else { return };
         let member = self.members.remove(index);
         let begun = matches!(self.stage, Stage::Fighting | Stage::Pause) || (self.stage == Stage::Waiting && self.round > 1);
@@ -355,9 +585,16 @@ impl Match {
         }
     }
 
+    fn lose_flag(&mut self, player: Entity, now: Duration, acts: &mut Vec<Act>) {
+        let news = self.field.as_mut().and_then(|field| field.flag.lose(player, now));
+        self.tell_flag(news, acts);
+    }
+
     fn fight(&mut self, now: Duration, due: bool, acts: &mut Vec<Act>) {
+        let news = self.field.as_mut().and_then(|field| field.flag.step(now));
+        self.tell_flag(news, acts);
         match self.game {
-            Game::Battle(_) => {
+            Game::Battle(..) | Game::Capture => {
                 if due || !self.has_opponents() {
                     return self.finish(now, acts);
                 }
@@ -412,7 +649,11 @@ impl Match {
             };
         }
         let marks = match self.game {
-            Game::Battle(_) => self.scores(),
+            Game::Battle(..) => self.scores(),
+            Game::Capture => {
+                let planted = self.field.as_ref().and_then(|field| field.flag.planted());
+                [0, 1].map(|team| u32::from(planted == Some(team)))
+            },
             _ => self.wins.map(u32::from),
         };
         let others = 1 - member.team;
@@ -427,12 +668,28 @@ impl Match {
     }
 
     fn finish(&mut self, now: Duration, acts: &mut Vec<Act>) {
-        (self.stage, self.until) = (Stage::Result, now + RESULT);
+        let pause = if self.game == Game::Capture { FAREWELL } else { RESULT };
+        (self.stage, self.until) = (Stage::Result, now + pause);
+        if self.game == Game::Capture {
+            self.tell_capture(FlagEvent::Ended, acts);
+        }
         for member in &self.members {
             let outcome = self.outcome(member);
-            if let Game::Battle(kind) = self.game {
-                let result = outcome.battle();
-                acts.push(Act::Battle(member.player, BattleArenaEvent::Finished { kind, result, coins: 0, skill_exp: 0 }));
+            match self.game {
+                Game::Battle(kind, _) => {
+                    let result = outcome.battle();
+                    let event = BattleArenaEvent::Finished { kind, result, coins: 0, skill_exp: 0 };
+                    acts.push(Act::Battle(member.player, event));
+                },
+                Game::Capture => {
+                    let text = match outcome {
+                        Outcome::Win => FlagNotice::Won,
+                        Outcome::Draw => FlagNotice::Draw,
+                        Outcome::Loss => FlagNotice::Lost,
+                    };
+                    acts.push(Act::Capture(member.player, FlagEvent::Notice(text)));
+                },
+                _ => {},
             }
             // 0 lets the client show the place of its own fall.
             let place = if member.alive { 1 } else { 0 };

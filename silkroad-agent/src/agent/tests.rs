@@ -415,7 +415,7 @@ fn web_hunt_keeps_its_attack_around_an_obstacle_even_inside_weapon_range() {
             Player::for_test("hunter"), Run::chasing_for_test(at(0.), mob, 40),
         ));
         let mut nav = Navmesh::flat_for_test(at(0.).location().region());
-        nav.close(vec![crate::ext::Door::new(at(distance / 2.).position(), 0., [-8., 8., -width, width])]);
+        nav.close(crate::ext::Gates::Fortress, vec![crate::ext::Door::new(at(distance / 2.).position(), 0., [-8., 8., -width, width])]);
         assert!(nav.raider_walk(at(0.).position(), at(distance).location(), |_| true).is_none());
         app.insert_resource(nav);
         app.world_mut().get_mut::<GoalTracker>(player).unwrap()

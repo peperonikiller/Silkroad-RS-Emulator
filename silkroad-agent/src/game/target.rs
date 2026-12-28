@@ -141,7 +141,7 @@ pub(crate) fn player_update_target(
     mut reader_target: MessageReader<PlayerInputEvent<TargetEntity>>,
     mut reader_untarget: MessageReader<PlayerInputEvent<UnTargetEntity>>,
     mut talks: MessageReader<PlayerInputEvent<NpcTalkRequest>>,
-    arenas: super::arena::Menus,
+    mut arenas: super::arena::Menus,
     sight: super::stealth::Sight,
     mut tomb: crate::game::instance::TombClicks,
 ) {
@@ -179,6 +179,13 @@ pub(crate) fn player_update_target(
                     client.send(TargetEntityResponse::new(TargetEntityResult::failure(
                         TargetEntityError::InvalidTarget,
                     )));
+                    continue;
+                }
+
+                if arenas.takes_click(entity, target_entity) {
+                    // The client waits for an answer. This one opens no window (0x0885120),
+                    // so the next click on the same object works.
+                    client.send(TargetEntityResponse::new(TargetEntityResult::failure(TargetEntityError::InvalidTarget)));
                     continue;
                 }
 

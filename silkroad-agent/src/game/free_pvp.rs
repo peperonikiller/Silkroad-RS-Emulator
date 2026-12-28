@@ -110,6 +110,7 @@ pub(crate) struct Fighters<'w, 's> {
     monsters: Query<'w, 's, (), With<Monster>>,
     carts: Query<'w, 's, &'static Cart>,
     raiders: Query<'w, 's, &'static super::companions::ambush::Raider>,
+    carriers: Query<'w, 's, (), With<super::arena::FlagCarrier>>,
     structures: Query<'w, 's, &'static Structure>,
     parties: Option<Res<'w, Parties>>,
     sight: super::stealth::Sight<'w, 's>,
@@ -133,9 +134,9 @@ impl Fighters<'_, '_> {
         self.players.contains(entity)
     }
 
-    /// The rule allows it, and the attacker can see the target.
+    /// The rule allows it, and the attacker can see the target and carries no flag.
     pub(crate) fn allowed(&self, source: Entity, target: Entity) -> bool {
-        self.sees(source, target) && self.rule_allows(source, target)
+        !self.carriers.contains(source) && self.sees(source, target) && self.rule_allows(source, target)
     }
 
     pub(crate) fn sees(&self, viewer: Entity, target: Entity) -> bool {

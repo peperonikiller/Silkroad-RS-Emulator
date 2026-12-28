@@ -1,8 +1,8 @@
 //! Carries out what a match decides: teleports, sides, messages and results.
 use super::matches::{Act, Match, Member, Outcome};
 use super::teams::Game;
-use super::config::CLAIM;
-use super::{desk, maps, records, Arena};
+use super::config::{CAPTURE_CLAIM, CLAIM};
+use super::{desk, field, maps, records, Arena};
 use crate::agent::goal::GoalTracker;
 use crate::agent::state::AgentStateQueue;
 use crate::comp::exp::Leveled;
@@ -13,7 +13,7 @@ use crate::comp::pos::Position;
 use crate::comp::visibility::Visibility;
 use crate::comp::{GameEntity, Health};
 use crate::config::GameConfig;
-use crate::event::{ClientDisconnectedEvent, EntityDeath};
+use crate::event::{ClientDisconnectedEvent, EntityDeath, SpawnMonster};
 use crate::ext::Navmesh;
 use crate::game::companions::PetKeeper;
 use crate::game::contest::{ContestKind, Contests, Side, CONTESTS_OPEN};
@@ -21,7 +21,7 @@ use crate::game::events::claims::Claim;
 use crate::game::exchange::Exchanges;
 use crate::game::events::schedule;
 use crate::game::free_pvp::FreePvp;
-use crate::game::jobs::side_of;
+use crate::game::jobs::{side_of, Dress};
 use crate::game::logout::Logout;
 #[cfg(feature = "riding-horses")]
 use crate::game::mounts::Rides;
@@ -35,7 +35,10 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use silkroad_definitions::Region;
 use silkroad_game_base::SpawningState;
-use silkroad_protocol::battle_arena::{BattleArenaEvent, BattleArenaNotice};
+use silkroad_protocol::battle_arena::{ArenaType, BattleArenaEvent, BattleArenaNotice};
+use silkroad_protocol::capture_flag::{FlagEvent, FlagNotice};
+use silkroad_protocol::spawn::NO_TEAM;
+use silkroad_protocol::world::JobType;
 use silkroad_protocol::survival_arena::{codes, SurvivalEvent, SurvivalReply};
 use std::time::Duration;
 
@@ -55,12 +58,42 @@ pub(crate) struct Contestant {
     /// On the way back. Until the client has arrived, a lost connection must
     /// still not save the arena.
     returning: bool,
+    marks: TeamMarks,
+}
+
+/// Two bytes in the spawn of a player. The client lets players attack each
+/// other, and colours their names, if these differ (00A0D860, 009E20B0).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct TeamMarks {
+    pub battle: u8,
+    pub capture: u8,
+}
+
+impl Default for TeamMarks {
+    fn default() -> Self {
+        Self { battle: NO_TEAM, capture: NO_TEAM }
+    }
+}
+
+impl TeamMarks {
+    /// Whoever is on the way home has no team.
+    pub(crate) fn of(contestant: Option<&Contestant>) -> Self {
+        contestant.filter(|contestant| !contestant.returning).map(|contestant| contestant.marks).unwrap_or_default()
+    }
+
+    fn new(game: Game, team: Option<usize>) -> Self {
+        let team = team.map_or(NO_TEAM, |team| team as u8);
+        match game {
+            Game::Capture => Self { capture: team, ..Self::default() },
+            _ => Self { battle: team, ..Self::default() },
+        }
+    }
 }
 
 #[cfg(test)]
 impl Contestant {
     pub(crate) fn for_test(back: Position) -> Self {
-        Self { back, trip: None, returning: false }
+        Self { back, trip: None, returning: false, marks: TeamMarks::default() }
     }
 }
 
@@ -70,9 +103,26 @@ pub(super) enum Obstacle {
     Level,
     Dead,
     JobOutfit,
+    /// Hunters and thieves come in their outfit.
+    NoOutfit,
     Riding,
     Trading,
     Situation,
+}
+
+/// Somebody who may register or enter.
+pub(super) struct Fit {
+    pub level: u8,
+    /// The team of a hunter or thief.
+    pub side: Option<usize>,
+}
+
+fn min_level(game: Game, settings: &GameConfig) -> u8 {
+    if game == Game::Capture { settings.capture_the_flag.min_level } else { settings.arena.min_level }
+}
+
+fn contest(game: Game) -> ContestKind {
+    if game == Game::Capture { ContestKind::Flag } else { ContestKind::Arena }
 }
 
 #[derive(QueryData)]
@@ -91,6 +141,7 @@ pub(super) struct Guest {
     loading: Has<Recovery>,
     saving: Has<ReturnPointSave>,
     contestant: Has<Contestant>,
+    dress: Dress,
 }
 
 #[derive(SystemParam)]
@@ -110,23 +161,34 @@ impl Guests<'_, '_> {
         let guest = self.players.get(player).ok()?;
         let character = &guest.player.character;
         let uid = guest.entity.unique_id;
-        Some(Member::new(player, guest.player.user.id, character.id, uid, character.name.clone()))
+        // Everybody in the arena reads this name, so an alias stays one.
+        let name = guest.dress.public_name(&character.name);
+        Some(Member::new(player, guest.player.user.id, character.id, uid, name))
     }
 
-    /// Returns the level of a player who may register or enter.
-    pub(super) fn check(&self, player: Entity, min_level: u8) -> Result<u8, Obstacle> {
+    /// Whether a player may register or enter.
+    pub(super) fn check(&self, player: Entity, game: Game, settings: &GameConfig) -> Result<Fit, Obstacle> {
         let guest = self.players.get(player).map_err(|_| Obstacle::Situation)?;
         #[cfg(feature = "riding-horses")]
         let riding = self.rides.as_ref().is_some_and(|rides| rides.mounted(player));
         #[cfg(not(feature = "riding-horses"))]
         let riding = false;
         let level = guest.level.current_level();
+        let outfit = guest.bag.and_then(|bag| side_of(bag));
+        let for_job = matches!(game, Game::Battle(ArenaType::Job, _));
+        // Local choice: hunters are red.
+        let side = match outfit {
+            Some(JobType::Hunter) => Some(0),
+            Some(JobType::Thief) => Some(1),
+            _ => None,
+        };
         let checks = [
             (guest.player.character.state != SpawningState::Finished, Obstacle::Situation),
             (guest.loading || guest.saving || guest.contestant, Obstacle::Situation),
-            (level < min_level, Obstacle::Level),
+            (level < min_level(game, settings), Obstacle::Level),
             (guest.health.is_dead(), Obstacle::Dead),
-            (guest.bag.is_some_and(|bag| side_of(bag).is_some()), Obstacle::JobOutfit),
+            (!for_job && outfit.is_some(), Obstacle::JobOutfit),
+            (for_job && side.is_none(), Obstacle::NoOutfit),
             (riding || guest.pets.is_some_and(PetKeeper::has_cargo), Obstacle::Riding),
             (guest.stall || self.exchanges.busy(player), Obstacle::Trading),
             (guest.bag.is_some_and(|bag| bag.busy()), Obstacle::Trading),
@@ -134,7 +196,10 @@ impl Guests<'_, '_> {
             // Nobody is pulled out of a hunt by the leader of the party.
             (!is_town(guest.position.location().region()) || guest.position.copy_number() != 0, Obstacle::Situation),
         ];
-        checks.into_iter().find(|(blocked, _)| *blocked).map_or(Ok(level), |(_, obstacle)| Err(obstacle))
+        match checks.into_iter().find(|(blocked, _)| *blocked) {
+            Some((_, obstacle)) => Err(obstacle),
+            None => Ok(Fit { level, side: side.filter(|_| for_job) }),
+        }
     }
 
     /// `None` while loading, then whether the player is in this arena.
@@ -148,12 +213,16 @@ impl Guests<'_, '_> {
 
 /// Whoever leaves early gets nothing.
 fn entry(game: Game, member: &Member, outcome: Outcome, quit: bool, settings: &GameConfig) -> Option<records::Entry> {
-    let config = &settings.arena;
-    let list = if outcome == Outcome::Win { &config.win_rewards } else { &config.other_rewards };
-    let reward = (!quit && config.daily_rewards > 0).then(|| list.draw(&mut rand::rng())).flatten();
+    let (arena, event) = (&settings.arena, &settings.capture_the_flag);
+    let (win, other, limit, claim) = match game {
+        Game::Capture => (&event.win_rewards, &event.other_rewards, event.daily_rewards, CAPTURE_CLAIM),
+        _ => (&arena.win_rewards, &arena.other_rewards, arena.daily_rewards, CLAIM),
+    };
+    let list = if outcome == Outcome::Win { win } else { other };
+    let reward = (!quit && limit > 0).then(|| list.draw(&mut rand::rng())).flatten();
     let prize = reward
         .and_then(records::Prize::of)
-        .map(|prize| (prize, Claim::daily(CLAIM, config.daily_rewards, schedule::now())));
+        .map(|prize| (prize, Claim::daily(claim, limit, schedule::now())));
     (game.wire().is_some() || prize.is_some()).then(|| records::Entry {
         account: member.account,
         character: member.character,
@@ -174,6 +243,9 @@ pub(super) fn run(
     mut contestants: Query<&mut Contestant>,
     mut contests: Query<&mut Contests>,
     mut deaths: MessageReader<EntityDeath>,
+    (mut clicks, objects, guards, positions): (
+        MessageReader<field::FlagClick>, Query<(&field::FlagObject, &Position)>, field::Guards, Query<&Position>,
+    ),
     mut results: ResMut<records::Results>,
     mut commands: Commands,
 ) {
@@ -181,7 +253,16 @@ pub(super) fn run(
     let now = time.elapsed();
     let mut acts = Vec::new();
     desk::matchmaking(arena, &settings, now, &guests, &mut acts);
+    for current in &mut arena.matches {
+        for player in current.members.iter().map(|member| member.player).collect::<Vec<_>>() {
+            if let Ok(here) = positions.get(player) {
+                current.track(player, *here);
+            }
+        }
+    }
+    field::click(arena, &mut clicks, &objects, &positions, now, &mut acts);
     for death in deaths.read() {
+        field::guard_fell(arena, death.died.0, &guards);
         let killer = death.killer.map(|killer| killer.0);
         for current in &mut arena.matches {
             current.fell(death.died.0, killer, now, &mut acts);
@@ -193,7 +274,7 @@ pub(super) fn run(
         let mut acts = Vec::new();
         for (player, loaded) in current.members.iter().map(|member| (member.player, member.loaded)).collect::<Vec<_>>() {
             if !guests.exists(player) {
-                current.drop_out(player, &mut acts);
+                current.drop_out(player, now, &mut acts);
                 continue;
             }
             let Ok(contestant) = contestants.get(player) else { continue };
@@ -203,9 +284,10 @@ pub(super) fn run(
             match guests.inside(player, current.place()) {
                 Some(true) if !loaded => current.arrived(player, now, &mut acts),
                 Some(false) => {
-                    current.drop_out(player, &mut acts);
+                    current.drop_out(player, now, &mut acts);
                     commands.entity(player).remove::<Contestant>();
-                    release(player, &mut contests);
+                    release(player, current.game, &mut contests);
+                    clear(&clients, player, current.game);
                 },
                 _ => {},
             }
@@ -220,18 +302,18 @@ pub(super) fn run(
         for member in &current.members {
             let Ok(mut contests) = contests.get_mut(member.player) else { continue };
             if fighting {
-                contests.join(Side { kind: ContestKind::Arena, id: current.id, side: current.side(member) });
+                contests.join(Side { kind: contest(current.game), id: current.id, side: current.side(member) });
             } else {
-                contests.leave_all(ContestKind::Arena);
+                contests.leave_all(contest(current.game));
             }
         }
     }
     arena.matches.retain(|current| !over.contains(&current.id));
 }
 
-fn release(player: Entity, contests: &mut Query<&mut Contests>) {
+fn release(player: Entity, game: Game, contests: &mut Query<&mut Contests>) {
     if let Ok(mut contests) = contests.get_mut(player) {
-        contests.leave_all(ContestKind::Arena);
+        contests.leave_all(contest(game));
     }
 }
 
@@ -257,17 +339,26 @@ fn perform(
         match act {
             Act::Battle(player, event) => send(clients, player, |client| client.send(event.clone())),
             Act::Survival(player, event) => send(clients, player, |client| client.send(event.clone())),
+            Act::Capture(player, event) => send(clients, player, |client| client.send(event.clone())),
+            Act::Guards => {
+                let Some(current) = current.as_deref() else { continue };
+                for guard in field::guards(current.id, current.level, navmesh) {
+                    commands.write_message::<SpawnMonster>(guard);
+                }
+            },
             Act::Enter { player, team, place } => {
                 let Some(current) = current.as_deref_mut() else { continue };
-                match guests.check(player, settings.arena.min_level) {
-                    Ok(_) => {
+                match guests.check(player, current.game, settings) {
+                    // Nobody changes the side of their job on the way.
+                    Ok(fit) if fit.side.is_none() || fit.side == team => {
                         let Ok(guest) = guests.players.get(player) else { continue };
                         let start = current.game.map(current.size).start(team, place, navmesh);
                         let trip = Some(Trip::Start(start));
-                        commands.entity(player).insert(Contestant { back: *guest.position, trip, returning: false });
+                        commands.entity(player).insert(Contestant { back: *guest.position, trip, returning: false, marks: TeamMarks::new(current.game, team) });
                     },
-                    Err(_) => {
-                        current.drop_out(player, &mut Vec::new());
+                    _ => {
+                        // It has not begun, so nobody has a flag.
+                        current.drop_out(player, Duration::ZERO, &mut Vec::new());
                         call_off(clients, player, current.game);
                     },
                 }
@@ -283,14 +374,14 @@ fn perform(
                 }
             },
             Act::Home(player) => {
-                if current.as_deref().is_some_and(|current| current.game.wire().is_some()) {
-                    send(clients, player, |client| client.send(SurvivalEvent::Reset));
+                if let Some(current) = current.as_deref() {
+                    clear(clients, player, current.game);
                 }
                 restore(player, Trip::Home, contestants);
             },
             Act::Finished { member, outcome, rounds, place, quit } => {
                 let Some(current) = current.as_deref() else { continue };
-                if matches!(current.game, Game::Battle(_)) && outcome == Outcome::Win {
+                if current.game.is_battle() && outcome == Outcome::Win {
                     commands.write_message(Achieved { player: member.player, deed: Deed::BattleArenaWin });
                 }
                 results.waiting.extend(entry(current.game, &member, outcome, quit, settings).map(|e| (member.player, e)));
@@ -309,10 +400,23 @@ fn send(clients: &Query<&Client>, player: Entity, send: impl Fn(&Client)) {
     }
 }
 
+/// Takes the windows and the timer of the match off the screen. The client
+/// keeps them in town otherwise.
+fn clear(clients: &Query<&Client>, player: Entity, game: Game) {
+    send(clients, player, |client| match game {
+        Game::Battle(kind, _) => client.send(BattleArenaEvent::Left { kind }),
+        Game::Capture => client.send(FlagEvent::HideTimer),
+        _ => client.send(SurvivalEvent::Reset),
+    });
+}
+
 pub(super) fn call_off(clients: &Query<&Client>, player: Entity, game: Game) {
     send(clients, player, |client| match (game, game.wire()) {
-        (Game::Battle(kind), _) => {
+        (Game::Battle(kind, _), _) => {
             client.send(BattleArenaEvent::Notice(BattleArenaNotice::EntryFailed { kind }));
+        },
+        (Game::Capture, _) => {
+            client.send(FlagEvent::Notice(FlagNotice::TooFewPlayers));
         },
         (_, Some((kind, matching))) => {
             client.send(SurvivalReply::CalledOff { kind, matching, error: codes::ENTRY_CANCELLED });
