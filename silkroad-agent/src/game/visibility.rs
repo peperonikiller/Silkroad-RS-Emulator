@@ -44,6 +44,8 @@ pub(crate) fn bucket(position: &Position, region: Region) -> (u32, Region) {
 #[instrument(level = "trace", skip_all)]
 pub(crate) fn visibility_update(
     activity: Res<PlayerActivity>,
+    origins: Query<&crate::comp::monster::SpawnedBy>,
+    sides: Query<&super::contest::Contests>,
     parties: Option<Res<super::party::Parties>>,
     mut query: Query<(Entity, &GameEntity, &mut Visibility, &Position, Option<&Detector>), Without<Recovery>>,
     lookup: Query<(Entity, &Position, &GameEntity, Option<&Hidden>), (Without<Invisible>, Without<Recovery>, Without<Cart>)>,
@@ -67,6 +69,10 @@ pub(crate) fn visibility_update(
                     .flat_map(|region| grouped.get(&bucket(position, region)).unwrap_or(&EMPTY_VEC))
                     .filter(|(other_entity, ..)| other_entity.index() != entity.index())
                     .filter(|(other, other_position, _, hidden)| {
+                        if !super::arena::permits(origins.get(*other).ok(), sides.get(entity).ok())
+                            || !super::arena::permits(origins.get(entity).ok(), sides.get(*other).ok()) {
+                            return false;
+                        }
                         let distance = position.distance_to(other_position);
                         distance < (visibility.visibility_radius.pow(2))
                             && hidden.is_none_or(|hidden| {

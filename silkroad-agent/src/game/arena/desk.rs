@@ -108,6 +108,17 @@ pub(super) fn open_and_close(
     if !settings.systems.battle_arena {
         return;
     }
+    // A separate window reserves the manager. Never turn ordinary job registrations into Styria.
+    if arena.battle.is_none() && CONTESTS_OPEN && settings.systems.jobs && !arena.missing.styria
+        && !arena.matches.iter().any(|m| m.game.is_battle()) {
+        if let Some(window) = config.styria.current(local) {
+            let remaining = (window.end - local).num_seconds().clamp(1, 3600) as u64;
+            let kind = ArenaType::Styria;
+            arena.battle = Some(Registration { kind, until: now + Duration::from_secs(remaining), told: remaining.div_ceil(60) });
+            announce(&audience, 70, |client| client.send(BattleArenaEvent::RegistrationOpen { kind, rules: Rule::Styria.mask() }));
+            return;
+        }
+    }
     let rules = arena.rules();
     let Some(registration) = &mut arena.battle else {
         let length = Duration::from_secs(config.registration_minutes * 60);
@@ -214,6 +225,9 @@ impl Desk<'_, '_> {
         if !self.at_manager(player, managers) {
             return Err(Refusal::Far);
         }
+        if game == Game::STYRIA && (self.parties.formed(player).is_some() || !chosen.is_empty()) {
+            return Err(Refusal::NoParty);
+        }
         let mut guild = None;
         let members = if let Game::Battle(ArenaType::Guild, _) = game {
             let (id, members) = self.guild_team(player, game, chosen)?;
@@ -241,6 +255,9 @@ impl Desk<'_, '_> {
             let guest = self.guests.check(member, game, &self.settings).map_err(Refusal::Member)?;
             levels += u32::from(guest.level);
             side = guest.side;
+        }
+        if game == Game::STYRIA && self.arena.units.iter().filter(|u| u.game == game && u.side == side).count() >= 100 {
+            return Err(Refusal::Member(Obstacle::Situation));
         }
         Ok(Unit { game, members, levels, since: self.time.elapsed(), side, guild })
     }
@@ -440,6 +457,11 @@ pub(super) fn recheck_parties(
     mut arena: ResMut<Arena>, parties: Res<Parties>, guilds: Option<Res<Directory>>, clients: Query<&Client>,
 ) {
     let of = |player: &Entity| guilds.as_ref().and_then(|guilds| guilds.0.get(player)).map(|guild| guild.0);
+    arena.units.retain(|unit| {
+        let removed = unit.game == Game::STYRIA && parties.formed(unit.members[0]).is_some();
+        if removed { call_off(&clients, unit.members[0], unit.game); }
+        !removed
+    });
     for unit in arena.units.iter_mut().filter(|unit| unit.guild.is_some()) {
         let guild = unit.guild;
         let left = |player: &Entity| of(player) != guild;
@@ -466,6 +488,15 @@ pub(super) fn matchmaking(arena: &mut Arena, settings: &GameConfig, now: Duratio
     arena.units.retain(|unit| !unit.members.is_empty());
     let mut lineups = Vec::new();
     if arena.battle.is_none() {
+        if !arena.missing.styria && !arena.matches.iter().any(|m| m.game == Game::STYRIA) {
+            let teams = [0, 1].map(|side| arena.units.iter().enumerate()
+                .filter(|(_, unit)| unit.game == Game::STYRIA && unit.side == Some(side)
+                    && guests.check(unit.members[0], unit.game, settings).is_ok_and(|fit| fit.side == Some(side)))
+                .map(|(index, _)| index).take(100).collect::<Vec<_>>());
+            if super::styria::enough(teams.each_ref().map(Vec::len)) {
+                lineups.push(teams::Lineup { size: 0, teams });
+            }
+        }
         for rule in Rule::ALL {
             let any = Game::Battle(ArenaType::Random, rule);
             let busy = |size| arena.matches.iter().any(|m| m.game.same_map(m.size, any, size));
@@ -493,6 +524,7 @@ pub(super) fn matchmaking(arena: &mut Arena, settings: &GameConfig, now: Duratio
         let index = lineup.teams[0][0];
         let game = arena.units[index].game;
         let minutes = match game {
+            Game::STYRIA => 20,
             Game::Battle(..) => settings.arena.battle_minutes,
             Game::Capture => settings.capture_the_flag.match_minutes,
             Game::Party(_) | Game::Solo(_) => settings.arena.round_minutes,
