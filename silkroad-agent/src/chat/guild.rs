@@ -524,7 +524,7 @@ async fn try_found(
     Ok(Founded::Created(Box::new(state)))
 }
 
-async fn load(db: &mut PgConnection, ids: Vec<i32>, extras: bool) -> Result<States, sqlx::Error> {
+pub(super) async fn load(db: &mut PgConnection, ids: Vec<i32>, extras: bool) -> Result<States, sqlx::Error> {
     let rows = sqlx::query_as::<_, (i32, i32, String, i16, String, String, i16, i16,i32,i32,i32,i32,i32,String,i16,Option<chrono::DateTime<chrono::Utc>>)>(
         "SELECT p.id,coalesce(g.id,0),coalesce(g.name,''),coalesce(m.grade,0)::smallint,
          coalesce(s.charname,''),coalesce(c.charname,''),coalesce(r.grade,0)::smallint,coalesce(c.level,0)::smallint,coalesce(c.id,0),coalesce(c.character_type,0)::int,coalesce(c.region,0)::int,coalesce(r.rights,0),coalesce(r.contribution,0),coalesce(r.title,''),coalesce(r.role,0)::smallint,c.last_logout
@@ -572,7 +572,7 @@ async fn load(db: &mut PgConnection, ids: Vec<i32>, extras: bool) -> Result<Stat
                     _ if rank == 2 => "Officer".into(),
                     _ => String::new(),
                 },
-                siege: if extras { role as u8 } else { 0 },
+                siege: if extras { shown_role(rank, role) } else { 0 },
                 last_seen: last_logout.map_or(0, packed_date),
                 ..default()
             });
@@ -613,6 +613,16 @@ fn window_grade(grade: i16) -> u8 {
         3 => 0,
         2 => 5,
         _ => 10,
+    }
+}
+
+/// The role that the client gets. It looks only at this one for the rights in a fortress
+/// (00C81A90, 00B0E4D3, 00D1DB84), and its texts call the commander the guild master. The
+/// database stores none for the master.
+fn shown_role(grade: i16, role: i16) -> u8 {
+    match grade {
+        3 => silkroad_protocol::guild_war::role::COMMANDER,
+        _ => role as u8,
     }
 }
 

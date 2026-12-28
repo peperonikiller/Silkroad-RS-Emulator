@@ -218,14 +218,14 @@ pub struct WarTime {
     pub minute: u8,
 }
 
-/// What the smith makes. `elapsed` are the seconds since the beginning: the client
-/// takes them from the time that it works out itself (00B0B2C0).
+/// What the smith makes. `remaining` are the seconds until it is finished: the client works
+/// out the whole time itself, takes them away from it (00B0B2C0) and counts up (00B09F50).
 #[derive(Clone, Copy, Debug, Serialize, ByteSize, PartialEq, Eq)]
 pub struct Goods {
     pub item: u32,
     pub count: u16,
     pub finished: bool,
-    pub elapsed: u64,
+    pub remaining: u64,
 }
 
 /// Reader 00DA3E40: u8 kind, u8 result, then the body of that kind.
@@ -242,7 +242,7 @@ pub enum ManageReply {
     Upgraded { fortress: u32, structure: u32, branch: u8 },
     Repaired { fortress: u32, structure: u32, health: u32 },
     Goods { fortress: u32, goods: Option<Goods> },
-    ProductionStarted { fortress: u32, item: u32, count: u16, elapsed: u64 },
+    ProductionStarted { fortress: u32, item: u32, count: u16, remaining: u64 },
     ProductionStopped { fortress: u32, item: u32 },
     Collected { fortress: u32, item: u32, count: u16 },
     /// The structure and the minutes until its next upgrade (00DA4AE6).
@@ -343,12 +343,12 @@ impl Serialize for ManageReply {
                 goods.is_some().write_to(writer, ctx)?;
                 goods.map_or(Ok(()), |goods| goods.write_to(writer, ctx))
             },
-            Self::ProductionStarted { fortress, item, count, elapsed } => {
+            Self::ProductionStarted { fortress, item, count, remaining } => {
                 [0x0eu8, 1].write_to(writer, ctx)?;
                 fortress.write_to(writer, ctx)?;
                 item.write_to(writer, ctx)?;
                 count.write_to(writer, ctx)?;
-                elapsed.write_to(writer, ctx)
+                remaining.write_to(writer, ctx)
             },
             Self::ProductionStopped { fortress, item } => {
                 [0x0fu8, 1].write_to(writer, ctx)?;
@@ -766,11 +766,11 @@ mod tests {
         // 00DA5EEC, the smith
         let (fortress, item, count) = (6, 19233, 10);
         assert_eq!(wire(&ManageReply::Goods { fortress, goods: None }), [0x0d, 1, 6, 0, 0, 0, 0]);
-        let goods = Some(Goods { item, count, finished: true, elapsed: 258 });
+        let goods = Some(Goods { item, count, finished: true, remaining: 258 });
         let working = [0x0d, 1, 6, 0, 0, 0, 1, 0x21, 0x4b, 0, 0, 10, 0, 1, 2, 1, 0, 0, 0, 0, 0, 0];
         assert_eq!(wire(&ManageReply::Goods { fortress, goods }), working);
         let started = [0x0e, 1, 6, 0, 0, 0, 0x21, 0x4b, 0, 0, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0];
-        assert_eq!(wire(&ManageReply::ProductionStarted { fortress, item, count, elapsed: 0 }), started);
+        assert_eq!(wire(&ManageReply::ProductionStarted { fortress, item, count, remaining: 0 }), started);
         let stopped = ManageReply::ProductionStopped { fortress, item };
         assert_eq!(wire(&stopped), [0x0f, 1, 6, 0, 0, 0, 0x21, 0x4b, 0, 0]);
         let collected = ManageReply::Collected { fortress, item, count };

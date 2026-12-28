@@ -530,6 +530,11 @@ async fn guild_transactions() -> Result<(), sqlx::Error> {
         .fetch_one(&mut *tx)
         .await?;
     assert_eq!(role, 0, "a master has no role");
+    // The client needs one from the roster, and only for the present master.
+    let states = crate::chat::guild::load(&mut tx, vec![1], true).await?;
+    let (_, roster, sheet) = &states[&1];
+    let shown: Vec<_> = roster.iter().filter(|row| row.siege != 0).map(|row| (row.id, row.siege)).collect();
+    assert_eq!((shown, sheet.people[&2].role, sheet.people[&1].role), (vec![(2, 1)], 1, 0));
 
     // Level 1 holds 15 members.
     sqlx::raw_sql(

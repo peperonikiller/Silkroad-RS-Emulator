@@ -129,7 +129,7 @@ pub(super) fn improve(buff: &mut ActiveSkillBuff, skill: &RefSkillData, passives
     };
     if let Some(SightEffect::Hide { slow, .. }) = &mut buff.sight {
         *slow = slow.saturating_sub(value(FASTER).min(100) as u8);
-        buff.remaining_ms = buff.remaining_ms.saturating_add(value(LONGER));
+        buff.lengthen(value(LONGER));
     }
 }
 

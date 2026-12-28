@@ -214,6 +214,7 @@ fn call(
             None
         };
         if let Some(error_code) = refusal {
+            tracing::info!(character, family, code = format_args!("{error_code:#x}"), "Refused a mercenary scroll");
             client.send(ItemUseResponse::Failure { error_code });
             continue;
         }

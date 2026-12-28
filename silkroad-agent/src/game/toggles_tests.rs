@@ -473,13 +473,17 @@ fn packed_walls_hold_one_kind_of_damage() {
 #[test]
 #[ignore = "requires local Media.pk2"]
 fn packed_songs_and_dances_have_all_that_the_rules_read() {
-    use silkroad_protocol::world::buff_has_role;
+    use silkroad_protocol::world::{buff_has_added_time, buff_has_role, buff_names_scorner};
     let skills = crate::world::packed_test_skills();
     let has = |skill: &RefSkillData, name: &str| skill.params.iter()
         .any(|p| matches!(p, SkillParam::Extension { tag, .. } if tag == name));
+    let asks_for_time = |skill: &RefSkillData| skill.params.iter()
+        .any(|p| matches!(p, SkillParam::GetValue(name) if ["RPBU", "STDU", "DTDR"].contains(&name.as_str())));
     let mut counts = (0, 0, 0, 0, 0);
     for skill in skills.iter() {
         assert_eq!(has(skill, "efta"), buff_has_role(skill.ref_id), "{}", skill.id);
+        assert_eq!(has(skill, "hitm"), buff_names_scorner(skill.ref_id), "{}", skill.id);
+        assert_eq!(asks_for_time(skill), buff_has_added_time(skill.ref_id), "{}", skill.id);
         let Some((every, mp)) = toggles::upkeep(skill) else { continue };
         assert!(every == 5_000 && mp > 0, "{}", skill.id);
         let mods = crate::game::status::build_skill_buff(skill, 1, 100, 100).mods;

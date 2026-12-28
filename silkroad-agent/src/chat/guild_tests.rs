@@ -877,3 +877,10 @@ fn a_guild_name_has_two_to_twelve_letters() {
         assert_eq!(super::valid_name(name), valid, "{name}");
     }
 }
+
+/// Without a role the client locks the items of the war and the orders at the manager.
+#[test]
+fn the_client_sees_the_master_as_the_commander() {
+    let shown = [(3, 0), (2, 0), (1, 0), (1, 2), (2, 32)].map(|(grade, role)| shown_role(grade, role));
+    assert_eq!(shown, [1, 0, 0, 2, 32]);
+}

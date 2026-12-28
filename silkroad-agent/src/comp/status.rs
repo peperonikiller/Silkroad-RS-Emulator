@@ -76,6 +76,8 @@ pub(crate) struct ActiveSkillBuff {
     pub origin: Origin,
     pub buff_interference: u32,
     pub remaining_ms: u32,
+    /// Part of the time that a passive of the caster added.
+    pub longer_ms: u32,
     pub mods: CombatStatModifiers,
     pub imbue_min: u32,
     pub imbue_max: u32,
@@ -96,8 +98,16 @@ impl ActiveSkillBuff {
             skill_id: self.skill_id,
             token: self.token,
             own: self.origin.caster == bearer,
+            longer_ms: self.longer_ms,
+            scorned_by: self.origin.caster,
             remaining_ms: (self.remaining_ms != ENDLESS).then_some(self.remaining_ms),
         }
+    }
+
+    /// A passive of the caster makes it last longer.
+    pub(crate) fn lengthen(&mut self, ms: u32) {
+        self.remaining_ms = self.remaining_ms.saturating_add(ms);
+        self.longer_ms = self.longer_ms.saturating_add(ms);
     }
 
     /// What the end of this buff costs (`chcr`, `cmcr`), in percent of what is
