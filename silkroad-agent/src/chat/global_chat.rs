@@ -15,7 +15,7 @@ use silkroad_protocol::chat::{ChatMessage, ChatSource, ChatTarget, ChatUpdate, G
 use silkroad_protocol::inventory::{ItemUseRequest, ItemUseResponse};
 use std::time::Duration;
 
-const SCROLL: TypeId = TypeId(3, 3, 3, 5);
+pub(super) const SCROLL: TypeId = TypeId(3, 3, 3, 5);
 /// Its line should have another colour, probably 3026 kind 19. That is not
 /// certain and the Rust client cannot read it, so it is sent as kind 6.
 const VIP_SCROLL: TypeId = TypeId(3, 3, 3, 22);
@@ -41,10 +41,12 @@ impl Default for ScrollRate {
     }
 }
 
+pub(super) fn is_scroll(kind: TypeId) -> bool { [SCROLL, VIP_SCROLL].contains(&kind) }
+
 fn scroll_at(bag: &Inventory, raw: u8) -> Option<(MainInventorySlot, Item)> {
     let slot = bag.slot_from_raw(raw).ok().filter(|slot| matches!(slot, MainInventorySlot::Bag(_)))?;
     let item = *bag.get_item_at(slot)?;
-    [SCROLL, VIP_SCROLL].contains(&item.reference.common.type_id).then_some((slot, item))
+    is_scroll(item.reference.common.type_id).then_some((slot, item))
 }
 
 /// The item use belongs to this module and not to the general handler.
@@ -67,7 +69,10 @@ pub(super) fn use_scroll(
     for event in requests.read() {
         let Ok((client, player, mut bag, health)) = users.get_mut(event.player) else { continue };
         let Some((slot, item)) = scroll_at(&bag, event.input.slot) else { continue };
-        let refuse = |error_code| client.send(ItemUseResponse::Failure { error_code });
+        let refuse = |error_code| {
+            super::web::record(client,"Log","","","Global refused. Check cooldown and inventory.");
+            client.send(ItemUseResponse::Failure { error_code })
+        };
         if !event.input.is_for(item.reference.common.type_id) {
             refuse(INVALID_ITEM);
             continue;
@@ -122,6 +127,7 @@ pub(super) fn use_scroll(
             if let Some(items) = &linked {
                 items.send(listener);
             }
+            super::web::record(listener,"Global",&player.character.name,"",&update.message);
             listener.send(update.clone());
         }
     }

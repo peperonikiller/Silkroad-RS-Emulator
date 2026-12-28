@@ -2,7 +2,7 @@ import {requireThat} from "./accounts.mjs";
 
 export const defaults={
     hpPotion:{item:0,percent:70,checked:false},mpPotion:{item:0,percent:40,checked:false},
-    training:null,dungeonTraining:null,sellIds:[],
+    training:null,dungeonTraining:null,destination:null,townGates:false,goldReserve:0,allowKeys:false,sellIds:[],
     supply:{enabled:false,hp:5,mp:12,pill:40652,hpQty:0,mpQty:0,pillQty:0,arrows:0,returns:0,horses:0,route:"walk"},
     radius:30,minutes:45,pace:1200,minHp:30,minMp:0,fullStop:true,
     priority:"nearest",avoidBusy:true,defend:true,partyMobs:false,ranks:[0,1],
@@ -31,6 +31,8 @@ export function validate(raw){
         Number.isInteger(d.region)&&d.region>=32768&&d.region<32800 &&
         Array.isArray(d.point)&&d.point.length===2&&d.point.every(v=>Number.isFinite(v)&&Math.abs(v)<2457.6) &&
         Number.isFinite(d.height)&&Math.abs(d.height)<32768),"Choose a valid dungeon center.");
+    requireThat(s.destination===null || s.destination==="world" && s.training || s.destination==="dungeon" && d,"Choose a training center.");
+    requireThat(typeof s.townGates==="boolean" && typeof s.allowKeys==="boolean" && Number.isSafeInteger(s.goldReserve) && s.goldReserve>=0 && s.goldReserve<=1e12,"Check travel settings.");
     requireThat(s.ranks.length,"Select at least one monster rank.");
     requireThat(!s.monsters.some(n=>s.exclude.includes(n)),"A monster cannot be on both lists.");
     requireThat(["nearest","weak","rare","center"].includes(s.priority)&&["basic","macro","custom"].includes(s.attack)
@@ -102,7 +104,7 @@ export async function botting(pool,server,u,b){
     if(r.live || r.settings?.sellIds?.length || assigned.length){
         const status=r.live?r.status:{};
         const ids=[...new Set([...assigned,...(r.settings?.sellIds||[]),...(status.bag||[]).map(i=>i.id),...(status.inventory||[]).map(i=>i.id),...(status.speedDrugs||[]).map(i=>i[0]),
-            ...(status.stall?.listings||[]).map(i=>i.id),...(status.points||[]).filter(i=>i[1]==="drop").map(i=>i[2])])];
+            ...(status.stats?.rares||[]).map(i=>i[0]),...(status.stall?.listings||[]).map(i=>i.id),...(status.points||[]).filter(i=>i[1]==="drop").map(i=>i[2])])];
         if(ids.length){
             const names=await pool.query("SELECT item_id,name FROM smc_item_lookup WHERE server_id=$1 AND item_id=ANY($2::int[])",[server,ids]);
             status.names=Object.fromEntries(names.rows.map(i=>[i.item_id,i.name]));
@@ -129,6 +131,34 @@ export function checkGoods(v){
 // Only static outdoor terrain can be browsed. Entity data still comes exclusively
 // from the signed-in character's live visibility set.
 export function outdoorTile(s,region){
-    return !!s && !s.dungeon && Number.isInteger(s.region) && s.region>0 && s.region<32768 &&
+    return !!s && Number.isInteger(s.region) && s.region>0 && s.region<32800 &&
         Number.isInteger(region) && region>0 && region<32768;
+}
+
+export async function liveMap(pool,server,u,id,session=null){
+    requireThat(u,"Sign in first.",401);
+    requireThat(Number.isSafeInteger(id)&&id>0&&id<=2147483647);
+    const {rows:[row]}=await pool.query(`SELECT h.session_key,h.status->>'region' AS region
+        FROM character_hunt h JOIN characters c ON h.character_id=c.id
+        WHERE c.id=$1 AND c.server_id=$2 AND c.user_id=$3 AND c.deletion_end IS NULL
+        AND h.heartbeat>now()-interval '5 seconds'`,[id,server,u.id]);
+    requireThat(row && (session===null||row.session_key===session),"Character session changed.",409);
+    return {region:Number(row.region)};
+}
+export function checkChat(b){
+    requireThat(typeof b.session==="string" && /^[a-f0-9]{32}$/.test(b.session));
+    const s=b.send;
+    if(s==null)return null;
+    requireThat(["All","Party","Guild","Union","Whisper","Global"].includes(s.channel)
+        && typeof s.text==="string" && s.text.trim() && !/^[./]/.test(s.text.trim()) && !/[\x00-\x1F]/.test(s.text)
+        && [...s.text].length<=(s.channel==="Global"?100:255)
+        && Number.isSafeInteger(s.sequence) && s.sequence>0 && typeof s.recipient==="string" && s.recipient.length<=32
+        && (s.channel!=="Whisper"||s.recipient.trim()),"Check the message and recipient. Commands are unavailable.");
+    return {channel:s.channel,text:s.text.trim(),recipient:s.recipient.trim(),sequence:s.sequence};
+}
+export function dungeonTile(query){
+    const parts=["map","x","y"].map(k=>query.get(k));
+    if(!parts.every(p=>/^\d{1,4}$/.test(p)))return null;
+    const [map,x,y]=parts.map(Number);
+    return map>=2001&&map<=2027&&x>=110&&x<=145&&y>=110&&y<=145 ? map+"-"+x+"-"+y+".png":null;
 }

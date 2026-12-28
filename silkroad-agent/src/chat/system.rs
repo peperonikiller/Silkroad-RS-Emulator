@@ -93,7 +93,7 @@ pub(crate) fn handle_chat(
                 .filter(|_| can_send_message(message, player) && rate.0.allow(player.user.id, time.elapsed()))
         };
         let Some(text) = text else {
-            client.send(ChatMessageResponse::new(
+            super::web::response(client,&player.character.name,message,ChatMessageResponse::new(
                 ChatMessageResult::error(ChatErrorCode::InvalidTarget),
                 message.target,
                 message.index,
@@ -109,6 +109,9 @@ pub(crate) fn handle_chat(
             if let Some(items) = &linked {
                 items.send(to);
             }
+            if let Some(channel)=super::web::channel(message.target){
+                super::web::record(to,channel,&player.character.name,"",&update.message);
+            }
             to.send(update);
         };
 
@@ -123,7 +126,7 @@ pub(crate) fn handle_chat(
                     }
                     ChatMessageResult::Success
                 } else {ChatMessageResult::error(ChatErrorCode::InvalidTarget)};
-                client.send(ChatMessageResponse::new(result,message.target,message.index));
+                super::web::response(client,&player.character.name,message,ChatMessageResponse::new(result,message.target,message.index));
             },
             ChatTarget::All => {
                 // Local compatibility for old cart inventory. Never broadcast
@@ -140,7 +143,7 @@ pub(crate) fn handle_chat(
                             "Town NPCs restored. Reopen the merchant."
                         }
                     };
-                    client.send(ChatMessageResponse::new(ChatMessageResult::Success, message.target, message.index));
+                    super::web::response(client,&player.character.name,message,ChatMessageResponse::new(ChatMessageResult::Success, message.target, message.index));
                     client.send(ChatUpdate::new(ChatSource::Notice, reply.to_owned()));
                     continue;
                 }
@@ -161,7 +164,7 @@ pub(crate) fn handle_chat(
                             text.clone(),
                         ));
                     });
-                client.send(ChatMessageResponse::new(
+                super::web::response(client,&player.character.name,message,ChatMessageResponse::new(
                     ChatMessageResult::Success,
                     message.target,
                     message.index,
@@ -184,14 +187,14 @@ pub(crate) fn handle_chat(
                             text.clone(),
                         ));
                     });
-                client.send(ChatMessageResponse::new(
+                super::web::response(client,&player.character.name,message,ChatMessageResponse::new(
                     ChatMessageResult::Success,
                     message.target,
                     message.index,
                 ));
             },
             ChatTarget::PrivateMessage if dress.side().is_some() => {
-                client.send(ChatMessageResponse::new(
+                super::web::response(client,&player.character.name,message,ChatMessageResponse::new(
                     ChatMessageResult::error(ChatErrorCode::WhisperMuted),
                     message.target,
                     message.index,
@@ -205,7 +208,7 @@ pub(crate) fn handle_chat(
                         .and_then(|entity| blocks.get(entity).ok())
                         .is_some_and(|lists| lists.blocks(BlockKind::Whisper, player.character.id)) =>
                     {
-                        client.send(ChatMessageResponse::new(
+                        super::web::response(client,&player.character.name,message,ChatMessageResponse::new(
                             ChatMessageResult::error(ChatErrorCode::WhisperMuted),
                             message.target,
                             message.index,
@@ -216,14 +219,14 @@ pub(crate) fn handle_chat(
                             ChatSource::privatemessage(player.character.name.clone()),
                             text.clone(),
                         ));
-                        client.send(ChatMessageResponse::new(
+                        super::web::response(client,&player.character.name,message,ChatMessageResponse::new(
                             ChatMessageResult::Success,
                             message.target,
                             message.index,
                         ));
                     },
                     None => {
-                        client.send(ChatMessageResponse::new(
+                        super::web::response(client,&player.character.name,message,ChatMessageResponse::new(
                             ChatMessageResult::error(ChatErrorCode::InvalidTarget),
                             message.target,
                             message.index,
@@ -241,7 +244,7 @@ pub(crate) fn handle_chat(
                 } else {
                     ChatMessageResult::error(ChatErrorCode::InvalidTarget)
                 };
-                client.send(ChatMessageResponse::new(result, message.target, message.index));
+                super::web::response(client,&player.character.name,message,ChatMessageResponse::new(result, message.target, message.index));
             },
             ChatTarget::Stall => {
                 let result = if let Some(inside) = stalls.as_ref().and_then(|stalls| stalls.others_inside(entity)) {
@@ -253,7 +256,7 @@ pub(crate) fn handle_chat(
                 } else {
                     ChatMessageResult::error(ChatErrorCode::InvalidTarget)
                 };
-                client.send(ChatMessageResponse::new(result, message.target, message.index));
+                super::web::response(client,&player.character.name,message,ChatMessageResponse::new(result, message.target, message.index));
             },
             ChatTarget::Union => {
                 let result = match channels.allies(&guilds, entity, player.character.id, &text) {
@@ -266,7 +269,7 @@ pub(crate) fn handle_chat(
                     },
                     Err(code) => ChatMessageResult::error(code),
                 };
-                client.send(ChatMessageResponse::new(result, message.target, message.index));
+                super::web::response(client,&player.character.name,message,ChatMessageResponse::new(result, message.target, message.index));
             },
             ChatTarget::Academy => {
                 let result = if let Some(members) = channels.academy(player.character.id) {
@@ -280,10 +283,10 @@ pub(crate) fn handle_chat(
                 } else {
                     ChatMessageResult::error(ChatErrorCode::InvalidTarget)
                 };
-                client.send(ChatMessageResponse::new(result, message.target, message.index));
+                super::web::response(client,&player.character.name,message,ChatMessageResponse::new(result, message.target, message.index));
             },
             // No other channel exists yet. The writer must still get an answer.
-            _ => client.send(ChatMessageResponse::new(
+            _ => super::web::response(client,&player.character.name,message,ChatMessageResponse::new(
                 ChatMessageResult::error(ChatErrorCode::InvalidTarget),
                 message.target,
                 message.index,
