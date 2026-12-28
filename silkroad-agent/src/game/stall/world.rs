@@ -102,6 +102,7 @@ pub(super) struct Live<'w, 's> {
     clients: Query<'w, 's, &'static Client>,
     watchers: Query<'w, 's, (Entity, &'static Client, &'static Visibility), Without<Recovery>>,
     exchanges: Res<'w, Exchanges>,
+    decorations: Query<'w, 's, &'static super::Decoration>,
     careers: Query<'w, 's, &'static crate::game::jobs::Career>,
     #[cfg(feature = "riding-horses")]
     rides: Res<'w, crate::game::mounts::Rides>,
@@ -162,6 +163,11 @@ impl Live<'_, '_> {
             return Err(error::BUSY);
         }
         Ok(peer)
+    }
+
+    /// The item that the client shows as the stall, or 0 for the plain one.
+    fn decoration(&self, player: Entity) -> u32 {
+        self.decorations.get(player).map_or(0, |decoration| decoration.0)
     }
 
     fn hold(&mut self, player: Entity, held: bool) {
@@ -266,7 +272,7 @@ impl Stalls {
             return Err(error::BUSY);
         }
         let (uid, spot) = (peer.object.unique_id, *peer.position);
-        let sign = StallSign { title: title.clone(), decoration: 0 };
+        let sign = StallSign { title: title.clone(), decoration: live.decoration(owner) };
         self.owners.insert(owner, Stall::new(uid, title, greeting, spot));
         live.hold(owner, true);
         live.commands.entity(owner).try_insert(StallBanner(sign.clone()));
@@ -541,7 +547,7 @@ pub(super) fn serve(
                     live.send(player, StallUpdateResponse::Failure { code });
                 }
                 if let (StallUpdate::Title { .. }, Some(stall)) = (input, stalls.owners.get(&player)) {
-                    let sign = StallSign { title: stall.title.clone(), decoration: 0 };
+                    let sign = StallSign { title: stall.title.clone(), decoration: live.decoration(player) };
                     live.commands.entity(player).try_insert(StallBanner(sign));
                 }
             },

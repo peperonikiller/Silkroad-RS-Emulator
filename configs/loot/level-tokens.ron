@@ -487,6 +487,9 @@
             (pool: "elixirs-reinforce", attempts: 1, chance: 0.0024),
             (pool: "stones-d11", attempts: 1, chance: 0.0116),
             (pool: "equipment-general", attempts: 1, chance: 0.0035),
+            // LOCAL, see the pools in base.ron.
+            (pool: "crafting-materials", attempts: 1, chance: 0.03),
+            (pool: "crafting-recipes", attempts: 1, chance: 0.0005),
         ]),
     ],
     level_assignments: [

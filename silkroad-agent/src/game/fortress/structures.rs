@@ -1,4 +1,5 @@
 //! Hearts, towers, gates, camps and barricades. They exist only while a war runs.
+use super::upgrades::{stored, Stored, Works};
 use crate::agent::component::{Agent, MovementState};
 use crate::agent::state::AgentStateQueue;
 use crate::comp::damage::DamageReceiver;
@@ -218,20 +219,20 @@ pub(super) struct StructureBundle {
 }
 
 impl StructureBundle {
-    pub(super) fn new(place: &Place, unique_id: u32, health: u32) -> Self {
+    pub(super) fn new(place: &Place, ref_id: u32, unique_id: u32, health: Health) -> Self {
         Self {
             structure: Structure {
                 fortress: place.fortress,
                 id: place.id,
                 kind: place.kind,
-                state: 0,
+                state: if health.is_dead() { STRUCTURE_DESTROYED } else { 0 },
                 seal: if place.kind == Kind::Heart { Seal::Towers } else { Seal::Broken },
                 heading: place.heading,
                 door: place.door(),
                 camp: None,
             },
-            entity: GameEntity { unique_id, ref_id: place.ref_id },
-            health: Health::new(health),
+            entity: GameEntity { unique_id, ref_id },
+            health,
             position: place.stand(),
             visibility: Visibility::with_radius(500.),
             agent: Agent::default(),
@@ -247,18 +248,26 @@ impl StructureBundle {
 #[cfg(test)]
 pub(crate) fn raise_for_test(world: &mut World, fortress: u32, id: u32, unique_id: u32) -> Entity {
     let place = places(fortress).find(|place| place.id == id).unwrap();
-    world.spawn(StructureBundle::new(place, unique_id, 1_000)).id()
+    world.spawn(StructureBundle::new(place, place.ref_id, unique_id, Health::new(1_000))).id()
 }
 
-/// All structures of a fortress, whole and closed.
-pub(super) fn raise(fortress: u32, ids: &mut EntityIdPool, commands: &mut Commands) {
+/// All structures of a fortress, closed. Without `whole` they have the health
+/// that the last war left them.
+pub(super) fn raise(fortress: u32, works: &Works, whole: bool, ids: &mut EntityIdPool, commands: &mut Commands) {
     for place in places(fortress).filter(|place| !place.kind.is_put_up()) {
-        let Some(health) = health(place.ref_id) else {
+        let Stored { ref_id, missing, .. } = stored(works, place);
+        let Some(full) = health(ref_id) else {
             tracing::error!(structure = place.id, "The files do not know this structure");
             continue;
         };
         let id = ids.request_id().expect("Should have ID available for structure");
-        commands.spawn(StructureBundle::new(place, id, health));
+        let mut health = Health::new(full);
+        if !whole {
+            // A war without a heart would have no end.
+            let least = u32::from(place.kind == Kind::Heart);
+            health.current_health = full.saturating_sub(missing).max(least);
+        }
+        commands.spawn(StructureBundle::new(place, ref_id, id, health));
     }
 }
 

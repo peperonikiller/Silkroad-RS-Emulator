@@ -2,28 +2,30 @@
 
 Switch: `fortress-war` under `[game.systems]`, on by default. While it is off, the requests on this page are ignored without a reply, the fortress gates do not appear, nobody pays taxes and there is no war.
 
-Built: the list of fortresses and owners, the gates, returning to the own fortress, the taxes with the manager inside, and the war for the Bandit fortress: applications, the clock, structures, conquest and the new owner, with kills and battle ranks, camps, barricades and repair kits. Also the Cave of Discipline. It needs the migrations `20261229000026_fortress.sql`, `20261229000028_owner_rules.sql` `20261231030000_fortress_war.sql` and `20261231224500_fortress_cave.sql`. It has not been tested with the official client yet.
+Built: the list of fortresses and owners, the gates, returning to the own fortress, the taxes with the manager inside, and the war for the Bandit fortress: applications, the clock, structures, conquest and the new owner, with kills and battle ranks, camps, barricades and repair kits, and what the owner prepares between two wars: the battle aide, upgrades and repairs of structures, and guards. Also the Cave of Discipline. It needs the migrations `20261229000026_fortress.sql`, `20261229000028_owner_rules.sql`, `20261231030000_fortress_war.sql`, `20261231224500_fortress_cave.sql` and `20261231230500_fortress_defences.sql`. It has not been tested with the official client yet.
 
 ## What works
 
 | Request | State |
 | --- | --- |
 | `705D`, `B05D` | Built |
-| `385F` kinds 0 to 9, `0A` to `11`, `1A`, `33`, `34` | Built. The list is sent once after login |
+| `385F` kinds 0 to 9, `0A` to `12`, `15`, `16`, `1A`, `33`, `34` | Built. The list is sent once after login |
 | `705E` kinds 0, 1 and 2 | Built: tax window, tax rate, levy |
 | `705E` kinds `19` and `1A` | Built: introduction |
-| `705E` kind 3 | Always answers that nobody is employed |
+| `705E` kinds 3 and 4, `385F` kind `12` | Built for the battle aide. Smith and trainer are refused with `2839` |
+| `705E` kinds `0B`, `0C` and `18` | Built: upgrade, repair and waiting times at the battle aide |
+| `705E` kinds `16` and `17` | Always refused, in a war with `2818` |
 | `705E` kind 5 | Built: schedule |
 | `705E` kinds 6, 7 and 8 | Built: window of the official, apply, cancel |
 | `705E` kind `15` | Built: gate pulley |
 | `705E` kind `1B` | Built: history of spent guild points |
 | `705E` kinds `1D`, `1E`, `1F`, `20` | Built: [Cave of Discipline](#cave-of-discipline) |
-| `705E` kinds 4, `1C` | Refused with a text, because the manager's menu offers them: employment, blessing |
-| `704C` with a camp, a barricade or a repair kit | Built, see below |
-| `705E` kinds `0A` to `14`, `16` to `18` | Unhandled. Their menu entries are not set, so the client cannot send them |
+| `705E` kind `1C` | Refused with a text, because the manager's menu offers it: blessing |
+| `704C` with a camp, a barricade, a repair kit or a guard scroll | Built, see below |
+| `705E` kinds `0A`, `0D` to `14` | Unhandled. Their menu entries are not set, so the client cannot send them |
 | Every other push | Not sent |
 
-Not built: levels of structures and the repair at the battle aide, towers that shoot, guards, flags, tablets, siege vehicles, production, employment, blessing, and any reward besides the fortress and its taxes. What is known about them is under [Not built](#not-built).
+Not built: towers that shoot, flags, tablets, siege vehicles, smith, trainer and their production, blessing, and any reward besides the fortress and its taxes. What is known about them is under [Not built](#not-built).
 
 ## The war
 
@@ -66,9 +68,26 @@ Not built: levels of structures and the repair at the battle aide, towers that s
 - At the end the structures disappear. The last holder becomes the owner in one transaction, with a rate of 0, no introduction and no taxes of the old owner. A heart that fell in the last second still counts. The applications of this war are deleted. Everybody but the owner and its allies goes to their return point.
 - A fortress without an owner has no defenders at first. The seal works as usual. If nobody destroys the heart, it stays without an owner.
 
+### Between two wars
+
+The structures and the guards stand only in a war, as the owner decided. Until then they are rows in the database, and the windows of the client show them.
+
+- The master of the owning guild employs the battle aide at the manager. It costs 30,000 gold of the master and 3,000 points of the guild. These numbers are in the window of the client itself (`00D1DB84`, `00D21F2A`). `employment-gold` and `employment-points` under `[game.fortress]` change what the server takes, but the window keeps showing its own.
+- The aide stays until the fortress has another owner. Before that the aide has neither a shop nor the entry for the structures. The shop has the guard scrolls: 200,000 gold for a guard that stays and 240,000 for one that patrols.
+- The master and the battle administrator upgrade and repair structures. The window of the client offers it to the same two (`00B0E4D3`, `00B0E4ED`). The price of an upgrade is 10,000, 20,000 and 30,000 gold of that person with 1,000, 2,000 and 3,000 guild points. The person needs the level of the next form. After reaching the second level a structure waits 7 days. A guard tower becomes a tower of lightning, blaze, freezing or dark.
+- Only a whole structure can be upgraded. A repair costs one gold for each missing point of health and no guild points. That is what the window works out (`00B0D7A0`).
+- Two people who order at the same time cannot pay twice. Each order names what its sender saw, and the second one is refused with `2839`.
+- The master and the battle administrator assign guards with the scrolls, inside the fortress and only between two wars. The guard stands where the client put the mark. 15 guards fit into the Bandit fortress and 30 into the others.
+- Everything that is bought is stored in one transaction with the gold, the points or the scroll. All of it is refused from the beginning of the war until the owner is stored.
+- In the war the guards take their posts. They attack everybody in the war who does not defend, and only those can hurt them. Allies of the owner are safe, also from each other's area effects. Whoever comes later sees them like everybody else, with the name of their guild.
+- A guard gives no experience, items, berserk points or quest credit. It does not come back in the same war, also not after a restart. A restart brings back those that are left, with full health.
+- The guards leave at the end of the war, and at once if another guild takes the fortress or their guild disbands. The next war needs new ones.
+- The upgrades stay with the owner. If somebody takes the fortress, its structures have their first form again, and nobody is employed.
+- At the end of the war the structures of the owner keep their damage. They start the next war like that unless somebody repairs them. A destroyed one starts destroyed.
+
 ### Interruptions
 
-- `local_fortress_applicant` has the applications and `local_fortress_war` the war that runs, with the guild that holds the fortress. An application belongs to a war from the moment that war begins, and only the end of that war deletes it. After a restart in the war it goes on: the same holder, all structures whole and the damage forgotten. Whoever logs in inside goes to the gate in the field. Nobody pays again.
+- `local_fortress_applicant` has the applications and `local_fortress_war` the war that runs, with the guild that holds the fortress. An application belongs to a war from the moment that war begins, and only the end of that war deletes it. After a restart in the war it goes on: the same holder, the structures as they were at the beginning and the damage forgotten. If the server is down at the end, that damage is forgotten too. Whoever logs in inside goes to the gate in the field. Nobody pays again.
 - If the server was down at the end, the next start stores the owner. If it was down for a whole war, or the switch was off, the applications count for the next one.
 - If the clock is set back by up to an hour, the war goes on and lasts that much longer. That also covers the hour that repeats at the end of summer time. A restart in that hour ends the war: a guild that had taken the fortress owns it, and otherwise the war begins again at its time with the same applications. If the clock goes back farther than an hour before the beginning, the war is taken back: the structures disappear, a conquest is forgotten, the applications stay, and the war begins again at its time. The same happens if the server restarts after such a correction.
 - If the server restarts in a war and the database does not answer again until the end, the war does not go on. A guild that had taken the fortress before the restart owns it, and its applications are used up. If nobody had taken it, the war counts as not decided: the owner stays and the applications count for the next war, also if people had fought. The server cannot tell whether they had.
@@ -94,6 +113,16 @@ Not built: levels of structures and the repair at the battle aide, towers that s
 - A new rate reaches an open shop. `385F` kind 7 stores the rate for the open shop of that fortress (`00DE828B`) and draws its page again (`00D307A0`). An open window for the amount or the confirmation was not seen to change. It can show the old price until it is opened again, and the server takes the new one.
 
 ## Local choices
+
+- The aide is employed once and not for a time. No text or file names a time.
+- The battle administrator may pay for upgrades and guards with their own gold. The guild points come from the guild.
+- Damage stays until the next war. The client has a price for repairs, so something must be left to repair, but no text says when.
+- A guard has the level of the person who assigns it, up to 140. The scroll names a guard of level 1, and the files have one for each level.
+- A post is at most 220 units away from the person.
+- A guard that stays goes 8 units from its post, and one that patrols 500, as in column 94 of the character data. The first one attacks whoever is in reach of its weapon, the other one sees 200 units far.
+- A guard that lost its enemy goes back to its post and has full health there, like a monster.
+- Temptation does not work on guards.
+- A guard cannot be dismissed. In the war the client has a text against it, and in peace nobody sees the guards.
 
 - The official server never told how much a basic attack takes from a structure. It is normal damage against the defence of the structure. The files say 0 for that, so the general rule for a level 1 target is used. The heart and the gates of the Bandit fortress have 464,000 HP.
 - Of two guilds with equal damage, the one that had it first holds the fortress.
@@ -153,16 +182,16 @@ A request starts with u32 object ID of the NPC and u8 kind. Every kind except 6 
 | 8 | u8 side | u32 fortress, u8 side | Cancel the application |
 | 9 | Never sent | Empty | |
 | `0A` | u8 kind, u32 fortress, u32 structure. No NPC in front | u32 fortress, u32 structure | Build a structure |
-| `0B` | u32 structure, u8 upgrade | u32 fortress, u32 structure, u8 upgrade | Upgrade |
+| `0B` | u32 structure, u8 branch of a guard tower: 0 lightning, 1 blaze, 2 freezing, 3 dark | u32 fortress, u32 structure, u8 branch. The client draws the first branch whatever this says, so the server sends `385F 0F` after it | Upgrade |
 | `0C` | u32 structure | u32 fortress, u32 structure, u32 HP | Repair |
 | `0D`, `11` | | u32 fortress, u8 working. If not 0: u32 item, u16 count, u8 finished, u64 time | Production of smith and trainer |
 | `0E`, `12` | u32 item, u16 count | u32 fortress, u32 item, u16 count, u64 time | Start production |
 | `0F`, `13` | u32 item | u32 fortress, u32 item | Cancel production |
 | `10`, `14` | u32 item, u16 count | u32 fortress, u32 item, u16 count | Collect |
 | `15` | u16 state: 2 open, 0 closed | u32 fortress, u32 structure, u16 state | Open or close a gate |
-| `16` | u32 object, u8 kind, u32 fortress | Empty | Dismiss a guard |
-| `17` | u32 object, u8 kind, u32 fortress | u32 structure | Remove a structure |
-| `18` | | u32 fortress, u8 count, count times u32 structure and u32 seconds | Structure times |
+| `16` | u32 guard instead of the NPC, u8 kind, u32 fortress | Empty | Dismiss a guard |
+| `17` | u32 structure object instead of the NPC, u8 kind, u32 fortress | u32 structure | Remove a structure |
+| `18` | | u32 fortress, u8 count, count times u32 structure and u32 minutes until the next upgrade (`00DA4AE6`). The window shows the health and forms of the last `385F 0F`, so that goes first | Structure times |
 | `19` | | u32 fortress, utf16 introduction | Read the introduction |
 | `1A` | utf16 introduction | Empty | Save it |
 | `1B` | | u8 count, count times u64 time, ansi member, u32 points, u8 purpose: 0 blessing, 1 structures, 2 employment, 3 guards, 4 production, 5 guild growth, 6 guild items, 7 cave, 8 other | History of spent guild points (`00EB22A0`) |
@@ -248,6 +277,12 @@ A structure (type 1.2.5) in `3015` and `3019` has u32 reference, u32 HP, u32 str
 
 A click on one is answered like a click on a transport: object and HP. Refused attacks use category `30`: `303F` only attackers, `3040` the towers still stand, `3041` only during the war, `3046` the seal is not broken yet.
 
+### Guards
+
+A guard (type 1.2.4) in `3015` and `3019` has the bytes of every character and behind them u32 guild and ansi guild name, in front of the spawn event of `3015`. The shared crate has tests with the exact bytes. A click on one is answered like a click on a structure. The client class `CICGuard` is no monster, so the additional u32 of monsters is missing.
+
+`siegefortressguard.txt` allows the Chinese guards at Jangan and the Bandit fortress, the Persian ones at Hotan and the European ones at Constantinople. `silkroad-agent/data/fortress-upgrades-1696.tsv` is what the server uses for the structures: reference, health, level, gold and points for the next form, minutes of waiting and the next forms.
+
 ### Items in 704C
 
 The part behind the item word, and the parameters of the item in `itemdata.txt`.
@@ -283,10 +318,9 @@ Local choices, because the client has only the numbers and texts:
 
 ## Not built
 
-- Levels. `siegestructupgradedata.txt` has the next forms of each structure, and the character data of a form its level (column 57) and HP (59). Columns 94 (10,000 to 40,000), 95 (1,000 to 4,000) and 96 (10,080) fit the gold, guild points and minutes that the window of the battle aide shows (`00D0D5D0`, `00D0D736`, `00D0D825`), but the columns were not followed into that window. The window belongs to an employed battle aide and to structures that stand in peace. Here nobody can be employed, and structures stand only in a war. The effect of higher towers, which shoot, is missing too.
-- The repair at the battle aide (`705E 0C`), for the same reason. The formula of its price is not known.
-- Employment. No file with its price was found.
-- Guards. The scrolls name the place where the player stands, and `siegefortressguard.txt` lists the guards. Whom they attack, how far and how they come back is not in the files. The menu to dismiss them (`705E 16`) and the payment with guild points depend on them.
+- What higher towers do. They have more health here but do not shoot. From the second level on the client lets players climb them, which is missing too.
+- Smith and trainer. They only produce goods (`705E 0D` to `14`), and that is not built.
+- A fifth level. `siegestructupgradedata.txt` names it, but the character data does not have it.
 
 ## Test with the official client
 
@@ -300,7 +334,7 @@ Before anything else, click an ordinary teleporter in a town. `B045` for telepor
 6. As a stranger, buy a potion in Jangan. Compare the gold with the price in the window. Buy ten at once and compare again. Sell something and buy it back.
 7. As a member, buy the same potion. It must cost the plain price.
 8. As the master, open the tax window, take a part of the income and log in again. Gold and income must fit.
-9. The manager, the officials and the pulleys must show their own menus now. Try employment and blessing. Each must show a text and close normally.
+9. The manager, the officials and the pulleys must show their own menus now. Try the smith, the trainer and blessing. Each must show a text and close normally.
 10. As the master, open the window of the cave. It must show that 2 are left. Create one, and look again: 1 left, 0 people. Enter: the client asks for 600,000 gold and 3,000 guild points. Compare gold, points and the history of guild points. Fight, leave through the NPC at the end of the cave and enter again without paying. A second member pays too and stands in the same cave. Sign out inside and in again. A stranger and a member without the gold must be refused with a text.
 11. Click a gate pulley in the Bandit fortress. Without a war it must say that this is not possible. At another fortress a window without a function must open and close normally.
 12. Talk to other NPCs. Their menus must look as before. For the specialty traders `B045` is one byte longer now.
@@ -341,3 +375,16 @@ application-ends-minutes = 5
 8. Damage a tower and use a repair kit on it. Its HP must go up four times for both clients.
 9. For the ranks, 45 kills are needed. The counter must appear at 45 with the rank, and the buff must show for 10 minutes. Without that many, look only that nothing appears after a kill.
 10. As the master of the owner, open the history of guild points at the manager. It must have the same rows as the guild manager in a town.
+
+### Aide, upgrades and guards
+
+1. Before a war, as the master of the owner of the Bandit fortress, click the battle aide inside. There must be no shop and no entry for the structures. The guild needs 3,000 guild points for the next step.
+2. Employ the aide at the manager. 30,000 gold and 3,000 points must go, and the aide must have both entries now. Employ again: a text.
+3. Open the structures at the aide. **Watch this moment closely.** The window must show two towers, two gates and the heart with their health.
+4. Upgrade a tower and choose freezing. The window must show that kind of tower and 7 days until the next upgrade. Gold, points and the history at the manager must fit. As a normal member, the buttons must be missing.
+5. Buy a guard scroll of each kind from the aide. Use them inside. The scrolls must go, but no guard appears before the war. Outside the fortress there is a text.
+6. Let the war begin. **Watch both clients when the guards appear.** They must show the name of the guild. The upgraded tower must look like the chosen kind.
+7. Go near them as an attacker, as a member of the owner and as an ally. Only the attacker is attacked. The one that patrols follows, the other one stays.
+8. As a defender, attack a guard: refused. As an attacker, kill one. No experience and no items.
+9. Restart the agent in the war. The killed guard stays away, and the other one is back.
+10. Damage a gate and let the war end without a conquest. The guards are gone. The aide must show the damage, and a repair must take as much gold as health is missing.

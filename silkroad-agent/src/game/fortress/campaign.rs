@@ -1,7 +1,8 @@
 //! The war in the database: applications, who holds a fortress for the moment
 //! and the final owner. Every function can run again after a lost answer.
 use super::store::{load, Purse, Settled};
-use super::{Applicant, Snapshot};
+use super::upgrades::{keep, raze, Remains};
+use super::{guards, Applicant, Snapshot};
 use super::war::SLIP;
 use crate::chat::guild_extras::lock_guilds;
 use crate::game::events::schedule::Opening;
@@ -113,7 +114,7 @@ pub(super) async fn enrol(
 }
 
 /// Whether a war for this fortress is stored.
-async fn fought(db: &mut PgConnection, server: i32, fortress: i16) -> Result<bool, sqlx::Error> {
+pub(super) async fn fought(db: &mut PgConnection, server: i32, fortress: i16) -> Result<bool, sqlx::Error> {
     sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM local_fortress_war WHERE server_id = $1 AND fortress_id = $2)")
         .bind(server)
         .bind(fortress)
@@ -262,18 +263,27 @@ pub(super) async fn take(
         .execute(&mut *db)
         .await?;
         if taken.rows_affected() == 1 {
+            raze(db, server, fortress).await?;
             return Ok(Some(*guild));
         }
     }
     Ok(None)
 }
 
-/// Stores the final owners. The wars that are closed already are skipped.
-pub(super) async fn finish(pool: PgPool, server: u16, fortresses: Vec<u32>) -> Result<Snapshot, sqlx::Error> {
+/// Stores the final owners and what is left of the structures. The wars that
+/// are closed already are skipped.
+pub(super) async fn finish(
+    pool: PgPool,
+    server: u16,
+    fortresses: Vec<(u32, Vec<Remains>)>,
+) -> Result<Snapshot, sqlx::Error> {
     let mut tx = pool.begin().await?;
     lock_guilds(&mut tx).await?;
-    for fortress in fortresses {
-        close(&mut tx, server, fortress).await?;
+    for (fortress, remains) in fortresses {
+        if fought(&mut tx, server.into(), fortress as i16).await? {
+            close(&mut tx, server, fortress).await?;
+            keep(&mut tx, server, fortress, &remains).await?;
+        }
     }
     let snapshot = load(&mut tx, server).await?;
     tx.commit().await?;
@@ -423,6 +433,8 @@ pub(super) async fn close(db: &mut PgConnection, server: u16, fortress: u32) -> 
         .execute(&mut *db)
         .await?;
     }
+    // The guards were hired for this war.
+    guards::dismiss_all(db, server, fortress).await?;
     // Who applied for the next war already keeps that.
     sqlx::query("DELETE FROM local_fortress_applicant WHERE server_id = $1 AND fortress_id = $2 AND war = $3")
         .bind(server)

@@ -24,7 +24,7 @@ use crate::persistence::ProgressionWrites;
 use crate::tasks::TaskCreator;
 use crate::world::{EntityLookup, WorldData};
 use bevy::prelude::*;
-use catalog::{catalog, Recipe, RECIPE_SCROLL};
+use catalog::{catalog, Learned, Recipe, RECIPE_SCROLL};
 use rand::{Rng, RngExt};
 use silkroad_data::itemdata::RefItemData;
 use silkroad_data::{DataEntry, DataMap};
@@ -37,7 +37,7 @@ use silkroad_protocol::crafting::{
 };
 use silkroad_protocol::inventory::{InventoryOperationResult, ItemUseRequest, ItemUseResponse};
 use silkroad_protocol::world::NpcTalkRequest;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 use tokio::sync::oneshot::{error::TryRecvError, Receiver};
 
@@ -66,17 +66,43 @@ pub(super) fn install(app: &mut App) {
 #[derive(Component, Default)]
 pub(crate) struct KnownRecipes {
     ids: BTreeSet<u32>,
+    /// Unix seconds at which a recipe can be used again.
+    ready_at: BTreeMap<u32, i64>,
     announced: bool,
+    /// The job whose recipes were announced.
+    job: i16,
 }
 
 impl KnownRecipes {
     pub(in crate::game) fn learn(&mut self, recipe: u32) {
         self.ids.insert(recipe);
     }
+
+    /// The client starts its countdown when the list names the recipe again.
+    pub(in crate::game) fn rest(&mut self, recipe: u32, ready_at: i64) {
+        self.ready_at.insert(recipe, ready_at);
+        self.announced = false;
+    }
+
+    fn knows(&self, recipe: &Recipe, job: i16) -> bool {
+        match recipe.learned {
+            Learned::Taught => self.ids.contains(&recipe.id),
+            Learned::AnyJob => matches!(job, 1 | 2),
+            Learned::Job(needed) => needed == job,
+        }
+    }
+
+    fn seconds_left(&self, recipe: u32, now: i64) -> u32 {
+        self.ready_at.get(&recipe).map_or(0, |&at| at.saturating_sub(now).clamp(0, u32::MAX.into()) as u32)
+    }
+}
+
+fn unix_now() -> i64 {
+    chrono::Utc::now().timestamp()
 }
 
 #[derive(Component)]
-struct LoadingRecipes(Option<Receiver<Result<Vec<i32>, sqlx::Error>>>);
+struct LoadingRecipes(Option<Receiver<Result<Vec<(i32, i64)>, sqlx::Error>>>);
 
 /// A running series. Materials stay in the bag until the moment of the roll.
 #[derive(Component)]
@@ -150,7 +176,7 @@ fn load_recipes(
         let Some(mut loading) = loading else {
             let (pool, character) = ((**pool).clone(), player.character.id as i32);
             let result = writes.enqueue(&tasks, player.user.id, async move {
-                sqlx::query_scalar("SELECT recipe_id FROM character_recipes WHERE character_id = $1")
+                sqlx::query_as("SELECT recipe_id, ready_at FROM character_recipes WHERE character_id = $1")
                     .bind(character)
                     .fetch_all(&pool)
                     .await
@@ -161,9 +187,13 @@ fn load_recipes(
         let Some(result) = loading.0.as_mut().map(Receiver::try_recv) else { continue };
         match result {
             Err(TryRecvError::Empty) => {},
-            Ok(Ok(ids)) => {
-                let ids = ids.into_iter().map(|id| id as u32).collect();
-                cmd.entity(entity).try_remove::<LoadingRecipes>().try_insert(KnownRecipes { ids, announced: false });
+            Ok(Ok(rows)) => {
+                let known = KnownRecipes {
+                    ids: rows.iter().map(|&(id, _)| id as u32).collect(),
+                    ready_at: rows.into_iter().map(|(id, at)| (id as u32, at)).collect(),
+                    ..default()
+                };
+                cmd.entity(entity).try_remove::<LoadingRecipes>().try_insert(known);
             },
             // Without the list every request is refused until the next login.
             failed => {
@@ -190,13 +220,25 @@ fn announce(
         }
     }
     for (client, player, mut known) in &mut players {
-        if known.announced || player.character.state != SpawningState::Finished {
+        // A new job brings its recipes. The client cannot forget those of the old one.
+        if known.announced && known.job == player.user.job || player.character.state != SpawningState::Finished {
             continue;
         }
         known.announced = true;
-        // The count is one byte. The NPCs teach 26 recipes.
-        let recipes: Vec<_> =
-            known.ids.iter().take(255).map(|&recipe| KnownRecipe { recipe, cooldown: 0 }).collect();
+        known.job = player.user.job;
+        let trade = catalog()
+            .into_iter()
+            .flat_map(|catalog| catalog.recipes.values())
+            .filter(|recipe| recipe.learned != Learned::Taught && known.knows(recipe, known.job))
+            .map(|recipe| recipe.id);
+        let ids: BTreeSet<_> = known.ids.iter().copied().chain(trade).collect();
+        let now = unix_now();
+        // The count is one byte. All tables together have 172 recipes.
+        let recipes: Vec<_> = ids
+            .into_iter()
+            .take(255)
+            .map(|recipe| KnownRecipe { recipe, cooldown: known.seconds_left(recipe, now) })
+            .collect();
         if !recipes.is_empty() {
             client.send(RecipeList { recipes });
         }
@@ -308,8 +350,8 @@ fn craft_requests(
                 let recipe = catalog().and_then(|c| c.recipes.get(recipe)).filter(|r| r.code == *code);
                 let checked = match (recipe, known) {
                     (None, _) => Err(codes::NO_SUCH_RECIPE),
-                    (Some(recipe), Some(known)) if known.ids.contains(&recipe.id) => {
-                        if *count == 0 || bag.promised() || !free(player, health, occupied) {
+                    (Some(recipe), Some(known)) if known.knows(recipe, player.user.job) => {
+                        if *count == 0 || known.seconds_left(recipe.id, unix_now()) > 0 || bag.promised() || !free(player, health, occupied) {
                             Err(codes::CONDITION_NOT_MET)
                         } else {
                             materials(bag, recipe, slots).map(|_| recipe)
@@ -324,7 +366,8 @@ fn craft_requests(
                             recipe,
                             items: WorldData::items(),
                             slots: slots.clone(),
-                            left: *count,
+                            // The first craft of a series would block the second one.
+                            left: if recipe.cooldown.is_zero() { *count } else { 1 },
                             next_at: time.elapsed() + recipe.duration,
                         });
                     },
@@ -410,7 +453,7 @@ fn materials(bag: &Inventory, recipe: &Recipe, slots: &[u8]) -> Result<Vec<(Main
 
 /// Put a result in the bag. Equipment is new and has the lowest stats, like
 /// equipment from a merchant.
-fn place(
+pub(in crate::game) fn place(
     bag: &mut Inventory,
     items: &'static DataMap<RefItemData>,
     code: &str,
@@ -418,7 +461,7 @@ fn place(
     touched: &mut Vec<u8>,
 ) -> Result<(), ProcessError> {
     let mut item = output(items, code)?;
-    if !matches!(item.reference.common.type_id, TypeId(3, 1, ..)) {
+    if !matches!(item.reference.common.type_id, TypeId(3, 1 | 4, ..)) {
         return deposit(bag, item, amount.into(), touched);
     }
     item.type_data = ItemTypeData::Equipment { upgrade_level: 0, durability: None };
@@ -427,6 +470,27 @@ fn place(
     bag.set_item(slot, item).map_err(|_| ProcessError::Invalid)?;
     touched.push(slot.as_raw());
     Ok(())
+}
+
+/// One result by weight. A row without weight never comes.
+fn pick<'a>(results: &'a [(String, u16, f64)], rng: &mut impl Rng) -> Option<&'a (String, u16, f64)> {
+    let mut left = rng.random::<f64>() * results.iter().map(|row| row.2).sum::<f64>();
+    let hit = results.iter().find(|row| {
+        left -= row.2;
+        left < 0.0
+    });
+    // Rounding can leave a rest behind the last one.
+    hit.or_else(|| results.iter().rfind(|row| row.2 > 0.0))
+}
+
+/// Placement stages an item without recording a write. Persist it after any
+/// debit, including when it replaces the last material, and show it.
+pub(in crate::game) fn show_gain(draft: &mut Draft, raw: u8) -> Option<()> {
+    let slot = draft.inventory.slot_from_raw(raw).ok()?;
+    let item = *draft.inventory.get_item_at(slot)?;
+    draft.inventory.put_item_at(slot, item).ok()?;
+    draft.debits.push(InventoryOperationResult::success_gain_item(raw, build_item_content_data(&item)));
+    Some(())
 }
 
 fn craft(
@@ -447,26 +511,33 @@ fn craft(
     // Check the space for the best outcome first, so that a full bag stops the
     // craft before the roll and never says anything about its result.
     let mut best = draft.inventory.preview();
-    for (code, amount, _) in &recipe.results {
+    for (code, amount, _) in recipe.results.iter().filter(|row| !recipe.one_of || row.2 > 0.0) {
         put(&mut best, code, *amount, &mut Vec::new())?;
+        if recipe.one_of {
+            best = draft.inventory.preview();
+        }
     }
     let mut touched = Vec::new();
-    for (code, amount, chance) in &recipe.results {
-        if rng.random::<f64>() < *chance {
-            put(&mut draft.inventory, code, *amount, &mut touched)?;
+    if recipe.one_of {
+        let (code, amount, _) = pick(&recipe.results, rng).ok_or(codes::FAILED)?;
+        put(&mut draft.inventory, code, *amount, &mut touched)?;
+    } else {
+        for (code, amount, chance) in &recipe.results {
+            if rng.random::<f64>() < *chance {
+                put(&mut draft.inventory, code, *amount, &mut touched)?;
+            }
         }
+    }
+    if !recipe.cooldown.is_zero() {
+        let ready_at = unix_now() + recipe.cooldown.as_secs() as i64;
+        draft.progress = Some(Progress::RecipeUsed { recipe: recipe.id, ready_at });
     }
     for &raw in &touched {
         // The result can take the slot of a material that was used up.
         if slots.contains(&raw) {
             draft.debits.push(InventoryOperationResult::success_remove_item(raw));
         }
-        let slot = draft.inventory.slot_from_raw(raw).map_err(|_| codes::FAILED)?;
-        // Placement stages the result without recording a write. Persist it
-        // after any debit, including when it replaces the last material.
-        let item = *draft.inventory.get_item_at(slot).ok_or(codes::FAILED)?;
-        draft.inventory.put_item_at(slot, item).map_err(|_| codes::FAILED)?;
-        draft.debits.push(InventoryOperationResult::success_gain_item(raw, build_item_content_data(&item)));
+        show_gain(draft, raw).ok_or(codes::FAILED)?;
     }
     let spent = costs
         .iter()

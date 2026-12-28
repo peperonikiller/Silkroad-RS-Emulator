@@ -7,6 +7,8 @@ use skrillax_packet::Packet;
 use skrillax_serde::*;
 
 /// Bits of B045. 00D27880 turns each into a menu entry, whose number is another one.
+/// "Structure management" of the battle aide, entry 32.
+pub const NPC_MENU_BIT_AIDE: u8 = 0x17;
 /// "Management" of the fortress manager, entry 33.
 pub const NPC_MENU_BIT_MANAGER: u8 = 0x15;
 /// "Fortress war application" of the officials in the towns, entry 34.
@@ -41,7 +43,7 @@ pub enum FortressReturnReply {
 #[derive(Clone, Debug, Serialize, Deserialize, ByteSize, Packet, PartialEq, Eq)]
 #[packet(opcode = 0x705e)]
 pub struct ManageRequest {
-    /// Unique ID of the manager.
+    /// Unique ID of the manager. For `Dismiss` and `Remove` it is the target.
     pub npc: u32,
     pub action: Manage,
 }
@@ -77,9 +79,23 @@ pub enum Manage {
     Apply { fortress: u32, side: WarSide },
     #[silkroad(value = 8)]
     CancelApplication { fortress: u32, side: WarSide },
+    /// `branch` chooses the kind of a tower that is still a guard tower.
+    #[silkroad(value = 0x0b)]
+    Upgrade { fortress: u32, structure: u32, branch: u8 },
+    #[silkroad(value = 0x0c)]
+    Repair { fortress: u32, structure: u32 },
     /// The wanted state of the gate.
     #[silkroad(value = 0x15)]
     Gate { fortress: u32, state: u16 },
+    /// Lays off the guard that is selected (00CE6156).
+    #[silkroad(value = 0x16)]
+    Dismiss { fortress: u32 },
+    /// Takes away the structure that is selected.
+    #[silkroad(value = 0x17)]
+    Remove { fortress: u32 },
+    /// When each structure can be upgraded again.
+    #[silkroad(value = 0x18)]
+    StructureTimes { fortress: u32 },
     #[silkroad(value = 0x19)]
     Introduction { fortress: u32 },
     /// The text is written by 00D3B490.
@@ -117,7 +133,12 @@ impl Manage {
             Self::Applications => 6,
             Self::Apply { .. } => 7,
             Self::CancelApplication { .. } => 8,
+            Self::Upgrade { .. } => 0x0b,
+            Self::Repair { .. } => 0x0c,
             Self::Gate { .. } => 0x15,
+            Self::Dismiss { .. } => 0x16,
+            Self::Remove { .. } => 0x17,
+            Self::StructureTimes { .. } => 0x18,
             Self::Introduction { .. } => 0x19,
             Self::SetIntroduction { .. } => 0x1a,
             Self::Spending { .. } => 0x1b,
@@ -141,7 +162,12 @@ impl Manage {
             | Self::Schedule { fortress }
             | Self::Apply { fortress, .. }
             | Self::CancelApplication { fortress, .. }
+            | Self::Upgrade { fortress, .. }
+            | Self::Repair { fortress, .. }
             | Self::Gate { fortress, .. }
+            | Self::Dismiss { fortress }
+            | Self::Remove { fortress }
+            | Self::StructureTimes { fortress }
             | Self::Introduction { fortress }
             | Self::SetIntroduction { fortress, .. }
             | Self::Spending { fortress }
@@ -181,6 +207,12 @@ pub enum ManageReply {
     Levied { amount: u64 },
     /// Bits of the employed people.
     Employed { mask: u8 },
+    /// The same after somebody was employed.
+    Hired { mask: u8 },
+    Upgraded { fortress: u32, structure: u32, branch: u8 },
+    Repaired { fortress: u32, structure: u32, health: u32 },
+    /// The structure and the minutes until its next upgrade (00DA4AE6).
+    StructureTimes { fortress: u32, times: Vec<(u32, u32)> },
     Schedule { previous: WarDay, next: WarDay, applied: bool },
     Applications {
         war: [WarTime; 2],
@@ -216,7 +248,10 @@ impl ByteSize for ManageReply {
             Self::Tax { .. } => 14,
             Self::Rate { .. } | Self::Refused { .. } => 2,
             Self::Levied { .. } => 8,
-            Self::Employed { .. } => 1,
+            Self::Employed { .. } | Self::Hired { .. } => 1,
+            Self::Upgraded { .. } => 9,
+            Self::Repaired { .. } => 12,
+            Self::StructureTimes { times, .. } => 5 + 8 * times.len(),
             Self::Schedule { .. } => 11,
             Self::Applications { applied, .. } => 17 + if applied.is_some() { 5 } else { 0 },
             Self::Applied { .. } | Self::ApplicationCancelled { .. } => 5,
@@ -249,6 +284,28 @@ impl Serialize for ManageReply {
                 amount.write_to(writer, ctx)
             },
             Self::Employed { mask } => [3u8, 1, *mask].write_to(writer, ctx),
+            Self::Hired { mask } => [4u8, 1, *mask].write_to(writer, ctx),
+            Self::Upgraded { fortress, structure, branch } => {
+                [0x0bu8, 1].write_to(writer, ctx)?;
+                fortress.write_to(writer, ctx)?;
+                structure.write_to(writer, ctx)?;
+                branch.write_to(writer, ctx)
+            },
+            Self::Repaired { fortress, structure, health } => {
+                [0x0cu8, 1].write_to(writer, ctx)?;
+                fortress.write_to(writer, ctx)?;
+                structure.write_to(writer, ctx)?;
+                health.write_to(writer, ctx)
+            },
+            Self::StructureTimes { fortress, times } => {
+                [0x18u8, 1].write_to(writer, ctx)?;
+                fortress.write_to(writer, ctx)?;
+                (times.len() as u8).write_to(writer, ctx)?;
+                times.iter().try_for_each(|(structure, minutes)| {
+                    structure.write_to(writer, ctx)?;
+                    minutes.write_to(writer, ctx)
+                })
+            },
             Self::Schedule { previous, next, applied } => {
                 [5u8, 1].write_to(writer, ctx)?;
                 previous.write_to(writer, ctx)?;
@@ -339,6 +396,16 @@ pub fn building_site(extra: &[u8]) -> Option<(u32, u32)> {
 /// What 704C says behind a repair kit (00888B06): the selected structure.
 pub fn repaired(extra: &[u8]) -> Option<u32> {
     extra.try_into().ok().map(u32::from_le_bytes)
+}
+
+/// What 704C says behind a guard scroll: the fortress, and the region and place
+/// where the guard shall stand.
+pub fn guard_post(extra: &[u8]) -> Option<(u32, u16, [f32; 3])> {
+    let bytes: &[u8; 18] = extra.try_into().ok()?;
+    let word = |at: usize| [bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]];
+    let place = [6, 10, 14].map(|at| f32::from_le_bytes(word(at)));
+    let sound = place.iter().all(|value| value.is_finite());
+    sound.then(|| (u32::from_le_bytes(word(0)), u16::from_le_bytes([bytes[4], bytes[5]]), place))
 }
 
 /// One part of a fortress in `FortressNews::Structures`.
@@ -440,6 +507,9 @@ pub enum FortressNews {
     /// 00DE9F77. The client drops the first number. It finds the rank by itself.
     #[silkroad(value = 0x11)]
     Kills { unknown: u32, kills: u32, deaths: u32 },
+    /// Bits of the employed people.
+    #[silkroad(value = 0x12)]
+    Employed { fortress: u32, mask: u8 },
     /// "Cave created" and "closed", texts without a name.
     #[silkroad(value = 0x15)]
     CaveCreated,
@@ -462,6 +532,7 @@ pub mod codes {
     pub const NO_FORTRESS: u16 = 0x2806;
     pub const NOT_MASTER: u16 = 0x2807;
     pub const NOT_THIS_PERIOD: u16 = 0x2808;
+    pub const ALREADY_EMPLOYED: u16 = 0x2809;
     pub const NO_GUILD: u16 = 0x280b;
     pub const GUILD_LEVEL: u16 = 0x280c;
     pub const TOO_FEW_MEMBERS: u16 = 0x280d;
@@ -475,6 +546,10 @@ pub mod codes {
     pub const NO_PERMISSION: u16 = 0x2817;
     pub const NOT_DURING_WAR: u16 = 0x2818;
     pub const MAY_NOT_OPERATE: u16 = 0x2827;
+    pub const REPAIR_GOLD: u16 = 0x2830;
+    pub const UPGRADE_LEVEL: u16 = 0x2833;
+    pub const UPGRADE_COST: u16 = 0x2835;
+    pub const UPGRADE_TOO_EARLY: u16 = 0x2837;
     pub const NO_APPLICATION: u16 = 0x2813;
     pub const SAME_RATE: u16 = 0x2838;
     pub const WRONG_STATE: u16 = 0x2839;
@@ -498,12 +573,15 @@ pub mod codes {
     pub const ITEM_ONLY_IN_WAR: u16 = 0x18e2;
     pub const ITEM_NOT_FOR_DEFENDERS: u16 = 0x18e3;
     pub const ITEM_NOT_FOR_ATTACKERS: u16 = 0x18e4;
+    pub const ITEM_NO_FORTRESS: u16 = 0x18e5;
     pub const ITEM_NO_PERMISSION: u16 = 0x18e6;
     pub const ITEM_NO_MORE_STRUCTURES: u16 = 0x18e8;
     pub const ITEM_JOB_UNIFORM: u16 = 0x18e9;
     pub const ITEM_NOT_ALLOWED: u16 = 0x18ea;
     pub const ITEM_WRONG_TARGET: u16 = 0x18ec;
+    pub const ITEM_QUOTA: u16 = 0x18ef;
     pub const ITEM_ALREADY_BUILT: u16 = 0x18f1;
+    /// "The action is not allowed during the fortress war."
     pub const ITEM_NOT_IN_WAR: u16 = 0x18f2;
 
     pub const RETURN_JOB_UNIFORM: u16 = 0x7c06;
@@ -567,6 +645,13 @@ mod tests {
         assert_eq!(action(&[7, 1, 0, 0, 0, 0]), Manage::Apply { fortress: 1, side: WarSide::Siege });
         assert_eq!(action(&[8, 1, 0, 0, 0, 1]), Manage::CancelApplication { fortress: 1, side: WarSide::Defence });
         assert_eq!(action(&[0x15, 1, 0, 0, 0, 2, 0]), Manage::Gate { fortress: 1, state: 2 });
+        // 00B0D9D7, 00CE6156 and 00D2FA0F
+        let upgrade = Manage::Upgrade { fortress: 1, structure: 138, branch: 2 };
+        assert_eq!(action(&[0x0b, 1, 0, 0, 0, 138, 0, 0, 0, 2]), upgrade);
+        assert_eq!(action(&[0x0c, 1, 0, 0, 0, 138, 0, 0, 0]), Manage::Repair { fortress: 1, structure: 138 });
+        action(&[0x16, 1, 0, 0, 0]);
+        action(&[0x17, 1, 0, 0, 0]);
+        action(&[0x18, 1, 0, 0, 0]);
         action(&[0x19, 1, 0, 0, 0]);
         assert_eq!(
             action(&[0x1a, 1, 0, 0, 0, 2, 0, b'h', 0, 0xe9, 0]),
@@ -588,6 +673,15 @@ mod tests {
         assert_eq!(wire(&ManageReply::Rate { rate: 10 }), [1, 1, 10, 0]);
         assert_eq!(wire(&ManageReply::Levied { amount: 5 }), [2, 1, 5, 0, 0, 0, 0, 0, 0, 0]);
         assert_eq!(wire(&ManageReply::Employed { mask: 0 }), [3, 1, 0]);
+        assert_eq!(wire(&ManageReply::Hired { mask: 1 }), [4, 1, 1]);
+        // 00DA51AD
+        let upgraded = ManageReply::Upgraded { fortress: 6, structure: 138, branch: 2 };
+        assert_eq!(wire(&upgraded), [0x0b, 1, 6, 0, 0, 0, 138, 0, 0, 0, 2]);
+        let repaired = ManageReply::Repaired { fortress: 6, structure: 138, health: 258 };
+        assert_eq!(wire(&repaired), [0x0c, 1, 6, 0, 0, 0, 138, 0, 0, 0, 2, 1, 0, 0]);
+        // 00DA4AE6 to 00DA4BCA
+        let times = ManageReply::StructureTimes { fortress: 6, times: vec![(137, 0), (138, 10_080)] };
+        assert_eq!(wire(&times), [0x18, 1, 6, 0, 0, 0, 2, 137, 0, 0, 0, 0, 0, 0, 0, 138, 0, 0, 0, 0x60, 0x27, 0, 0]);
         let text = ManageReply::Introduction { fortress: 1, text: "h\u{e9}".into() };
         assert_eq!(wire(&text), [0x19, 1, 1, 0, 0, 0, 2, 0, b'h', 0, 0xe9, 0]);
         // 00DA4DB3 to 00DA4E1D
@@ -635,6 +729,12 @@ mod tests {
     fn a_site_is_all_or_nothing() {
         assert_eq!(building_site(&[6, 0, 0, 0, 172, 0, 0, 0]), Some((6, 172)));
         assert_eq!((building_site(&[]), building_site(&[6, 0, 0, 0, 172])), (None, None));
+        let mut post = vec![6, 0, 0, 0, 0x4e, 0x44];
+        post.extend([1.5f32, 2., 3.].map(f32::to_le_bytes).concat());
+        assert_eq!(guard_post(&post), Some((6, 17486, [1.5, 2., 3.])));
+        assert_eq!((guard_post(&post[1..]), guard_post(&[])), (None, None));
+        post[6..10].copy_from_slice(&f32::NAN.to_le_bytes());
+        assert_eq!(guard_post(&post), None);
         assert_eq!((repaired(&[77, 0, 0, 0]), repaired(&[]), repaired(&[77, 0, 0, 0, 0])), (Some(77), None, None));
     }
 
@@ -695,6 +795,7 @@ mod tests {
         expected.extend(464_000u32.to_le_bytes());
         expected.extend([0, 0, 0]);
         assert_eq!(wire(&FortressNews::Structures { fortress: 6, structures: vec![row] }), expected);
+        assert_eq!(wire(&FortressNews::Employed { fortress: 6, mask: 1 }), [0x12, 6, 0, 0, 0, 1]);
         // 00DEA62F to 00DEA69F
         let guilds = FortressNews::Defenders { fortress: 6, guilds: vec![7, 9] };
         assert_eq!(wire(&guilds), [0x10, 6, 0, 0, 0, 2, 7, 0, 0, 0, 9, 0, 0, 0]);

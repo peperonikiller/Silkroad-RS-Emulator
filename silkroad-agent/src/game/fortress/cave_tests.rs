@@ -150,7 +150,7 @@ async fn cave_transactions() -> Result<(), sqlx::Error> {
         include_str!("../../../../migrations/20261231224500_fortress_cave.sql"),
         "ALTER TABLE local_guild ADD COLUMN points integer NOT NULL DEFAULT 0 CHECK (points >= 0);
          INSERT INTO local_guild(id, server_id, name, points) VALUES (1, 1, 'One', 3100), (2, 1, 'Two', 9000);
-         INSERT INTO local_guild_member VALUES (1, 1, 3), (2, 1, 0), (3, 2, 3);
+         INSERT INTO local_guild_member VALUES (1, 1, 3), (2, 1, 1), (3, 2, 3);
          INSERT INTO local_fortress(server_id, fortress_id, guild_id) VALUES (1, 1, 1);",
     ] {
         sqlx::raw_sql(migration).execute(&mut *tx).await?;

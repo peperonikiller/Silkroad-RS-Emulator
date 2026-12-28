@@ -71,6 +71,7 @@ pub(crate) mod contest;
 pub(crate) mod avatar_options;
 pub(crate) mod crafting;
 pub(crate) mod instance;
+pub(crate) mod item_boxes;
 pub(crate) mod item_exchange;
 pub(crate) mod fortress;
 pub(crate) mod free_pvp;
@@ -156,6 +157,7 @@ impl Plugin for GamePlugin {
         withdrawal::install(app);
         crafting::install(app);
         instance::install(app);
+        item_boxes::install(app);
         item_exchange::install(app);
         boosters::install(app);
         events::install(app);
