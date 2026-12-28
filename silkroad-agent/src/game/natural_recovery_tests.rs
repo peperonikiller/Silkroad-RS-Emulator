@@ -155,6 +155,55 @@ fn harmony_speeds_it_up() {
     assert_eq!((step(568, 50, 0), step(568, 50, 390), step(1, 50, 0)), (3, 14, 1));
 }
 
+/// Gear that adds this percentage to the recovery of HP and MP.
+fn wear(game: &mut Game, hp: u16, mp: u16) {
+    let mut status = game.app.world_mut().get_mut::<ActiveStatusEffects>(game.who).unwrap();
+    (status.equipment.hp_recovery_pct, status.equipment.mp_recovery_pct) = (hp, mp);
+}
+
+#[test]
+fn worn_gear_speeds_it_up_until_it_is_taken_off() {
+    let mut game = Game::new();
+    wear(&mut game, 220, 220);
+    // 568 * 0.5% * 3.2 and 400 * 0.5% * 3.2
+    assert_eq!(game.pass(4), (109, 56));
+    wear(&mut game, 0, 0);
+    assert_eq!(game.pass(4), (112, 58));
+    wear(&mut game, 220, 0);
+    assert_eq!(game.pass(4), (121, 60));
+}
+
+#[test]
+fn gear_changes_the_amount_and_not_who_recovers() {
+    let mut game = Game::with(Sitting);
+    wear(&mut game, 100, 100);
+    assert_eq!(game.pass(4), (123, 66));
+    let mut game = Game::with(Dead);
+    wear(&mut game, 220, 220);
+    assert_eq!(game.pass(20), (100, 50));
+    let mut game = Game::new();
+    wear(&mut game, 220, 220);
+    game.afflict(BadStatusType::Zombie);
+    assert_eq!(game.pass(4), (100, 56));
+    let mut game = Game::with(Health { current_health: 567, max_health: 568, change: None });
+    wear(&mut game, 220, 220);
+    assert_eq!(game.pass(4), (568, 56));
+}
+
+#[test]
+fn gear_and_buffs_add_up_before_the_one_rounding() {
+    // Harmony with 390% and armour with 220% are 610% on top, not 4.9 * 3.2.
+    assert_eq!(total((390, 20), &gear(220, 100)), (610, 120));
+    assert_eq!(step(568, STANDING_BASIS_POINTS, 610), 20);
+    assert_eq!(total((u32::MAX, 0), &gear(220, 0)), (u32::MAX, 0));
+}
+
+fn gear(hp: u16, mp: u16) -> BlueBonuses {
+    let mut gear = BlueBonuses::default();
+    (gear.hp_recovery_pct, gear.mp_recovery_pct) = (hp, mp);
+    gear
+}
+
 #[test]
 fn others_see_it_through_the_ordinary_bar_update() {
     use crate::comp::{net::Client, visibility::Visibility};

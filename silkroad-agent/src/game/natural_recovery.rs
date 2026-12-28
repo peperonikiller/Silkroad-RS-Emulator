@@ -1,5 +1,6 @@
 //! Players recover HP and MP on a four-second clock. See
 //! docs/systems/natural-recovery.md for the observations and estimates.
+use super::alchemy::stones::BlueBonuses;
 use super::recovery::Recovery;
 use crate::agent::state::{Dead, Moving, Sitting};
 use crate::comp::{player::Player, status::ActiveStatusEffects, Health, Mana};
@@ -20,7 +21,7 @@ pub(crate) struct NaturalRecovery {
     next: Option<Duration>,
 }
 
-/// Apply the buff percentage before rounding, with at least one point per tick.
+/// Apply the percentage of buffs and gear before rounding, with at least one point per tick.
 fn step(max: u32, basis_points: u32, bonus: u32) -> u32 {
     let scaled = u128::from(max) * u128::from(basis_points) * (100 + u128::from(bonus));
     ((scaled + 500_000) / 1_000_000).clamp(1, u128::from(max.max(1))) as u32
@@ -44,6 +45,14 @@ fn active_bonus(status: &ActiveStatusEffects) -> (u32, u32) {
     }
     let skills = WorldData::skills();
     faster(status.buffs.iter().filter_map(|buff| skills.find_id(buff.skill_id)).flat_map(|skill| &skill.params))
+}
+
+/// Buffs and worn gear raise the same recovery, so their percentages add up.
+fn total(buffs: (u32, u32), gear: &BlueBonuses) -> (u32, u32) {
+    (
+        buffs.0.saturating_add(gear.hp_recovery_pct.into()),
+        buffs.1.saturating_add(gear.mp_recovery_pct.into()),
+    )
 }
 
 pub(crate) fn tick(
@@ -76,7 +85,7 @@ pub(crate) fn tick(
             continue;
         }
         let rate = if sitting { SITTING_BASIS_POINTS } else { STANDING_BASIS_POINTS };
-        let (more_hp, more_mp) = active_bonus(status);
+        let (more_hp, more_mp) = total(active_bonus(status), &status.equipment);
         // Inferred from the texts of these states: Zombie turns healing into
         // harm, Combustion and Panic spoil the recovery of MP.
         let bad = &status.bad_status;

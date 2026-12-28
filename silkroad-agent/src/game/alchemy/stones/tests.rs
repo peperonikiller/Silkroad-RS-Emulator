@@ -16,6 +16,7 @@ fn catalog() -> Catalog {
         (212, ASTRAL, "weapon"),
         (377, APE, "weapon"),
         (17, "MATTR_RESIST_FROSTBITE", "accessory"),
+        (293, "MATTR_REGENHPMP", "mail"),
     ] {
         let mut row = vec!["0".to_string(); 31];
         row[0] = "1".to_owned();
@@ -200,6 +201,86 @@ fn blues_affect_effective_stats_without_mutating_base_or_repairing_gear() {
     assert_eq!(blue.duration(BadStatusType::Freezing, 1000), 950);
     assert_eq!(blue.duration(BadStatusType::Frostbite, 1000), 950);
     assert_eq!(blue.duration(BadStatusType::Burn, 1000), 1000);
+}
+
+#[test]
+fn one_recovery_option_raises_hp_and_mp_and_several_add_up() {
+    let table = catalog();
+    let mut blue = BlueBonuses::default();
+    blue.add_with(&table, &[pack(293, 4)]);
+    assert_eq!((blue.hp_recovery_pct, blue.mp_recovery_pct), (4, 4));
+    blue.add_with(&table, &[pack(293, 6), pack(11, 1)]);
+    assert_eq!((blue.hp_recovery_pct, blue.mp_recovery_pct), (10, 10));
+    // Above the highest value of the row (6), or none at all: no effect.
+    blue.add_with(&table, &[pack(293, 7), pack(293, 65_540), pack(293, 0)]);
+    assert_eq!((blue.hp_recovery_pct, blue.mp_recovery_pct), (10, 10));
+    // STR +1 is all that touches the maximums.
+    assert_eq!(blue.limits(Stats::default(), 1), (210, 200));
+}
+
+#[test]
+#[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 Media.pk2"]
+fn packed_recovery_stone_works_while_the_armour_is_worn() {
+    use crate::comp::inventory::PlayerInventory;
+    use crate::game::combat_stats::equipment_bonuses;
+    use silkroad_game_base::{Item, ItemTypeData, MainInventorySlot};
+    load_test_catalog();
+    let table = CATALOG.get().unwrap();
+    let items = crate::world::packed_test_items();
+    for (degree, expected) in [
+        (1, vec![90, 100, 110]),
+        (3, vec![90, 100, 110, 120, 130]),
+        (8, vec![140, 150, 160, 170, 180]),
+        (12, vec![180, 190, 200, 210, 220]),
+        (17, vec![180, 190, 200, 210, 220]),
+    ] {
+        assert_eq!(table.option("MATTR_REGENHPMP", degree).unwrap().values, expected, "degree {degree}");
+    }
+    let stone = items.find_id(23467).unwrap();
+    assert_eq!(stone.stone_option.as_deref(), Some("MATTR_REGENHPMP"));
+    let degree = stone.params[0];
+    let mail = items
+        .iter()
+        .find(|i| {
+            i.common.service
+                && matches!(i.common.type_id, TypeId(3, 1, 1..=3, 3))
+                && isize::from(i.combat.degree()) == degree
+        })
+        .unwrap();
+    let mut rng = StdRng::seed_from_u64(9);
+    let magic = (0..200)
+        .find_map(|_| table.apply(mail, 0, &[], stone, 0, None, &mut rng).filter(|r| r.success && !r.magic.is_empty()))
+        .unwrap()
+        .magic;
+    let value = table.value(&magic, "MATTR_REGENHPMP") as u16;
+    assert!(table.option("MATTR_REGENHPMP", degree as u8).unwrap().values.contains(&value));
+
+    let mut armour = Item {
+        reference: mail,
+        type_data: ItemTypeData::Equipment { upgrade_level: 0, durability: None },
+        variance: None,
+        magic: [0; 11],
+        advanced: 0,
+        sockets: [-1; 3],
+    };
+    armour.set_magic(&magic);
+    let rate = |inv: &PlayerInventory| {
+        let blue = equipment_bonuses(Some(inv));
+        (blue.hp_recovery_pct, blue.mp_recovery_pct)
+    };
+    let (bag, chest) = (MainInventorySlot::from_raw(17).unwrap(), MainInventorySlot::from_raw(1).unwrap());
+    let mut inv = PlayerInventory::for_test(22);
+    inv.set_item(bag, armour).unwrap();
+    assert_eq!(rate(&inv), (0, 0));
+    inv.remove_from_slot(bag);
+    inv.set_item(chest, armour).unwrap();
+    assert_eq!(rate(&inv), (value, value));
+    assert!(inv.set_durability(chest, 0));
+    assert_eq!(rate(&inv), (0, 0));
+    assert!(inv.set_durability(chest, 1));
+    assert_eq!(rate(&inv), (value, value));
+    inv.remove_from_slot(chest);
+    assert_eq!(rate(&inv), (0, 0));
 }
 
 #[test]
