@@ -1,7 +1,8 @@
 //! Owners, tax rates and tax income in the database.
 use super::catalog::FORTRESSES;
-use super::campaign;
-use super::{Applicant, Holding, Snapshot, Tax};
+use super::{campaign, cave};
+use super::upgrades::{self, Care, Stored};
+use super::{guards, Applicant, Holding, Snapshot, Tax};
 use crate::chat::guild_extras::lock_guilds;
 use crate::config::FortressOwners;
 use crate::game::events::schedule::Opening;
@@ -12,7 +13,7 @@ use silkroad_protocol::guild_events::HistoryRow;
 use sqlx::{PgConnection, PgPool};
 use std::collections::HashSet;
 
-type OwnerRow = (i16, bool, Option<i32>, Option<String>, Option<String>, i16, String, Option<i32>, Vec<i32>);
+type OwnerRow = (i16, bool, Option<i32>, Option<String>, Option<String>, i16, String, Option<i32>, Vec<i32>, i16);
 
 /// What has to be put in order before the first read.
 pub(super) struct Start {
@@ -47,11 +48,11 @@ pub(super) async fn load(db: &mut PgConnection, server: u16) -> Result<Snapshot,
     let rows: Vec<OwnerRow> = sqlx::query_as(
         "SELECT f.fortress_id, f.taken, m.guild_id, g.name::text, c.charname::text, f.tax_rate, f.introduction,
                 a.alliance_id,
-                ARRAY(SELECT o.guild_id FROM local_alliance_guild o WHERE o.alliance_id = a.alliance_id)
-         FROM (SELECT fortress_id, false AS taken, guild_id, tax_rate, introduction FROM local_fortress
+                ARRAY(SELECT o.guild_id FROM local_alliance_guild o WHERE o.alliance_id = a.alliance_id), f.employed
+         FROM (SELECT fortress_id, false AS taken, guild_id, tax_rate, introduction, employed FROM local_fortress
                WHERE server_id = $1 AND guild_id IS NOT NULL
                UNION ALL
-               SELECT fortress_id, true, holder, 0::smallint, '' FROM local_fortress_war
+               SELECT fortress_id, true, holder, 0::smallint, '', 0::smallint FROM local_fortress_war
                WHERE server_id = $1 AND taken) f
          LEFT JOIN local_guild g ON g.id = f.guild_id
          LEFT JOIN local_guild_member m ON m.guild_id = g.id AND m.grade = 3
@@ -62,7 +63,7 @@ pub(super) async fn load(db: &mut PgConnection, server: u16) -> Result<Snapshot,
     .fetch_all(&mut *db)
     .await?;
     let mut snapshot = Snapshot::default();
-    for (fortress, taken, guild, name, master, rate, introduction, alliance, allies) in rows {
+    for (fortress, taken, guild, name, master, rate, introduction, alliance, allies, employed) in rows {
         let holding = guild.zip(name).zip(master).map(|((guild, name), master)| Holding {
             guild: guild as u32,
             name,
@@ -71,6 +72,7 @@ pub(super) async fn load(db: &mut PgConnection, server: u16) -> Result<Snapshot,
             introduction,
             alliance: alliance.unwrap_or_default() as u32,
             allies: allies.into_iter().map(|guild| guild as u32).collect::<HashSet<_>>(),
+            employed: employed as u8,
         });
         match holding {
             holding if taken => drop(snapshot.taken.insert(fortress as u32, holding)),
@@ -90,8 +92,10 @@ pub(super) async fn load(db: &mut PgConnection, server: u16) -> Result<Snapshot,
          WHERE p.server_id = $1 ORDER BY p.applied_at, p.guild_id",
     )
     .bind(i32::from(server))
-    .fetch_all(db)
+    .fetch_all(&mut *db)
     .await?;
+    snapshot.works = upgrades::load(db, server.into(), None).await?;
+    snapshot.guards = guards::load(db, server.into()).await?;
     snapshot.applicants = applicants
         .into_iter()
         .map(|(guild, fortress, side, alliance)| Applicant {
@@ -164,6 +168,15 @@ pub(super) enum Order {
     Withdraw { side: WarSide },
     /// The fortress takes part in no war any more, so the fee goes back.
     Refund { side: WarSide, purse: Purse },
+    /// One of the NPCs inside, for gold of the master and points of the guild.
+    Employ { npc: u8, gold: u64, points: u32, purse: Purse },
+    /// `seen` is the structure as the player knew it.
+    Care { structure: u32, seen: Stored, care: Care, purse: Purse },
+    /// How many caves were opened today.
+    CountCaves,
+    OpenCave,
+    /// The fee of one member for the open cave.
+    PayCave(Purse),
 }
 
 /// What the master carries now.
@@ -184,6 +197,12 @@ pub(super) enum Settled {
     Enrolled { applicant: Applicant, paid: u64 },
     Withdrawn { guild: u32, side: WarSide },
     Refunded { guild: u32, side: WarSide, fee: u64 },
+    Employed { guild: u32, mask: u8, paid: u64 },
+    /// `branch` after an upgrade, `None` after a repair.
+    Improved { guild: u32, structure: u32, now: Stored, branch: Option<u8>, paid: u64 },
+    Caves { created: u8 },
+    CaveOpened { guild: u32 },
+    CavePaid { guild: u32 },
     Refused(u16),
     /// The database may or may not have the change.
     Unknown,
@@ -226,9 +245,21 @@ pub(super) async fn apply(
         Order::Refund { side, purse } => {
             return campaign::withdraw(db, server, fortress, character, side, Some(purse)).await;
         },
+        Order::Employ { npc, gold, points, purse } => {
+            return upgrades::employ(db, server, fortress, character, npc, (gold, points), purse).await;
+        },
+        Order::Care { structure, seen, care, purse } => {
+            return upgrades::care(db, server, fortress, character, structure, seen, care, purse).await;
+        },
         _ => {},
     }
     let (server, fortress) = (i32::from(server), fortress as i16);
+    match *order {
+        Order::CountCaves => return cave::count(db, server, fortress, character).await,
+        Order::OpenCave => return cave::create(db, server, fortress, character).await,
+        Order::PayCave(purse) => return cave::pay(db, server, fortress, character, purse).await,
+        _ => {},
+    }
     lock_guilds(db).await?;
     let owned: Option<(i16, String, i64, i32)> = sqlx::query_as(
         "SELECT f.tax_rate, f.introduction, f.tax_income, f.guild_id FROM local_fortress f
@@ -293,7 +324,7 @@ pub(super) async fn apply(
             }
             Settled::Levied(*amount)
         },
-        Order::Enrol { .. } | Order::Withdraw { .. } | Order::Refund { .. } => Settled::Refused(codes::WRONG_STATE),
+        _ => Settled::Refused(codes::WRONG_STATE),
     };
     Ok(settled)
 }

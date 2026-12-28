@@ -32,6 +32,7 @@ pub mod withdrawal;
 pub mod inventory;
 pub mod item_chest;
 pub mod boosters;
+pub mod item_box;
 pub mod item_exchange;
 pub mod item_link;
 pub mod jobs;

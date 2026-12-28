@@ -139,6 +139,13 @@ impl Rides {
         self.0.insert(owner, Ride { rider, horse, ending: false, viewers: HashSet::default(), steed: Steed::Horse });
     }
 
+    /// The existing unlink system tells rider and observers before the walking leg.
+    pub(crate) fn leave_at_gate(&mut self, owner: Entity) {
+        if let Some(ride)=self.0.get_mut(&owner).filter(|r|r.steed==Steed::Transport) {
+            ride.ending = true;
+        }
+    }
+
     pub(crate) fn on_transport(&self, owner: Entity) -> bool {
         self.0.get(&owner).is_some_and(|ride| ride.steed == Steed::Transport && !ride.ending)
     }
@@ -148,7 +155,7 @@ impl Rides {
     }
 
     pub(crate) fn actor(&self, owner: Entity, rider: GameEntity) -> GameEntity {
-        self.0.get(&owner).map_or(rider, |ride| ride.horse.object)
+        self.0.get(&owner).filter(|ride| !ride.ending).map_or(rider, |ride| ride.horse.object)
     }
 
     /// Also true while the horse is leaving.
@@ -157,7 +164,7 @@ impl Rides {
     }
 
     pub(crate) fn speed(&self, owner: Entity) -> Option<f32> {
-        self.0.get(&owner).map(|ride| ride.horse.speeds.running_speed)
+        self.0.get(&owner).filter(|ride| !ride.ending).map(|ride| ride.horse.speeds.running_speed)
     }
 
     // Reserve a world ID before taking the item. No fallible work after
@@ -377,6 +384,7 @@ impl Ride {
 // PostUpdate despawn. An iSRO 1.696 observer crashed in the mount reply
 // handler when the dismount arrived after the rider had left its view.
 fn unlink_transports(
+    walking: Query<&Position, With<crate::agent::state::Moving>>,
     rides: Res<Rides>,
     companions: Option<Res<Companions>>,
     riders: Query<(&Health, &GameEntity), (With<Player>, Without<Recovery>, With<Client>)>,
@@ -392,6 +400,18 @@ fn unlink_transports(
         for &id in &ride.viewers {
             let Ok((client, view)) = clients.get(id) else { continue };
             if !active || (id != owner && !view.entities_in_radius.contains(&reference)) {
+                // Cancel the transport's predicted destination before the
+                // rider continues to it on foot.
+                if ride.ending && ride.steed == Steed::Transport {
+                    if let Ok(at) = walking.get(owner) {
+                        let here = at.position().to_local();
+                        client.send(silkroad_protocol::movement::PlayerMovementResponse::new(
+                            ride.horse.object.unique_id,
+                            crate::comp::pos::destination(here),
+                            Some(crate::comp::pos::source(here)),
+                        ));
+                    }
+                }
                 client.send(ride.link(false));
             }
         }

@@ -6,11 +6,14 @@ mod transition;
 pub(crate) use transition::ChangingOutfit;
 mod kills;
 mod runs;
+pub(crate) mod caravans;
+pub(crate) use runs::{rates, Rates};
 pub(crate) mod merchants;
 mod progress;
 pub(crate) mod robbery;
 pub(crate) mod sack;
 mod store;
+pub(in crate::game) mod tickets;
 #[cfg(test)]
 mod dress_tests;
 #[cfg(test)]
@@ -56,7 +59,12 @@ const HUNTER_OPTION: u64 = 1 << 0x14;
 const THIEF_OPTION: u64 = 1 << 0x13;
 
 pub(crate) fn install(app: &mut App) {
+    if let Some(config) = app.world().get_resource::<GameConfig>() {
+        let _ = runs::RATES.set(config.caravans);
+    }
+    caravans::install(app);
     let enabled = |settings: Res<GameConfig>| settings.systems.jobs;
+    tickets::install(app);
     app.init_resource::<sack::Pending>()
         .add_systems(Update, transition::advance.before(super::inventory::checkout::finish))
         .add_systems(Update, (sack::settle, sack::release).chain())
@@ -94,9 +102,9 @@ pub(crate) fn robbery_enabled(settings: Res<GameConfig>) -> bool {
 /// that the client itself looks for in this menu (00D1C8DC, 00D1C8F7).
 pub(crate) fn npc_options(code: &str) -> u64 {
     if code.ends_with("_COMMERCE1") || code == "NPC_SD_M_AREA_HUNTER" {
-        HUNTER_OPTION
-    } else if code.ends_with("_COMMERCE2") || code == "NPC_SD_T_AREA_THIEF" {
-        THIEF_OPTION
+        HUNTER_OPTION | tickets::menu(code)
+    } else if code.ends_with("_COMMERCE2") || code == "NPC_SD_T_AREA_THIEF" || code == "NPC_TD_THIEF_BUY" {
+        THIEF_OPTION | tickets::menu(code)
     } else {
         0
     }

@@ -34,13 +34,16 @@ pub enum SpawnedBy {
     Quest(u32),
     /// Seasonal instance and wave slot (None for a roaming Snow Slave).
     Winter(i64, Option<u8>),
+    Caravan,
+    /// Hired by the guild that owns a fortress.
+    Fortress,
     None,
 }
 
 impl SpawnedBy {
     /// Whether the death of this monster gives experience, loot and berserk points.
     pub(crate) fn pays(origin: Option<&Self>) -> bool {
-        !matches!(origin, Some(Self::Quest(_) | Self::Winter(..) | Self::Test(_)))
+        !matches!(origin, Some(Self::Caravan | Self::Quest(_) | Self::Winter(..) | Self::Test(_) | Self::Fortress))
     }
 }
 

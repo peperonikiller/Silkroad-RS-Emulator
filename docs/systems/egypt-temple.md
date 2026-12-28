@@ -26,7 +26,7 @@ The gate window now shows how many of each union are inside. The client shows th
 | Neith | 800B | 500 | Everybody in an outfit | 32768 | Yes |
 | Anubis | 800C | 500 | By points, group 0 | 32769 | Yes |
 | Isis | 800D | 500 | By points, group 0 | 32770 | Yes |
-| Haroeris | 800E | 500 | By points, group 1 | 26681, **no place in the data** | Yes |
+| Haroeris | 800E | 500 | By points, group 1 | 26681, placed by the server | Yes |
 | Seth | 800F | 32 | By points, group 1 | 26683, **moved**, see below | Yes |
 
 Places, targets and limits are the rows `ENTER_GATE`, `ENTER`, `LEAVE_GATE` and `LEAVE` of `gameworldconfigdata.txt` and the numbers of `gameworlddata.txt`. The way to Seth is inside the shrine of Haroeris. The way out of both leads to the temple.
@@ -91,15 +91,16 @@ Menu bit `3C` opens the window. Kapado (26770) shows it to hunters, Mohaira (267
 
 ## Quests
 
-`tools/egypt_quests.py` generates 27 quests: 552 to 558 and the 20 quests with points. 24 are open.
+`tools/egypt_quests.py` generates 27 quests: 552 to 558 and the 20 quests with points. All are open.
 
-- **Gods, 552 to 558.** The quest gives a crystal and asks for the heart of the god. 552 to 555 work. 556 hunts Haroeris, so 556, 557 and 558 are closed.
+- **Gods, 552 to 558.** The quest gives a crystal and asks for the heart of the god. 556 hunts Haroeris, and 557 and 558 follow it.
 - **"Executing 20 Thieves at Level 105 and Higher", 617, and 623 against hunters.** Both players wear the outfits of opposite unions and are in the temple or a shrine. The loser has level 105 or more. The normal rules for job fights decide who can attack whom, see [Jobs](jobs.md#robbery).
 - **Marks of Strength, 635 and 641.** The client has no chance for them. Every monster on the list gives one each time, like in the other generated quests.
 
 ## Local choices
 
 - **The place of Seth.** The packed spawn data puts Seth at 0.35, -160.69, 238.62. Two lines of walls in the client's floor data separate that place from the hall. Nobody could come nearer than 11.5 meters, and an attack does not pass a wall. The server puts Seth 12 meters further forward, at 0.35, -144, 118.62, where players can walk. The row is in `silkroad-agent/data/world-uniques-1696.tsv`.
+- **The place of Haroeris.** Neither `npcpos.txt` nor the packed spawn data has a place for 26681. The server puts it at 9150, 102, 25 in its shrine 800E, in the middle of the passage between the hall of the entrance and the one with the way to Seth, 23 meters in front of that way. The nearest monsters stand 9 meters away. The floor data of the client carries a player there from the entrance, which a test walks. The row stands next to the one of Seth. `haroeris-place = [x, y, z]` under `[game.egypt-temple]` moves the god. A place without a floor is refused with a warning in the log. It returns after three hours like the other gods.
 - All times, the length of two hours and the 30 minutes. The client has none. The hours of the beginning, the comparison, the rule for a tie and the 30 minutes come from notes of unofficial servers. The text for "nobody" at Haroeris and Seth exists in the client.
 - For quests 617 and 623 the same account counts once an hour for the same character, and never the own account. A restart forgets the hour.
 - One copy of each shrine, and no message about an opening to players below level 105.
@@ -108,7 +109,6 @@ Menu bit `3C` opens the window. Kapado (26770) shows it to hunters, Mohaira (267
 
 ## Not built
 
-- **Haroeris.** Neither `npcpos.txt` nor the packed spawn data has a place for 26681. `haroeris-place = [x, y, z]` under `[game.egypt-temple]` puts it into its shrine and opens 556 to 558. A place without a floor is refused with a warning in the log.
 - What points buy. No request that spends them was found.
 - Further copies of a full shrine.
 
@@ -125,4 +125,5 @@ Use two characters of level 105 or more, one hunter and one thief, both in their
 7. Stay inside until the end, once alive and once dead. Read the warnings.
 8. Log out inside and return after the end. The character must arrive outside.
 9. Enter Haroeris and click the way to Seth. It must show the number of players of 32. Look at the hall of Seth: is the place in the data, behind the edge, reachable in the client?
-10. Accept 617 and defeat a thief twice within an hour. Only the first one counts.
+10. In the shrine of Haroeris look for the god in the hall in front of the way to Seth. It appears three hours after the start of the server. Finish 555, then take 556 from Senmute, defeat Haroeris and hand in its heart. Take 557 and 558 up to their rewards. Let a second player do the same, and sign out and in between two of them.
+11. Accept 617 and defeat a thief twice within an hour. Only the first one counts.

@@ -6,12 +6,17 @@ use bytes::BytesMut;
 use skrillax_packet::Packet;
 use skrillax_serde::*;
 
-/// "Management" of the fortress manager (00D20DE0).
-pub const NPC_MENU_BIT_MANAGER: u8 = 0x33;
-/// "Fortress war application" of the officials in the towns (00D2F7E0).
-pub const NPC_MENU_BIT_OFFICIAL: u8 = 0x34;
-/// The gate pulleys (00D2F7E0).
-pub const NPC_MENU_BIT_PULLEY: u8 = 0x35;
+/// Bits of B045. 00D27880 turns each into a menu entry, whose number is another one.
+/// "Structure management" of the battle aide, entry 32.
+pub const NPC_MENU_BIT_AIDE: u8 = 0x17;
+/// "Management" of the fortress manager, entry 33.
+pub const NPC_MENU_BIT_MANAGER: u8 = 0x15;
+/// "Fortress war application" of the officials in the towns, entry 34.
+pub const NPC_MENU_BIT_OFFICIAL: u8 = 0x16;
+/// The gate pulleys, entry 35. The state of the gate follows the bits (00DC6EC1).
+pub const NPC_MENU_BIT_PULLEY: u8 = 0x1d;
+/// The way out of the Cave of Discipline, entry 42.
+pub const NPC_MENU_BIT_LEAVE_CAVE: u8 = 0x27;
 /// Bits of `FortressNews::List::state` for the war and the time of application.
 pub const WAR_PERIOD: u8 = 1;
 pub const APPLICATION_PERIOD: u8 = 2;
@@ -38,7 +43,7 @@ pub enum FortressReturnReply {
 #[derive(Clone, Debug, Serialize, Deserialize, ByteSize, Packet, PartialEq, Eq)]
 #[packet(opcode = 0x705e)]
 pub struct ManageRequest {
-    /// Unique ID of the manager.
+    /// Unique ID of the manager. For `Dismiss` and `Remove` it is the target.
     pub npc: u32,
     pub action: Manage,
 }
@@ -74,9 +79,23 @@ pub enum Manage {
     Apply { fortress: u32, side: WarSide },
     #[silkroad(value = 8)]
     CancelApplication { fortress: u32, side: WarSide },
+    /// `branch` chooses the kind of a tower that is still a guard tower.
+    #[silkroad(value = 0x0b)]
+    Upgrade { fortress: u32, structure: u32, branch: u8 },
+    #[silkroad(value = 0x0c)]
+    Repair { fortress: u32, structure: u32 },
     /// The wanted state of the gate.
     #[silkroad(value = 0x15)]
     Gate { fortress: u32, state: u16 },
+    /// Lays off the guard that is selected (00CE6156).
+    #[silkroad(value = 0x16)]
+    Dismiss { fortress: u32 },
+    /// Takes away the structure that is selected.
+    #[silkroad(value = 0x17)]
+    Remove { fortress: u32 },
+    /// When each structure can be upgraded again.
+    #[silkroad(value = 0x18)]
+    StructureTimes { fortress: u32 },
     #[silkroad(value = 0x19)]
     Introduction { fortress: u32 },
     /// The text is written by 00D3B490.
@@ -94,6 +113,12 @@ pub enum Manage {
     Cave { fortress: u32 },
     #[silkroad(value = 0x1e)]
     OpenCave { fortress: u32 },
+    #[silkroad(value = 0x1f)]
+    EnterCave { fortress: u32 },
+    /// From the NPC in the cave. The client writes the number of the last manager's window here,
+    /// so it says nothing.
+    #[silkroad(value = 0x20)]
+    LeaveCave { stale: u32 },
 }
 
 impl Manage {
@@ -108,20 +133,27 @@ impl Manage {
             Self::Applications => 6,
             Self::Apply { .. } => 7,
             Self::CancelApplication { .. } => 8,
+            Self::Upgrade { .. } => 0x0b,
+            Self::Repair { .. } => 0x0c,
             Self::Gate { .. } => 0x15,
+            Self::Dismiss { .. } => 0x16,
+            Self::Remove { .. } => 0x17,
+            Self::StructureTimes { .. } => 0x18,
             Self::Introduction { .. } => 0x19,
             Self::SetIntroduction { .. } => 0x1a,
             Self::Spending { .. } => 0x1b,
             Self::Bless { .. } => 0x1c,
             Self::Cave { .. } => 0x1d,
             Self::OpenCave { .. } => 0x1e,
+            Self::EnterCave { .. } => 0x1f,
+            Self::LeaveCave { .. } => 0x20,
         }
     }
 
-    /// `None` only for `Applications`.
+    /// `None` for `Applications` and `LeaveCave`.
     pub fn fortress(&self) -> Option<u32> {
         Some(match *self {
-            Self::Applications => return None,
+            Self::Applications | Self::LeaveCave { .. } => return None,
             Self::Tax { fortress }
             | Self::SetRate { fortress, .. }
             | Self::Levy { fortress, .. }
@@ -130,13 +162,19 @@ impl Manage {
             | Self::Schedule { fortress }
             | Self::Apply { fortress, .. }
             | Self::CancelApplication { fortress, .. }
+            | Self::Upgrade { fortress, .. }
+            | Self::Repair { fortress, .. }
             | Self::Gate { fortress, .. }
+            | Self::Dismiss { fortress }
+            | Self::Remove { fortress }
+            | Self::StructureTimes { fortress }
             | Self::Introduction { fortress }
             | Self::SetIntroduction { fortress, .. }
             | Self::Spending { fortress }
             | Self::Bless { fortress, .. }
             | Self::Cave { fortress }
-            | Self::OpenCave { fortress } => fortress,
+            | Self::OpenCave { fortress }
+            | Self::EnterCave { fortress } => fortress,
         })
     }
 }
@@ -169,6 +207,12 @@ pub enum ManageReply {
     Levied { amount: u64 },
     /// Bits of the employed people.
     Employed { mask: u8 },
+    /// The same after somebody was employed.
+    Hired { mask: u8 },
+    Upgraded { fortress: u32, structure: u32, branch: u8 },
+    Repaired { fortress: u32, structure: u32, health: u32 },
+    /// The structure and the minutes until its next upgrade (00DA4AE6).
+    StructureTimes { fortress: u32, times: Vec<(u32, u32)> },
     Schedule { previous: WarDay, next: WarDay, applied: bool },
     Applications {
         war: [WarTime; 2],
@@ -183,6 +227,11 @@ pub enum ManageReply {
     IntroductionSaved,
     /// Spent guild points. Each row is read like those of B501 (00DA4DB3).
     Spending(Vec<HistoryRow>),
+    /// 00DA5CBD. The window shows 2 minus `created` as the caves that are left. `people` is None
+    /// while no cave is open. The client asks for the fee unless this character has paid.
+    Cave { created: u8, people: Option<u8>, paid: bool },
+    /// 00DA5E20. Closes the window.
+    CaveOpened,
     Refused { kind: u8, error: u16 },
 }
 
@@ -199,7 +248,10 @@ impl ByteSize for ManageReply {
             Self::Tax { .. } => 14,
             Self::Rate { .. } | Self::Refused { .. } => 2,
             Self::Levied { .. } => 8,
-            Self::Employed { .. } => 1,
+            Self::Employed { .. } | Self::Hired { .. } => 1,
+            Self::Upgraded { .. } => 9,
+            Self::Repaired { .. } => 12,
+            Self::StructureTimes { times, .. } => 5 + 8 * times.len(),
             Self::Schedule { .. } => 11,
             Self::Applications { applied, .. } => 17 + if applied.is_some() { 5 } else { 0 },
             Self::Applied { .. } | Self::ApplicationCancelled { .. } => 5,
@@ -207,7 +259,8 @@ impl ByteSize for ManageReply {
             Self::Introduction { fortress, text } => {
                 WireIntroduction { fortress: *fortress, text: text.clone() }.byte_size()
             },
-            Self::IntroductionSaved => 0,
+            Self::IntroductionSaved | Self::CaveOpened => 0,
+            Self::Cave { people, .. } => 3 + usize::from(people.is_some()),
             Self::Spending(rows) => 1 + rows.iter().map(ByteSize::byte_size).sum::<usize>(),
         }
     }
@@ -231,6 +284,28 @@ impl Serialize for ManageReply {
                 amount.write_to(writer, ctx)
             },
             Self::Employed { mask } => [3u8, 1, *mask].write_to(writer, ctx),
+            Self::Hired { mask } => [4u8, 1, *mask].write_to(writer, ctx),
+            Self::Upgraded { fortress, structure, branch } => {
+                [0x0bu8, 1].write_to(writer, ctx)?;
+                fortress.write_to(writer, ctx)?;
+                structure.write_to(writer, ctx)?;
+                branch.write_to(writer, ctx)
+            },
+            Self::Repaired { fortress, structure, health } => {
+                [0x0cu8, 1].write_to(writer, ctx)?;
+                fortress.write_to(writer, ctx)?;
+                structure.write_to(writer, ctx)?;
+                health.write_to(writer, ctx)
+            },
+            Self::StructureTimes { fortress, times } => {
+                [0x18u8, 1].write_to(writer, ctx)?;
+                fortress.write_to(writer, ctx)?;
+                (times.len() as u8).write_to(writer, ctx)?;
+                times.iter().try_for_each(|(structure, minutes)| {
+                    structure.write_to(writer, ctx)?;
+                    minutes.write_to(writer, ctx)
+                })
+            },
             Self::Schedule { previous, next, applied } => {
                 [5u8, 1].write_to(writer, ctx)?;
                 previous.write_to(writer, ctx)?;
@@ -272,6 +347,13 @@ impl Serialize for ManageReply {
                 [0x1bu8, 1, rows.len() as u8].write_to(writer, ctx)?;
                 rows.iter().try_for_each(|row| row.write_to(writer, ctx))
             },
+            Self::Cave { created, people, paid } => {
+                [0x1du8, 1, *created].write_to(writer, ctx)?;
+                people.is_some().write_to(writer, ctx)?;
+                people.map_or(Ok(()), |people| people.write_to(writer, ctx))?;
+                paid.write_to(writer, ctx)
+            },
+            Self::CaveOpened => [0x1eu8, 1].write_to(writer, ctx),
             Self::Refused { kind, error } => {
                 [*kind, 2].write_to(writer, ctx)?;
                 error.write_to(writer, ctx)
@@ -314,6 +396,16 @@ pub fn building_site(extra: &[u8]) -> Option<(u32, u32)> {
 /// What 704C says behind a repair kit (00888B06): the selected structure.
 pub fn repaired(extra: &[u8]) -> Option<u32> {
     extra.try_into().ok().map(u32::from_le_bytes)
+}
+
+/// What 704C says behind a guard scroll: the fortress, and the region and place
+/// where the guard shall stand.
+pub fn guard_post(extra: &[u8]) -> Option<(u32, u16, [f32; 3])> {
+    let bytes: &[u8; 18] = extra.try_into().ok()?;
+    let word = |at: usize| [bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]];
+    let place = [6, 10, 14].map(|at| f32::from_le_bytes(word(at)));
+    let sound = place.iter().all(|value| value.is_finite());
+    sound.then(|| (u32::from_le_bytes(word(0)), u16::from_le_bytes([bytes[4], bytes[5]]), place))
 }
 
 /// One part of a fortress in `FortressNews::Structures`.
@@ -415,6 +507,14 @@ pub enum FortressNews {
     /// 00DE9F77. The client drops the first number. It finds the rank by itself.
     #[silkroad(value = 0x11)]
     Kills { unknown: u32, kills: u32, deaths: u32 },
+    /// Bits of the employed people.
+    #[silkroad(value = 0x12)]
+    Employed { fortress: u32, mask: u8 },
+    /// "Cave created" and "closed", texts without a name.
+    #[silkroad(value = 0x15)]
+    CaveCreated,
+    #[silkroad(value = 0x16)]
+    CaveClosed,
     #[silkroad(value = 0x1a)]
     Introduction {
         fortress: u32,
@@ -432,9 +532,11 @@ pub mod codes {
     pub const NO_FORTRESS: u16 = 0x2806;
     pub const NOT_MASTER: u16 = 0x2807;
     pub const NOT_THIS_PERIOD: u16 = 0x2808;
+    pub const ALREADY_EMPLOYED: u16 = 0x2809;
     pub const NO_GUILD: u16 = 0x280b;
     pub const GUILD_LEVEL: u16 = 0x280c;
     pub const TOO_FEW_MEMBERS: u16 = 0x280d;
+    pub const GUILD_POINTS: u16 = 0x280e;
     pub const GOLD: u16 = 0x280f;
     pub const ALREADY_APPLIED: u16 = 0x2810;
     pub const OWNS_FORTRESS: u16 = 0x2811;
@@ -444,10 +546,21 @@ pub mod codes {
     pub const NO_PERMISSION: u16 = 0x2817;
     pub const NOT_DURING_WAR: u16 = 0x2818;
     pub const MAY_NOT_OPERATE: u16 = 0x2827;
+    pub const REPAIR_GOLD: u16 = 0x2830;
+    pub const UPGRADE_LEVEL: u16 = 0x2833;
+    pub const UPGRADE_COST: u16 = 0x2835;
+    pub const UPGRADE_TOO_EARLY: u16 = 0x2837;
     pub const NO_APPLICATION: u16 = 0x2813;
     pub const SAME_RATE: u16 = 0x2838;
     pub const WRONG_STATE: u16 = 0x2839;
     pub const INTRODUCTION_TOO_LONG: u16 = 0x283f;
+    pub const NO_MORE_CAVES: u16 = 0x2843;
+    pub const CAVE_EXISTS: u16 = 0x2844;
+    pub const CAVE_FAILED: u16 = 0x2845;
+    pub const NO_CAVE: u16 = 0x2847;
+    /// Dead, in PvP, in a job outfit, riding, in a stall or in a trade.
+    pub const CAVE_NOT_ALLOWED: u16 = 0x2848;
+    pub const CAVE_FULL: u16 = 0x2849;
 
     pub const GATE_JOB_UNIFORM: u16 = 0x1c1a;
     pub const GATE_NOT_IN_WAR: u16 = 0x1c1c;
@@ -460,12 +573,15 @@ pub mod codes {
     pub const ITEM_ONLY_IN_WAR: u16 = 0x18e2;
     pub const ITEM_NOT_FOR_DEFENDERS: u16 = 0x18e3;
     pub const ITEM_NOT_FOR_ATTACKERS: u16 = 0x18e4;
+    pub const ITEM_NO_FORTRESS: u16 = 0x18e5;
     pub const ITEM_NO_PERMISSION: u16 = 0x18e6;
     pub const ITEM_NO_MORE_STRUCTURES: u16 = 0x18e8;
     pub const ITEM_JOB_UNIFORM: u16 = 0x18e9;
     pub const ITEM_NOT_ALLOWED: u16 = 0x18ea;
     pub const ITEM_WRONG_TARGET: u16 = 0x18ec;
+    pub const ITEM_QUOTA: u16 = 0x18ef;
     pub const ITEM_ALREADY_BUILT: u16 = 0x18f1;
+    /// "The action is not allowed during the fortress war."
     pub const ITEM_NOT_IN_WAR: u16 = 0x18f2;
 
     pub const RETURN_JOB_UNIFORM: u16 = 0x7c06;
@@ -515,7 +631,8 @@ mod tests {
     fn manager_requests() {
         let action = |bytes: &[u8]| {
             let request: ManageRequest = read(&[&[9, 0, 0, 0], bytes].concat());
-            assert_eq!((request.npc, request.action.kind(), request.action.fortress()), (9, bytes[0], (bytes[0] != 6).then_some(1)));
+            let fortress = (!matches!(bytes[0], 6 | 0x20)).then_some(1);
+            assert_eq!((request.npc, request.action.kind(), request.action.fortress()), (9, bytes[0], fortress));
             request.action
         };
         action(&[0, 1, 0, 0, 0]);
@@ -528,6 +645,13 @@ mod tests {
         assert_eq!(action(&[7, 1, 0, 0, 0, 0]), Manage::Apply { fortress: 1, side: WarSide::Siege });
         assert_eq!(action(&[8, 1, 0, 0, 0, 1]), Manage::CancelApplication { fortress: 1, side: WarSide::Defence });
         assert_eq!(action(&[0x15, 1, 0, 0, 0, 2, 0]), Manage::Gate { fortress: 1, state: 2 });
+        // 00B0D9D7, 00CE6156 and 00D2FA0F
+        let upgrade = Manage::Upgrade { fortress: 1, structure: 138, branch: 2 };
+        assert_eq!(action(&[0x0b, 1, 0, 0, 0, 138, 0, 0, 0, 2]), upgrade);
+        assert_eq!(action(&[0x0c, 1, 0, 0, 0, 138, 0, 0, 0]), Manage::Repair { fortress: 1, structure: 138 });
+        action(&[0x16, 1, 0, 0, 0]);
+        action(&[0x17, 1, 0, 0, 0]);
+        action(&[0x18, 1, 0, 0, 0]);
         action(&[0x19, 1, 0, 0, 0]);
         assert_eq!(
             action(&[0x1a, 1, 0, 0, 0, 2, 0, b'h', 0, 0xe9, 0]),
@@ -537,6 +661,8 @@ mod tests {
         action(&[0x1c, 1, 0, 0, 0, 7, 0, 0, 0]);
         action(&[0x1d, 1, 0, 0, 0]);
         action(&[0x1e, 1, 0, 0, 0]);
+        action(&[0x1f, 1, 0, 0, 0]);
+        assert_eq!(action(&[0x20, 7, 0, 0, 0]), Manage::LeaveCave { stale: 7 });
     }
 
     /// 00DA3E40.
@@ -547,6 +673,15 @@ mod tests {
         assert_eq!(wire(&ManageReply::Rate { rate: 10 }), [1, 1, 10, 0]);
         assert_eq!(wire(&ManageReply::Levied { amount: 5 }), [2, 1, 5, 0, 0, 0, 0, 0, 0, 0]);
         assert_eq!(wire(&ManageReply::Employed { mask: 0 }), [3, 1, 0]);
+        assert_eq!(wire(&ManageReply::Hired { mask: 1 }), [4, 1, 1]);
+        // 00DA51AD
+        let upgraded = ManageReply::Upgraded { fortress: 6, structure: 138, branch: 2 };
+        assert_eq!(wire(&upgraded), [0x0b, 1, 6, 0, 0, 0, 138, 0, 0, 0, 2]);
+        let repaired = ManageReply::Repaired { fortress: 6, structure: 138, health: 258 };
+        assert_eq!(wire(&repaired), [0x0c, 1, 6, 0, 0, 0, 138, 0, 0, 0, 2, 1, 0, 0]);
+        // 00DA4AE6 to 00DA4BCA
+        let times = ManageReply::StructureTimes { fortress: 6, times: vec![(137, 0), (138, 10_080)] };
+        assert_eq!(wire(&times), [0x18, 1, 6, 0, 0, 0, 2, 137, 0, 0, 0, 0, 0, 0, 0, 138, 0, 0, 0, 0x60, 0x27, 0, 0]);
         let text = ManageReply::Introduction { fortress: 1, text: "h\u{e9}".into() };
         assert_eq!(wire(&text), [0x19, 1, 1, 0, 0, 0, 2, 0, b'h', 0, 0xe9, 0]);
         // 00DA4DB3 to 00DA4E1D
@@ -556,6 +691,15 @@ mod tests {
         assert_eq!(wire(&ManageReply::Spending(vec![])), [0x1b, 1, 0]);
         assert_eq!(wire(&ManageReply::IntroductionSaved), [0x1a, 1]);
         assert_eq!(wire(&ManageReply::Refused { kind: 4, error: codes::NOT_MASTER }), [4, 2, 0x07, 0x28]);
+    }
+
+    /// 00DA5CBD and 00DA5E20.
+    #[test]
+    fn cave_replies() {
+        let window = |created, people, paid| wire(&ManageReply::Cave { created, people, paid });
+        assert_eq!(window(0, None, false), [0x1d, 1, 0, 0, 0]);
+        assert_eq!(window(2, Some(30), true), [0x1d, 1, 2, 1, 30, 1]);
+        assert_eq!(wire(&ManageReply::CaveOpened), [0x1e, 1]);
     }
 
     /// 00DA41CE, 00DA4371, 00DA463E, 00DA467F and 00DA4A50.
@@ -585,6 +729,12 @@ mod tests {
     fn a_site_is_all_or_nothing() {
         assert_eq!(building_site(&[6, 0, 0, 0, 172, 0, 0, 0]), Some((6, 172)));
         assert_eq!((building_site(&[]), building_site(&[6, 0, 0, 0, 172])), (None, None));
+        let mut post = vec![6, 0, 0, 0, 0x4e, 0x44];
+        post.extend([1.5f32, 2., 3.].map(f32::to_le_bytes).concat());
+        assert_eq!(guard_post(&post), Some((6, 17486, [1.5, 2., 3.])));
+        assert_eq!((guard_post(&post[1..]), guard_post(&[])), (None, None));
+        post[6..10].copy_from_slice(&f32::NAN.to_le_bytes());
+        assert_eq!(guard_post(&post), None);
         assert_eq!((repaired(&[77, 0, 0, 0]), repaired(&[]), repaired(&[77, 0, 0, 0, 0])), (Some(77), None, None));
     }
 
@@ -599,6 +749,8 @@ mod tests {
             (FortressNews::WarEndsIn10, 5),
             (FortressNews::WarEnds, 6),
             (FortressNews::WarEndsIn1, 9),
+            (FortressNews::CaveCreated, 0x15),
+            (FortressNews::CaveClosed, 0x16),
             (FortressNews::ApplicationBegins, 0x33),
             (FortressNews::ApplicationEnds, 0x34),
         ] {
@@ -643,6 +795,7 @@ mod tests {
         expected.extend(464_000u32.to_le_bytes());
         expected.extend([0, 0, 0]);
         assert_eq!(wire(&FortressNews::Structures { fortress: 6, structures: vec![row] }), expected);
+        assert_eq!(wire(&FortressNews::Employed { fortress: 6, mask: 1 }), [0x12, 6, 0, 0, 0, 1]);
         // 00DEA62F to 00DEA69F
         let guilds = FortressNews::Defenders { fortress: 6, guilds: vec![7, 9] };
         assert_eq!(wire(&guilds), [0x10, 6, 0, 0, 0, 2, 7, 0, 0, 0, 9, 0, 0, 0]);

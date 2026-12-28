@@ -22,6 +22,10 @@ pub(crate) struct Fortress {
     /// The most people inside during the war, and the most guilds that apply.
     pub(super) people: usize,
     pub(super) guilds: i64,
+    /// The most guards (siegefortress.txt).
+    pub(super) guards: i64,
+    /// The battle aide inside.
+    aide: u32,
     /// Gates in the field.
     outside: &'static [u16],
     /// Gates inside. The first one is where 705D leads.
@@ -41,6 +45,8 @@ pub(crate) const FORTRESSES: [Fortress; 4] = [
         fee: 5_000_000,
         people: 300,
         guilds: 30,
+        guards: 30,
+        aide: 19522,
         outside: &[46, 47, 48],
         inside: &[49, 50, 51],
         resurrection: (17735, [795.55, 0., 1472.53]),
@@ -54,6 +60,8 @@ pub(crate) const FORTRESSES: [Fortress; 4] = [
         fee: 5_000_000,
         people: 300,
         guilds: 30,
+        guards: 30,
+        aide: 22458,
         outside: &[150, 151, 152],
         inside: &[153, 154, 155, 156],
         resurrection: (15175, [1553.46, 80.54, 29.75]),
@@ -67,6 +75,8 @@ pub(crate) const FORTRESSES: [Fortress; 4] = [
         fee: 5_000_000,
         people: 300,
         guilds: 30,
+        guards: 30,
+        aide: 22463,
         outside: &[250, 257, 258],
         inside: &[251, 252, 253],
         resurrection: (15710, [1225.04, -0.23, 1034.18]),
@@ -81,6 +91,8 @@ pub(crate) const FORTRESSES: [Fortress; 4] = [
         fee: 2_500_000,
         people: 200,
         guilds: 15,
+        guards: 15,
+        aide: 22444,
         outside: &[142, 143],
         inside: &[144, 145, 146],
         resurrection: (17231, [101.3, 1376.69, 587.22]),
@@ -144,6 +156,10 @@ pub(crate) fn get(id: u32) -> Option<&'static Fortress> {
 
 pub(super) fn official(ref_id: u32) -> Option<&'static Fortress> {
     FORTRESSES.iter().find(|fortress| fortress.official == ref_id)
+}
+
+pub(super) fn of_aide(ref_id: u32) -> Option<&'static Fortress> {
+    FORTRESSES.iter().find(|fortress| fortress.aide == ref_id)
 }
 
 /// The fortress of `STRUCTURE_GATE_PULLEY_BJ_01` is `FORT_BJ_AREA`.

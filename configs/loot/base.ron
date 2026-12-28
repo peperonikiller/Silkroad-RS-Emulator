@@ -19,7 +19,6 @@
                 (
                     weight: 999,
                     generator: Equipment((
-                        required_level: AroundMonster(min: -10, max: 3),
                         origins: [Chinese, European],
                         kinds: [Weapon, Shield, Clothing, Jewelry],
                         item_rarities: [General],
@@ -40,7 +39,6 @@
                 (
                     weight: 1,
                     generator: Equipment((
-                        required_level: AroundMonster(min: -10, max: 4),
                         origins: [Chinese, European],
                         kinds: [Weapon, Shield, Clothing, Jewelry],
                         item_rarities: [Seal],
@@ -118,6 +116,46 @@
                 (weight: 1, generator: Item((code: "ITEM_ETC_CURE_ALL_05", amount: Uniform(min: 1, max: 5)))),
             ],
         ),
+        // LOCAL: the client data has no source for these. The weights follow the
+        // amounts that one Ultimate weapon takes: 180, 120, 90 and 5.
+        (
+            name: "crafting-materials",
+            entries: [
+                (weight: 36, generator: Item((code: "ITEM_MK_HIGH_ACM_LIGHT_METEORITE", amount: Uniform(min: 1, max: 3)))),
+                (weight: 24, generator: Item((code: "ITEM_MK_HIGH_ACM_FAIRY_WING", amount: Uniform(min: 1, max: 3)))),
+                (weight: 18, generator: Item((code: "ITEM_MK_HIGH_ACM_YELLOW_IRON", amount: Uniform(min: 1, max: 3)))),
+                (weight: 1, generator: Item((code: "ITEM_MK_HIGH_ACM_ROC_HEART", amount: Fixed(1)))),
+            ],
+        ),
+        (
+            name: "crafting-recipes",
+            entries: [
+                (weight: 1, generator: Item((code: "ITEM_MK_RC_CH_UTM_SWORD", amount: Fixed(1)))),
+                (weight: 1, generator: Item((code: "ITEM_MK_RC_CH_UTM_BLADE", amount: Fixed(1)))),
+                (weight: 1, generator: Item((code: "ITEM_MK_RC_CH_UTM_SPEAR", amount: Fixed(1)))),
+                (weight: 1, generator: Item((code: "ITEM_MK_RC_CH_UTM_TBLADE", amount: Fixed(1)))),
+                (weight: 1, generator: Item((code: "ITEM_MK_RC_CH_UTM_BOW", amount: Fixed(1)))),
+                (weight: 1, generator: Item((code: "ITEM_MK_RC_EU_UTM_DAGGER", amount: Fixed(1)))),
+                (weight: 1, generator: Item((code: "ITEM_MK_RC_EU_UTM_SWORD", amount: Fixed(1)))),
+                (weight: 1, generator: Item((code: "ITEM_MK_RC_EU_UTM_TBLADE", amount: Fixed(1)))),
+                (weight: 1, generator: Item((code: "ITEM_MK_RC_EU_UTM_AXE", amount: Fixed(1)))),
+                (weight: 1, generator: Item((code: "ITEM_MK_RC_EU_UTM_CROSSBOW", amount: Fixed(1)))),
+                (weight: 1, generator: Item((code: "ITEM_MK_RC_EU_UTM_DARKSTAFF", amount: Fixed(1)))),
+                (weight: 1, generator: Item((code: "ITEM_MK_RC_EU_UTM_TSTAFF", amount: Fixed(1)))),
+                (weight: 1, generator: Item((code: "ITEM_MK_RC_EU_UTM_HARP", amount: Fixed(1)))),
+                (weight: 1, generator: Item((code: "ITEM_MK_RC_EU_UTM_STAFF", amount: Fixed(1)))),
+                (weight: 1, generator: Item((code: "ITEM_MK_RC_CH_UTM_SHIELD", amount: Fixed(1)))),
+                (weight: 1, generator: Item((code: "ITEM_MK_RC_EU_UTM_SHIELD", amount: Fixed(1)))),
+                (weight: 1, generator: Item((code: "ITEM_MK_RC_SHINING_STONE", amount: Fixed(1)))),
+                (weight: 1, generator: Item((code: "ITEM_MK_RC_TITLE_MASTER", amount: Fixed(1)))),
+                (weight: 1, generator: Item((code: "ITEM_MK_RC_MYSTIC_POWDER", amount: Fixed(1)))),
+                (weight: 1, generator: Item((code: "ITEM_MK_RC_PIECE_LEGEND", amount: Fixed(1)))),
+                (weight: 1, generator: Item((code: "ITEM_MK_RC_PIECE_RARE", amount: Fixed(1)))),
+                (weight: 1, generator: Item((code: "ITEM_MK_RC_PIECE_MAGIC", amount: Fixed(1)))),
+                (weight: 1, generator: Item((code: "ITEM_MK_RC_RUIN_ELEMENT_UPPER", amount: Fixed(1)))),
+                (weight: 1, generator: Item((code: "ITEM_MK_RC_RUIN_ELEMENT_SUPER", amount: Fixed(1)))),
+            ],
+        ),
     ],
 
     profiles: [
@@ -129,6 +167,8 @@
                 (pool: "ammo-arrows-bolts", attempts: 1, chance: 0.10),
                 (pool: "scrolls-return", attempts: 1, chance: 0.016),
                 (pool: "elixirs-reinforce", attempts: 1, chance: 0.0024),
+                (pool: "crafting-materials", attempts: 1, chance: 0.03),
+                (pool: "crafting-recipes", attempts: 1, chance: 0.0005),
             ],
         ),
     ],

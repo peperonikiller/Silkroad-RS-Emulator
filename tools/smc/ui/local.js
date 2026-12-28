@@ -59,6 +59,12 @@ async function loadSettings() {
     const { settings, fields } = await api("config");
     revision = settings.revision;
     $("fields").replaceChildren();
+    const tuning = $("fields");
+    const trade = document.createElement("fieldset");
+    trade.style.cssText = "grid-column:1/-1;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:1rem;border:1px solid #72511d;padding:1rem";
+    const title = document.createElement("legend");
+    title.textContent = "Legend VII · RustyRoad trade rates";
+    trade.append(title);
     for (const f of fields) {
         const label = document.createElement("label");
         label.textContent = f.label;
@@ -73,7 +79,13 @@ async function loadSettings() {
         }
         input.value = settings.overrides[f.key] ?? "";
         label.append(input);
-        $("fields").append(label);
+        if (f.key.startsWith("game.caravans.")) {
+            input.placeholder = "Default " + f.default;
+            trade.append(label);
+        } else tuning.append(label);
+    }
+    if (trade.childElementCount > 1) {
+        tuning.append(trade);
     }
 }
 

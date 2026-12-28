@@ -412,6 +412,33 @@ mod test {
         tx.rollback().await.unwrap();
     }
 
+
+    /// Every scroll and raw material of the Craft window has a source.
+    #[test]
+    #[ignore = "requires SILKROAD_MEDIA_PK2"]
+    fn monsters_above_level_100_drop_crafting_materials_and_scrolls() {
+        let media =
+            pk2_sync::sync::readonly::Pk2::open_readonly(std::env::var_os("SILKROAD_MEDIA_PK2").unwrap(), "169841")
+                .unwrap();
+        let monsters = Box::leak(Box::new(silkroad_data::characterdata::load_character_map(&media).unwrap()));
+        let gold = Box::leak(Box::new(silkroad_data::gold::load_gold_map(&media).unwrap()));
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../configs/loot");
+        let tables = LootTables::load_and_compile(&dir, 1.0, crate::world::packed_test_items(), monsters, gold).unwrap();
+        for (level, expected) in [(85, 0), (105, 28), (115, 28)] {
+            let monster = monsters
+                .iter()
+                .find(|m| m.level == level && m.common.service && tables.has_plan(m.common.ref_id))
+                .unwrap();
+            let rarity = EntityRarity::new(false, EntityRarityType::Normal);
+            let mut seen = std::collections::HashSet::new();
+            for _ in 0..600_000 {
+                let drops = tables.generate(monster.common.ref_id, rarity, &mut SystemRandom);
+                seen.extend(drops.iter().map(|item| item.reference.code()).filter(|code| code.starts_with("ITEM_MK_")));
+            }
+            assert_eq!(seen.len(), expected, "level {level}: {seen:?}");
+        }
+    }
+
     #[tokio::test]
     #[ignore = "requires SILKROAD_MEDIA_PK2 and SILKROAD_TEST_DATABASE_URL, temporary table only"]
     async fn packed_monster_equipment_pickup_preserves_rolls() {
@@ -546,3 +573,7 @@ mod test {
         tx.rollback().await.unwrap();
     }
 }
+
+#[cfg(test)]
+#[path = "loot_audit.rs"]
+mod audit;

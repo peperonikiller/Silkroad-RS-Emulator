@@ -29,3 +29,13 @@ test("invalid rates, identifiers and arbitrary config keys are rejected", () => 
     ]) assert.throws(() => validateSettings({ overrides, zones: [] }));
     assert.throws(() => validateSettings({ overrides: {}, zones: [{ name: "City", regions: [65536], closed: true }] }));
 });
+
+test("caravan overrides are bounded integers and reach the game configuration", () => {
+    const config = overrides => agentOverlay(validateSettings({overrides,zones:[]}));
+    assert.deepEqual(config({"game.caravans.threshold":40,"game.caravans.consign-tickets":0}).game.caravans,
+        {threshold:40,"consign-tickets":0});
+    for (const invalid of [{"game.caravans.threshold":0},{"game.caravans.target-tickets":101},
+        {"game.caravans.target-stones":0.5},{"game.caravans.countdown":-1}]) {
+        assert.throws(()=>config(invalid));
+    }
+});
