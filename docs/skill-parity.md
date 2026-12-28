@@ -10,9 +10,11 @@ To verify, take a timed hit and watch the icon. Get hit again with the same effe
 
 ## Players receiving knockback
 
-A surviving player struck by a direct knockback moves away from the attacker by the distance in the skill data. The server checks the path, closed regions, town boundaries and the transport leash. Blocked or fully absorbed hits, knockdown and lethal hits do not push. One multi-hit attack displaces the player at most once.
+A surviving player struck by a direct knockback moves away from the attacker by the distance in the skill data. The server checks the path, closed regions, town boundaries and the transport leash. Blocked or fully absorbed hits, knockdown and lethal hits do not push. Each damage event displaces a given player at most once. Linked stages can push separately. For example, the installed 1.706 data gives each of the three stages of rank-one 5 Arrow Combo (19345, 20472, 24919) a 2 m push.
 
-The hit result flags the accepted push. Both the victim and observers receive the stop and landing position. Movement input during the two-second recovery is discarded. Skills remain available. Verify with Warrior charge (18601) and a monster using skill 821. Compare the victim and an observer after a successful roll, click again after recovery, then check the saved position on reconnect.
+The victim and observers get the validated landing in the 0x05 hit result of B070 or B071. The damage value is followed by a region and three signed 32-bit offsets. Sending a separate B021 stop or B023 correction can place the victim at the destination before the impact animation. The server preserves facing and discards movement input during the two-second recovery. Skills remain available.
+
+Use opposing Free PvP teams on open ground. Compare both views after a successful Shield Trash (7384, 8 m) or Ghost Spear - Prince (54, 5 m), click again after recovery and check the saved position on reconnect. Also check the charge path (18601) and a monster using skill 821.
 
 ## Power Shot and monster pushback
 
