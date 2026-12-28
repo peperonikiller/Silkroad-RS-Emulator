@@ -463,6 +463,26 @@ pub(crate) fn apply_goal(
                     continue;
                 }
 
+                // Use the hunt's bounded floor-aware route for its own pickups too.
+                // A manual pickup or a pet without an active web hunt keeps its normal goal.
+                if !rooted && position.location().region().is_dungeon() {
+                    if let Ok(mut hunt) = hunts.get_mut(entity) {
+                        match hunt.approach(&navmesh, position, args.target, target_pos, range,
+                            moving, time.elapsed(), &mut pursuit_budget) {
+                            Some(Approach::Walk(step)) => {
+                                state.push(Transition::new(AgentState::Moving(MovementTarget::Location(step))));
+                                continue;
+                            },
+                            Some(Approach::KeepWalking | Approach::Planning) => continue,
+                            Some(Approach::Skip) => {
+                                goal.reset();
+                                if moving.is_some() { state.push(Transition::force(AgentState::Idle)); }
+                                continue;
+                            },
+                            Some(Approach::Attack) | None => {},
+                        }
+                    }
+                }
                 if target_pos.distance_to(position) <= range.powf(2.0) && !navmesh.separated(position, target_pos) {
                     if idle.is_some() || moving.is_some() {
                         let next_state = AgentState::PickingUp((*args).into());
