@@ -125,6 +125,7 @@ fn tables(plan: CompiledMonsterPlan, modifiers: CompiledModifiers, rate: f64) ->
 fn normal_plan(profiles: Vec<CompiledProfile>) -> CompiledMonsterPlan {
     CompiledMonsterPlan {
         monster_level: 10,
+        rewards: vec![],
         gold_range: Some((40, 60)),
         profiles,
     }
@@ -296,14 +297,10 @@ fn upgrade_bonus_composition_applies_kind_then_party() {
         equipment_upgrade_bonus: CompiledDistribution::Fixed(1),
     });
 
-    let candidates = EquipmentCandidates::new(
-        (-10, 25),
-        vec![EquipmentLevelBucket {
-            level: 8,
-            items: vec![fake_equipment(80)],
-        }],
-        CompiledDistribution::Fixed(3),
-    );
+    let candidates = EquipmentCandidates {
+        by_class: std::sync::Arc::new(std::collections::HashMap::from([(4, vec![fake_equipment(80)])])),
+        upgrade: CompiledDistribution::Fixed(3),
+    };
 
     let champion_party = EntityRarity::new(true, EntityRarityType::Champion);
     let tables = tables(

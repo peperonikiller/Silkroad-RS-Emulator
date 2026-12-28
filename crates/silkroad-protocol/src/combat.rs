@@ -257,7 +257,7 @@ pub enum SkillPartDamage {
     #[silkroad(value = 0x04)]
     KnockDown(DamageValue),
     #[silkroad(value = 0x05)]
-    Knockback(DamageValue),
+    Knockback(DamageValue, SkillPoint),
     #[silkroad(value = 0x80)]
     KillingBlow(DamageValue),
     #[silkroad(value = 0x08)]
@@ -481,6 +481,27 @@ mod tests {
         assert_eq!(bytes.len(), result.byte_size());
         assert_eq!(bytes[0], 8);
         assert_eq!(&bytes[1..], &wire);
+    }
+
+    #[test]
+    fn knockback_carries_the_landing_before_the_next_hit() {
+        let ctx = SerdeContext::default();
+        let point = SkillPoint { region: 0x60a8, x: 1330, y: -23, z: 1004 };
+        let value = DamageValue::new(DamageKind::Standard, 30);
+        let hit = SkillPartDamage::Knockback(value, point);
+        let mut bytes = BytesMut::new();
+        hit.write_to(&mut bytes, &ctx).unwrap();
+        assert_eq!(bytes.len(), hit.byte_size());
+        assert_eq!(bytes.as_ref(), &[
+            5, 1, 30, 0, 0, 0, 0, 0, 0,
+            0xa8, 0x60, 0x32, 5, 0, 0, 0xe9, 0xff, 0xff, 0xff, 0xec, 3, 0, 0,
+        ]);
+        SkillPartDamage::Block.write_to(&mut bytes, &ctx).unwrap();
+        let mut input = &bytes[..];
+        assert!(matches!(SkillPartDamage::read_from(&mut input, &ctx).unwrap(),
+            SkillPartDamage::Knockback(v, p) if p == point && v.amount == 30));
+        assert!(matches!(SkillPartDamage::read_from(&mut input, &ctx).unwrap(), SkillPartDamage::Block));
+        assert!(input.is_empty());
     }
 
     #[test]

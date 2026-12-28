@@ -402,7 +402,9 @@ impl UniqueTimers {
         let mut groups = BTreeMap::<u32, UniqueSpawn>::new();
         let temple = super::egypt_temple::enabled(config);
         let haroeris = config.egypt_temple.haroeris_row().filter(|_| temple);
-        for line in include_str!("../../data/world-uniques-1696.tsv").lines().chain(haroeris.as_deref()) {
+        let packed = include_str!("../../data/world-uniques-1696.tsv").lines();
+        let packed = packed.filter(|line| haroeris.is_none() || !line.starts_with("26681\t"));
+        for line in packed.chain(haroeris.as_deref()) {
             let row: Vec<_> = line.split('\t').collect();
             let id = row[0].parse().unwrap();
             let region = silkroad_definitions::Region::new(row[1].parse().unwrap());
@@ -635,12 +637,18 @@ fn the_generals_of_the_tomb_apis_and_the_gods_of_the_shrines_have_a_floor() {
     let mut config = GameConfig::default();
     config.unique_spawns_enabled = true;
     config.systems.egypt_temple = false;
-    let gods = [32767, 32768, 32769, 32770, 26683];
+    let gods = [32767, 32768, 32769, 32770, 26681, 26683];
     let shrines = |timers: &UniqueTimers| timers.0.iter().filter(|unique| gods.contains(&unique.reference)).count();
     assert_eq!(shrines(&UniqueTimers::new(&config, &navmesh)), 0, "the temple is off");
     config.systems.egypt_temple = true;
+    // The configuration moves Haroeris and does not add a second one.
+    config.egypt_temple.haroeris_place = Some([8240., 102., 37.]);
+    let moved = UniqueTimers::new(&config, &navmesh);
+    let haroeris = moved.0.iter().find(|unique| unique.reference == 26681).unwrap();
+    let [place] = haroeris.places[..] else { panic!("one place") };
+    assert!((place.to_local().1.x - 8240.).abs() < 1.);
+    config.egypt_temple.haroeris_place = None;
     let timers = UniqueTimers::new(&config, &navmesh);
-    assert!(timers.0.iter().all(|unique| unique.reference != 26681), "Haroeris has no place");
     let ways = super::egypt_temple::with_shrines(super::caves::ways_in(&navmesh), &navmesh);
     for id in (14825..=14832).chain([32751]).chain(gods) {
         let rarity = WorldData::characters().find_id(id).unwrap().rarity;

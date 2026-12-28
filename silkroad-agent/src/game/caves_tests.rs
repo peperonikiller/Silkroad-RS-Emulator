@@ -553,7 +553,7 @@ fn gates_refuse_for_the_right_reason_and_ferries_carry_transports() {
     use crate::input::PlayerInputEvent;
     use silkroad_protocol::world::{GateTravel, GateTravelTarget};
     const FERRIES: [(u16, u16); 7] = [(3, 4), (4, 3), (9, 6), (6, 9), (12, 14), (13, 15), (21, 22)];
-    let ends = FERRIES.iter().flat_map(|(from, to)| [*from, *to]).chain([1, 2, 171, 172]);
+    let ends = FERRIES.iter().flat_map(|(from, to)| [*from, *to]).chain([1, 2, 8, 34, 171, 172]);
     let (_, navmesh) = real_data_around(&ends.collect::<Vec<_>>());
     // Every ferry of the data is open to transports, and no town gate is.
     for link in WorldData::gate_links().iter().filter(|link| link.active) {
@@ -567,7 +567,7 @@ fn gates_refuse_for_the_right_reason_and_ferries_carry_transports() {
     let mut app = world(navmesh.into());
     app.add_message::<PlayerInputEvent<GateTravel>>().add_systems(Update, recovery::begin_gate_travel);
     #[derive(Clone, Copy, Default)]
-    struct Case { level: u8, gold: u64, transport: bool, suit: Option<u8>, distance: f32 }
+    struct Case { level: u8, gold: u64, transport: bool, suit: Option<u8>, distance: f32, pouch: bool }
     let mut ask = |from: u16, to: u16, case: Case| {
         let spot = place(25000, 900., 0., 900.);
         let near = Position::new(GlobalPosition(spot.position().0 + Vector3::new(case.distance, 0., 0.)), Heading(0.));
@@ -581,9 +581,14 @@ fn gates_refuse_for_the_right_reason_and_ferries_carry_transports() {
         };
         world.resource_mut::<crate::world::EntityLookup>().add_entity(77, gate);
         world.entity_mut(player).insert((GoldPouch::new(case.gold), Target::for_test(gate)));
-        if case.transport {
-            world.entity_mut(player).insert(PetKeeper::leading_for_test());
+        if case.transport || case.pouch {
+            let mut keeper = if case.transport { PetKeeper::leading_for_test() } else { PetKeeper::pouch_for_test() };
+            keeper.target_trade = case.pouch;
+            world.entity_mut(player).insert(keeper);
         }
+        world.get_mut::<Player>(player).unwrap().user.job = match case.suit {
+            Some(2) => 2, Some(3) => 1, _ => 0,
+        };
         if let Some(kind) = case.suit {
             crate::game::jobs::dress_for_test(world, player, kind);
         }
@@ -609,6 +614,15 @@ fn gates_refuse_for_the_right_reason_and_ferries_carry_transports() {
     }
     assert_eq!(ask(3, 4, Case { gold: 499, transport: true, ..rich }), Some(0x1C07));
     assert_eq!(ask(3, 4, Case { distance: 600., ..rich }), Some(0x1C13));
+    // The Den takes a registered pouch on foot. A vehicle still fails.
+    let thief = Case { suit: Some(2), pouch: true, ..rich };
+    assert_eq!(ask(34, 8, rich), None);
+    assert_eq!(ask(34, 8, thief), None);
+    assert_eq!(ask(34, 8, Case { transport: true, ..thief }), Some(0x1C10));
+    assert_eq!(ask(34, 8, Case { suit: Some(3), ..rich }), Some(0x1C2F));
+    assert_eq!(ask(34, 8, Case { distance: 600., ..thief }), Some(0x1C13));
+    assert_eq!(ask(34, 2, thief), Some(0));
+    assert_eq!(ask(1, 2, Case { pouch: true, ..rich }), Some(0x1C10));
     // Kind 3 is the outfit of a hunter and 2 that of a thief.
     for (from, to, own, other) in [(171, 173, 3, 2), (172, 174, 2, 3)] {
         assert_eq!(ask(from, to, Case { suit: Some(own), ..rich }), None);
@@ -653,4 +667,88 @@ fn gates_between_two_fields_stand_at_their_places_and_lead_on() {
         assert!(arrival.position().0.distance(spots[0].1.position().0) < 1000., "gate {gate}");
     }
     assert!(!recovery::has_city_route(160, 79, 110, navmesh, &HashSet::new()));
+}
+
+/// Hasim in Samarkand and the gate in the desert, which is an open field with two groups of monsters.
+#[test]
+#[ignore = "set SILKROAD_MEDIA_PK2 and SILKROAD_DATA_PK2 to local 1.696 archives"]
+fn the_dimensional_desert_is_open_from_level_91() {
+    use crate::comp::npc::{NpcBundle, NpcMenu, NPC};
+    use crate::comp::gold::GoldPouch;
+    use crate::game::{desert, recovery::ReturnGate, target::Target};
+    use crate::input::PlayerInputEvent;
+    use silkroad_protocol::world::{GateTravel, GateTravelTarget};
+    const HASIM: u32 = 44022;
+    let media = load("SILKROAD_MEDIA_PK2");
+    WorldData::load_data_from(&media).unwrap();
+    super::load(&media).unwrap();
+    let area = include_str!("../../../configs/cluster/region_bind_assoc.toml");
+    assert!(area.lines().any(|line| line.trim() == "DIMENSIONAL_DESERT_FIELD = 1"));
+    let mesh = silkroad_navmesh::builder::NavmeshBuilder::build_filtered(&load("SILKROAD_DATA_PK2"), |region| {
+        desert::holds(region) || Region::from(25480u16).with_grid_neighbours().any(|near| near == region)
+    });
+    let navmesh = Navmesh::from(mesh.unwrap());
+    let spawns = silkroad_data::npc_pos::NpcPosition::from(&media).unwrap();
+    let level = |id: u32| WorldData::characters().find_id(id).unwrap().level;
+    let there: Vec<_> = spawns.iter().filter(|spawn| desert::holds(spawn.region.into())).collect();
+    let standing: Vec<_> = there.iter().filter(|spawn| desert::belongs(spawn.region.into(), level(spawn.npc_id), 110)).collect();
+    assert_eq!((there.len(), standing.len()), (4060, 1160));
+    let levels: HashSet<u8> = standing.iter().map(|spawn| level(spawn.npc_id)).collect();
+    assert_eq!((levels.iter().min(), levels.iter().max()), (Some(&91), Some(&110)));
+    let lost = standing.iter().filter(|spawn| {
+        let height = navmesh.walkable_height(place(spawn.region, spawn.x, spawn.y, spawn.z).location());
+        height.is_none_or(|height| (height - spawn.y).abs() > 100.)
+    });
+    assert_eq!(lost.count(), 0, "every nest has ground");
+
+    let hasim = spawns.iter().find(|spawn| spawn.npc_id == HASIM).unwrap();
+    let desk = place(hasim.region, hasim.x, hasim.y, hasim.z);
+    let (arrival, back) = (recovery::gate_position(358, &navmesh).unwrap(), recovery::gate_position(357, &navmesh).unwrap());
+    assert!(desert::holds(arrival.position().region()) && back.position().0.distance(desk.position().0) < 1000.);
+    let mut app = world(navmesh);
+    app.add_message::<PlayerInputEvent<GateTravel>>()
+        .add_systems(Startup, crate::world::spawning::spawn_return_gates)
+        .add_systems(Update, recovery::begin_gate_travel);
+    app.update();
+    let gates: Vec<_> = app.world_mut().query::<(&ReturnGate, &Position, &GameEntity)>().iter(app.world())
+        .filter(|(gate, ..)| gate.teleport_id == 358).map(|(_, at, model)| (*at, model.unique_id)).collect();
+    let [(exit, exit_id)] = gates[..] else { panic!("one gate leads back") };
+    assert!(arrival.position().0.distance(exit.position().0) < 1000.);
+    let bundle = NpcBundle::new(77, HASIM, desk.position().to_local(), 0, NpcMenu::Standard, 0, Agent::default());
+    let npc = app.world_mut().spawn(bundle).id();
+    assert_eq!(app.world().get::<NPC>(npc).unwrap().travel, Some(357));
+    let exit_gate = app.world_mut().query::<(Entity, &GameEntity)>().iter(app.world())
+        .find(|(_, model)| model.unique_id == exit_id).unwrap().0;
+    let mut lookup = app.world_mut().resource_mut::<crate::world::EntityLookup>();
+    lookup.add_entity(77, npc);
+    lookup.add_entity(exit_id, exit_gate);
+    let mut ask = |level: u8, cap: u8, at: Position, (gate, id): (Entity, u32), to: u16, times: usize| {
+        app.world_mut().resource_mut::<GameConfig>().max_level = cap;
+        let (player, peer) = join(&mut app, level, at);
+        app.world_mut().entity_mut(player).insert((GoldPouch::new(0), Target::for_test(gate)));
+        for _ in 0..times {
+            let request = GateTravel { unique_id: id, target: GateTravelTarget::City(to.into()) };
+            app.world_mut().write_message(PlayerInputEvent::new(player, request));
+        }
+        app.update();
+        let answers = crate::chat::fixture::received::<GateTravelResult>(&peer);
+        let successes = answers.iter().filter(|answer| **answer == GateTravelResult::Success).count();
+        assert!(successes <= 1, "{answers:?}");
+        app.world().get::<Recovery>(player).and_then(Recovery::destination).ok_or(answers)
+    };
+    let (hasim, gate) = ((npc, 77), (exit_gate, exit_id));
+    let shut = |code| Err(vec![GateTravelResult::Failure { code }]);
+    assert_eq!(ask(90, 110, desk, hasim, 358, 1).map(|place| local(&place)), shut(LEVEL_TOO_LOW));
+    assert!(ask(91, 90, desk, hasim, 358, 1).is_err(), "the server ends below its level");
+    assert!(ask(91, 110, exit, hasim, 358, 1).is_err(), "too far away");
+    // Two players come to the same place, and a second request changes nothing.
+    let first = ask(91, 110, desk, hasim, 358, 2).unwrap();
+    let second = ask(110, 110, desk, hasim, 358, 1).unwrap();
+    assert_eq!((local(&first), first.copy_number()), (local(&second), 0));
+    assert_eq!(local(&first), local(&arrival));
+    assert_eq!(local(&ask(91, 110, exit, gate, 357, 1).unwrap()), local(&back));
+    // The next login is where the player left. No rule of the caves moves anybody out of a field.
+    let navmesh = app.world().resource::<Navmesh>();
+    assert_eq!(local(&settle(first, Race::Chinese, None, navmesh)), local(&first));
+    assert!(crate::game::reverse::allowed(&first, navmesh));
 }
