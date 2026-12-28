@@ -770,7 +770,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let scenario = std::env::args().nth(2).ok_or("Scenario required")?;
     assert!(matches!(
         scenario.as_str(),
-        "market" | "market-relog" | "fight" | "recover" | "abort" | "relog" | "closed" | "combat" | "appoint" | "appoint-closed" | "appoint-tax" | "monster-sync" | "monster-town"
+        "market" | "market-relog" | "rusty-rat" | "fight" | "recover" | "abort" | "relog" | "closed" | "combat" | "appoint" | "appoint-closed" | "appoint-tax" | "monster-sync" | "monster-town"
             | "macro-save" | "macro-relog" | "proximity-hold" | "proximity-join" | "party-hold" | "party-join" | "attendance-relog"
             | "outfit-hold" | "outfit-join"
             | "scroll" | "scroll-closed" | "scroll-lock" | "travel" | "travel-denied" | "travel-abort" | "travel-relog"
@@ -971,6 +971,31 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let spawn = receive_spawn(&mut reader).await;
     assert_eq!(spawn.character_name, name);
     assert_eq!(spawn.jid, spawn.unique_id, "the own ID in parties, drops and arenas");
+    if scenario == "rusty-rat" {
+        let rat = characters.find_id(60001).expect("load the matching test Media pack");
+        assert_eq!(rat.common.id, "MOB_RUSTY_RAT");
+        assert_eq!(rat.skills, [60101, 60102, 60103]);
+        writer.write_packet(FinishLoading).await?;
+        receive::<CharacterFinished>(&mut reader).await;
+        let uid = attack_quest_monster(&mut reader, &mut writer, rat.common.ref_id).await?;
+        let mut seen = Vec::new();
+        timeout(Duration::from_secs(24), async {
+            while seen.len() < 4 {
+                if let PerformActionUpdate::Success { source, target, skill_id, .. } =
+                    receive::<PerformActionUpdate>(&mut reader).await
+                {
+                    if source == uid {
+                        assert_eq!(target, spawn.unique_id);
+                        seen.push(skill_id);
+                        writer.write_packet(KeepAlive).await.unwrap();
+                    }
+                }
+            }
+        }).await?;
+        assert_eq!(seen, [60101, 60102, 60103, 60101]);
+        println!("PASS GM spawn and Rusty Rat rotation {seen:?}");
+        return Ok(());
+    }
     if scenario == "fight" {
         return watch_fight(&spawn, &mut reader, &mut writer).await;
     }
