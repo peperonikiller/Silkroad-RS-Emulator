@@ -111,7 +111,7 @@ fn progress_and_gold_are_stored_together_or_not_at_all() -> Result<(), sqlx::Err
                 PRIMARY KEY (skill_group_id, character_id));
              CREATE TEMP TABLE character_masteries (character_id int, mastery_id int, level smallint,
                 PRIMARY KEY (character_id, mastery_id));
-             INSERT INTO characters VALUES (11, 1, NULL, 1000, 5);
+             INSERT INTO characters VALUES (11, 1, NULL, 2000, 5);
              INSERT INTO character_skills VALUES (11, 10, 3)",
         )
         .execute(&pool)
@@ -124,7 +124,7 @@ fn progress_and_gold_are_stored_together_or_not_at_all() -> Result<(), sqlx::Err
         let schema = include_str!("../../../migrations/20261231237000_collection_books.sql");
         sqlx::raw_sql(&schema.replace("CREATE TABLE", "CREATE TEMP TABLE")).execute(&pool).await?;
         let bag = PlayerInventory::for_test(20);
-        let mut gold = 1000;
+        let mut gold = 2000;
         let later = chrono::Utc::now().timestamp() + 3600;
         for (progress, stored) in [
             (Progress::Recipe { recipe: 5 }, true),

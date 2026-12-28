@@ -106,7 +106,9 @@ fn packed_places_can_be_reached_on_foot_and_the_models_exist() {
             assert!(navmesh.walk(&relative, here.location(), |_| true).is_some(), "{line}: no way to a relative");
         }
         let floor = navmesh.dungeon_floor(here.position()).or_else(|| navmesh.walkable_height(here.location())).unwrap();
-        assert!((floor - here.position().0.y).abs() < 30., "{line}: floor {floor}");
+        // The places of the client in the Shipwrecks are not exactly on the floor.
+        let slack = if crate::game::instance::in_forgotten(here.position().region()) { 60. } else { 30. };
+        assert!((floor - here.position().0.y).abs() < slack, "{line}: floor {floor}");
     }
     let wanted: std::collections::BTreeSet<u32> = PLACES.lines().map(|line| place(line).npc_id).collect();
     let mut drawn = 0;

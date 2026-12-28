@@ -262,9 +262,7 @@ data-location = "./Silkroad"
 # vicious-shadows = false
 # test-arena = false
 # quest-fights = false
-# Monsters for quests that stand nowhere in the game data, see docs/npc-quests.md:
 # quest-places = false
-# The talismans of the Forgotten World and their book:
 # collection-book = false
 # weekend-gifts = false
 # fortress-war = false
