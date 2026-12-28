@@ -270,6 +270,8 @@ pub(crate) struct SystemsConfig {
     /// Our own places for quest monsters that the client data places nowhere.
     pub(crate) quest_places: bool,
     pub(crate) collection_book: bool,
+    /// The quests 420 to 423 of Event So-Ok.
+    pub(crate) weekend_gifts: bool,
     pub(crate) fortress_war: bool,
     pub(crate) caves: bool,
     pub(crate) weather: bool,
@@ -318,6 +320,7 @@ impl SystemsConfig {
             quest_fights: on,
             quest_places: on,
             collection_book: on,
+            weekend_gifts: on,
             fortress_war: on,
             caves: on,
             weather: on,

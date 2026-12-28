@@ -228,6 +228,9 @@ impl Plugin for WorldPlugin {
         if !systems.collection_book || !systems.forgotten_world {
             starter_quests.close_collections();
         }
+        if !systems.weekend_gifts {
+            starter_quests.close_weekend_gifts();
+        }
         if !crate::game::egypt_temple::enabled(app.world().resource::<GameConfig>()) {
             starter_quests.close_temple();
         }

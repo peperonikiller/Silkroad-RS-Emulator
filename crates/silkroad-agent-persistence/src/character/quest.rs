@@ -121,6 +121,9 @@ pub struct QuestTerms {
     pub due_at: Option<i64>,
     /// The counts decide the reward. They have to stay until the last one is settled.
     pub settle_first: bool,
+    /// The day that counts for a quest with fixed hours, instead of the UTC day. Such a quest
+    /// cannot be finished after its time.
+    pub day: Option<i32>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -375,7 +378,10 @@ pub fn advance(
     inventory: &[QuestInventorySlot],
 ) -> Next {
     use QuestTransition as T;
+    let late = terms.day.is_some() && row.is_some_and(StoredQuest::overdue);
+    let today = terms.day.unwrap_or(today);
     match action {
+        T::Complete if late => Next::Rejected,
         T::Accept | T::AcceptDelivery => {
             if !terms.limit.open(row, today) || terms.settle_first && row.is_some_and(|row| row.reward_pending) {
                 return Next::Rejected;
@@ -729,6 +735,16 @@ mod tests {
         assert_eq!(accept(&row, &daily, TODAY), Next::Rejected);
         assert_eq!(accept(&row, &daily, TODAY - 1), Next::Rejected);
         assert!(matches!(accept(&row, &daily, TODAY + 1), Next::Stored(_)));
+        // A quest with fixed hours counts the day on which its hour began.
+        let hour = QuestTerms { day: Some(TODAY - 1), ..daily.clone() };
+        assert_eq!(accept(&row, &hour, TODAY + 9), Next::Rejected);
+        let hour = QuestTerms { day: Some(TODAY + 1), due_at: Some(i64::MAX), ..daily.clone() };
+        let Next::Stored(taken) = advance(700, Some(&row), T::AcceptDelivery, &hour, TODAY, &[]) else { panic!() };
+        let Next::Stored(done) = advance(700, Some(&taken), T::Complete, &hour, TODAY, &[]) else { panic!() };
+        assert_eq!((done.completed_day, done.due_at), (Some(TODAY + 1), None));
+        assert_eq!(accept(&settle(done), &hour, TODAY), Next::Rejected);
+        let late = StoredQuest { due_at: Some(1), ..taken };
+        assert_eq!(advance(700, Some(&late), T::Complete, &hour, TODAY, &[]), Next::Rejected);
         // Rows from before the migration have no day.
         let old = StoredQuest::new(700, QuestState::Completed);
         assert!(matches!(accept(&old, &daily, TODAY), Next::Stored(_)));

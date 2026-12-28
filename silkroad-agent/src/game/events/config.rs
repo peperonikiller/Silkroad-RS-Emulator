@@ -18,6 +18,30 @@ const MAX_OFFERS: usize = 50;
 pub(crate) struct EventsConfig {
     pub(crate) balloon: BalloonConfig,
     pub(crate) prize_draw: PrizeDrawConfig,
+    pub(crate) weekend_gifts: WeekendGiftsConfig,
+}
+
+/// When Event So-Ok gives three of these scrolls, once a day to each character. The defaults are
+/// the days and hours in the client's texts of the quests 420 to 423.
+#[derive(Deserialize, Clone, Debug)]
+#[serde(rename_all = "kebab-case", default, deny_unknown_fields)]
+pub(crate) struct WeekendGiftsConfig {
+    pub(crate) return_scrolls: Schedule,
+    pub(crate) speed_scrolls: Schedule,
+    pub(crate) skill_scrolls: Schedule,
+    pub(crate) experience_scrolls: Schedule,
+}
+
+impl Default for WeekendGiftsConfig {
+    fn default() -> Self {
+        let hour = |from, to| Schedule::on(&["friday", "saturday", "sunday"], from, to);
+        Self {
+            return_scrolls: hour("11:00", "12:00"),
+            speed_scrolls: hour("15:00", "16:00"),
+            skill_scrolls: hour("19:00", "20:00"),
+            experience_scrolls: hour("23:00", "24:00"),
+        }
+    }
 }
 
 /// The owner wants this event without any setup, so its defaults are complete.

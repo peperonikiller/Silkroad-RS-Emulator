@@ -123,6 +123,16 @@ async fn wang_pai_hunts() -> Result<(), Box<dyn std::error::Error>> {
     assert!(matches!(act(1662, T::Accept, daily()).await?, R::Rejected));
     sqlx::query("UPDATE character_quests SET completed_day = completed_day - 1 WHERE quest_id = 1661").execute(&db).await?;
     assert!(matches!(act(1662, T::Accept, daily()).await?, R::Saved(_)));
+    // A weekend gift counts by the day of its hour, and is not paid after its end.
+    let gift = |day, due| QuestTerms { limit: QuestLimit::Daily, settled: true, day: Some(day), due_at: Some(due), ..QuestTerms::default() };
+    assert!(matches!(act(420, T::AcceptDelivery, gift(20_000, 1)).await?, R::Saved(row) if row.due_at == Some(1)));
+    assert!(matches!(act(420, T::Complete, gift(20_000, 1)).await?, R::Rejected));
+    assert!(matches!(act(420, T::Expire, QuestTerms::default()).await?, R::Abandoned(None)));
+    act(420, T::AcceptDelivery, gift(20_000, i64::MAX)).await?;
+    let (one, two) = tokio::join!(act(420, T::Complete, gift(20_000, i64::MAX)), act(420, T::Complete, gift(20_000, i64::MAX)));
+    assert_eq!([one?, two?].iter().filter(|result| matches!(result, R::Saved(row) if row.completed_day == Some(20_000))).count(), 1);
+    assert!(matches!(act(420, T::AcceptDelivery, gift(20_000, i64::MAX)).await?, R::Rejected));
+    assert!(matches!(act(420, T::AcceptDelivery, gift(20_001, i64::MAX)).await?, R::Saved(_)));
     // Job experience is part of the turn-in. If it changed meanwhile, nothing is stored.
     sqlx::raw_sql("CREATE TEMP TABLE character_jobs(character_id int, level smallint, exp bigint);
         INSERT INTO character_jobs VALUES (1, 2, 50)").execute(&db).await?;

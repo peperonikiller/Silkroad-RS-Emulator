@@ -5,7 +5,6 @@ or what the client data does not say.
 """
 LEVEL_CAP = 110
 HAROERIS = "Hunts Haroeris, which has no place in the client data. The configuration can name one"
-WEEKEND = "An event gift of So-Ok, once in the named hour of Friday, Saturday and Sunday. The rule is clear, but whether this event runs is a decision of the owner"
 VIPER = "Follows quest 304, whose scene with ShinMoo is not in the client data"
 SCENE = "A played scene in a place of its own. The client has the words, but not the course, the companions or the end of the duel with ShinMoo"
 
@@ -13,7 +12,6 @@ REASONS = {
     "1": "A guide entry, not a quest",
     "304": SCENE,
     "305-312": VIPER,
-    "420-423": WEEKEND,
     "556": HAROERIS,
     "557": "Follows quest 556",
     "558": "Follows quest 557",

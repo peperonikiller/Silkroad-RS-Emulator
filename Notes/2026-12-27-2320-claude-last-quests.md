@@ -27,4 +27,4 @@ In progress.
 
 ## Next
 
-Test with the official client: steps 16 to 21 of npc-quests.md and the steps for the book in forgotten-world.md.
+Test with the official client: steps 17 to 22 of npc-quests.md and the steps for the book in forgotten-world.md.
