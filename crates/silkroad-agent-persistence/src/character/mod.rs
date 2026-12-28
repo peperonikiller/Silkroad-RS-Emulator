@@ -244,6 +244,8 @@ pub struct WorldJoinCharacter {
     pub skills: Vec<(u32, u8)>,
     pub hotbar: Vec<(u8, u8, u32)>,
     pub quests: Vec<StoredQuest>,
+    /// Quests that count for the whole account, with the day of the last turn-in.
+    pub account_quests: Vec<(u32, i32)>,
     pub mall_bag_expanded: bool,
     pub academy_xp: u64,
     pub macro_settings: Vec<(i16, Vec<u8>, bool)>,
