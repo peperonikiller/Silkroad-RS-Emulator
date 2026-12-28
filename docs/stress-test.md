@@ -33,7 +33,7 @@ tools/recovery/Test-Stress1696.ps1 -AssetDirectory D:/Local-Client -Phases socia
 
 Up to 19 characters play these from the beginning to the end, all at the same time. A group fails after 170 seconds, and the run ends itself if it is stuck:
 
-- **Party:** two members hunt until both got a shared item and gold.
+- **Party:** two members hunt until both got a shared item and gold. Weak monsters drop coins instead of gold in `configs/loot`, so the test uses a copy of these files in which they drop both.
 - **Union:** two parties of two join, see each other move, and part.
 - **Trade:** the setting that refuses trades, a player who is lost after the confirmation, and one who is lost at the approval. The gold in the database must be right both times.
 - **Guild:** founding, invitations, rights, roles, title, notice, storage with two members, crest, alliance with chat and letters, recall, war with one kill until the end, new master, expulsion.
