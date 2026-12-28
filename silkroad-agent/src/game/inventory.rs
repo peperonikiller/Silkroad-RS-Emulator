@@ -1038,6 +1038,14 @@ pub(crate) fn handle_item_use_input(
             || super::fortress::field::claims_item_use(&inventory, &event.input)) {
             continue;
         }
+        #[cfg(feature = "riding-horses")]
+        if settings.systems.fortress_war && settings.systems.siege_vehicles
+            && super::fortress::siege::claims_item_use(&inventory, &event.input) {
+            continue;
+        }
+        if settings.systems.guild_mercenaries && super::mercenaries::claims_item_use(&inventory, &event.input) {
+            continue;
+        }
         if settings.systems.stalls && super::stall::claims_item_use(&inventory, &event.input) {
             continue;
         }

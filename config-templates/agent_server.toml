@@ -191,6 +191,13 @@ data-location = "./Silkroad"
 # employment-gold = 30000
 # employment-points = 3000
 
+# The mercenaries that a guild master calls with a scroll. These are the values
+# without this section. How many come is a local choice. The 20 minutes are a guess
+# from a 20 in the data of the scrolls. See docs/systems/mercenaries.md.
+# [game.guild-mercenaries]
+# most = 2
+# minutes = 20
+
 # The shrines of the Egypt temple. These are the values without this section, and
 # all of them are local choices: the client has no times. At the beginning of a
 # window the points of the two job unions are compared and cleared, and the ways in
@@ -262,6 +269,8 @@ data-location = "./Silkroad"
 # quest-fights = false
 # weekend-gifts = false
 # fortress-war = false
+# siege-vehicles = false
+# guild-mercenaries = false
 # egypt-temple = false
 # caves = false
 # weather = false

@@ -1,10 +1,43 @@
 # Guild mercenaries
 
-Not built. The request `7259` is ignored without a reply.
+Switch: `guild-mercenaries` under `[game.systems]`, on by default. While it is off, a scroll is refused and stays in the bag. No migration.
 
-The client can improve guild soldiers for gold and guild points. The soldiers themselves come from summon scrolls, which this server cannot use yet. An improvement would take the price and give nothing.
+A guild master calls a mercenary with a scroll. It follows the master and fights the monster that the master fights. The abilities for gold and guild points (`7259`) are closed.
 
-## What is known
+**No shop sells the scrolls.** `refshoptab.txt` has only the tabs 1 and 3 of the guild managers. The tab 2, where they would be, is missing (IDs 1992, 1995, 1998 and 2001), and `refshopgoods.txt` has no package with a scroll. So only a game master can create one. The price in the item data is 100,000 gold and 5,000 guild points.
+
+## How it works
+
+| Packet | Use | Client address |
+| --- | --- | --- |
+| `704C` | Slot and item word, nothing behind | `00885220` |
+| `30C8` | The window of the mercenary, as for a horse | `00754ED0` |
+| `30C9` with change 1 | The mercenary is gone | |
+| `3015`, `3019` | The bytes of every character, then ansi name of the master, u8 job, u8 state, u32 character model, u32 world ID of the master | `009D27D0`, `009D1E90` |
+| `B070` | Its blows, with the mercenary as the attacker | |
+
+The model number is the one of the master, because the data has no model of its own for mercenaries.
+
+- The scrolls 9276 to 9281 call Chinese mercenaries, 10378 to 10386 European ones. Each kind has a character for every level from 1 to 140. The server takes the level of the master.
+- Only the guild master can use a scroll (`18CB`), and only for their own race (`18D2`). Not with a PvP cape (`18C8`), not beside another kind (`18C9`), and not over the largest number (`18A8`). A refused scroll stays in the bag.
+- Mercenaries strike the monster that the master struck last, otherwise the one that attacks the master. Experience and loot belong to the master, as with attack pets. They never fight players or guards, and not in towns.
+- They disappear while the master is away, travels, wears a cape, or is in an arena, a dungeon or a copy of a map. The time runs on, and they come back with the master. A master who hands over the guild loses them. A restart of the server ends them.
+
+Local choices:
+
+| Choice | Value | Where |
+| --- | --- | --- |
+| How many at a time | 2 | `most` under `[game.guild-mercenaries]` |
+| How long | 20 minutes. **Inferred** from the 20 in column 118 of every scroll | `minutes` under `[game.guild-mercenaries]` |
+| One scroll calls one mercenary | | `mercenaries.rs` |
+| Nobody can hit them. The client would let enemies of the master attack them (`009D1500`) | | `mercenaries.rs` |
+| Range in which they fight | 500 | `mercenaries.rs` |
+
+The client has no orders for them: the window `00AC7440` offers neither attack nor follow for this type.
+
+## Abilities, not built
+
+The request `7259` is ignored without a reply.
 
 | ID | Direction | Layout | Client address |
 | --- | --- | --- | --- |
@@ -20,13 +53,17 @@ The client can improve guild soldiers for gold and guild points. The soldiers th
 | 10h | Resistance |
 | 0 | Reset all |
 
-- The guild needs level 4 and can have two abilities. One costs 500,000 gold and 50,000 guild points, a reset 500,000 gold and 100,000 guild points.
+- The guild needs level 4 (`00D26C90`) and can have two abilities (`00D27F40`). One costs 500,000 gold and 50,000 guild points, a reset 500,000 gold and 100,000 guild points.
 - Errors: `4C52` to `4C55`.
-- The menu entry is action `23h`. `00D1C7F0` adds it at NPCs of a fortress area with the menu bits `13h` and `14h`, together with other fortress entries that are not built.
-- The guild managers have the summon scrolls 9276 to 9281 and 10378 to 10386 in their shop data, for 100,000 gold and 5,000 guild points each. The server does not sell them.
+- The menu entry is action `23h`. `00D1C7F0` adds it with the menu bits `13h` and `14h` at the leaders of the hunter and thief dens (`NPC_SD_M_AREA_HUNTER`, `NPC_SD_T_AREA_THIEF`), if the job of the player fits (`00D19E6A`, `00D19F99`). An earlier version of this page called them NPCs of a fortress area. That was wrong.
+- The same bit opens seven entries at once (`1Eh` to `24h`). Six of them are not built.
 
-## What is missing
+They stay closed because nothing says how strong an ability is. The client has only the names. An ability would take 50,000 guild points for a made-up effect, and the menu would show six entries without a function.
 
-- How a scroll summons soldiers: how many, how long, who commands them and where they may fight. Its first parameter is 20, and whether this is a level or a time is not known.
-- How strong each ability is. The client has only the names.
-- The NPCs of a fortress area, which belong to the fortress war.
+## Test with the official client
+
+1. Create scroll 9276 (Chinese master) or 10378 (European master) with a game master account and use it as a guild master. A mercenary with the name of the master should appear, and its window should open.
+2. Attack a monster. The mercenary should run there and strike. A second player should see it walk and strike.
+3. Use a second and a third scroll. The third should be refused with a text.
+4. Put on a PvP cape. The mercenaries should disappear, and come back without the cape.
+5. Use a return scroll and sign in again. They should come back until 20 minutes are over.

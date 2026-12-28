@@ -99,6 +99,8 @@ pub(crate) struct GameConfig {
     #[serde(default)]
     pub(crate) fortress: FortressConfig,
     #[serde(default)]
+    pub(crate) guild_mercenaries: crate::game::mercenaries::MercenaryConfig,
+    #[serde(default)]
     pub(crate) egypt_temple: crate::game::egypt_temple::TempleConfig,
     /// Which boxes can be opened. None until the owner lists them.
     #[serde(default)]
@@ -275,6 +277,9 @@ pub(crate) struct SystemsConfig {
     /// The quests 420 to 423 of Event So-Ok.
     pub(crate) weekend_gifts: bool,
     pub(crate) fortress_war: bool,
+    /// Has no effect without `fortress-war`.
+    pub(crate) siege_vehicles: bool,
+    pub(crate) guild_mercenaries: bool,
     pub(crate) caves: bool,
     pub(crate) weather: bool,
 }
@@ -323,6 +328,8 @@ impl SystemsConfig {
             quest_fights: on,
             weekend_gifts: on,
             fortress_war: on,
+            siege_vehicles: on,
+            guild_mercenaries: on,
             caves: on,
             weather: on,
         }

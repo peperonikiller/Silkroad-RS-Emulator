@@ -391,6 +391,7 @@ impl EntitySpawn {
     pub fn new(mut spawn_data: EntityTypeSpawnData) -> Self {
         if let EntityTypeSpawnData::Structure { spawn_event, .. }
             | EntityTypeSpawnData::Captive { spawn_event, .. }
+            | EntityTypeSpawnData::GuildSoldier { spawn_event, .. }
             | EntityTypeSpawnData::Guard { spawn_event, .. } =
             &mut spawn_data
         {
@@ -528,6 +529,7 @@ impl GroupSpawnDataContent {
     pub fn spawn(mut spawn_data: EntityTypeSpawnData) -> Self {
         if let EntityTypeSpawnData::Structure { spawn_event, .. }
             | EntityTypeSpawnData::Captive { spawn_event, .. }
+            | EntityTypeSpawnData::GuildSoldier { spawn_event, .. }
             | EntityTypeSpawnData::Guard { spawn_event, .. } =
             &mut spawn_data
         {
@@ -776,8 +778,16 @@ fn is_companion_ref(id: u32, wanted: &[silkroad_definitions::type_id::ObjectPet]
         Some(ObjectType::Entity(ObjectEntity::NonPlayer(ObjectNonPlayer::Pet(kind)))) if wanted.contains(kind))
 }
 
+/// Horses, and the battering ram and catapult of a fortress war (types 1.2.3.1,
+/// .10 and .11). 009D27D0 and 009D1E90 read nothing more for any of them.
 pub(crate) fn is_riding_vehicle_ref(id: u32) -> bool {
-    is_companion_ref(id, &[silkroad_definitions::type_id::ObjectPet::Vehicle])
+    use silkroad_definitions::type_id::ObjectPet;
+    is_companion_ref(id, &[ObjectPet::Vehicle, ObjectPet::BatteringRam, ObjectPet::Catapult])
+}
+
+/// A guild mercenary (type 1.2.3.5).
+pub(crate) fn is_guild_soldier_ref(id: u32) -> bool {
+    is_companion_ref(id, &[silkroad_definitions::type_id::ObjectPet::GuildSoldier])
 }
 
 /// A transport for trade goods (type 1.2.3.2).
@@ -997,7 +1007,7 @@ pub enum EntityTypeSpawnData {
         /// Team in "Capture the Flag" (00A121F6), with the same values.
         unknown_8f9: u8,
     },
-    // CICCos subtype 1 has no owner name or owner UID. The final event
+    // CICCos subtypes 1, 10 and 11 have no owner name or owner UID. The final event
     // byte belongs to the single 3015 path only. Never batch this variant.
     #[silkroad(when = "is_riding_vehicle_ref(tag)")]
     RidingHorse {
@@ -1058,6 +1068,28 @@ pub enum EntityTypeSpawnData {
         entity_state: EntityState,
         interaction_options: InteractOptions,
         owner_name: String,
+        owner: u32,
+        /// Only the single 3015 packet has it, as for a structure.
+        #[silkroad(when = "ctx.get::<GroupEntityType>().is_none()")]
+        spawn_event: Option<u8>,
+    },
+    // CICCos subtype 5: 009D27D0 reads the same as for a transport. 009D1E90
+    // reads the character whose body it has, and the owner behind it.
+    #[silkroad(when = "is_guild_soldier_ref(tag)")]
+    GuildSoldier {
+        #[silkroad(tag)]
+        ref_id: u32,
+        unique_id: u32,
+        position: Position,
+        movement: EntityMovementState,
+        entity_state: EntityState,
+        interaction_options: InteractOptions,
+        owner_name: String,
+        owner_job: u8,
+        state: u8,
+        /// Character reference. The mercenary has no model of its own. With 0
+        /// the client takes the one of the player who watches.
+        body: u32,
         owner: u32,
         /// Only the single 3015 packet has it, as for a structure.
         #[silkroad(when = "ctx.get::<GroupEntityType>().is_none()")]
@@ -1185,6 +1217,7 @@ impl EntityTypeSpawnData {
             | EntityTypeSpawnData::Companion { ref_id, unique_id, .. }
             | EntityTypeSpawnData::Transport { ref_id, unique_id, .. }
             | EntityTypeSpawnData::Captive { ref_id, unique_id, .. }
+            | EntityTypeSpawnData::GuildSoldier { ref_id, unique_id, .. }
             | EntityTypeSpawnData::Monster { ref_id, unique_id, .. }
             | EntityTypeSpawnData::Structure { ref_id, unique_id, .. }
             | EntityTypeSpawnData::Guard { ref_id, unique_id, .. }
@@ -1626,7 +1659,7 @@ pub(crate) mod tests {
             let ty = silkroad_definitions::type_id::TypeId(3, 2, 1, kind);
             map.insert(id, ObjectType::from_type_id(&ty).unwrap());
         }
-        for (id, kind) in [(2191, 1), (TEST_TRANSPORT, 2), (TEST_ATTACK_PET, 3), (TEST_ABILITY_PET, 4), (22656, 6), (TEST_FELLOW, 9)] {
+        for (id, kind) in [(2191, 1), (TEST_TRANSPORT, 2), (TEST_ATTACK_PET, 3), (TEST_ABILITY_PET, 4), (9282, 5), (22656, 6), (TEST_FELLOW, 9), (33739, 10), (33738, 11)] {
             let ty = silkroad_definitions::type_id::TypeId(1, 2, 3, kind);
             map.insert(id, ObjectType::from_type_id(&ty).unwrap());
         }
@@ -2007,6 +2040,51 @@ pub(crate) mod tests {
         context.set(GroupEntityType::Spawn);
         GroupSpawnDataContent::spawn(captive()).write_to(&mut group, &context).unwrap();
         assert_eq!(group[..], single[..single.len() - 1]);
+    }
+
+    #[test]
+    fn a_mercenary_names_its_body_and_owner_and_a_siege_vehicle_nothing() {
+        use crate::movement::MovementType;
+        use crate::world::{ActionState, AliveState, BodyState};
+        ensure_test_ref_ids();
+        let entity_state = || EntityState {
+            alive: AliveState::Alive, unknown1: 0, action_state: ActionState::None, body_state: BodyState::None,
+            unknown2: 0, walk_speed: 20., run_speed: 50., berserk_speed: 100., active_buffs: vec![],
+        };
+        let movement = || EntityMovementState::Standing { movement_type: MovementType::Running, unknown: 0, angle: 0 };
+        let position = || Position::new(1, 2., 3., 4., 5);
+        let bytes = |data: EntityTypeSpawnData| {
+            let mut bytes = bytes::BytesMut::new();
+            EntitySpawn::new(data).data.write_to(&mut bytes, &SerdeContext::default()).unwrap();
+            bytes
+        };
+        let soldier = || EntityTypeSpawnData::GuildSoldier {
+            ref_id: 9282, unique_id: 20, position: position(), movement: movement(), entity_state: entity_state(),
+            interaction_options: InteractOptions::None, owner_name: "Hero".into(), owner_job: 1, state: 2,
+            body: 1907, owner: 7, spawn_event: None,
+        };
+        let single = bytes(soldier());
+        assert!(single.ends_with(b"\x04\0Hero\x01\x02\x73\x07\0\0\x07\0\0\0\0"));
+        let mut data = &single[..];
+        assert!(matches!(EntityTypeSpawnData::read_from(&mut data, &SerdeContext::default()).unwrap(),
+            EntityTypeSpawnData::GuildSoldier { body: 1907, owner: 7, spawn_event: Some(0), .. }));
+        assert!(data.is_empty());
+        let mut group = bytes::BytesMut::new();
+        let context = SerdeContext::default();
+        context.set(GroupEntityType::Spawn);
+        GroupSpawnDataContent::spawn(soldier()).write_to(&mut group, &context).unwrap();
+        assert_eq!(group[..], single[..single.len() - 1]);
+
+        let vehicle = |ref_id| bytes(EntityTypeSpawnData::RidingHorse {
+            ref_id, unique_id: 20, position: position(), movement: movement(), entity_state: entity_state(),
+            interaction_options: InteractOptions::None, spawn_event: 0,
+        });
+        for engine in [33738, 33739] {
+            let engine = vehicle(engine);
+            assert_eq!(engine[4..], vehicle(2191)[4..]);
+            assert!(matches!(EntityTypeSpawnData::read_from(&mut &engine[..], &SerdeContext::default()),
+                Ok(EntityTypeSpawnData::RidingHorse { .. })));
+        }
     }
 
     #[cfg(feature = "v657")]
