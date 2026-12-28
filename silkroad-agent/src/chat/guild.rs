@@ -736,12 +736,12 @@ fn created_reply(state: &GuildState, player: &Player, level: &Leveled, pos: &Pos
         rank: 0,
         character_level: level.current_level(),
         contribution: 0,
-        donation: 0,
-        model: model.ref_id,
-        online: 1,
         permissions: ALL_RIGHTS as u32,
+        war_contribution: 0,
+        war_kills: 0,
+        war_deaths: 0,
         nickname: String::new(),
-        remaining: 0,
+        model: model.ref_id,
         siege: 0,
         region: pos.as_protocol().region,
         last_seen: 0,
@@ -1078,7 +1078,6 @@ pub(super) fn handle(
                             } else if state.grade > 0 && members.iter().filter(|m| m.rank == 0).count() == 1 {
                                 for m in &mut members {
                                     let online = players.iter().any(|(_, other)| other.character.id == m.id);
-                                    m.online = u32::from(online);
                                     if extras {
                                         // 00712190 keeps this last byte where 38F5 writes "logged off".
                                         m.status = u8::from(!online);

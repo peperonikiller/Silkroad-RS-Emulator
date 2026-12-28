@@ -12,6 +12,7 @@ use crate::comp::{GameEntity, Health};
 use crate::config::GameConfig;
 use crate::event::SpawnMonster;
 use crate::ext::Navmesh;
+use crate::input::PlayerInputEvent;
 use crate::game::quest::{show_message, QuestJournal, QuestSession};
 use bevy::prelude::*;
 use cgmath::Vector3;
@@ -20,7 +21,8 @@ use serde::Deserialize;
 use silkroad_agent_persistence::QuestState;
 use silkroad_definitions::Region;
 use silkroad_game_base::{GlobalLocation, GlobalPosition, Heading, LocalPosition, SpawningState};
-use silkroad_protocol::quest::QuestNotice;
+use silkroad_protocol::movement::EntityMovementInterrupt;
+use silkroad_protocol::quest::{EndScene, PlayScene, QuestNotice};
 use silkroad_protocol::world::GateTravelResult;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
@@ -37,6 +39,8 @@ const REMINDER: Duration = Duration::from_secs(5 * 60);
 const FAREWELL: Duration = Duration::from_secs(15);
 /// How long a test that was survived may wait for the database.
 const PATIENCE: Duration = Duration::from_secs(30);
+/// Every scene of a ritual ends itself after 12 seconds. One more is a local choice.
+const SCENE: Duration = Duration::from_secs(13);
 /// How long the loading screen may take to begin.
 const ON_THE_WAY: Duration = Duration::from_secs(5);
 /// Local choices, in world units around the marker in the middle of the map: where the player
@@ -139,6 +143,11 @@ impl Trial {
             Foes::Test { captain, soldier } => vec![(people, captain), (people, soldier)],
             Foes::Ritual { ghost } => vec![("CHARGHOST", ghost)],
         }
+    }
+
+    /// Media.pk2 has a scene for each ritual under the code of its quest, and none for a test.
+    fn scene(&self) -> Option<String> {
+        matches!(self.foes, Foes::Ritual { .. }).then(|| self.code.to_ascii_lowercase())
     }
 
     fn key(&self, line: u8) -> String {
@@ -289,17 +298,78 @@ impl Run {
     }
 }
 
-pub(super) fn enter(mut requests: MessageReader<EnterTrial>, mut door: Door) {
+/// Somebody who watches the scene in front of a ritual. The way in opens after it.
+pub(super) struct Watching {
+    player: Entity,
+    arena: &'static Arena,
+    until: Duration,
+}
+
+pub(super) fn enter(
+    mut requests: MessageReader<EnterTrial>,
+    mut skips: MessageReader<PlayerInputEvent<EndScene>>,
+    mut watching: Local<Vec<Watching>>,
+    mut door: Door,
+) {
+    let now = door.now();
+    let skipped: Vec<_> = skips.read().map(|event| event.player).collect();
+    // Whoever is on a loading screen or gone has no scene any more, and does not enter either.
+    let mut over = Vec::new();
+    watching.retain(|watch| {
+        let Ok(row) = door.players.get(watch.player) else { return false };
+        if row.recovering || row.player.character.state != SpawningState::Finished {
+            return false;
+        }
+        let skip = skipped.contains(&watch.player);
+        if !skip && !row.health.is_dead() && now < watch.until {
+            return true;
+        }
+        // Also at its end, in case it began late. Without a scene the client does nothing.
+        row.client.send(EndScene);
+        over.push((watch.player, watch.arena));
+        false
+    });
+    for (player, arena) in over {
+        if let Err(refusal) = door.enter_trial(player, arena) {
+            refuse(&door, player, arena, refusal);
+            // The scene moved the character on the player's screen.
+            if let Ok(row) = door.players.get(player) {
+                row.client.send(EntityMovementInterrupt {
+                    entity_id: row.object.unique_id,
+                    position: row.position.as_protocol(),
+                });
+            }
+        }
+    }
     for request in requests.read() {
         let Some(arena) = of_quest(request.quest) else { continue };
-        let Err(refusal) = door.enter_trial(request.player, arena) else { continue };
-        tracing::info!(quest = request.quest, ?refusal, "The Test Arena refuses a player");
-        let Ok(row) = door.players.get(request.player) else { continue };
-        match arena.trial.as_ref().and_then(|trial| trial.refusal(refusal)) {
-            Some(key) => show_message(row.client, key),
-            // The receiver at 00DC86D0 shows the text of the code without asking for a request.
-            None => row.client.send(GateTravelResult::Failure { code: refusal.enter_code() }),
+        if watching.iter().any(|watch| watch.player == request.player) {
+            continue;
         }
+        let scene = arena.trial.as_ref().and_then(Trial::scene).filter(|_| door.settings.systems.scenes);
+        let answer = match scene {
+            // Nobody watches a scene in front of a closed door.
+            Some(name) => door.trial_ground(request.player, arena).map(|_| {
+                if let Ok(row) = door.players.get(request.player) {
+                    row.client.send(PlayScene { name, unused: 0 });
+                    watching.push(Watching { player: request.player, arena, until: now + SCENE });
+                }
+            }),
+            None => door.enter_trial(request.player, arena),
+        };
+        if let Err(refusal) = answer {
+            refuse(&door, request.player, arena, refusal);
+        }
+    }
+}
+
+fn refuse(door: &Door, player: Entity, arena: &Arena, refusal: Refusal) {
+    tracing::info!(name = arena.name, ?refusal, "The Test Arena refuses a player");
+    let Ok(row) = door.players.get(player) else { return };
+    match arena.trial.as_ref().and_then(|trial| trial.refusal(refusal)) {
+        Some(key) => show_message(row.client, key),
+        // The receiver at 00DC86D0 shows the text of the code without asking for a request.
+        None => row.client.send(GateTravelResult::Failure { code: refusal.enter_code() }),
     }
 }
 

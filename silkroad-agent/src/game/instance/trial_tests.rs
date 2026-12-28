@@ -5,7 +5,7 @@ use crate::comp::status::ActiveStatusEffects;
 use crate::event::SpawnMonster;
 use crate::game::quest::{QuestJournal, QuestSession};
 use silkroad_agent_persistence::{QuestState, StoredQuest};
-use silkroad_protocol::quest::{QuestDialogue, QuestNotice};
+use silkroad_protocol::quest::{EndScene, PlayScene, QuestDialogue, QuestNotice};
 
 fn row(quest: u32, state: QuestState) -> QuestJournal {
     QuestJournal::for_test(StoredQuest::new(quest, state))
@@ -14,6 +14,8 @@ fn row(quest: u32, state: QuestState) -> QuestJournal {
 impl Game {
     fn with_trials() -> Self {
         let mut game = Self::new();
+        // The scenes have tests of their own.
+        game.app.world_mut().resource_mut::<GameConfig>().systems.scenes = false;
         let grounds = TRIALS.iter().filter_map(|arena| {
             let trial = arena.trial.as_ref()?;
             Some((trial.quest, Arc::new(Ground::flat(trial))))
@@ -61,6 +63,121 @@ impl Game {
 
 fn notices(peer: &DetachedPeer) -> Vec<String> {
     sent::<QuestNotice>(peer).into_iter().map(|notice| notice.text_key).collect()
+}
+
+/// What the player saw of the scene: its name, and "" for its end.
+fn scenes(peer: &DetachedPeer) -> Vec<String> {
+    std::iter::from_fn(|| peer.sent())
+        .filter_map(|packet| match packet.as_packet::<PlayScene>() {
+            Some(scene) => Some(scene.name.clone()),
+            None => packet.as_packet::<EndScene>().map(|_| String::new()),
+        })
+        .collect()
+}
+
+impl Game {
+    fn before_a_ritual(quest: u32) -> (Self, Entity, DetachedPeer) {
+        let mut game = Self::with_trials();
+        game.app.world_mut().resource_mut::<GameConfig>().systems.scenes = true;
+        let (player, peer) = game.student(1, quest);
+        (game, player, peer)
+    }
+
+    fn ask_in(&mut self, player: Entity, quest: u32) {
+        self.app.world_mut().write_message(EnterTrial { player, quest });
+        self.app.update();
+    }
+
+    fn skip(&mut self, player: Entity) {
+        self.app.world_mut().write_message(PlayerInputEvent { player, input: EndScene });
+        self.app.update();
+    }
+}
+
+#[test]
+fn a_ritual_begins_with_its_scene() {
+    for (quest, name) in
+        [(352, "qno_ch_hwan_1_5"), (358, "qno_ch_hwan_2_5"), (366, "qno_eu_hwan_1_5"), (372, "qno_eu_hwan_2_5")]
+    {
+        let (mut game, a, peer) = Game::before_a_ritual(quest);
+        let (_b, other) = game.student(2, quest);
+        game.ask_in(a, quest);
+        game.ask_in(a, quest);
+        assert_eq!(scenes(&peer), [name], "a second click changes nothing");
+        game.step(12);
+        assert!(!game.arrive(a) && game.open_copies() == 0);
+        game.step(1);
+        assert_eq!(scenes(&peer), [""]);
+        assert!(game.arrive(a));
+        game.step(1);
+        assert_eq!(game.open_copies(), 1);
+        assert!(other.sent().is_none(), "nobody else sees anything of it");
+    }
+    let (mut game, a, peer) = Game::before_a_ritual(346);
+    game.ask_in(a, 346);
+    assert!(game.arrive(a) && scenes(&peer).is_empty(), "the tests have none");
+}
+
+#[test]
+fn escape_ends_the_scene_and_opens_the_way() {
+    let (mut game, a, peer) = Game::before_a_ritual(352);
+    game.skip(a);
+    assert!(scenes(&peer).is_empty() && !game.arrive(a), "there is no scene");
+    game.ask_in(a, 352);
+    scenes(&peer);
+    game.skip(a);
+    assert_eq!(scenes(&peer), [""]);
+    assert!(game.arrive(a));
+    game.skip(a);
+    game.step(13);
+    assert_eq!(game.open_copies(), 1, "only once");
+}
+
+#[test]
+fn nobody_watches_a_scene_in_front_of_a_closed_door() {
+    let (mut game, a, peer) = Game::before_a_ritual(352);
+    crate::game::jobs::dress_for_test(game.app.world_mut(), a, 3);
+    game.ask_in(a, 352);
+    game.step(13);
+    let mut said = Vec::new();
+    while let Some(packet) = peer.sent() {
+        assert!(packet.as_packet::<PlayScene>().is_none());
+        said.extend(packet.as_packet::<QuestDialogue>().map(|page| page.text_key.clone()));
+    }
+    assert_eq!(said, ["SN_TALK_QNO_CH_HWAN_1_5_11"]);
+    assert!(!game.arrive(a));
+}
+
+#[test]
+fn whoever_dies_or_leaves_during_the_scene_does_not_enter() {
+    use silkroad_protocol::movement::EntityMovementInterrupt;
+    let (mut game, a, peer) = Game::before_a_ritual(358);
+    game.ask_in(a, 358);
+    game.change(a, |a| a.get_mut::<Health>().unwrap().current_health = 0);
+    scenes(&peer);
+    game.step(1);
+    let (mut ended, mut stands) = (0, 0);
+    while let Some(packet) = peer.sent() {
+        ended += usize::from(packet.as_packet::<EndScene>().is_some());
+        stands += usize::from(packet.as_packet::<EntityMovementInterrupt>().is_some());
+    }
+    assert_eq!((ended, stands), (1, 1));
+    game.change(a, |a| a.get_mut::<Health>().unwrap().current_health = 100);
+    game.step(20);
+    assert!(!game.arrive(a) && game.open_copies() == 0);
+
+    // A loading screen, and a lost connection.
+    game.ask_in(a, 358);
+    scenes(&peer);
+    game.change(a, |a| a.get_mut::<Player>().unwrap().character.state = SpawningState::Loading);
+    game.step(20);
+    game.change(a, |a| a.get_mut::<Player>().unwrap().character.state = SpawningState::Finished);
+    game.step(1);
+    assert!(scenes(&peer).is_empty() && !game.arrive(a));
+    game.ask_in(a, 358);
+    game.app.world_mut().despawn(a);
+    game.step(20);
+    assert_eq!(game.open_copies(), 0);
 }
 
 #[test]

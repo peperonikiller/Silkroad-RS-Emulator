@@ -57,6 +57,28 @@ No quest gives 5 or 6, but `hwanleveldata.txt` has names for six ranks.
 - The giver hands out the tools of a test or ritual at the way in. Giving the quest up takes everything back.
 - The bell calls the Old Tombstone Ghost (23475) at one place. Traps catch a Bone General (3809). The energy is used on a living monster. The crystals search for a relic at one place.
 
+## The scene of a ritual
+
+Switch: `scenes` under `[game.systems]`, on by default. When the giver of a ritual says "begin", the client plays a scene at that place, and the way into the copy opens after it.
+
+| ID | Direction | Layout | Meaning | Address |
+| --- | --- | --- | --- | --- |
+| `3CA2` | server | text name, u32 unused | Plays `script/q_script/<name>.txt` of Media.pk2. An unknown name does nothing. A scene that still runs ends first | `00DD9D50`, `00DDD2F0`, `009A3890` |
+| `3567` | client | empty | Escape during a scene | `009A4CE0` |
+| `3567` | server | empty | Ends the scene | `00DFC860`, `009997A0` |
+
+- 352, 358, 366 and 372 have the scenes `qno_ch_hwan_1_5`, `qno_ch_hwan_2_5`, `qno_eu_hwan_1_5` and `qno_eu_hwan_2_5`. Each ends itself after 12 seconds. They play in the regions 25253 and 27728, where the two givers stand. So their place before the fight is **inferred** from the region and the words of the giver.
+- All checks of the way in run before the scene and again after it. Escape opens the way at once. A dead player gets the refusal and does not enter. Whoever is on a loading screen or logs out does not enter either, and nothing is lost: the giver offers the way in again.
+- Only the player sees the scene. The others see the character stand there.
+- Local choice: the server waits 13 seconds.
+
+Media.pk2 has seven more scenes that nothing starts yet:
+
+| Scene | Place | Length |
+| --- | --- | --- |
+| `qno_tq_baekryoung_10`, `_13`, `_14`, `_15`, `_16` | Quests 304, 307, 308, 309 and 310 | about 39, 31, 81, 202 and 200 s |
+| `roc_entrance`, `roc_entrance2` | The way to Roc | about 41 and 19 s |
+
 ## Local choices
 
 - **Soldiers.** Two every 60 seconds, and no more than six foes at once with their captain. The data has no numbers. Others are possible:
@@ -81,7 +103,7 @@ No quest gives 5 or 6, but `hwanleveldata.txt` has names for six ranks.
 - Monsters always drop what a quest needs, for the player who killed them. This is the local rule for all quests.
 - The first tests and rituals have a text for the job outfit, and the second rituals have one for the transport. For every other reason the server sends the refusal of an instance dungeon (`B05A`, see [caves](caves.md#why-a-building-refuses)): `1C0B` busy, `1C30` riding, `1C36` dead. The receiver `00DC86D0` shows the text of the code and closes the window of a gate if one is open. It does not ask whether the player used a gate (**read**).
 - The traps 23334, 23339 and 23454 have the type of an ordinary trap (3, 3, 13, 1) and not that of a quest item. The server treats them as quest items. The flags in `itemdata.txt` already keep them out of trades, stalls, both storages, shops and off the ground. The bag of a pet has no such flag, so the server refuses it.
-- The reuse times are those of `itemdata.txt`: 60 seconds for 23334, 10 seconds for 23339, 23454 and the crystals.
+- The reuse times are those of `itemdata.txt`: 60 seconds for 23334, 10 seconds for 23339, 23454 and the crystals. The crystals show a bar first, see [gathering](gathering.md).
 
 ## Inferred
 
@@ -109,6 +131,6 @@ Without `test-arena` none of the quests 346 to 373 can be taken, and so 659 to 6
 4. Take 349, use the bell in the wrong place and then at the described one. The ghost comes.
    Use the bell again while the ghost stands there: nothing comes. Kill it: no experience and no loot, only the fragment.
 5. Take 351 and set a trap next to a Bone General. The trap does not go into the bag of a pet.
-6. Take 352. Hit the ghost without and with the berserk mode.
+6. Take 352 and begin the ritual. The scene plays for 12 seconds and then the loading screen comes. Leave, begin again and press Escape: the loading screen comes at once. Hit the ghost without and with the berserk mode.
 7. Finish 353. The name of the rank and the berserk look change. A second player nearby sees the new look too. Reconnect: it stays.
 8. Repeat the beginning of the chain with a European character and quest 360 in Constantinople.

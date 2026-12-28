@@ -1,7 +1,7 @@
 //! The subscription runs in real time. Only monster combat spends the daily allowance.
 use super::*;
 use crate::{
-    comp::monster::Monster,
+    comp::{monster::Monster, GameEntity},
     event::DamageReceiveEvent,
     ext::ActionIdCounter,
     sync::{SynchronizationCollector, Update as SyncUpdate},

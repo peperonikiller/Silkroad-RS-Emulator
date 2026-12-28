@@ -105,6 +105,10 @@ pub(crate) struct GameConfig {
     /// Which boxes can be opened. Only the recipe box, unless the owner lists others.
     #[serde(default)]
     pub(crate) boxes: crate::game::item_boxes::BoxConfig,
+    #[serde(default)]
+    pub(crate) gathering: crate::game::gathering::GatheringConfig,
+    #[serde(default)]
+    pub(crate) treasure_boxes: crate::game::treasure_boxes::TreasureConfig,
 }
 
 #[derive(Deserialize, Clone)]
@@ -282,6 +286,12 @@ pub(crate) struct SystemsConfig {
     pub(crate) guild_mercenaries: bool,
     pub(crate) caves: bool,
     pub(crate) weather: bool,
+    /// The bar while a quest item gathers something. Without it the item works at once.
+    pub(crate) gathering: bool,
+    /// The scenes in front of the summoning rituals.
+    pub(crate) scenes: bool,
+    /// The four boxes on level 2 of the Tomb of Qin-Shi.
+    pub(crate) treasure_boxes: bool,
 }
 
 impl SystemsConfig {
@@ -332,6 +342,9 @@ impl SystemsConfig {
             guild_mercenaries: on,
             caves: on,
             weather: on,
+            gathering: on,
+            scenes: on,
+            treasure_boxes: on,
         }
     }
 
