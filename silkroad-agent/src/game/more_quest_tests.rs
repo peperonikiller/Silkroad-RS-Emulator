@@ -528,7 +528,7 @@ impl Game {
         if special {
             self.feat(id);
         }
-        if !special && !self.rule(id).definition.delivery() {
+        if !special {
             let sources = |index: usize| -> Vec<u32> {
                 let named = match &definition.collection {
                     Some(collection) if collection.items.len() == 1 => collection.sources.iter().map(|s| s.0).collect(),
@@ -1619,6 +1619,47 @@ fn seeds_and_fruits_need_a_ticket_and_pay_by_their_number() {
         game.talk(MERCHANT);
         assert_eq!((game.offered(), paid), (None, 3), "{id}: three times are all");
     }
+}
+
+/// In a party that shares items the seeds go round, but only among those with a ticket.
+#[test]
+fn a_party_takes_turns_for_the_seeds() {
+    use crate::game::boosters::{plus_for_test, Boosters};
+    let mut game = game(&[224]);
+    game.accept(224, false);
+    let first = game.player;
+    let race = game.player::<Player, _>(|player| player.character.race);
+    game.enter(77, race);
+    let second = game.player;
+    let monster = game.rule(224).definition.monsters[0].0;
+    let killer = EntityReference(first, *game.app.world().get::<GameEntity>(first).unwrap());
+    let mut owners = |game: &mut Game, tickets: [bool; 2]| {
+        for (player, ticket) in [first, second].into_iter().zip(tickets) {
+            let ticket = if ticket { plus_for_test(24196, i64::MAX) } else { Boosters::default() };
+            game.app.world_mut().entity_mut(player).insert(ticket);
+        }
+        let mut found = vec![];
+        for _ in 0..200 {
+            game.next_id += 1;
+            let object = GameEntity { unique_id: game.next_id, ref_id: monster };
+            let target = game.app.world_mut().spawn((Monster { target: None, rarity: game.rarities[0] }, object, place(1000.0))).id();
+            game.app.world_mut().resource_mut::<Messages<SpawnDrop>>().clear();
+            game.app.world_mut().write_message(EntityDeath { died: EntityReference(target, object), killer: Some(killer) });
+            game.app.update();
+            game.app.world_mut().despawn(target);
+            let fallen: Vec<_> = game.app.world_mut().resource_mut::<Messages<SpawnDrop>>().drain().collect();
+            found.extend(fallen.into_iter().map(|drop| drop.owner.unwrap().0));
+        }
+        found
+    };
+    game.app.insert_resource(Parties::default());
+    let alone = owners(&mut game, [true, true]);
+    assert!(!alone.is_empty() && alone.iter().all(|&owner| owner == first));
+    game.app.insert_resource(Parties::for_test(&[first, second], 3));
+    let shared = owners(&mut game, [true, true]);
+    assert!(shared.contains(&second) && shared.windows(2).all(|pair| pair[0] != pair[1]));
+    let without = owners(&mut game, [true, false]);
+    assert!(!without.is_empty() && without.iter().all(|&owner| owner == first));
 }
 
 /// "You can't have more than 30 pieces of Resuscitation potion."

@@ -391,7 +391,9 @@ fn packed_forgotten_world_agrees_with_the_client_data() {
     WorldData::load_data_from(&media).unwrap();
     let navmesh = silkroad_navmesh::builder::NavmeshBuilder::build_filtered(&open("SILKROAD_DATA_PK2"), in_forgotten);
     let navmesh = Navmesh::from(navmesh.unwrap());
-    let npcs: NpcPositionList = silkroad_data::npc_pos::NpcPosition::from(&media).unwrap().into();
+    let mut npcs: NpcPositionList = silkroad_data::npc_pos::NpcPosition::from(&media).unwrap().into();
+    crate::game::quest_places::add(&GameConfig::default().systems, &mut npcs);
+    let mut curses = vec![];
     for (index, arena) in HOLES.iter().enumerate() {
         let item = WorldData::items().find_id(item_of(index)).unwrap();
         assert!(item.common.type_id == WORD && item.common.service && item.max_stack_size == 1);
@@ -401,6 +403,7 @@ fn packed_forgotten_world_agrees_with_the_client_data() {
         println!("{}: {} nests, {} rulers, {} exits, {} pillars", arena.name, ground.nests.len(), ground.rulers.len(),
             count(33345), count(33346));
         assert!(count(33345) >= 1 && count(33346) >= 3 && ground.nests.len() >= 30, "{}", arena.name);
+        curses.extend(ground.nests.iter().map(|nest| nest.monster.common.ref_id).filter(|id| (33614..=33617).contains(id)));
         // One ruler of the highest rank and its captains.
         let kings = ground.rulers.iter().filter(|(id, _)| (33634..=33655).contains(id)).count();
         assert!(kings == 1 && ground.rulers.len() >= 4, "{}", arena.name);
@@ -419,6 +422,9 @@ fn packed_forgotten_world_agrees_with_the_client_data() {
             assert!(floor(place).is_some(), "{}: {id} has no floor", arena.name);
         }
     }
+    // Quest 806 hunts them. One waits in each Shipwreck of these levels.
+    curses.sort_unstable();
+    assert_eq!(curses, [33614, 33615, 33616, 33617]);
 }
 
 #[test]

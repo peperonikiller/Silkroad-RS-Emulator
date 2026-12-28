@@ -87,7 +87,7 @@ fn packed_talismans_and_their_sources_are_the_ones_of_the_client() {
     let themes = ["TOGUI", "FLAME", "GREEN", "RESENTMENT"];
     for id in FIRST..FIRST + THEMES * PAGES {
         let talisman = WorldData::items().find_id(id).unwrap();
-        assert_eq!(talisman.common.type_id, TALISMAN, "{id}");
+        assert!(talisman.common.type_id == TALISMAN, "{id}");
         println!("{id} {} {}", talisman.common.id, themes[Talisman::of(id).unwrap().theme as usize - 1]);
     }
     for (first, stars, theme, _) in SOURCES {

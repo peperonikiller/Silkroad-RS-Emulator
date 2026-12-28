@@ -6,8 +6,6 @@ use cgmath::{Vector2, Vector3};
 use silkroad_game_base::{GlobalLocation, Heading, LocalPosition};
 use std::collections::{HashMap, VecDeque};
 
-const PEAK: std::ops::RangeInclusive<u8> = 99..=102;
-
 macro_rules! open {
     ($name:literal) => {
         pk2_sync::sync::readonly::Pk2::open_readonly(std::env::var_os($name).unwrap(), "169841").unwrap()
@@ -36,40 +34,16 @@ fn walk(navmesh: &Navmesh, start: Position) -> HashMap<(i32, i32), Position> {
     seen
 }
 
-#[test]
-#[ignore = "exploration"]
-fn explore_peak() {
-    let media = open!("SILKROAD_MEDIA_PK2");
-    WorldData::load_data_from(&media).unwrap();
-    let mesh = silkroad_navmesh::builder::NavmeshBuilder::build_filtered(&open!("SILKROAD_DATA_PK2"), |region| {
-        (187..=193).contains(&region.x()) && (98..=103).contains(&region.y())
-    }).unwrap();
-    let navmesh = Navmesh::from(mesh);
-    let gate = &WorldData::teleports()[&162];
-    println!("gate {:?} {} {} {}", gate.spawn_region, gate.spawn_x, gate.spawn_y, gate.spawn_z);
-    let at = LocalPosition(gate.spawn_region, Vector3::new(gate.spawn_x.into(), gate.spawn_y.into(), gate.spawn_z.into())).to_global();
-    let seen = walk(&navmesh, Position::new(at, Heading(0.)));
-    println!("tiles {}", seen.len());
-    let (x0, x1) = (seen.keys().map(|k| k.0).min().unwrap(), seen.keys().map(|k| k.0).max().unwrap());
-    let (z0, z1) = (seen.keys().map(|k| k.1).min().unwrap(), seen.keys().map(|k| k.1).max().unwrap());
-    println!("x {x0}..{x1} z {z0}..{z1}");
-    for z in (z0..=z1).rev().step_by(4) {
-        let line: String = (x0..=x1).step_by(3).map(|x| match seen.get(&(x, z)) {
-            _ if x.abs() < 2 && z.abs() < 3 => 'G',
-            Some(p) => char::from_digit(((p.position().0.y + 3000.) / 200.).clamp(0., 35.) as u32, 36).unwrap(),
-            None => '.',
-        }).collect();
-        println!("{z:5} {line}");
-    }
-    let _ = PEAK;
-}
-
-const PEAK_GATE: u32 = 162;
+const PEAK_GATE: u16 = 162;
 const CHASERS: [u32; 4] = [3868, 3869, 3872, 3873];
 
 fn global(spot: &NpcPosition) -> Position {
     let place = LocalPosition(spot.region.into(), Vector3::new(spot.x, spot.y, spot.z));
     Position::new(place.to_global(), Heading(0.))
+}
+
+fn gap(one: &Position, other: &Position) -> f32 {
+    one.distance_to(other).sqrt()
 }
 
 #[test]
@@ -115,18 +89,21 @@ fn packed_places_can_be_reached_on_foot_and_the_models_exist() {
         let spot = place(line);
         let here = global(&spot);
         assert_eq!(client.positions_of(spot.npc_id).count(), 0, "{line}: the client data has a place");
-        let near = |seen: &HashMap<(i32, i32), Position>| seen.values().any(|step| step.distance_to(&here) < 40.);
+        let near = |seen: &HashMap<(i32, i32), Position>| seen.values().any(|step| gap(step, &here) < 40.);
         if is_boss(spot.npc_id) {
             assert!(near(&peak), "{line}: no way from the gate");
-            assert!(here.distance_to(&gate) > 300., "{line}: too close to the gate");
-            assert!(stands.iter().all(|other| other.distance_to(&here) > 300.), "{line}: too close to another");
+            assert!(gap(&here, &gate) > 500., "{line}: too close to the gate");
+            assert!(stands.iter().all(|other| gap(other, &here) > 500.), "{line}: too close to another");
             stands.push(here);
-        } else if here.position().region().is_dungeon() {
-            assert!(navmesh.dungeon_floor(here.position()).is_some_and(|floor| (floor - spot.y).abs() < 30.), "{line}");
         } else {
-            let relative = CHASERS.iter().flat_map(|&id| client.positions_of(id)).map(global)
-                .min_by(|a, b| a.distance_to(&here).total_cmp(&b.distance_to(&here))).unwrap();
-            assert!(relative.distance_to(&here) < 400., "{line}: far from its relatives");
+            // A Ghost Curse belongs to whoever lives in its Shipwreck.
+            let relative = client.iter().filter(|other| if spot.npc_id == 5950 {
+                CHASERS.contains(&other.npc_id)
+            } else {
+                other.region == spot.region && WorldData::characters().find_id(other.npc_id).is_some_and(|npc| npc.level > 100)
+            }).map(global)
+                .min_by(|a, b| gap(a, &here).total_cmp(&gap(b, &here))).unwrap();
+            assert!(gap(&relative, &here) < 400., "{line}: far from its relatives");
             assert!(navmesh.walk(&relative, here.location(), |_| true).is_some(), "{line}: no way to a relative");
         }
         let floor = navmesh.dungeon_floor(here.position()).or_else(|| navmesh.walkable_height(here.location())).unwrap();

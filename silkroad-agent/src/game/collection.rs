@@ -77,10 +77,11 @@ impl Book {
         self.0.entry(talisman.theme).or_insert((0, Utc::now())).0 |= talisman.bit();
     }
 
-    /// For the character data. The client reads the time and does not use it (009F736F).
+    /// For the character data. The client reads the time and does not use it (009F736F). It has
+    /// whole seconds.
     pub(crate) fn themes(&self) -> Vec<CollectionBookTheme> {
         let theme = |(&index, &(pages, begun)): (&u32, &(u32, DateTime<Utc>))| {
-            Some(CollectionBookTheme { index, start: begun.try_into().ok()?, pages })
+            Some(CollectionBookTheme { index, start: chrono::SubsecRound::trunc_subsecs(begun, 0).try_into().ok()?, pages })
         };
         self.0.iter().filter_map(theme).collect()
     }

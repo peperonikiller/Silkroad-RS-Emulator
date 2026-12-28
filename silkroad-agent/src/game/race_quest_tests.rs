@@ -417,7 +417,8 @@ fn audit(race: Race) {
         let _one = LOADED.lock();
         WorldData::load_data_from(&media).unwrap();
         crate::game::caves::load(&media).unwrap();
-        let npcs: NpcPositionList = NpcPosition::from(&media).unwrap().into();
+        let mut npcs: NpcPositionList = NpcPosition::from(&media).unwrap().into();
+        crate::game::quest_places::add(&crate::config::GameConfig::default().systems, &mut npcs);
         let mesh = silkroad_navmesh::builder::NavmeshBuilder::build_filtered(&open("SILKROAD_DATA_PK2"), |_| true).unwrap();
         let rules = StarterQuests::from_world(&npcs, &mesh, true);
         (npcs, rules, mesh)

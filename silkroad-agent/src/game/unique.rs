@@ -402,8 +402,11 @@ impl UniqueTimers {
         let mut groups = BTreeMap::<u32, UniqueSpawn>::new();
         let temple = super::egypt_temple::enabled(config);
         let haroeris = config.egypt_temple.haroeris_row().filter(|_| temple);
-        let local = super::quest_places::bosses().filter(|_| config.systems.quest_places);
-        for line in include_str!("../../data/world-uniques-1696.tsv").lines().chain(haroeris.as_deref()).chain(local) {
+        let mut lines: Vec<&str> = include_str!("../../data/world-uniques-1696.tsv").lines().chain(haroeris.as_deref()).collect();
+        if config.systems.quest_places {
+            super::quest_places::bosses().for_each(|line| lines.push(line));
+        }
+        for line in lines {
             let row: Vec<_> = line.split('\t').collect();
             let id = row[0].parse().unwrap();
             let region = silkroad_definitions::Region::new(row[1].parse().unwrap());
