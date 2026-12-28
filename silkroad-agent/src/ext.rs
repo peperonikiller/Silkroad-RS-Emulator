@@ -432,6 +432,43 @@ impl Navmesh {
         })
     }
 
+    /// Like `walk`, but a leg that grazes the end of a wall does not count. The client gets the
+    /// ends of a leg in rounded units and could stop there.
+    pub(crate) fn roomy_walk(
+        &self, from: GlobalPosition, to: GlobalLocation, allowed: impl Fn(GlobalLocation) -> bool,
+    ) -> Option<f32> {
+        const ROOM: f32 = 2.0;
+        let start = from.to_location();
+        let y = self.walk(from, to, &allowed)?;
+        let way = to.0 - start.0;
+        if way.magnitude2() < 1.0 {
+            return Some(y);
+        }
+        let aside = Vector2::new(-way.y, way.x).normalize_to(ROOM);
+        // Something pokes in between if both ends have room, but not the way.
+        let grazes = [aside, -aside].into_iter().any(|aside| {
+            let (a, b) = (GlobalLocation(start.0 + aside), GlobalLocation(to.0 + aside));
+            self.walk(to.with_y(y), b, &allowed).is_some()
+                && self.walk(from, a, &allowed).is_some_and(|y| self.walk(a.with_y(y), b, &allowed).is_none())
+        });
+        (!grazes).then_some(y)
+    }
+
+    /// The next leg of a pet in a dungeon. Only that leg needs the room.
+    pub(crate) fn pet_waypoint(
+        &self, from: GlobalPosition, to: GlobalPosition, allowed: impl Fn(GlobalLocation) -> bool,
+    ) -> Option<GlobalLocation> {
+        Self::layer_waypoint(from.into(), to.into(), |origin, end| {
+            let y = if origin.location.0 == from.to_location().0 {
+                self.roomy_walk(from, end.location, &allowed)?
+            } else {
+                self.walk(origin, end.location, &allowed)?
+            };
+            end.y.is_none_or(|target| (y - target).abs() <= silkroad_navmesh::collision::OBJECT_VERTICAL_TOLERANCE)
+                .then_some(y)
+        })
+    }
+
     /// Keep the reached height for each tile so the next step starts on that floor.
     fn layer_waypoint(from: Spot, to: Spot, walk: impl Fn(Spot, Spot) -> Option<f32>) -> Option<GlobalLocation> {
         use std::cmp::Reverse;

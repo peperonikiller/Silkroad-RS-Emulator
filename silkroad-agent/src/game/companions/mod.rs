@@ -38,6 +38,9 @@ mod raid_tests;
 mod switch_tests;
 #[cfg(test)]
 pub(in crate::game) mod tests;
+mod way;
+#[cfg(test)]
+mod way_tests;
 mod world;
 pub(crate) use world::Companions;
 

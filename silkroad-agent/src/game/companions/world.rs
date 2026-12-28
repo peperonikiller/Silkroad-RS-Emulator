@@ -4,6 +4,7 @@ use super::combat::Fight;
 use super::health::Body;
 use super::pet::{may_be_carried, Kind, Pet, PetKeeper};
 use super::raid::Raid;
+use super::way::{Searches, Step, Way};
 use super::*;
 use crate::agent::component::Agent;
 use crate::agent::system::{may_pick_up, receive_pickup};
@@ -76,6 +77,7 @@ pub(super) struct Active {
     pub spawn_region: silkroad_definitions::Region,
     blocked_until: Duration,
     pub destination: Option<GlobalPosition>,
+    pub way: Way,
     pub speed: Agent,
     pub job: Option<Job>,
     pub viewers: HashSet<Entity>,
@@ -97,7 +99,7 @@ pub(super) struct Active {
 }
 
 #[derive(Resource, Default)]
-pub(crate) struct Companions(pub(super) HashMap<(Entity, Kind), Active>);
+pub(crate) struct Companions(pub(super) HashMap<(Entity, Kind), Active>, pub(super) Searches);
 
 impl Companions {
     /// Mounted riders bypass the leash, but still obey town boundaries.
@@ -246,7 +248,14 @@ impl Companions {
     }
 
     pub(super) fn of_kind(&mut self, kind: Kind) -> impl Iterator<Item = (&(Entity, Kind), &mut Active)> {
-        self.0.iter_mut().filter(move |((_, active), _)| *active == kind)
+        self.with_searches(kind).0
+    }
+
+    /// The same together with the path searches that are left in this frame.
+    pub(super) fn with_searches(
+        &mut self, kind: Kind,
+    ) -> (impl Iterator<Item = (&(Entity, Kind), &mut Active)>, &mut Searches) {
+        (self.0.iter_mut().filter(move |((_, active), _)| *active == kind), &mut self.1)
     }
 
     /// Pets with states and health of their own.
@@ -286,6 +295,7 @@ impl Companions {
             spawn_region: position.location().region(),
             blocked_until: Duration::ZERO,
             destination: None,
+            way: Way::default(),
             speed: Agent::from_character_data(pet.model),
             job: None,
             viewers: HashSet::new(),
@@ -366,8 +376,11 @@ impl Active {
         )
     }
 
-    fn step(&mut self, seconds: f32) {
+    fn step(&mut self, seconds: f32, nav: Option<&crate::ext::Navmesh>) {
         let Some(target) = self.destination else { return };
+        if let Some(nav) = nav.filter(|_| self.in_dungeon()) {
+            return self.step_in_dungeon(target, seconds, nav);
+        }
         let way = target.0 - self.position.position().0;
         let reach = self.speed.running_speed * seconds;
         let heading = Heading::from(Vector2::new(way.x, way.z));
@@ -486,7 +499,9 @@ pub(super) fn advance(
         active.job = Some(Job { drop: target, uid, until: time.elapsed() + PICKUP_TIME });
     }
 
-    for (&(entity, _), active) in &mut companions.0 {
+    let Companions(active, searches) = &mut *companions;
+    searches.deal(active.values_mut());
+    for (&(entity, _), active) in active {
         if active.ending || active.hidden || active.wrecked() {
             continue;
         }
@@ -541,7 +556,7 @@ pub(super) fn advance(
             pet.kind != Kind::Transport && pet.position.distance_to(&owner_position) >= leash * leash
         };
         if !beyond_limit(active) {
-            active.step(time.delta_secs());
+            active.step(time.delta_secs(), nav.as_deref());
         }
         // Global 1.696 can retain a follower's old navigation cell after a
         // blocked path. Once that tile unloads, a B021 source correction
@@ -569,7 +584,8 @@ pub(super) fn advance(
             let result = match place {
                 None => Some(Err(GONE)),
                 Some(_) if owner.health.is_dead() || time.elapsed() >= job.until => Some(Err(NOT_POSSIBLE)),
-                Some(place) if flat(place, active.position.position()) <= REACH => Some(if exchanges.busy(entity) {
+                Some(place) if flat(place, active.position.position()) <= REACH
+                    && nav.as_deref().is_none_or(|nav| !nav.separated(&active.position, &active.position.beside(place, active.position.rotation()))) => Some(if exchanges.busy(entity) {
                     Err(TRY_LATER)
                 } else { collect(
                     entity,
@@ -581,6 +597,17 @@ pub(super) fn advance(
                     (&mut writes, &mut vitals, &tasks, &pool),
                     &mut commands,
                 ) }),
+                // The next leg around the walls. Without a way the drop is given up.
+                Some(place) if active.in_dungeon() && nav.is_some() => {
+                    match active.approach(nav.as_deref().unwrap(), place, 0.0, 1.0, time.elapsed(), searches) {
+                        Step::Go(message) => {
+                            tell(active, &viewers, &message);
+                            None
+                        },
+                        Step::Stay => None,
+                        Step::NoWay => Some(Err(NOT_POSSIBLE)),
+                    }
+                },
                 Some(place) => {
                     if active.destination.is_none_or(|goal| flat(goal, place) > 1.0) {
                         target = Some(place);
@@ -601,13 +628,23 @@ pub(super) fn advance(
                 (Some(_), Err(_)) => {},
             }
         } else if active.fight.prey.is_none() && !active.body.rooted() {
+            if let Some(nav) = nav.as_deref().filter(|_| active.in_dungeon()) {
+                let Some(owner) = active.follow_in_dungeon(nav, &owner_position) else { continue };
+                match active.approach(nav, owner, FOLLOW_TO, RETARGET, time.elapsed(), searches) {
+                    Step::Go(message) => tell(active, &viewers, &message),
+                    // Like the leash: it leaves its place and appears beside the owner.
+                    Step::NoWay => active.lost |= active.way.is_hopeless(time.elapsed()),
+                    Step::Stay => {},
+                }
+                continue;
+            }
             target = active.follow(&owner_position);
         }
         if let Some(mut target) = target {
             // A straight line through a wall leaves the client model behind
             // while the server thinks it is beside the owner. Keep the last
             // reachable leg and retry until the way opens or the leash trips.
-            if active.kind != Kind::Transport && !active.position.location().region().is_dungeon() {
+            if active.kind != Kind::Transport && !active.in_dungeon() {
                 if let Some(nav) = nav.as_deref() {
                     if time.elapsed() < active.blocked_until {
                         continue;
@@ -620,10 +657,14 @@ pub(super) fn advance(
                 }
             }
             let message = active.head_to(target);
-            for client in active.viewers.iter().filter_map(|&viewer| viewers.get(viewer).ok()) {
-                client.send(message.clone());
-            }
+            tell(active, &viewers, &message);
         }
+    }
+}
+
+fn tell(active: &Active, viewers: &Query<&Client, Without<Recovery>>, message: &PlayerMovementResponse) {
+    for client in active.viewers.iter().filter_map(|&viewer| viewers.get(viewer).ok()) {
+        client.send(message.clone());
     }
 }
 
