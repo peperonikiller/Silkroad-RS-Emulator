@@ -145,6 +145,8 @@ impl Into<DynamicPacket> for SelfUpdate {
 
 #[derive(From, Clone, Debug)]
 pub(crate) enum OtherUpdate {
+    MedicineSeen(silkroad_protocol::announcements::MedicineSeen),
+    MonsterCaptured(silkroad_protocol::announcements::MonsterCaptured),
     EntityBarsUpdate(EntityBarsUpdate),
     CharacterEquipmentUpdate(CharacterEquipmentUpdate),
     CharacterEquipmentRemove(CharacterEquipmentRemove),
@@ -168,6 +170,8 @@ pub(crate) enum OtherUpdate {
 impl Into<DynamicPacket> for OtherUpdate {
     fn into(self) -> DynamicPacket {
         match self {
+            OtherUpdate::MedicineSeen(p) => p.into(),
+            OtherUpdate::MonsterCaptured(p) => p.into(),
             OtherUpdate::EntityBarsUpdate(p) => p.into(),
             OtherUpdate::CharacterEquipmentUpdate(p) => p.into(),
             OtherUpdate::CharacterEquipmentRemove(p) => p.into(),

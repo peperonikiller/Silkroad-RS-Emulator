@@ -68,7 +68,7 @@ The optional `[game]` setting `fellow-local-rates = true` enables the estimated 
 - The five pieces of a new pet are worth nothing at an NPC: their sell price (column 31) is 0. No NPC in the client data sells the scrolls. So a scroll is no source of gold, and the pieces need no mark.
 - Evolution and level transfer cost only their item and always succeed. The evolved pet keeps name and level and starts without experience. After a transfer the source has level 1.
 - Death takes no experience. A revival gives full health.
-- Stored skill points go to the master through the skill of the amulet. The client has no message that lowers the number in the window, so the pet leaves and returns at once.
+- Stored skill points go to the master through the skill of the amulet. `3426` tells the amount and sets the number in the window to 0. The pet stays where it is.
 - Buffs, bad states and cooldowns of a pet are not stored.
 
 ## Not built

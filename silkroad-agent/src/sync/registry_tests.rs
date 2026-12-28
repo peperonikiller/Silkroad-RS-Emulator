@@ -30,7 +30,7 @@ fn every_update_has_an_encoder_of_its_own_type() {
         PlayerPickupAnimation, LevelUpMasteryResponse, PerformActionUpdate, SkillRelease, PerformActionResponse,
         ChangeSpeed, BuffAdded, SingleBuffRemoved, LookChanged, FreePvpReply, CountdownStart, CountdownCancel, BerserkLevelUpdate);
     let others = check_every!(OtherUpdate:
-        EntityBarsUpdate, CharacterEquipmentUpdate, CharacterEquipmentRemove, LevelUpEffect, EntityMovementInterrupt,
+        MedicineSeen, MonsterCaptured, EntityBarsUpdate, CharacterEquipmentUpdate, CharacterEquipmentRemove, LevelUpEffect, EntityMovementInterrupt,
         PlayerMovementResponse, EntityUpdateState, PlayerPickupAnimation, PerformActionUpdate, SkillRelease,
         ChangeSpeed, BuffAdded, SingleBuffRemoved, LookChanged, FreePvpReply, CountdownStart, CountdownCancel, BerserkLevelUpdate);
     assert_eq!((own, others), (vec![], vec![]));

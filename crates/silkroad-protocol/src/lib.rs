@@ -1,5 +1,6 @@
 pub mod academy;
 pub mod alchemy;
+pub mod announcements;
 pub mod attendance;
 pub mod auth;
 pub mod balloon;

@@ -230,6 +230,8 @@ pub(crate) struct SystemsConfig {
     pub(crate) item_extras: bool,
     /// Has no effect until `[game.boxes]` names a box.
     pub(crate) item_boxes: bool,
+    /// Rare finds, boxes, Magic POP wins and alchemy, told to everybody.
+    pub(crate) announcements: bool,
     pub(crate) free_pvp: bool,
     pub(crate) stalls: bool,
     pub(crate) consignment: bool,
@@ -279,6 +281,7 @@ impl SystemsConfig {
             jobs: on,
             item_extras: on,
             item_boxes: on,
+            announcements: on,
             free_pvp: on,
             stalls: on,
             consignment: on,

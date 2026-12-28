@@ -34,7 +34,7 @@ use silkroad_definitions::type_id::TypeId;
 use silkroad_game_base::{Inventory, MainInventorySlot};
 use silkroad_protocol::companions::{CompanionChange, CompanionUpdate, PetScrollUpdate};
 use silkroad_protocol::fellow::{
-    EvolutionResult, FellowGrowthRequest, FellowGrowthResponse, FellowRepairRequest, FellowRepairResponse,
+    EvolutionResult, FellowPointsReturned, FellowGrowthRequest, FellowGrowthResponse, FellowRepairRequest, FellowRepairResponse,
     FellowSkillRemoval, FellowSkillSwitch, FellowStats, TransferResult,
 };
 use silkroad_protocol::inventory::{
@@ -365,11 +365,9 @@ impl Act {
                 if let Some(points) = &mut owner.points {
                     points.gain(*gained);
                 }
-                // No message lowers the points in the window, so open it again.
-                if let Some(active) = active {
-                    active.lost = true;
-                }
                 if let Some(vehicle) = shown {
+                    // The window of the pet goes to zero with it (00743600).
+                    client.send(FellowPointsReturned { pet: vehicle, points: *gained });
                     client.send(CompanionResponse::Success { operation: COMPANION_SKILL, vehicle, item: None });
                 }
             },

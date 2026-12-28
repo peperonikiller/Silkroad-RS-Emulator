@@ -34,6 +34,7 @@ pub(crate) fn agent_packet_registry() -> PacketRegistry {
     let packets = silkroad_protocol::item_box::register_agent_packets(packets);
     let packets = silkroad_protocol::boosters::register_agent_packets(packets);
     let packets = silkroad_protocol::dungeon::register_agent_packets(packets);
+    let packets = silkroad_protocol::announcements::register_agent_packets(packets);
     let packets = silkroad_protocol::balloon::register_agent_packets(packets);
     let packets = silkroad_protocol::prize_draw::register_agent_packets(packets);
     let packets = silkroad_protocol::avatar_options::register_agent_packets(packets);

@@ -694,6 +694,7 @@ fn collect(
             }
             true
         };
+        let mut finder = entity;
         if let Some(party) = drop.shared_party.filter(|&party| parties.active_loot_party(party)) {
             if parties.loot_party(entity) != Some(party) {
                 return Err(CANNOT_BE_PICKED);
@@ -715,12 +716,18 @@ fn collect(
                 }
             });
             let Some(recipient) = recipient else { return Err(PET_BAG_FULL) };
+            finder = recipient;
             parties.tell_loot(recipient, &item, |member| {
                 let row = players.get(member).ok()?;
                 (row.player.character.state == SpawningState::Finished).then_some((row.client, row.entity.unique_id))
             });
         } else if !receive(&mut owner) {
             return Err(PET_BAG_FULL);
+        }
+        let news = players.get(finder).ok()
+            .and_then(|row| crate::game::announcements::found(&drop, &row.player.character.name, at));
+        if let Some(news) = news {
+            commands.write_message(news);
         }
     }
     drop.claimed = true;

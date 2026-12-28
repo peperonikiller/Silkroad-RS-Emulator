@@ -4,6 +4,7 @@ use super::*;
 use crate::game::companions::{storage as pet_storage, PetKeeper, PetSale};
 use crate::chat::guild_extras::{spend, Bill, Spent};
 use crate::event::ClientDisconnectedEvent;
+use crate::game::announcements;
 use crate::game::chest::Vault;
 use crate::game::exchange::storage::refused;
 use crate::game::guild_storage::{self, GuildStorage};
@@ -820,6 +821,9 @@ pub(crate) fn finish(
                 if let Receipt::Scroll(crate::game::boosters::Reply::Rise { experience, .. }) = receipt {
                     cmd.entity(entity).try_insert(crate::game::boosters::Risen(experience));
                 }
+                if let Some(news) = player.as_ref().and_then(|player| announcements::of_receipt(&receipt, &player.character.name)) {
+                    cmd.write_message(news);
+                }
                 if let Some(progress) = draft.progress {
                     progress.apply(&mut parts, player.as_deref_mut());
                 }
@@ -837,7 +841,7 @@ pub(crate) fn finish(
                     // the machine's close lock. Send the committed roll while
                     // the client still has the card. Gori's exchange stays last.
                     let after_inventory = match receipt {
-                        Receipt::MagicPop(reply @ crate::game::magic_pop::Reply::Play(_)) => {
+                        Receipt::MagicPop(reply @ crate::game::magic_pop::Reply::Play { .. }) => {
                             reply.send(client, true);
                             None
                         }

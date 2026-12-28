@@ -15,7 +15,7 @@ use crate::world::WorldData;
 use silkroad_agent_persistence::SavedPoints;
 use silkroad_data::DataEntry;
 use silkroad_game_base::{Item, ItemTypeData, SpawningState};
-use silkroad_protocol::fellow::{FellowGrowthAction, FellowSkillRemoved, FellowSkillSwitched};
+use silkroad_protocol::fellow::{FellowGrowthAction, FellowPointsReturned, FellowSkillRemoved, FellowSkillSwitched};
 use silkroad_protocol::inventory::InventoryOperation;
 use silkroad_protocol::mounts::{CompanionRequest, DismissPet, RideResponse, RidingInfo, COMPANION_ATTACK};
 use silkroad_protocol::spawn::{EntityDespawn, EntitySpawn, EntityTypeSpawnData};
@@ -26,6 +26,7 @@ const OTHER: u64 = 56;
 
 enum Got {
     Window(RidingInfo),
+    Returned(FellowPointsReturned),
     Stats(FellowStats),
     Change(CompanionChange),
     Order(Option<u16>),
@@ -55,6 +56,7 @@ fn got(peer: &DetachedPeer) -> Vec<Got> {
     std::iter::from_fn(|| peer.sent())
         .filter_map(|packet| read!(packet,
             RidingInfo => |info| Some(Got::Window(info)),
+            FellowPointsReturned => |points| Some(Got::Returned(points)),
             FellowStats => |stats| Some(Got::Stats(stats)),
             CompanionUpdate => |update: CompanionUpdate| Some(Got::Change(update.change)),
             CompanionResponse => |reply| Some(Got::Order(match reply {
@@ -1038,8 +1040,10 @@ fn stored_skill_points_go_to_the_master_once() {
     saver.game.app.update();
     let messages = answers(&saver.peer);
     assert!(messages.iter().any(|m| matches!(m, Got::Order(None))));
-    assert!(messages.iter().any(|m| matches!(m, Got::Window(info) if info.fellow.as_ref().unwrap().stored_sp == 0)));
-    saver.uid = saver.game.out(saver.owner).unwrap();
+    let returned: Vec<_> = messages.iter().filter_map(|m| if let Got::Returned(points) = m { Some(*points) } else { None }).collect();
+    assert_eq!(returned, [FellowPointsReturned { pet: saver.uid, points: 7 }]);
+    assert!(!messages.iter().any(|m| matches!(m, Got::Window(_) | Got::Gone(_) | Got::Spawn(_))), "the pet stays where it is");
+    assert_eq!(saver.game.out(saver.owner), Some(saver.uid));
     saver.order();
     assert!(answers(&saver.peer).iter().any(|m| matches!(m, Got::Order(Some(_)))));
     assert_eq!(saver.game.waiting(), 0);
@@ -1115,12 +1119,14 @@ fn nobody_recalls_skill_points_while_riding() {
     saver.game.app.update();
     saver.order();
     assert_eq!(saver.game.waiting(), 1);
-    // Up again before the answer: the pet comes back, so the ride ends first.
+    // Up again before the answer: the ride goes on.
     saver.game.hold();
     saver.game.send(saver.owner, on);
     rides(&saver.peer);
     saver.game.stored();
-    assert_eq!(rides(&saver.peer), [Ok((5001, false, saver.uid))]);
+    let messages = answers(&saver.peer);
+    assert!(messages.iter().any(|m| matches!(m, Got::Returned(FellowPointsReturned { points: 7, .. }))));
+    assert!(!messages.iter().any(|m| matches!(m, Got::Ride(_) | Got::Gone(_))));
     assert_eq!(saver.points(), (17, 0));
 }
 

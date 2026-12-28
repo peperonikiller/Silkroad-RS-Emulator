@@ -13,7 +13,7 @@ Trading between players (`player-exchange`) and riding horses (`riding-horses`) 
 | Pets and trade | [Companions](companions.md), [fellow pets](fellow-pets.md), [jobs](jobs.md) |
 | Items | [Cures](cures.md), [item extras](item-extras.md), [energy of life](energy-of-life.md), [item exchange](item-exchange.md), [boxes](item-boxes.md), [avatar clothes](avatars.md), [avatar options](avatar-options.md), [crafting](crafting.md), [item links](item-links.md), [experience and resurrection scrolls](boosters.md), [flowers](flowers.md) |
 | Movement | [Walls outdoors](walls-outdoors.md) |
-| World | [Weather](weather.md) |
+| World | [Weather](weather.md), [news of the server](announcements.md) |
 | Health | [Natural recovery](natural-recovery.md), [experience loss on death](death.md) |
 | Shops between players | [Stalls and the stall network](stalls.md), [consignment](consignment.md) |
 | Guilds | [Guild extras](guild-extras.md), [guild wars](guild-wars.md), [guild roles](guild-roles.md), [guild crests](guild-crests.md), [fortress war](fortress-war.md) |
