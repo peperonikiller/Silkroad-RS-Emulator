@@ -114,7 +114,7 @@ impl Receipt {
             },
             Self::Berserk { used, .. } => {
                 client.send(used);
-                client.send(silkroad_protocol::world::CharacterPointsUpdate::Berserk { amount: 5, source: 0 });
+                client.send(silkroad_protocol::world::CharacterPointsUpdate::berserk(5));
             },
             Self::Trade(reply) => client.send(InventoryOperationResult::Success(reply)),
             Self::Restore(reply) => {

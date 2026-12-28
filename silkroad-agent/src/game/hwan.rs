@@ -177,10 +177,7 @@ pub(crate) fn update(
         let longer = boosters.map_or(Duration::ZERO, |running| running.longer_berserk(super::inventory::current_unix_ms()));
         status.frenzy_until = Some(now + Duration::from_secs(60) + longer);
         **movement = MovementSpeed::Berserk;
-        client.send(CharacterPointsUpdate::Berserk {
-            amount: 0,
-            source: ge.unique_id,
-        });
+        client.send(CharacterPointsUpdate::berserk(0));
         collector.send_update(Update::update_all(
             entity,
             EntityUpdateState::body(ge.unique_id, BodyState::Berserk { enhanced: false }),

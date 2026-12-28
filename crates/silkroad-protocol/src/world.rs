@@ -1481,6 +1481,20 @@ impl CharacterPointsUpdate {
     pub fn sp(amount: u32) -> CharacterPointsUpdate {
         Self::SP { amount, display: false }
     }
+
+    /// Shows the gauge of the player at once.
+    pub fn berserk(amount: u8) -> CharacterPointsUpdate {
+        Self::Berserk { amount, source: 0 }
+    }
+}
+
+#[test]
+fn a_gauge_without_a_kill_has_no_source() {
+    for amount in [0, 5] {
+        let mut bytes = bytes::BytesMut::new();
+        CharacterPointsUpdate::berserk(amount).write_to(&mut bytes, &SerdeContext::default()).unwrap();
+        assert_eq!(&bytes[..], &[4, amount, 0, 0, 0, 0]);
+    }
 }
 
 #[derive(Serialize, ByteSize, Deserialize, Copy, Clone, Packet, Debug)]

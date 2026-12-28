@@ -262,7 +262,7 @@ impl Reply {
             Self::Rise { used, .. } => client.send(used),
             Self::Refill { package } => {
                 client.send(UseLentItemResponse::Success { package, item: REFILL });
-                client.send(CharacterPointsUpdate::Berserk { amount: 5, source: 0 });
+                client.send(CharacterPointsUpdate::berserk(5));
             },
         }
     }
