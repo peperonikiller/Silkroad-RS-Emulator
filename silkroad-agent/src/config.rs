@@ -242,6 +242,8 @@ pub(crate) struct SystemsConfig {
     pub(crate) egypt_temple: bool,
     pub(crate) forgotten_world: bool,
     pub(crate) test_arena: bool,
+    /// The copies of a map where a party fights for the quests 141, 276, 287 and 294.
+    pub(crate) quest_fights: bool,
     pub(crate) fortress_war: bool,
     pub(crate) caves: bool,
     pub(crate) weather: bool,
@@ -285,6 +287,7 @@ impl SystemsConfig {
             egypt_temple: on,
             forgotten_world: on,
             test_arena: on,
+            quest_fights: on,
             fortress_war: on,
             caves: on,
             weather: on,

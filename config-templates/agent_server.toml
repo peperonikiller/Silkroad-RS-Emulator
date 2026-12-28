@@ -203,6 +203,7 @@ data-location = "./Silkroad"
 # pharaoh-tomb = false
 # forgotten-world = false
 # test-arena = false
+# quest-fights = false
 # fortress-war = false
 # egypt-temple = false
 # caves = false
