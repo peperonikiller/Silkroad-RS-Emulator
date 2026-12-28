@@ -6,36 +6,20 @@ or what the client data does not say.
 LEVEL_CAP = 110
 TALISMANS = "Collects the talismans of the Forgotten World. Where they drop is not in the client data, and the server has no collection book"
 MARKET = "Opens a trade market for merchants only. The server has no merchant job, and the texts do not say what opens"
-LAMP = "The reward is a random draw, and the client has no chances for it"
-WEEKEND = "Event quest. The client names the hour, but not the days or the rules"
+WEEKEND = "An event gift of So-Ok, once in the named hour of Friday, Saturday and Sunday. The rule is clear, but whether this event runs is a decision of the owner"
 EXCHANGE = "The monster that drops the spoils stands nowhere in the client data"
-VIPER = "Follows quest 298, which asks to capture a living monster"
+VIPER = "Follows quest 304, whose scene with ShinMoo is not in the client data"
+SCENE = "A played scene in a place of its own. The client has the words, but not the course, the companions or the end of the duel with ShinMoo"
 
 REASONS = {
     "1": "A guide entry, not a quest",
     "29": "The client marks it as not available",
     "224 398": "Belongs to a premium item, and the drop of the seeds and fruits is not in the texts",
-    "39": "Must be done within 4 days, and the texts do not say if these are real days or game days",
-    "40-43": "Follows quest 39",
-    "128": "Asks for a party with shared experience and items that makes crystals. The recipe is not in the texts",
-    "129-130": "Follows quest 128",
-    "131": "Asks to capture a living monster with bait. The server has no such objective",
-    "137": "Waits two months of game time, and the length of a month is not in the texts",
-    "138-139 142": "Follows quest 137",
-    "140": "Asks to use an item on seven peaks. The places are not in the texts",
-    "141": "Asks a party to summon Demon Shaitan. The fight is not in the client data",
     "162": "The Slave Watchers to hunt are not in the client data",
     "211-213": MARKET,
-    "265": "Asks to capture a thief alive. The server has no such objective",
-    "276": "Asks a party to summon the tomb generals. The summoned waves are not in the client data",
-    "277": "Follows quest 276",
-    "286": "Asks to dig with pickaxes that can break. The places and chances are not in the texts",
-    "287": "Follows quest 286",
-    "294": "The four guardian beasts have to be woken deep in the tomb, which is closed there",
-    "298": "Asks to capture a living monster with a powder. The server has no such objective",
-    "299-312": VIPER,
+    "304": SCENE,
+    "305-312": VIPER,
     "377-384": EXCHANGE,
-    "418": "Asks to use an item in front of the Donwhang cave. The exact place is not in the texts",
     "420-423": WEEKEND,
     "717 757 784 799": TALISMANS,
     "806": "The Ghost Curse to hunt stands nowhere in the client data",
@@ -43,7 +27,6 @@ REASONS = {
     "1116 1122": "A tutorial step without a reward, and the client has no speech for it",
     "1117 1123": "Needs the free potions of the Medicine Supplier. Their number is not in the client data",
     "1121 1127": "Only a notice. It has no receiver and no reward",
-    "1685-1704": LAMP,
 }
 
 

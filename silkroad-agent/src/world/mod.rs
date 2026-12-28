@@ -221,6 +221,9 @@ impl Plugin for WorldPlugin {
         if !systems.test_arena {
             starter_quests.close_test_arena();
         }
+        if !systems.quest_fights {
+            starter_quests.close_quest_fights();
+        }
         if !crate::game::egypt_temple::enabled(app.world().resource::<GameConfig>()) {
             starter_quests.close_temple();
         }

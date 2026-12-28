@@ -23,7 +23,7 @@ Levels and monsters are **read** from the client's files: `npcpos.txt`, the char
 | Season worlds | Worlds 129 to 131 | Event areas in Europe, Karakoram and Niya | No gate and no way in |
 | Front of Mount Roc | Gates 161, 163. World 41 | Two gates | No link. The peak behind gate 162 is open with its key |
 | Venefica's dungeon | Worlds 146, 147 | Names only | No gate |
-| Quest worlds | Worlds 10 to 13, 16 to 28, 30, 31 | Names only | No gate. No file ties a quest to a world |
+| Other quest worlds | Worlds 11 to 13, 19 to 28, 30, 31. Worlds 10 and 16 to 18 are [fights of a party for a quest](quest-fights.md) | Names only | No gate. No file ties a quest to a world |
 | Capture the flag of the season | Gates 200 to 203. World 62 | Four starting places | No link and no manager |
 | Ghost and rock events | Gates 204, 205. Worlds 85, 119 | Two starting places | No link, no rules |
 | War of the job unions | Gates 236, 237. World 107 | Two starting places | No link leads in, no rules |
@@ -70,4 +70,4 @@ One open world, 138, without copies. The server needs `DIMENSIONAL_DESERT_FIELD 
 - **Read.** Building 23280 stands on level 4 (gate 131), and level 5 has an arrival place (gate 136). No row of `TeleportLink.txt` leads from 131, 141 or 136, or to 136 to 141. Only the four buildings on level 6 (137 to 140) have links, back to gates 59, 135, 126 and 56 on levels 2, 4, 3 and 1. Level 6 has no arrival place. Worlds 14 and 15 allow 5 copies of 500 players.
 - **Read.** `UIIT_TQ_F4_TELEPORT_OPEN` and `_CLOSE` say that the gate of the Sarin tribe has opened and closed, for everybody and without a name or a time (`00DA07B8`, `00DA082B`). So something opens the gate for a while.
 - **Not in the client:** what opens it, for how long, who may enter, and how a player gets from level 5 to 6.
-- **What it would take.** A decision of the owner on these four points. The monsters (14833 to 14836 and 14838 on level 5, 14837, 14829, 14839 and 14806 on level 6) and the floors are there. The engine for copies can hold them.
+- **What it would take.** A decision of the owner on these four points. Quest 294 already shows level 5 to a party in a copy of its own. The monsters (14833 to 14836 and 14838 on level 5, 14837, 14829, 14839 and 14806 on level 6) and the floors are there. The engine for copies can hold them.

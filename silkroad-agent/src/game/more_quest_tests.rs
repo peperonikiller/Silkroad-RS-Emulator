@@ -17,6 +17,9 @@ use std::sync::{Arc, Mutex, OnceLock};
 #[path = "berserk_quest_tests.rs"]
 mod berserk;
 
+#[path = "captive_quest_tests.rs"]
+mod captives;
+
 #[path = "race_quest_tests.rs"]
 mod race;
 
@@ -145,6 +148,7 @@ impl Game {
                 (apply_writes, open_dialogue, select_dialogue, abandon, pickup, credit_kills, credit_deeds, credit_temple_kills).chain(),
             );
         berserk::register(&mut app);
+        captives::register(&mut app);
         let player = app.world_mut().spawn_empty().id();
         drop(_guard);
         let mut game = Self {
@@ -268,20 +272,20 @@ impl Game {
 
     /// Decides about the oldest open write as the database would.
     fn answer(&mut self, safe_mode: bool) -> QuestWriteResult {
-        let (id, action, gain, gold, slots) = self.player::<QuestSession, _>(|session| {
+        let (id, action, gain, gold, slots, due_at) = self.player::<QuestSession, _>(|session| {
             let write = session.pending.front().expect("a write");
             let slots = write.inventory.as_ref().map_or(vec![], |plan| plan.slots.clone());
-            (write.quest, write.action, write.gain, write.payment.as_ref().map(|(gold, _)| *gold), slots)
+            (write.quest, write.action, write.gain, write.payment.as_ref().map(|(gold, _)| *gold), slots, write.due_at)
         });
-        let terms = self.rule(id).terms(safe_mode, gain);
         let row = self.stored.rows.get(&id);
+        let terms = QuestTerms { due_at, ..self.rule(id).terms(row, safe_mode, gain) };
         let same = slots.iter().all(|slot| self.stored.bag.get(&slot.slot).copied() == slot.before);
         let result = match advance_quest(id, row, action, &terms, self.today, &slots) {
             _ if !same => QuestWriteResult::Rejected,
             QuestNext::Rejected => QuestWriteResult::Rejected,
             QuestNext::Unchanged => QuestWriteResult::Saved(row.unwrap().clone()),
             QuestNext::Removed => QuestWriteResult::Abandoned(None),
-            QuestNext::Stored(next) if action == QuestTransition::Abandon => QuestWriteResult::Abandoned(Some(next)),
+            QuestNext::Stored(next) if matches!(action, QuestTransition::Abandon | QuestTransition::Expire) => QuestWriteResult::Abandoned(Some(next)),
             QuestNext::Stored(next) => QuestWriteResult::Saved(next),
         };
         match &result {
@@ -421,6 +425,18 @@ impl Game {
         let rule = self.rule(id);
         let giver = rule.more.map_or(rule.definition.giver, |more| more.givers[0]);
         self.talk_about(giver, id);
+        while self.page().is_some_and(|page| page.starts_with("Steps")) {
+            self.choose(FIRST_CHOICE);
+        }
+        if self.page().is_some_and(|page| page.starts_with("Question")) {
+            // The first answer leads to the work. 137 takes the quest at once.
+            self.choose(FIRST_CHOICE);
+        }
+        if self.open_writes() == 1 {
+            assert!(matches!(self.answer(safe_mode), QuestWriteResult::Saved(_)), "{id}");
+            self.app.insert_resource(Parties::default());
+            return;
+        }
         let job = self.rule(id).more.and_then(|more| more.job.as_ref()).is_some_and(|job| job.modes);
         assert_eq!(self.offered(), Some(QuestTransition::Accept), "{id}: {:?}", self.page());
         self.choose(if job && !safe_mode { SECOND_CHOICE } else { FIRST_CHOICE });
@@ -476,12 +492,18 @@ impl Game {
                 self.talk_about(npc, id);
                 assert!(matches!(self.offered(), Some(QuestTransition::Visit { .. })), "{id}: {npc}");
             }
-            self.choose(FIRST_CHOICE);
+            while self.page().is_some_and(|page| page.starts_with("Steps")) && self.open_writes() == 0 {
+                self.choose(FIRST_CHOICE);
+            }
+            if self.open_writes() == 0 {
+                self.choose(FIRST_CHOICE);
+            }
             assert!(matches!(self.answer(false), QuestWriteResult::Saved(_)), "{id}");
             // Once is enough.
             self.talk_about(visit.npcs[0], id);
             assert_ne!(self.offered(), Some(QuestTransition::Visit { done: visit.done, total: visit.done.into() }), "{id}");
         }
+        self.rarities = vec![if id == 128 { EntityRarityType::Champion } else { EntityRarityType::Normal }.into()];
         let special = feats::of(id).is_some();
         if special {
             self.feat(id);
@@ -554,7 +576,10 @@ fn play(game: &mut Game, id: u32, safe_mode: bool) {
     if !game.rule(id).delivery() {
         game.fulfil(id);
     }
-    game.relog();
+    // Whoever signs out loses a captured monster, see captive_quest_tests.rs.
+    if captive::of(id).is_none() {
+        game.relog();
+    }
     game.equip(id);
     let paid = game.stored.gold;
     let receivers = more.map_or(vec![definition.turn_in], |more| more.receivers.to_vec());
@@ -1482,7 +1507,7 @@ fn the_war_against_the_gods_goes_on_to_its_end() {
 fn points_for_a_union_are_part_of_the_turn_in() {
     use silkroad_agent_persistence::TemplePoints;
     let game = game(&[552, 613, 623, 639]);
-    let points = |id| game.rule(id).terms(false, None).temple;
+    let points = |id| game.rule(id).terms(None, false, None).temple;
     assert_eq!(points(552), None);
     assert_eq!(points(613), Some(TemplePoints { shrine_group: 0, union: 1, amount: 100 }));
     assert_eq!(points(623), Some(TemplePoints { shrine_group: 0, union: 2, amount: 500 }));

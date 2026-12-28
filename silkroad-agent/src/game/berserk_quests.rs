@@ -8,7 +8,7 @@ use crate::event::{DamageHitInstance, DamageOrigin, DamageReceiveEvent, SkillDef
 use crate::ext::ActionIdCounter;
 use crate::game::ground::{Plant, Sprung};
 use crate::game::hwan::BerserkLevel;
-use crate::game::instance::{EnterTrial, TrialSurvived};
+use crate::game::instance::{EnterTrial, FoeFell, TrialSurvived};
 use crate::sync::{SynchronizationCollector, Update as Broadcast};
 use silkroad_definitions::Region;
 use silkroad_protocol::inventory::{ItemUseRequest, ItemUseResponse};
@@ -25,6 +25,8 @@ pub(super) struct Kit {
     amount: u16,
     /// Handed out with the quest, and not at the way into the Test Arena.
     on_accept: bool,
+    /// Comes with the first one and is not replaced on its own.
+    with: Option<(u32, u16)>,
 }
 
 struct Entry {
@@ -38,6 +40,8 @@ struct Entry {
 struct Supply {
     item: u32,
     monsters: &'static [u32],
+    /// Only the giants among them have it.
+    giants: bool,
     keep: u16,
     /// Shown when the player has all of it.
     enough: u8,
@@ -61,6 +65,23 @@ pub(super) enum Usage {
     Eradicate { item: u32, skill: u32 },
     Refine { item: u32, targets: &'static [u32], product: u32, wrong_target: u8 },
     Dig { item: u32, area: &'static Area, product: u32, not_here: u8, failed: u8 },
+    /// Works once, in one place.
+    Plant { item: u32, area: &'static Area, not_here: u8 },
+    /// Finds a plant in each of these places, in this order.
+    Gather { item: u32, places: &'static [(Area, u32)], not_here: u8, full: u8, failed: u8 },
+    /// Works anywhere on these maps. One of the items is used up each time.
+    Mine { item: u32, regions: &'static [u16], product: u32, needed: u16, not_here: u8, full: u8, failed: u8 },
+    /// Leads the party to a fight. The item stays.
+    Lure { item: u32, area: &'static Area, not_here: u8 },
+}
+
+/// What the foes of `instance/vault.rs` are worth.
+struct Fight {
+    foes: u8,
+    /// Each of them counts, or only all of them together.
+    each: bool,
+    /// An item that turns into another one with every step.
+    turns: Option<(u32, u32)>,
 }
 
 pub(super) struct Feat {
@@ -69,6 +90,7 @@ pub(super) struct Feat {
     entry: Option<Entry>,
     supply: Option<Supply>,
     pub(super) usage: Option<Usage>,
+    fight: Option<Fight>,
     /// The receiver has two pages before the quest is over.
     pub(super) pill: &'static [Step],
 }
@@ -82,13 +104,19 @@ const CAPTAIN_LOSS: u64 = 5;
 const TRAPS: u16 = 10;
 /// "You can use the Resplendent Crystals only once, so find about 20 of them."
 const CRYSTALS: u16 = 20;
+/// "Using the essence doesn't guarantee success in gathering the grass, so you will need sufficient
+/// essence." The numbers are local choices.
+const GRASS_CHANCE: u32 = 50;
+const ESSENCES: u16 = 20;
 /// How near the tree monster has to be, and the time before the bell wakes another ghost.
-const REACH: f32 = 200.;
+pub(super) const REACH: f32 = 200.;
 const BELL_PAUSE: Duration = Duration::from_secs(60);
 /// The reuse times of 23334, of 23339 and 23454, and of the crystals in itemdata.
 const SPIRIT_TRAP_PAUSE: Duration = Duration::from_secs(60);
 const ERADICATION_PAUSE: Duration = Duration::from_secs(10);
 const CRYSTAL_PAUSE: Duration = Duration::from_secs(10);
+/// Local choice, against a double click.
+const LURE_PAUSE: Duration = Duration::from_secs(5);
 /// A ghost that nobody fights goes back to sleep.
 const AWAKE: Duration = Duration::from_secs(10 * 60);
 const LYING: Duration = Duration::from_secs(3);
@@ -103,13 +131,30 @@ static PAGODAS: Area = Area { region: (157, 101), x: 667., z: 1386., radius: 950
 /// The only gate among the objects of Cleopatra's Gate, for the European quest. Inferred.
 static CLEOPATRA: Area = Area { region: (98, 101), x: 1700., z: 182., radius: 950. };
 
+/// The gate of the Donwhang Stone Cave outside, from teleportbuilding.txt. The radius is local.
+static STONE_CAVE: Area = Area { region: (148, 105), x: 1403., z: 1845., radius: 300. };
+const fn peak(region: (u8, u8), x: f32, z: f32) -> Area {
+    Area { region, x, z, radius: 400. }
+}
+/// The order of the speech, from the Brain Peak to the Tail Peak. The places are those of the seven
+/// Guardrokies, which guard one peak each. How far around them the grass grows is local.
+static PEAKS: [(Area, u32); 7] = [
+    (peak((116, 94), 954., 1824.), 5933),
+    (peak((107, 95), 1087., 341.), 5934),
+    (peak((112, 93), 90., 179.), 5935),
+    (peak((113, 91), 1895., 146.), 5936),
+    (peak((109, 90), 1421., 3.), 5937),
+    (peak((116, 87), 877., 83.), 5938),
+    (peak((107, 87), 846., 227.), 5939),
+];
+
 /// quest.txt and characterdata.txt: Goat and Shaur, the tree monsters, Ishade and Hashade.
 const MOUNTAIN_GOATS: &[u32] = &[3866, 3867];
 const YEOHAS: &[u32] = &[1942, 1943];
 const DOWBS: &[u32] = &[5860, 5862];
 const ISHADES: &[u32] = &[2111, 2112];
 
-const NOTHING: Feat = Feat { quest: 0, kit: None, entry: None, supply: None, usage: None, pill: &[] };
+const NOTHING: Feat = Feat { quest: 0, kit: None, entry: None, supply: None, usage: None, fight: None, pill: &[] };
 const PILL: &[Step] = &[(6, 7), (8, 9)];
 const RITUAL: Entry = Entry { first: &[(3, 4)], again: &[(3, 4)], full: 8 };
 const SECOND_RITUAL: Entry = Entry { full: 6, ..RITUAL };
@@ -121,7 +166,7 @@ const fn trial(quest: u32) -> Feat {
 const fn second_trial(quest: u32, item: u32, skill: u32) -> Feat {
     Feat {
         quest,
-        kit: Some(Kit { item, amount: TRAPS, on_accept: false }),
+        kit: Some(Kit { item, amount: TRAPS, on_accept: false, with: None }),
         entry: Some(Entry { first: &[(4, 5)], again: &[(7, 8), (9, 5)], full: 6 }),
         usage: Some(Usage::Eradicate { item, skill }),
         ..NOTHING
@@ -129,13 +174,13 @@ const fn second_trial(quest: u32, item: u32, skill: u32) -> Feat {
 }
 
 const fn ritual(quest: u32, charm: u32, entry: Entry) -> Feat {
-    Feat { quest, kit: Some(Kit { item: charm, amount: 1, on_accept: false }), entry: Some(entry), ..NOTHING }
+    Feat { quest, kit: Some(Kit { item: charm, amount: 1, on_accept: false, with: None }), entry: Some(entry), ..NOTHING }
 }
 
 const fn bell(quest: u32, area: &'static Area) -> Feat {
     Feat {
         quest,
-        kit: Some(Kit { item: 23329, amount: 1, on_accept: true }),
+        kit: Some(Kit { item: 23329, amount: 1, on_accept: true, with: None }),
         usage: Some(Usage::Summon { item: 23329, monster: 23475, area, not_here: 10 }),
         ..NOTHING
     }
@@ -144,7 +189,7 @@ const fn bell(quest: u32, area: &'static Area) -> Feat {
 const fn capture(quest: u32) -> Feat {
     Feat {
         quest,
-        kit: Some(Kit { item: 23334, amount: TRAPS, on_accept: true }),
+        kit: Some(Kit { item: 23334, amount: TRAPS, on_accept: true, with: None }),
         usage: Some(Usage::Capture {
             item: 23334, skill: 30608, spirits: [23331, 23332], failed: 9, full: 11, wrong_one: 14,
         }),
@@ -155,7 +200,7 @@ const fn capture(quest: u32) -> Feat {
 const fn refine(quest: u32, targets: &'static [u32]) -> Feat {
     Feat {
         quest,
-        supply: Some(Supply { item: 23340, monsters: MOUNTAIN_GOATS, keep: 1, enough: 7 }),
+        supply: Some(Supply { item: 23340, monsters: MOUNTAIN_GOATS, giants: false, keep: 1, enough: 7 }),
         usage: Some(Usage::Refine { item: 23340, targets, product: 23341, wrong_target: 9 }),
         ..NOTHING
     }
@@ -164,17 +209,91 @@ const fn refine(quest: u32, targets: &'static [u32]) -> Feat {
 const fn dig(quest: u32, area: &'static Area) -> Feat {
     Feat {
         quest,
-        supply: Some(Supply { item: 23342, monsters: ISHADES, keep: CRYSTALS, enough: 7 }),
+        supply: Some(Supply { item: 23342, monsters: ISHADES, giants: false, keep: CRYSTALS, enough: 7 }),
         usage: Some(Usage::Dig { item: 23342, area, product: 23343, not_here: 9, failed: 10 }),
         ..NOTHING
     }
 }
 
+/// What subdues the monster of `captive_quests.rs`.
+const fn tools(quest: u32, item: u32) -> Feat {
+    Feat { quest, kit: Some(Kit { item, amount: captive::TOOLS, on_accept: true, with: None }), ..NOTHING }
+}
+
+/// The pickaxes break, and a day brings no more than one set of them. Both numbers are local: a set
+/// is about enough for the ten stones.
+const MINE_CHANCE: u32 = 50;
+const PICKAXES: u16 = 20;
+/// "Near the statue in the middle of the 1st level" and "the central cave on the 3rd level". The
+/// second radius covers the cave. Both are local.
+static STATUE: Area = Area { region: (7, 128), x: -37., z: 5608., radius: 400. };
+static CENTRAL_CAVE: Area = Area { region: (5, 128), x: 0., z: 0., radius: 1000. };
+
+/// "You can easily find Bi Young on the 3rd and 4th floor of the Qin-Shi Tomb."
+const PICKAXE: Feat = Feat {
+    quest: 286,
+    kit: Some(Kit { item: 10556, amount: PICKAXES, on_accept: true, with: None }),
+    usage: Some(Usage::Mine {
+        item: 10556, regions: &[32773, 32772], product: 10557, needed: 10, not_here: 12, full: 14, failed: 13,
+    }),
+    ..NOTHING
+};
+const SHAITAN: Feat = Feat {
+    quest: 141,
+    kit: Some(Kit { item: 10292, amount: 1, on_accept: true, with: None }),
+    entry: Some(Entry { first: &[(7, 28)], again: &[(7, 28)], full: 27 }),
+    fight: Some(Fight { foes: 1, each: false, turns: None }),
+    ..NOTHING
+};
+const TOMB_GENERALS: Feat = Feat {
+    quest: 276,
+    kit: Some(Kit { item: 10544, amount: 1, on_accept: true, with: Some((10542, 1)) }),
+    usage: Some(Usage::Lure { item: 10544, area: &STATUE, not_here: 25 }),
+    fight: Some(Fight { foes: 4, each: false, turns: Some((10542, 10543)) }),
+    ..NOTHING
+};
+const SNAKE_GENERALS: Feat = Feat {
+    quest: 287,
+    kit: Some(Kit { item: 10561, amount: 1, on_accept: true, with: Some((10558, 4)) }),
+    usage: Some(Usage::Lure { item: 10561, area: &CENTRAL_CAVE, not_here: 23 }),
+    fight: Some(Fight { foes: 4, each: true, turns: Some((10558, 10559)) }),
+    ..NOTHING
+};
+const GUARDIANS: Feat = Feat {
+    quest: 294,
+    entry: Some(Entry { first: &[(27, 28)], again: &[(27, 28)], full: 0 }),
+    fight: Some(Fight { foes: 4, each: true, turns: None }),
+    ..NOTHING
+};
+
+const FLAG: Feat = Feat {
+    quest: 418,
+    kit: Some(Kit { item: 24638, amount: 1, on_accept: true, with: None }),
+    usage: Some(Usage::Plant { item: 24638, area: &STONE_CAVE, not_here: 23 }),
+    ..NOTHING
+};
+
+const RAINBOW: Feat = Feat {
+    quest: 140,
+    supply: Some(Supply { item: 5940, monsters: &[3874], giants: true, keep: ESSENCES, enough: 14 }),
+    usage: Some(Usage::Gather { item: 5940, places: &PEAKS, not_here: 17, full: 16, failed: 18 }),
+    ..NOTHING
+};
+
 const fn pill(quest: u32) -> Feat {
     Feat { quest, pill: PILL, ..NOTHING }
 }
 
-pub(super) static FEATS: [Feat; 20] = [
+pub(super) static FEATS: [Feat; 30] = [
+    tools(131, 5924),
+    RAINBOW,
+    SHAITAN,
+    tools(265, 10525),
+    TOMB_GENERALS,
+    PICKAXE,
+    SNAKE_GENERALS,
+    GUARDIANS,
+    tools(298, 10568),
     trial(346),
     bell(349, &CEMETERY),
     capture(351),
@@ -195,6 +314,7 @@ pub(super) static FEATS: [Feat; 20] = [
     dig(371, &CLEOPATRA),
     ritual(372, 23346, SECOND_RITUAL),
     pill(373),
+    FLAG,
 ];
 
 pub(super) fn of(quest: u32) -> Option<&'static Feat> {
@@ -210,7 +330,8 @@ impl Usage {
     pub(super) fn item(&self) -> u32 {
         match *self {
             Self::Summon { item, .. } | Self::Capture { item, .. } | Self::Eradicate { item, .. }
-            | Self::Refine { item, .. } | Self::Dig { item, .. } => item,
+            | Self::Refine { item, .. } | Self::Dig { item, .. } | Self::Plant { item, .. } | Self::Gather { item, .. }
+            | Self::Mine { item, .. } | Self::Lure { item, .. } => item,
         }
     }
 
@@ -226,8 +347,9 @@ impl Usage {
             Self::Summon { .. } => BELL_PAUSE,
             Self::Capture { .. } => SPIRIT_TRAP_PAUSE,
             Self::Eradicate { .. } => ERADICATION_PAUSE,
-            Self::Refine { .. } => Duration::ZERO,
-            Self::Dig { .. } => CRYSTAL_PAUSE,
+            Self::Refine { .. } | Self::Plant { .. } => Duration::ZERO,
+            Self::Lure { .. } => LURE_PAUSE,
+            Self::Dig { .. } | Self::Gather { .. } | Self::Mine { .. } => CRYSTAL_PAUSE,
         }
     }
 }
@@ -254,7 +376,8 @@ impl Feat {
             Some(Usage::Capture { spirits, .. }) => Some(spirits[1]),
             _ => None,
         };
-        self.kit.iter().map(|kit| kit.item).chain(self.supply.iter().map(|supply| supply.item)).chain(second_spirit)
+        let with = self.kit.iter().filter_map(|kit| kit.with).map(|with| with.0);
+        self.kit.iter().map(|kit| kit.item).chain(with).chain(self.supply.iter().map(|supply| supply.item)).chain(second_spirit)
     }
 
     pub(super) fn equips_at_the_start(&self) -> bool {
@@ -268,8 +391,12 @@ impl Feat {
     /// The bag with the kit filled up again. None without room for it.
     pub(super) fn equip(&self, bag: &mut Inventory) -> Option<()> {
         let Some(kit) = &self.kit else { return Some(()) };
-        for _ in held(bag, kit.item)..u32::from(kit.amount) {
-            bag.add_item(quest_item(kit.item, 1)?)?;
+        // What the first ones have turned into does not come back.
+        let with = kit.with.filter(|_| held(bag, kit.item) == 0);
+        for (item, amount) in [Some((kit.item, kit.amount)), with].into_iter().flatten() {
+            for _ in held(bag, item)..u32::from(amount) {
+                bag.add_item(quest_item(item, 1)?)?;
+            }
         }
         Some(())
     }
@@ -284,7 +411,7 @@ pub(super) fn is_trap(item: u32) -> bool {
     FEATS.iter().filter_map(|feat| feat.usage.as_ref()).any(|usage| usage.skill().is_some() && usage.item() == item)
 }
 
-fn held(bag: &Inventory, id: u32) -> u32 {
+pub(super) fn held(bag: &Inventory, id: u32) -> u32 {
     bag.items().filter(|(_, item)| item.reference.ref_id() == id).map(|(_, item)| u32::from(item.stack_size())).sum()
 }
 
@@ -303,6 +430,9 @@ pub(super) enum Follow {
     Rank(u8),
     Plant(u32),
     Notice(u32, u8),
+    /// The next page of the conversation.
+    Say(u32, u8),
+    Capture(u32),
 }
 
 /// The answer to "Enter the Test Arena" or to a request for more traps.
@@ -347,6 +477,7 @@ pub(crate) fn follow_up(
     collector: Res<SynchronizationCollector>,
     mut entering: MessageWriter<EnterTrial>,
     mut plants: MessageWriter<Plant>,
+    mut captured: MessageWriter<captive::Captured>,
 ) {
     for (player, client, object, mut session, mut level) in &mut players {
         if session.follow.is_empty() {
@@ -370,6 +501,14 @@ pub(crate) fn follow_up(
                         plants.write(Plant { planter: EntityReference(player, *object), skill });
                     }
                 },
+                Follow::Say(quest, line) => {
+                    if let Some(rule) = rules.by_id(quest) {
+                        message(client, rule.line(line));
+                    }
+                },
+                Follow::Capture(quest) => {
+                    captured.write(captive::Captured { player, quest });
+                },
                 Follow::Notice(quest, line) => {
                     if let Some(rule) = rules.by_id(quest) {
                         client.send(QuestNotice { text_key: rule.line(line) });
@@ -389,13 +528,17 @@ fn used_item(bag: &Inventory, raw: u8) -> Option<(MainInventorySlot, Item)> {
 
 /// The item use belongs to a quest and not to the general handler.
 pub(crate) fn claims_item_use(bag: &Inventory, request: &ItemUseRequest) -> bool {
-    used_item(bag, request.slot).is_some()
+    let tool = || {
+        let slot = bag.slot_from_raw(request.slot & 0x7F).ok()?;
+        bag.get_item_at(slot).map(|item| captive::is_tool(item.reference.ref_id()))
+    };
+    used_item(bag, request.slot).is_some() || tool() == Some(true)
 }
 
 // The same numbers as for every other item.
-const INVALID_ITEM: u16 = 0x1803;
-const BUSY: u16 = 0x181E;
-const CANNOT_BE_USED: u16 = 0x183E;
+pub(super) const INVALID_ITEM: u16 = 0x1803;
+pub(super) const BUSY: u16 = 0x181E;
+pub(super) const CANNOT_BE_USED: u16 = 0x183E;
 
 pub(crate) fn use_item(
     mut requests: MessageReader<PlayerInputEvent<ItemUseRequest>>,
@@ -420,9 +563,10 @@ pub(crate) fn use_item(
         pauses.retain(|_, until| *until > now);
         let open = player.journal.quests.values().filter(|row| row.state == QuestState::Hunting).find_map(|row| {
             let usage = of(row.id)?.usage.filter(|usage| usage.item() == id)?;
-            Some((rules.by_id(row.id)?, usage))
+            let index = row.objective_counts.iter().position(|&count| count == 0).unwrap_or(row.objective_counts.len());
+            Some((rules.by_id(row.id)?, usage, index))
         });
-        let Some((rule, usage)) = open.filter(|_| event.input.is_for(item.reference.common.type_id)) else {
+        let Some((rule, usage, index)) = open.filter(|_| event.input.is_for(item.reference.common.type_id)) else {
             fail(INVALID_ITEM);
             continue;
         };
@@ -443,13 +587,21 @@ pub(crate) fn use_item(
         let place = player.position;
         // What makes the use impossible here, with the words of the quest.
         let refused = match usage {
-            Usage::Summon { area, not_here, .. } | Usage::Dig { area, not_here, .. } => {
+            Usage::Summon { area, not_here, .. } | Usage::Dig { area, not_here, .. } | Usage::Plant { area, not_here, .. }
+            | Usage::Lure { area, not_here, .. } => {
                 (!area.holds(place)).then_some(Some(not_here))
+            },
+            Usage::Gather { places, not_here, .. } => {
+                (!places.get(index).is_some_and(|(area, _)| area.holds(place))).then_some(Some(not_here))
+            },
+            Usage::Mine { regions, not_here, .. } => {
+                let here = place.copy_number() == 0 && regions.contains(&place.position().region().id());
+                (!here).then_some(Some(not_here))
             },
             Usage::Refine { targets, wrong_target, .. } => {
                 let aimed = player.target.and_then(|target| monsters.get(target.entity()).ok());
                 let fits = aimed.is_some_and(|(body, there, health)| {
-                    targets.contains(&body.ref_id) && !health.is_dead() && place.gap_to(there) < REACH
+                    targets.contains(&body.ref_id) && !health.is_dead() && place.gap_to(there) < REACH * REACH
                 });
                 (!fits).then_some(Some(wrong_target))
             },
@@ -477,6 +629,13 @@ pub(crate) fn use_item(
             });
             continue;
         }
+        if matches!(usage, Usage::Lure { .. }) {
+            // `instance/vault.rs` looks at the party and says why it cannot begin.
+            pauses.insert((character, id), now + usage.pause());
+            player.client.send(answer(item.stack_size()));
+            session.follow.push(Follow::Enter(rule.id()));
+            continue;
+        }
         let mut next = bag.preview();
         if next.take_from_slot(slot, 1).is_err() {
             fail(INVALID_ITEM);
@@ -486,21 +645,35 @@ pub(crate) fn use_item(
         let product = match usage {
             Usage::Refine { product, .. } => Some(product),
             Usage::Dig { product, .. } => (rand::rng().random_range(0..100) < DIG_CHANCE).then_some(product),
+            Usage::Mine { product, .. } => (rand::rng().random_range(0..100) < MINE_CHANCE).then_some(product),
+            Usage::Gather { places, .. } => {
+                places.get(index).filter(|_| rand::rng().random_range(0..100) < GRASS_CHANCE).map(|place| place.1)
+            },
             _ => None,
         };
         if let Some(product) = product {
             if quest_item(product, 1).and_then(|product| next.add_item(product)).is_none() {
                 fail(CANNOT_BE_USED);
-                player.client.send(InventoryOperationResult::Failure(InventoryOperationError::InventoryFull));
+                match usage {
+                    Usage::Gather { full, .. } | Usage::Mine { full, .. } => player.client.send(QuestNotice { text_key: rule.line(full) }),
+                    _ => player.client.send(InventoryOperationResult::Failure(InventoryOperationError::InventoryFull)),
+                }
                 continue;
             }
         }
         let action = match product {
-            Some(_) => QuestTransition::Collect { index: 0, needed: 1, total: 1 },
+            Some(_) if matches!(usage, Usage::Gather { .. }) => {
+                QuestTransition::Collect { index: index as u8, needed: 1, total: rule.total() }
+            },
+            None if matches!(usage, Usage::Plant { .. }) => QuestTransition::Collect { index: 0, needed: 1, total: 1 },
+            Some(_) => {
+                let needed = if let Usage::Mine { needed, .. } = usage { needed } else { 1 };
+                QuestTransition::Collect { index: 0, needed, total: needed }
+            },
             None => QuestTransition::Exchange,
         };
         let follow = match usage {
-            Usage::Dig { failed, .. } if product.is_none() => Some(Follow::Notice(rule.id(), failed)),
+            Usage::Dig { failed, .. } | Usage::Gather { failed, .. } | Usage::Mine { failed, .. } if product.is_none() => Some(Follow::Notice(rule.id(), failed)),
             _ => usage.skill().map(Follow::Plant),
         };
         let plan = InventoryPlan::new(&bag, next, None);
@@ -607,17 +780,66 @@ pub(crate) fn credit_survivors(
     }
 }
 
+/// The foes of a quest fight count for everybody in it, also for the dead.
+pub(crate) fn credit_fights(
+    mut fallen: MessageReader<FoeFell>,
+    mut players: Query<(&Player, &Client, &QuestJournal, &mut QuestSession, &mut PlayerInventory)>,
+    rules: Res<StarterQuests>,
+    // What could not be stored yet, and whether the player knows why.
+    mut owed: Local<Vec<(FoeFell, bool)>>,
+    mut writes: QuestWrites,
+) {
+    owed.extend(fallen.read().map(|fell| (*fell, false)));
+    owed.retain_mut(|(fell, told)| {
+        let Ok((player, client, journal, mut session, mut bag)) = players.get_mut(fell.player) else { return false };
+        let Some((rule, fight)) = rules.by_id(fell.quest).zip(of(fell.quest).and_then(|feat| feat.fight.as_ref())) else {
+            return false;
+        };
+        let Some(row) = journal.quests.get(&fell.quest).filter(|row| row.state == QuestState::Hunting) else { return false };
+        // The foes fall in one order, so an earlier fight cannot count twice.
+        let step = if fight.each { fell.number } else { 0 };
+        let last = fell.number + 1 == fight.foes;
+        if !fight.each && !last || rule.count(row, 0) > step.into() {
+            return false;
+        }
+        if session.busy() || bag.busy() {
+            return true;
+        }
+        let needed = rule.total();
+        let Some((from, to)) = fight.turns else {
+            let credit = QuestTransition::CreditKill { index: 0, needed, total: needed };
+            session.pending.push_back(writes.transition(player, fell.quest, credit, QuestTerms::default()));
+            return false;
+        };
+        let mut next = bag.preview();
+        let slot = next.items().find(|(_, item)| item.reference.ref_id() == from).map(|(slot, _)| slot);
+        let taken = slot.is_none_or(|slot| next.take_from_slot(slot, 1).is_ok());
+        if !taken || quest_item(to, 1).and_then(|item| next.add_item(item)).is_none() {
+            if !std::mem::replace(told, true) {
+                client.send(InventoryOperationResult::Failure(InventoryOperationError::InventoryFull));
+            }
+            return true;
+        }
+        let plan = InventoryPlan::new(&bag, next, None);
+        let action = QuestTransition::Collect { index: 0, needed, total: needed };
+        let write = writes.transition_inventory(player, fell.quest, action, &mut bag, plan, None, QuestTerms::default());
+        let stored = write.is_some();
+        session.pending.extend(write);
+        !stored
+    });
+}
+
 /// Monsters leave the supplies for whoever killed them.
 pub(crate) fn drop_supplies(
     mut deaths: MessageReader<EntityDeath>,
-    monsters: Query<(&GameEntity, &Position), With<Monster>>,
+    monsters: Query<(&GameEntity, &Position, &Monster)>,
     players: Query<(&GameEntity, &QuestJournal, &PlayerInventory), Without<Recovery>>,
     rules: Res<StarterQuests>,
     mut drops: MessageWriter<SpawnDrop>,
 ) {
     for death in deaths.read() {
         let Some(killer) = death.killer else { continue };
-        let (Ok((body, place)), Ok((actor, journal, bag))) = (monsters.get(death.died.0), players.get(killer.0))
+        let (Ok((body, place, monster)), Ok((actor, journal, bag))) = (monsters.get(death.died.0), players.get(killer.0))
         else {
             continue;
         };
@@ -626,6 +848,9 @@ pub(crate) fn drop_supplies(
         }
         for feat in FEATS.iter().filter(|feat| journal.state(feat.quest) == Some(QuestState::Hunting)) {
             let Some(supply) = feat.supply.as_ref().filter(|supply| supply.monsters.contains(&body.ref_id)) else { continue };
+            if supply.giants && monster.rarity.kind() != EntityRarityType::Giant {
+                continue;
+            }
             if rules.by_id(feat.quest).is_none() || held(bag, supply.item) >= supply.keep.into() {
                 continue;
             }
@@ -657,6 +882,11 @@ pub(super) fn pick_up(quest: u32, item: u32, bag: &Inventory) -> Option<(QuestTr
 #[derive(Component)]
 pub(crate) struct Leaves(Duration);
 
+/// For a monster that is caught. It leaves nothing behind.
+pub(super) fn taken_away(now: Duration) -> impl Bundle {
+    (Dead, Leaves(now))
+}
+
 pub(crate) fn send_away(
     time: Res<Time<Real>>,
     new: Query<(Entity, &SpawnedBy), Added<Monster>>,
@@ -677,6 +907,13 @@ impl StarterQuests {
     /// items back, or finish it if it does not lead into the arena.
     pub(crate) fn close_test_arena(&mut self) {
         for quest in self.0.iter_mut().filter(|quest| (346..=373).contains(&quest.id())) {
+            quest.closed = true;
+        }
+    }
+
+    /// The same for the quests that lead a party to a fight.
+    pub(crate) fn close_quest_fights(&mut self) {
+        for quest in self.0.iter_mut().filter(|quest| of(quest.id()).is_some_and(|feat| feat.fight.is_some())) {
             quest.closed = true;
         }
     }

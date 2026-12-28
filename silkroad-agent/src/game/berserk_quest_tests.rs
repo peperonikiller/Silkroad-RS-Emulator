@@ -6,7 +6,7 @@ use crate::comp::pos::Copied;
 use crate::event::SpawnMonster;
 use crate::game::ground::{Plant, Sprung};
 use crate::game::hwan::BerserkLevel;
-use crate::game::instance::{EnterTrial, TrialSurvived};
+use crate::game::instance::{EnterTrial, FoeFell, TrialSurvived};
 use silkroad_data::skilldata::RefSkillData;
 use silkroad_definitions::Region;
 use silkroad_protocol::inventory::ItemUseRequest;
@@ -21,9 +21,10 @@ pub(super) fn register(app: &mut App) {
         .add_message::<Sprung>()
         .add_message::<EnterTrial>()
         .add_message::<TrialSurvived>()
+        .add_message::<FoeFell>()
         .add_systems(
             Update,
-            (credit_survivors, drop_supplies, spring_traps, use_item, follow_up, send_away).chain().after(credit_deeds),
+            (credit_survivors, credit_fights, drop_supplies, spring_traps, use_item, follow_up, send_away).chain().after(credit_deeds),
         );
 }
 
@@ -38,25 +39,25 @@ fn skill(id: u32) -> &'static RefSkillData {
 }
 
 impl Game {
-    fn drain<M: Message>(&mut self) -> Vec<M> {
+    pub(super) fn drain<M: Message>(&mut self) -> Vec<M> {
         self.app.world_mut().resource_mut::<Messages<M>>().drain().collect()
     }
 
-    fn wait(&mut self, seconds: u64) {
+    pub(super) fn wait(&mut self, seconds: u64) {
         self.app.world_mut().resource_mut::<Time<Real>>().advance_by(Duration::from_secs(seconds));
     }
 
-    fn stand(&mut self, region: (u8, u8), x: f32, z: f32) {
+    pub(super) fn stand(&mut self, region: (u8, u8), x: f32, z: f32) {
         let place = LocalPosition(Region::from_xy(region.0, region.1), Vector3::new(x, 0., z)).to_global();
         self.app.world_mut().entity_mut(self.player).insert(Position::new(place, silkroad_game_base::Heading(0.)));
     }
 
-    fn has(&self, id: u32) -> u16 {
+    pub(super) fn has(&self, id: u32) -> u16 {
         self.stored.bag.values().filter(|held| held.0 == id).map(|held| held.1).sum()
     }
 
     /// Whether this use has to be stored.
-    fn use_up(&mut self, id: u32) -> bool {
+    pub(super) fn use_up(&mut self, id: u32) -> bool {
         self.wait(120);
         let slot = *self.stored.bag.iter().find(|(_, held)| held.0 == id).expect("the item is in the bag").0;
         let type_id = quest_item(id, 1).unwrap().reference.common.type_id.to_packed_le_bytes();
@@ -95,6 +96,109 @@ impl Game {
             return;
         }
         match id {
+            131 | 265 | 298 => {
+                self.capture(id);
+                return;
+            },
+            140 => {
+                self.rarities = vec![EntityRarityType::Champion.into()];
+                self.kill(3874);
+                assert_eq!(self.has(5940), 0, "only giants have it");
+                self.rarities = vec![EntityRarityType::Giant.into()];
+                // From the Brain Peak to the Tail Peak.
+                let peaks = [((116, 94), 954., 1824.), ((107, 95), 1087., 341.), ((112, 93), 90., 179.), ((113, 91), 1895., 146.),
+                    ((109, 90), 1421., 3.), ((116, 87), 877., 83.), ((107, 87), 846., 227.)];
+                for (n, (region, x, z)) in peaks.into_iter().enumerate() {
+                    let mut tries = 0;
+                    while self.has(5933 + n as u32) == 0 {
+                        self.stand((10, 10), 0., 0.);
+                        while self.has(5940) < 2 {
+                            self.kill(3874);
+                        }
+                        assert!(!self.use_up(5940), "not here");
+                        let (region, x, z) = if tries == 0 && n < 6 { peaks[n + 1] } else { (region, x, z) };
+                        self.stand(region, x, z);
+                        if tries == 0 && n < 6 {
+                            assert!(!self.use_up(5940), "the order of the peaks counts");
+                        } else {
+                            assert!(self.use_up(5940));
+                            self.answer(false);
+                        }
+                        tries += 1;
+                        assert!(tries < 500);
+                    }
+                    assert_eq!(self.stored.rows[&id].objective_counts.iter().sum::<u16>() as usize, n + 1);
+                    if n == 3 {
+                        self.relog();
+                    }
+                }
+            },
+            141 | 294 => {
+                assert_eq!(self.enter_trial(id), [id]);
+                if id == 141 {
+                    self.foe_falls(id, 0);
+                    return;
+                }
+                self.foe_falls(id, 0);
+                self.foe_falls(id, 1);
+                // The next fight begins with the first foe again.
+                self.relog();
+                assert_eq!(self.enter_trial(id), [id]);
+                for (n, count) in [(0, 2), (1, 2), (2, 3), (3, 4)] {
+                    self.foe_falls(id, n);
+                    assert_eq!(self.stored.rows[&id].objective_counts.first(), Some(&count), "{id}");
+                }
+            },
+            276 | 287 => {
+                let (lure, before, after, each) = if id == 276 { (10544, 10542, 10543, 0) } else { (10561, 10558, 10559, 1) };
+                assert!(!self.use_up(lure));
+                assert!(self.drain::<EnterTrial>().is_empty(), "not here");
+                if id == 276 { self.stand((7, 128), 60., 5500.) } else { self.stand((5, 128), 300., -300.) }
+                assert!(!self.use_up(lure), "it is not used up");
+                assert_eq!(self.drain::<EnterTrial>().into_iter().map(|entry| entry.quest).collect::<Vec<_>>(), [id]);
+                let all = self.has(before);
+                for n in 0..3 {
+                    self.foe_falls(id, n);
+                    assert_eq!(self.has(after), each * (u16::from(n) + 1), "{id}");
+                }
+                self.relog();
+                assert_eq!(self.state(id), Some(QuestState::Hunting));
+                self.foe_falls(id, 3);
+                assert_eq!((self.has(before), self.has(after)), (0, all), "{id}");
+            },
+            286 => {
+                for tries in 0.. {
+                    if self.state(id) != Some(QuestState::Hunting) {
+                        break;
+                    }
+                    assert!(tries < 500);
+                    if self.has(10556) == 0 {
+                        self.stored.rows.get_mut(&id).unwrap().supplied_day = None;
+                        self.relog();
+                        self.app.update();
+                        self.talk_about(2008, id);
+                        self.step_through();
+                        self.answer(false);
+                        assert_eq!(self.has(10556), 20);
+                    }
+                    let left = self.has(10556);
+                    self.stand((7, 128), 0., 0.);
+                    assert!(!self.use_up(10556), "only on the third and fourth level");
+                    self.stand((if tries % 2 == 0 { 5 } else { 4 }, 128), 500., 500.);
+                    assert!(self.use_up(10556));
+                    self.answer(false);
+                    assert_eq!(self.has(10556), left - 1, "each works once");
+                    assert_eq!(self.stored.rows[&id].objective_counts.first().copied().unwrap_or(0), self.has(10557));
+                }
+                assert_eq!(self.has(10557), 10);
+            },
+            418 => {
+                assert!(!self.use_up(24638), "not here");
+                self.stand((148, 105), 1403., 1800.);
+                assert!(self.use_up(24638));
+                self.answer(false);
+                assert_eq!(self.has(24638), 0);
+            },
             349 | 363 => {
                 assert!(!self.use_up(23329), "the bell is not used up");
                 assert!(self.drain::<SpawnMonster>().is_empty(), "not here");
@@ -159,7 +263,17 @@ impl Game {
         self.app.world_mut().entity_mut(self.player).insert(place(1000.0));
     }
 
-    fn aim_at(&mut self, monster: u32) {
+    /// What `instance/vault.rs` says to everybody in the fight.
+    fn foe_falls(&mut self, quest: u32, number: u8) {
+        let player = self.player;
+        self.app.world_mut().write_message(FoeFell { player, quest, number });
+        self.app.update();
+        while self.open_writes() > 0 {
+            self.answer(false);
+        }
+    }
+
+    pub(super) fn aim_at(&mut self, monster: u32) {
         self.next_id += 1;
         let object = GameEntity { unique_id: self.next_id, ref_id: monster };
         let rarity = silkroad_definitions::rarity::EntityRarityType::Normal.into();
@@ -334,6 +448,87 @@ fn giving_up_takes_the_tools_back() {
         assert_eq!(game.answer(false), QuestWriteResult::Abandoned(None), "{id}");
         assert!(game.stored.bag.is_empty(), "{id}");
     }
+}
+
+/// The quests that lead a party to a fight, ready to be fought.
+fn fighting(id: u32) -> Game {
+    let mut game = game(&(136..=142).chain(273..=277).chain(285..=294).collect::<Vec<_>>());
+    game.join(id, Race::Chinese);
+    let previous = game.rule(id).definition.previous;
+    for &previous in previous {
+        game.stored.rows.insert(previous, StoredQuest::new(previous, QuestState::Completed));
+    }
+    game.relog();
+    game.accept(id, false);
+    game
+}
+
+#[test]
+fn a_fight_counts_once_and_only_for_its_quest() {
+    let mut game = fighting(287);
+    game.foe_falls(294, 0);
+    game.foe_falls(287, 0);
+    // The same foe in a second fight.
+    game.foe_falls(287, 0);
+    assert_eq!((game.has(10558), game.has(10559)), (3, 1));
+    // Two at once, while the first one is still being stored.
+    let player = game.player;
+    for number in [1, 1, 2] {
+        game.app.world_mut().write_message(FoeFell { player, quest: 287, number });
+    }
+    game.app.update();
+    assert_eq!(game.open_writes(), 1);
+    while game.open_writes() > 0 {
+        game.answer(false);
+        game.app.update();
+    }
+    assert_eq!((game.has(10558), game.has(10559)), (1, 3));
+    game.send(AbandonQuest { id: 287 });
+    game.answer(false);
+    assert!(game.stored.bag.is_empty());
+}
+
+#[test]
+fn a_dead_player_gets_the_tablets_and_a_full_bag_only_delays_them() {
+    let mut game = fighting(276);
+    game.app.world_mut().get_mut::<Health>(game.player).unwrap().reduce(100);
+    for number in 0..3 {
+        game.foe_falls(276, number);
+    }
+    assert_eq!((game.has(10542), game.has(10543)), (1, 0), "all four of them are needed");
+    // The old tablets make room for the new ones, so give them company.
+    let slot = *game.stored.bag.iter().find(|(_, held)| held.0 == 10542).unwrap().0;
+    game.stored.bag.insert(slot, (10542, 2));
+    for slot in 17..109 {
+        game.stored.bag.entry(slot).or_insert((1, 250));
+    }
+    game.relog();
+    game.foe_falls(276, 3);
+    assert_eq!((game.state(276), game.has(10543)), (Some(QuestState::Hunting), 0));
+    let mut bag = game.app.world_mut().get_mut::<PlayerInventory>(game.player).unwrap();
+    let slot = bag.slot_from_raw(30).unwrap();
+    bag.take_from_slot(slot, 250).unwrap();
+    bag.take_final_slots();
+    game.stored.bag.remove(&30);
+    game.app.update();
+    game.answer(false);
+    assert_eq!((game.state(276), game.has(10543)), (Some(QuestState::Ready), 1));
+}
+
+#[test]
+fn without_quest_fights_nobody_begins() {
+    let mut game = fighting(294);
+    game.app.world_mut().resource_mut::<StarterQuests>().close_quest_fights();
+    game.drain::<EnterTrial>();
+    game.talk_about(2019, 294);
+    game.step_through();
+    game.app.update();
+    assert!(game.drain::<EnterTrial>().is_empty());
+    game.send(AbandonQuest { id: 294 });
+    game.answer(false);
+    // The general has other quests to talk about.
+    game.talk_about(2019, 294);
+    assert!(!game.page().is_some_and(|page| page.contains("294")), "{:?}", game.page());
 }
 
 #[test]
@@ -582,7 +777,7 @@ async fn the_level_is_stored_with_the_quest_and_read_at_the_next_login() {
             .transition_quest_on(owner(), id as u32, quest, action, vec![], terms);
         let mut before = login().await.berserk_level;
         for action in [QuestTransition::AcceptDelivery, QuestTransition::Complete, QuestTransition::Complete] {
-            let result = step(action, rule.terms(false, None)).await.unwrap();
+            let result = step(action, rule.terms(None, false, None)).await.unwrap();
             if action == QuestTransition::Complete && before != u8::MAX {
                 assert!(matches!(&result, QuestWriteResult::Saved(row) if row.state == QuestState::Completed), "{result:?}");
                 assert_eq!(login().await.berserk_level, level, "{quest}");

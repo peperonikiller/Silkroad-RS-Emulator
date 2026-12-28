@@ -21,7 +21,7 @@ const CAVE_WARNINGS: &[u8] = &[10, 5, 1];
 
 impl MapCopy {
     fn warning(&mut self, now: Duration) -> Option<u8> {
-        if self.arena.trial.is_some() || self.arena.shadows {
+        if self.arena.trial.is_some() || self.arena.vault.is_some() || self.arena.shadows {
             // They have words of their own.
             return None;
         }

@@ -19,7 +19,7 @@ A dungeon is one region with bit 15 set in its number. `dungeon/dungeoninfo.txt`
 | 8002 | Tomb of Qin-Shi, level 6 | `jinsi_floor06` | 4 | 90 to 100 | none | Closed, it lies behind level 5 |
 | 8010 | Egypt temple | `pha_cv` | 73 | 105 to 110 | 105 | Open through two buildings |
 | 800A to 800F | Shrines of the temple | `selkis`, `neith`, `anubis`, `isis`, `haro`, `st_seth` | 33 | 105 to 110 | 105 | Open through portals in the temple. See [Egypt temple](egypt-temple.md) |
-| 8012 | Flame Mountain | `flame` | 608 | 71 to 89 | 75 | Copies of the [Forgotten World](forgotten-world.md) |
+| 8012 | Flame Mountain | `flame` | 608 | 71 to 89 | 71 | Copies of the [Forgotten World](forgotten-world.md) |
 | 8011 | Cave of Discipline | `fortress_dungeon` | 86 | 60 to 105 | none | Copies that the owner of a fortress opens, see [Cave of Discipline](fortress-war.md#cave-of-discipline) |
 | 8009 | Event cave | `event` | 0 | | none | Closed, no gate and no monsters |
 | 8017, 8018 | GM room, prison | `gm_event`, `prison` | 0 | | none | Closed, no gate |
