@@ -133,6 +133,6 @@ Without `test-arena` none of the quests 346 to 373 can be taken, and so 659 to 6
 4. Take 349, use the bell in the wrong place and then at the described one. The ghost comes.
    Use the bell again while the ghost stands there: nothing comes. Kill it: no experience and no loot, only the fragment.
 5. Take 351 and set a trap next to a Bone General. The trap does not go into the bag of a pet.
-6. Take 352 and begin the ritual. The scene plays for 12 seconds and then the loading screen comes. Leave, begin again and press Escape: the loading screen comes at once. Hit the ghost without and with the berserk mode.
+6. Take 352 and begin the ritual. The scene plays for 12 seconds and then the loading screen comes. Leave, begin again and press Escape: the loading screen comes at once. Hit the ghost without and with the berserk mode. When it falls, turn the camera: its fragment lies where the ghost stood, which can be right behind your own character. Pick it up. Only then does the way back begin, 15 seconds later. The server log says "A monster leaves a quest item" with the place.
 7. Finish 353. The name of the rank and the berserk look change. A second player nearby sees the new look too. Reconnect: it stays.
 8. Repeat the beginning of the chain with a European character and quest 360 in Constantinople.
