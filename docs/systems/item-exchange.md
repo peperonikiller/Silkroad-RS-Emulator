@@ -67,7 +67,7 @@ The local PostgreSQL check also forced the coupon update to fail. Neither stack 
 
 ## Another kind of weapon or armour
 
-At Gori a player can turn a weapon or armour piece into another kind of the same series, for example a sword into a bow. Window `109` (`NIFEquipTranslationWnd`) opens by itself from NPC menu bit `33` (hexadecimal, `00D1B5A5`, `00E7C640`). The fortress manager has the same bit in a menu of its own.
+At Gori a player can turn a weapon or armour piece into another kind of the same series, for example a sword into a bow. Window `109` (`NIFEquipTranslationWnd`) opens by itself from NPC menu bit `33` (hexadecimal, `00D1B5A5`, `00E7C640`). The menu of the fortress manager is entry `33`, but another bit, see [fortress war](fortress-war.md#menu-entries).
 
 | ID | Direction | Layout | Evidence | Client address |
 | --- | --- | --- | --- | --- |

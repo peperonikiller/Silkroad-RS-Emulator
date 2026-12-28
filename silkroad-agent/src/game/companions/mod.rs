@@ -27,6 +27,8 @@ mod cargo_tests;
 #[cfg(test)]
 mod combat_tests;
 #[cfg(test)]
+pub(crate) use combat_tests::wolf;
+#[cfg(test)]
 mod health_tests;
 #[cfg(test)]
 mod raid_tests;

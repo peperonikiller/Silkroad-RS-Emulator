@@ -12,6 +12,7 @@ use crate::comp::{GameEntity, Health};
 use crate::config::GameConfig;
 use crate::ext::{EntityIdPool, Navmesh, NpcPositionList};
 use crate::game::caves;
+use crate::game::desert;
 use crate::game::instance;
 use crate::comp::player::Player;
 use crate::game::party::{in_range, Parties};
@@ -130,8 +131,9 @@ pub(crate) fn spawn_npcs(
     let headings = npc_headings();
     let nests = nest_rules();
     let mut placed: Vec<&silkroad_data::npc_pos::NpcPosition> = Vec::new();
-    // The Forgotten World is only there in copies.
-    for spawn in npc_spawns.iter().filter(|spawn| !instance::in_forgotten(spawn.region.into())) {
+    // The Forgotten World and the Cave of Discipline are only there in copies.
+    let apart = |region| instance::in_forgotten(region) || instance::in_cave(region);
+    for spawn in npc_spawns.iter().filter(|spawn| !apart(spawn.region.into())) {
         let character_data = WorldData::characters()
             .find_id(spawn.npc_id)
             .expect("Could not find character data for NPC to spawn.");
@@ -195,7 +197,10 @@ pub(crate) fn spawn_npcs(
                 option_mask,
                 Agent::from_character_data(character_data),
             ));
-        } else if is_nest(spawn, character_data) && !instance::in_tomb(spawn.region.into()) {
+        } else if is_nest(spawn, character_data)
+            && !instance::in_tomb(spawn.region.into())
+            && desert::belongs(spawn.region.into(), character_data.level, settings.max_level)
+        {
             // The monsters of the tomb only stand in its copies.
             let pos = LocalPosition(spawn.region.into(), Vector3::new(spawn.x, spawn.y, spawn.z)).to_global();
             let position = Position::new(pos, Heading(0.0));
@@ -314,8 +319,8 @@ fn spawn_n_monsters(
         })
         .map(|pos| {
             let pos = position.beside(pos.position(), pos.rotation());
-            // PARTYMONSTER_SPAWN is off in the only copies with nests, the Pharaoh's Tomb and the
-            // Forgotten World.
+            // PARTYMONSTER_SPAWN is off in the Pharaoh's Tomb and the Forgotten World. The
+            // monsters of the Cave of Discipline have ranks of their own.
             let sharing = position.copy_number() == 0 && near_sharing_party(&pos, pairs);
             spawn_monster(
                 spawner_entity,

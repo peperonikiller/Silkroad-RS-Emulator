@@ -6,12 +6,15 @@ use bytes::BytesMut;
 use skrillax_packet::Packet;
 use skrillax_serde::*;
 
-/// "Management" of the fortress manager (00D20DE0).
-pub const NPC_MENU_BIT_MANAGER: u8 = 0x33;
-/// "Fortress war application" of the officials in the towns (00D2F7E0).
-pub const NPC_MENU_BIT_OFFICIAL: u8 = 0x34;
-/// The gate pulleys (00D2F7E0).
-pub const NPC_MENU_BIT_PULLEY: u8 = 0x35;
+/// Bits of B045. 00D27880 turns each into a menu entry, whose number is another one.
+/// "Management" of the fortress manager, entry 33.
+pub const NPC_MENU_BIT_MANAGER: u8 = 0x15;
+/// "Fortress war application" of the officials in the towns, entry 34.
+pub const NPC_MENU_BIT_OFFICIAL: u8 = 0x16;
+/// The gate pulleys, entry 35. The state of the gate follows the bits (00DC6EC1).
+pub const NPC_MENU_BIT_PULLEY: u8 = 0x1d;
+/// The way out of the Cave of Discipline, entry 42.
+pub const NPC_MENU_BIT_LEAVE_CAVE: u8 = 0x27;
 /// Bits of `FortressNews::List::state` for the war and the time of application.
 pub const WAR_PERIOD: u8 = 1;
 pub const APPLICATION_PERIOD: u8 = 2;
@@ -94,6 +97,12 @@ pub enum Manage {
     Cave { fortress: u32 },
     #[silkroad(value = 0x1e)]
     OpenCave { fortress: u32 },
+    #[silkroad(value = 0x1f)]
+    EnterCave { fortress: u32 },
+    /// From the NPC in the cave. The client writes the number of the last manager's window here,
+    /// so it says nothing.
+    #[silkroad(value = 0x20)]
+    LeaveCave { stale: u32 },
 }
 
 impl Manage {
@@ -115,13 +124,15 @@ impl Manage {
             Self::Bless { .. } => 0x1c,
             Self::Cave { .. } => 0x1d,
             Self::OpenCave { .. } => 0x1e,
+            Self::EnterCave { .. } => 0x1f,
+            Self::LeaveCave { .. } => 0x20,
         }
     }
 
-    /// `None` only for `Applications`.
+    /// `None` for `Applications` and `LeaveCave`.
     pub fn fortress(&self) -> Option<u32> {
         Some(match *self {
-            Self::Applications => return None,
+            Self::Applications | Self::LeaveCave { .. } => return None,
             Self::Tax { fortress }
             | Self::SetRate { fortress, .. }
             | Self::Levy { fortress, .. }
@@ -136,7 +147,8 @@ impl Manage {
             | Self::Spending { fortress }
             | Self::Bless { fortress, .. }
             | Self::Cave { fortress }
-            | Self::OpenCave { fortress } => fortress,
+            | Self::OpenCave { fortress }
+            | Self::EnterCave { fortress } => fortress,
         })
     }
 }
@@ -183,6 +195,11 @@ pub enum ManageReply {
     IntroductionSaved,
     /// Spent guild points. Each row is read like those of B501 (00DA4DB3).
     Spending(Vec<HistoryRow>),
+    /// 00DA5CBD. The window shows 2 minus `created` as the caves that are left. `people` is None
+    /// while no cave is open. The client asks for the fee unless this character has paid.
+    Cave { created: u8, people: Option<u8>, paid: bool },
+    /// 00DA5E20. Closes the window.
+    CaveOpened,
     Refused { kind: u8, error: u16 },
 }
 
@@ -207,7 +224,8 @@ impl ByteSize for ManageReply {
             Self::Introduction { fortress, text } => {
                 WireIntroduction { fortress: *fortress, text: text.clone() }.byte_size()
             },
-            Self::IntroductionSaved => 0,
+            Self::IntroductionSaved | Self::CaveOpened => 0,
+            Self::Cave { people, .. } => 3 + usize::from(people.is_some()),
             Self::Spending(rows) => 1 + rows.iter().map(ByteSize::byte_size).sum::<usize>(),
         }
     }
@@ -272,6 +290,13 @@ impl Serialize for ManageReply {
                 [0x1bu8, 1, rows.len() as u8].write_to(writer, ctx)?;
                 rows.iter().try_for_each(|row| row.write_to(writer, ctx))
             },
+            Self::Cave { created, people, paid } => {
+                [0x1du8, 1, *created].write_to(writer, ctx)?;
+                people.is_some().write_to(writer, ctx)?;
+                people.map_or(Ok(()), |people| people.write_to(writer, ctx))?;
+                paid.write_to(writer, ctx)
+            },
+            Self::CaveOpened => [0x1eu8, 1].write_to(writer, ctx),
             Self::Refused { kind, error } => {
                 [*kind, 2].write_to(writer, ctx)?;
                 error.write_to(writer, ctx)
@@ -415,6 +440,11 @@ pub enum FortressNews {
     /// 00DE9F77. The client drops the first number. It finds the rank by itself.
     #[silkroad(value = 0x11)]
     Kills { unknown: u32, kills: u32, deaths: u32 },
+    /// "Cave created" and "closed", texts without a name.
+    #[silkroad(value = 0x15)]
+    CaveCreated,
+    #[silkroad(value = 0x16)]
+    CaveClosed,
     #[silkroad(value = 0x1a)]
     Introduction {
         fortress: u32,
@@ -435,6 +465,7 @@ pub mod codes {
     pub const NO_GUILD: u16 = 0x280b;
     pub const GUILD_LEVEL: u16 = 0x280c;
     pub const TOO_FEW_MEMBERS: u16 = 0x280d;
+    pub const GUILD_POINTS: u16 = 0x280e;
     pub const GOLD: u16 = 0x280f;
     pub const ALREADY_APPLIED: u16 = 0x2810;
     pub const OWNS_FORTRESS: u16 = 0x2811;
@@ -448,6 +479,13 @@ pub mod codes {
     pub const SAME_RATE: u16 = 0x2838;
     pub const WRONG_STATE: u16 = 0x2839;
     pub const INTRODUCTION_TOO_LONG: u16 = 0x283f;
+    pub const NO_MORE_CAVES: u16 = 0x2843;
+    pub const CAVE_EXISTS: u16 = 0x2844;
+    pub const CAVE_FAILED: u16 = 0x2845;
+    pub const NO_CAVE: u16 = 0x2847;
+    /// Dead, in PvP, in a job outfit, riding, in a stall or in a trade.
+    pub const CAVE_NOT_ALLOWED: u16 = 0x2848;
+    pub const CAVE_FULL: u16 = 0x2849;
 
     pub const GATE_JOB_UNIFORM: u16 = 0x1c1a;
     pub const GATE_NOT_IN_WAR: u16 = 0x1c1c;
@@ -515,7 +553,8 @@ mod tests {
     fn manager_requests() {
         let action = |bytes: &[u8]| {
             let request: ManageRequest = read(&[&[9, 0, 0, 0], bytes].concat());
-            assert_eq!((request.npc, request.action.kind(), request.action.fortress()), (9, bytes[0], (bytes[0] != 6).then_some(1)));
+            let fortress = (!matches!(bytes[0], 6 | 0x20)).then_some(1);
+            assert_eq!((request.npc, request.action.kind(), request.action.fortress()), (9, bytes[0], fortress));
             request.action
         };
         action(&[0, 1, 0, 0, 0]);
@@ -537,6 +576,8 @@ mod tests {
         action(&[0x1c, 1, 0, 0, 0, 7, 0, 0, 0]);
         action(&[0x1d, 1, 0, 0, 0]);
         action(&[0x1e, 1, 0, 0, 0]);
+        action(&[0x1f, 1, 0, 0, 0]);
+        assert_eq!(action(&[0x20, 7, 0, 0, 0]), Manage::LeaveCave { stale: 7 });
     }
 
     /// 00DA3E40.
@@ -556,6 +597,15 @@ mod tests {
         assert_eq!(wire(&ManageReply::Spending(vec![])), [0x1b, 1, 0]);
         assert_eq!(wire(&ManageReply::IntroductionSaved), [0x1a, 1]);
         assert_eq!(wire(&ManageReply::Refused { kind: 4, error: codes::NOT_MASTER }), [4, 2, 0x07, 0x28]);
+    }
+
+    /// 00DA5CBD and 00DA5E20.
+    #[test]
+    fn cave_replies() {
+        let window = |created, people, paid| wire(&ManageReply::Cave { created, people, paid });
+        assert_eq!(window(0, None, false), [0x1d, 1, 0, 0, 0]);
+        assert_eq!(window(2, Some(30), true), [0x1d, 1, 2, 1, 30, 1]);
+        assert_eq!(wire(&ManageReply::CaveOpened), [0x1e, 1]);
     }
 
     /// 00DA41CE, 00DA4371, 00DA463E, 00DA467F and 00DA4A50.
@@ -599,6 +649,8 @@ mod tests {
             (FortressNews::WarEndsIn10, 5),
             (FortressNews::WarEnds, 6),
             (FortressNews::WarEndsIn1, 9),
+            (FortressNews::CaveCreated, 0x15),
+            (FortressNews::CaveClosed, 0x16),
             (FortressNews::ApplicationBegins, 0x33),
             (FortressNews::ApplicationEnds, 0x34),
         ] {

@@ -1,6 +1,6 @@
 //! Owners, tax rates and tax income in the database.
 use super::catalog::FORTRESSES;
-use super::campaign;
+use super::{campaign, cave};
 use super::{Applicant, Holding, Snapshot, Tax};
 use crate::chat::guild_extras::lock_guilds;
 use crate::config::FortressOwners;
@@ -164,6 +164,11 @@ pub(super) enum Order {
     Withdraw { side: WarSide },
     /// The fortress takes part in no war any more, so the fee goes back.
     Refund { side: WarSide, purse: Purse },
+    /// How many caves were opened today.
+    CountCaves,
+    OpenCave,
+    /// The fee of one member for the open cave.
+    PayCave(Purse),
 }
 
 /// What the master carries now.
@@ -184,6 +189,9 @@ pub(super) enum Settled {
     Enrolled { applicant: Applicant, paid: u64 },
     Withdrawn { guild: u32, side: WarSide },
     Refunded { guild: u32, side: WarSide, fee: u64 },
+    Caves { created: u8 },
+    CaveOpened { guild: u32 },
+    CavePaid { guild: u32 },
     Refused(u16),
     /// The database may or may not have the change.
     Unknown,
@@ -229,6 +237,12 @@ pub(super) async fn apply(
         _ => {},
     }
     let (server, fortress) = (i32::from(server), fortress as i16);
+    match *order {
+        Order::CountCaves => return cave::count(db, server, fortress, character).await,
+        Order::OpenCave => return cave::create(db, server, fortress, character).await,
+        Order::PayCave(purse) => return cave::pay(db, server, fortress, character, purse).await,
+        _ => {},
+    }
     lock_guilds(db).await?;
     let owned: Option<(i16, String, i64, i32)> = sqlx::query_as(
         "SELECT f.tax_rate, f.introduction, f.tax_income, f.guild_id FROM local_fortress f
@@ -293,7 +307,7 @@ pub(super) async fn apply(
             }
             Settled::Levied(*amount)
         },
-        Order::Enrol { .. } | Order::Withdraw { .. } | Order::Refund { .. } => Settled::Refused(codes::WRONG_STATE),
+        _ => Settled::Refused(codes::WRONG_STATE),
     };
     Ok(settled)
 }

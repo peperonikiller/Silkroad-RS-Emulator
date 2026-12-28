@@ -147,6 +147,8 @@ pub struct TargetNPCData {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StandardNpcTargetMenu {
     pub option_mask: u64,
+    /// Read exactly when the mask has the pulley bit (00DC6EC1): 2 open, 0 closed.
+    pub gate_state: u16,
     pub flag_war: u8,
     /// Read exactly when the mask has the battle arena bit. The second word that
     /// follows is a mask of the Muhan battle entries, always 0.
@@ -197,12 +199,17 @@ impl StandardNpcTargetMenu {
     pub fn new(option_mask: u64) -> Self {
         Self {
             option_mask,
+            gate_state: 0,
             flag_war: 0,
             battle_arena: 0,
             survival_arena: None,
             trader: None,
             fortress_tax: 0,
         }
+    }
+
+    fn has_pulley(&self) -> bool {
+        self.option_mask & (1 << crate::fortress::NPC_MENU_BIT_PULLEY) != 0
     }
 
     fn has_battle_arena(&self) -> bool {
@@ -213,13 +220,17 @@ impl StandardNpcTargetMenu {
 impl ByteSize for StandardNpcTargetMenu {
     fn byte_size(&self) -> usize {
         let arena = if self.has_battle_arena() { 4 } else { 0 };
-        11 + arena + self.survival_arena.as_ref().map_or(0, ByteSize::byte_size) + usize::from(self.trader.is_some())
+        let pulley = if self.has_pulley() { 2 } else { 0 };
+        11 + arena + pulley + self.survival_arena.as_ref().map_or(0, ByteSize::byte_size) + usize::from(self.trader.is_some())
     }
 }
 
 impl Serialize for StandardNpcTargetMenu {
     fn write_to(&self, writer: &mut BytesMut, ctx: &SerdeContext) -> Result<(), SerializationError> {
         self.option_mask.write_to(writer, ctx)?;
+        if self.has_pulley() {
+            self.gate_state.write_to(writer, ctx)?;
+        }
         self.flag_war.write_to(writer, ctx)?;
         if self.has_battle_arena() {
             self.battle_arena.write_to(writer, ctx)?;
@@ -259,6 +270,9 @@ impl Deserialize for StandardNpcTargetMenu {
 impl StandardNpcTargetMenu {
     fn read_for<T: Read + ReadBytesExt>(reader: &mut T, ctx: &SerdeContext, ref_id: u32) -> Result<Self, SerializationError> {
         let mut menu = Self::new(u64::read_from(reader, ctx)?);
+        if menu.has_pulley() {
+            menu.gate_state = u16::read_from(reader, ctx)?;
+        }
         menu.flag_war = u8::read_from(reader, ctx)?;
         if menu.has_battle_arena() {
             menu.battle_arena = u16::read_from(reader, ctx)?;
@@ -2201,6 +2215,22 @@ mod tests {
         target.write_to(&mut bytes, &context).unwrap();
         assert_eq!(bytes.as_ref(), &[1, 0x47, 0x1D, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 7, 0]);
         assert_eq!(bytes.len(), target.byte_size());
+    }
+
+    /// 00DC6EC1.
+    #[test]
+    fn a_pulley_shows_the_state_of_its_gate() {
+        let context = context_with(7495, WireEntityKind::StandardNpc);
+        let mut menu = StandardNpcTargetMenu::new(1 << 0x1d);
+        menu.gate_state = 2;
+        let target = TargetEntityResult::success_standard_npc_with_menu(7495, menu.clone());
+        let mut bytes = BytesMut::new();
+        target.write_to(&mut bytes, &context).unwrap();
+        assert_eq!(bytes.as_ref(), &[1, 0x47, 0x1D, 0, 0, 0, 0, 0, 0, 0x20, 0, 0, 0, 0, 2, 0, 0, 0, 0]);
+        assert_eq!(bytes.len(), target.byte_size());
+        let decoded = TargetEntityResult::read_from(&mut Cursor::new(&bytes), &context).unwrap();
+        let TargetEntityResult::Success(decoded) = decoded else { panic!("expected successful target") };
+        assert_eq!(decoded.standard_npc_menu(), Some(&menu));
     }
 
     #[test]

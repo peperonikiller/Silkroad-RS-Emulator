@@ -136,7 +136,7 @@ pub(crate) fn player_update_target(
         Option<&crate::game::egypt_temple::Board>,
         Option<&crate::game::instance::HoleGate>,
     )>,
-    fortresses: Option<Res<crate::game::fortress::Fortresses>>,
+    fortresses: crate::game::fortress::Menus,
     mut conversations: Query<&mut QuestSession>,
     mut reader_target: MessageReader<PlayerInputEvent<TargetEntity>>,
     mut reader_untarget: MessageReader<PlayerInputEvent<UnTargetEntity>>,
@@ -254,8 +254,11 @@ pub(crate) fn player_update_target(
                         }
                         tracing::info!(uid = target.unique_id, menu = ?npc.menu, mask, "B045 NPC menu");
                         let shop = model.map_or(0, |model| model.ref_id);
-                        let tax = fortresses.as_ref().map_or(0, |fortresses| i16::from(fortresses.rate_at(shop)));
-                        let menu = arenas.menu(entity, target_entity, mask);
+                        let tax = fortresses.tax(shop);
+                        let mut menu = arenas.menu(entity, target_entity, mask);
+                        if mask & (1 << silkroad_protocol::fortress::NPC_MENU_BIT_PULLEY) != 0 {
+                            menu.gate_state = fortresses.gate_state(target_pos);
+                        }
                         let result =
                             TargetEntityResult::success_standard_npc_with_menu(target.unique_id, menu).with_fortress_tax(tax);
                         client.send(TargetEntityResponse::new(result));

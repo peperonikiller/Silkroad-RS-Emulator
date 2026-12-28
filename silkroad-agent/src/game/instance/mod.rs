@@ -24,6 +24,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 mod calls;
+mod cave;
 mod clicks;
 mod data;
 mod door;
@@ -38,6 +39,7 @@ mod apart_tests;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use cave::{in_cave, CaveCall, CaveFee, Caves};
 pub(crate) use clicks::{refuse, TombClicks};
 pub(crate) use data::{separate_copy, DungeonConfig};
 pub(crate) use forgotten::{claims_item_use, in_forgotten, HoleGate};
@@ -56,8 +58,13 @@ pub(super) fn install(app: &mut App) {
     let forgotten = |settings: Res<GameConfig>| settings.systems.forgotten_world;
     let trials = |settings: Res<GameConfig>| settings.systems.test_arena;
     let calls = |settings: Res<GameConfig>| settings.systems.dungeon_calls;
+    let caves = |settings: Res<GameConfig>| settings.systems.fortress_war;
     app.init_resource::<Instances>()
         .init_resource::<clicks::Clicks>()
+        .init_resource::<Caves>()
+        .add_message::<CaveCall>()
+        .add_message::<CaveFee>()
+        .add_message::<PlayerInputEvent<silkroad_protocol::fortress::ManageRequest>>()
         .add_systems(Update, clicks::answer_clicks.before(crate::game::target::player_update_target))
         .add_message::<EnterTrial>()
         .add_message::<TrialSurvived>()
@@ -76,6 +83,7 @@ pub(super) fn install(app: &mut App) {
                     .run_if(forgotten),
                 (calls::list, calls::call, calls::answer, calls::leave).chain().run_if(calls),
                 (trial::prepare, trial::enter).chain().run_if(trials),
+                (cave::prepare, cave::run).chain().run_if(caves),
                 (door::settle, fight::waves, trial::run, keep::keep, forgotten::close).chain(),
             )
                 .chain()

@@ -26,7 +26,7 @@ use std::time::Duration;
 
 pub(super) const WOLF: u64 = 99;
 
-pub(super) fn wolf(level: u8) -> &'static RefCharacterData {
+pub(crate) fn wolf(level: u8) -> &'static RefCharacterData {
     Box::leak(Box::new(RefCharacterData {
         common: common(902, TypeId(1, 2, 3, 3)),
         level,
