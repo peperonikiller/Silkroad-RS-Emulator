@@ -128,7 +128,7 @@ pub(crate) fn player_visibility_update(
             Option<&MovementState>,
             Option<&ActiveStatusEffects>,
             Option<&crate::comp::player::Buffed>,
-            (super::jobs::Dress, Option<&crate::game::free_pvp::FreePvp>, Option<&crate::game::stall::StallBanner>, Option<&crate::comp::exp::Leveled>, Option<&super::titles::Titles>, Option<&super::ground::GroundSkill>, Option<(&super::fortress::structures::Structure, &crate::comp::Health)>, Option<&super::hwan::BerserkLevel>, Option<&super::disguise::Disguise>, Option<&super::quest::Captive>),
+            (super::jobs::Dress, Option<&crate::game::free_pvp::FreePvp>, Option<&crate::game::stall::StallBanner>, Option<&crate::comp::exp::Leveled>, Option<&super::titles::Titles>, Option<&super::ground::GroundSkill>, Option<(&super::fortress::structures::Structure, &crate::comp::Health)>, Option<&super::hwan::BerserkLevel>, Option<&super::disguise::Disguise>, Option<&super::quest::Captive>, Option<&super::fortress::guards::Guard>),
         ),
         (Without<Invisible>, Without<Recovery>),
     >,
@@ -141,7 +141,7 @@ pub(crate) fn player_visibility_update(
         for reference in visibility.added_entities.iter() {
             let added = reference.0;
             let entity = reference.1;
-            if let Ok((pos, inventory_opt, agent_opt, player_opt, monster_opt, item_opt, npc_opt, (gate, hole), dead, moving, seated, speed, status_opt, consumables, (dress, pvp, stall, level, titles, ground, structure, berserk, disguise, captive))) =
+            if let Ok((pos, inventory_opt, agent_opt, player_opt, monster_opt, item_opt, npc_opt, (gate, hole), dead, moving, seated, speed, status_opt, consumables, (dress, pvp, stall, level, titles, ground, structure, berserk, disguise, captive, guard))) =
                 lookup.get(added)
             {
                 // The spawn has no field for burns, poison and the like.
@@ -212,6 +212,17 @@ pub(crate) fn player_visibility_update(
                     .with_level(level.map_or(1, |level| level.current_level()))
                     .with_title(titles.map_or(0, |titles| titles.worn()))
                     .with_stall(stall.map(|banner| banner.0.clone()))));
+                } else if let Some((guard, agent)) = guard.zip(agent_opt) {
+                    let state = entity_state_from_agent(agent, dead, status_opt, entity.unique_id);
+                    announced.extend(state.active_buffs.iter().map(|buff| buff.token));
+                    spawns.push(GroupSpawnDataContent::spawn(EntityTypeSpawnData::guard(
+                        entity.ref_id,
+                        entity.unique_id,
+                        pos.as_protocol(),
+                        spawn_motion(),
+                        state,
+                        (guard.guild, guard.name.clone()),
+                    )));
                 } else if let Some(monster) = monster_opt {
                     let agent = agent_opt.unwrap();
                     let state = entity_state_from_agent(agent, dead, status_opt, entity.unique_id);

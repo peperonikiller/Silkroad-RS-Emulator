@@ -1,0 +1,68 @@
+# Boxes
+
+Switch: `item-boxes` under `[game.systems]`, on by default. It has no effect until `[game.boxes]` names a box. Not yet played in the official client.
+
+A player opens a box from the bag and gets one item from it.
+
+## Messages (read)
+
+| ID | Layout | Client |
+| --- | --- | --- |
+| `7680` | u8 kind, u8 slot. Kinds 1, 2 and 3 send the inventory slot, 7 and 8 count from the first bag slot | `00885220` (`008873E6` to `008879B8`) |
+| `7680` kind 4 | u8 4, u8 slot of the ticket, u8 slot of the equipment | `00EC04DC` |
+| `B680` | u8 1, u8 kind, then u32 item except for kind 8; or u8 2, u8 kind, u16 error with the texts of `B034` | `00DCAB70` |
+
+`B680` only prints which item was obtained. The box leaves and the item arrives with `B034` before it.
+
+| Kind | Item type | Box |
+| ---: | --- | --- |
+| 1 | 3/3/14/5 | Silkroad Box (43844, 43881, 44093, 44145, 44146, 44149, 44150) |
+| 2 | 3/3/14/6 | Ultimate Box (43846) |
+| 3 | 3/3/14/7 | Box of Destruction (43847) |
+| 4, 5 | 3/3/14/9 | Equipment Exchange Ticket. 1.696 has its texts (`ITEM_MALL_RANDOM_EQUIP_CHANGE_TICKET`) but **no item** of this type, so nobody can own one. The server refuses both kinds |
+| 7 | 3/3/14/11 | Ultimate Weapon Recipe Box (44143) |
+| 8 | 3/3/14/12 | Moonlight Box (44314) |
+
+## Contents
+
+`refsilkroadbox_smcdata.txt` names the possible items: column 0 in use, 1 box, 2 item, 3 list. The lists 0, 1 and 3 of a box are identical, so the server reads list 3.
+
+| Box | Rows |
+| --- | --- |
+| 43844, 43881 | 884: equipment, enhancers, attribute stones and one Ultimate Box. Items 44124 and 43890 have ten rows each |
+| 44093 | 883 |
+| 44145, 44149 | 873 |
+| 44146, 44150 | 587 |
+| 43847 | 326 |
+| 43846 | 16 Ultimate weapons and shields |
+| 44143 | 14 scrolls for Ultimate weapons |
+| 44314 | 50 avatar parts, HP and MP Recovery Potion (X-Large) |
+
+The table has **no chances**. The text of the Moonlight Box says ten HP or MP potions, or with low probability one avatar part.
+
+## Rules
+
+- A box opens only if its item code is in `open`. Otherwise the request is refused with `183E` and the box stays.
+- The box and the item are one transaction. The bag is locked until it is stored, so a repeated request is refused, and a disconnect leaves either the box or the item.
+- A box does not stack, so the item always fits into the slot that the box leaves. A full bag is no obstacle.
+- A box with a row that the server cannot place would have other odds, so it stays closed. No box of 1.696 has such a row.
+
+```toml
+[game.boxes]
+open = ["ITEM_ETC_RECIPE_BOX", "ITEM_ETC_AVATAR_BOX_G"]
+moonlight-avatar-percent = 5.0
+```
+
+## Local choices
+
+- Every row counts the same, and a repeated row counts again.
+- Equipment has the lowest stats, no plus and no blue options.
+- No box is open by default. The chances are for the owner to decide.
+- The Moonlight Box stays closed without `moonlight-avatar-percent`.
+
+## Test with the official client
+
+1. Put `ITEM_ETC_RECIPE_BOX` in `open`, restart and give a test character box 44143. Open it. A recipe scroll appears and the client names it.
+2. Repeat it with a full bag.
+3. Take the entry out of `open`. The box must be refused and stay.
+4. Log in again and compare the bag.

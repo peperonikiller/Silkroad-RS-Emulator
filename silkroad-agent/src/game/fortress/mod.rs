@@ -5,7 +5,9 @@
 use crate::agent::goal::GoalTracker;
 use crate::agent::state::AgentStateQueue;
 use crate::chat::guild::{Directory, Queue};
+use crate::chat::guild_extras::Spent;
 use crate::chat::limits::Throttle;
+use crate::comp::exp::Leveled;
 use crate::comp::gold::GoldPouch;
 use crate::comp::inventory::PlayerInventory;
 use crate::comp::net::Client;
@@ -35,19 +37,22 @@ use silkroad_game_base::SpawningState;
 use silkroad_protocol::fortress::*;
 use silkroad_protocol::inventory::{InventoryOperationError, ItemUseRequest};
 use silkroad_protocol::spawn::STRUCTURE_OPEN;
-use silkroad_protocol::world::RebirthRequest;
+use silkroad_protocol::world::{RebirthRequest, NPC_MENU_BIT_SHOP};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::Duration;
 use store::{Order, Purse, Settled, Start};
 use tokio::sync::oneshot::{error::TryRecvError, Receiver};
+use upgrades::{Care, Works, AIDE, BUILDERS};
 
 mod campaign;
 pub(crate) mod catalog;
 pub(crate) mod fallen;
+pub(crate) mod guards;
 pub(crate) mod ranks;
 pub(crate) mod sites;
 mod store;
 pub(crate) mod structures;
+mod upgrades;
 pub(crate) mod war;
 #[cfg(test)]
 mod tests;
@@ -67,6 +72,8 @@ pub(super) fn install(app: &mut App) {
     app.init_resource::<Fortresses>()
         .init_resource::<Work>()
         .init_resource::<war::Wars>()
+        .init_resource::<guards::Hiring>()
+        .init_resource::<Spent>()
         .add_message::<PlayerInputEvent<FortressReturn>>()
         .add_message::<PlayerInputEvent<ManageRequest>>()
         .add_message::<PlayerInputEvent<ItemUseRequest>>()
@@ -78,6 +85,15 @@ pub(super) fn install(app: &mut App) {
                 .chain()
                 .after(super::inventory::handle_inventory_input)
                 .after(super::recovery::begin_gate_travel)
+                .run_if(enabled),
+        )
+        .add_systems(Update, aides.after(refresh).run_if(enabled))
+        .add_systems(
+            Update,
+            (guards::hire, guards::hired, guards::fall, guards::leave)
+                .chain()
+                .after(war::run)
+                .after(super::inventory::handle_item_use_input)
                 .run_if(enabled),
         )
         .add_systems(
@@ -114,6 +130,21 @@ pub(crate) fn war_options(npc: u32, code: &str, settings: &FortressConfig) -> u6
     }
 }
 
+/// The battle aide serves nobody until the guild that owns the fortress employs
+/// the aide.
+fn aides(fortresses: Res<Fortresses>, settings: Res<GameConfig>, mut npcs: Query<(&GameEntity, &mut NPC)>) {
+    const SERVICES: u64 = 1 << NPC_MENU_BIT_AIDE | 1 << NPC_MENU_BIT_SHOP;
+    for (entity, mut npc) in &mut npcs {
+        let Some(fortress) = catalog::of_aide(entity.ref_id) else { continue };
+        let holding = fortresses.holding(fortress.id).filter(|_| settings.fortress.takes_part(fortress.id));
+        let employed = holding.is_some_and(|holding| holding.employed & AIDE != 0);
+        let mask = if employed { npc.option_mask | SERVICES } else { npc.option_mask & !SERVICES };
+        if npc.option_mask != mask {
+            npc.option_mask = mask;
+        }
+    }
+}
+
 /// A guild that applied for the next war, or for the one that runs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Applicant {
@@ -125,7 +156,7 @@ pub(crate) struct Applicant {
 }
 
 /// What the database knows.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 struct Snapshot {
     owned: BTreeMap<u32, Holding>,
     /// Fortresses that were taken in the war that runs. `None` if the guild
@@ -134,6 +165,8 @@ struct Snapshot {
     applicants: Vec<Applicant>,
     /// The beginning of the last war for each fortress that is over.
     over: BTreeMap<u32, NaiveDateTime>,
+    works: Works,
+    guards: Vec<guards::Post>,
 }
 
 /// The guild that owns a fortress.
@@ -147,6 +180,8 @@ pub(crate) struct Holding {
     alliance: u32,
     /// Every guild of the alliance.
     allies: HashSet<u32>,
+    /// Bits of the employed people.
+    employed: u8,
 }
 
 impl Holding {
@@ -162,6 +197,8 @@ pub(crate) struct Fortresses {
     taken: BTreeMap<u32, Option<Holding>>,
     applicants: Vec<Applicant>,
     over: BTreeMap<u32, NaiveDateTime>,
+    works: Works,
+    guards: Vec<guards::Post>,
     reading: Option<Receiver<Option<Snapshot>>>,
     next: Duration,
 }
@@ -174,6 +211,8 @@ impl Fortresses {
         self.taken = snapshot.taken;
         self.applicants = snapshot.applicants;
         self.over = snapshot.over;
+        self.works = snapshot.works;
+        self.guards = snapshot.guards;
     }
 
     /// Who holds the fortress now. In a war that can be somebody else than the
@@ -476,8 +515,9 @@ fn settle(
     mut work: ResMut<Work>,
     mut fortresses: ResMut<Fortresses>,
     mut vitals: ResMut<VitalWrites>,
-    mut players: Query<(Entity, &Client, &Player, &mut GoldPouch, &mut PlayerInventory)>,
+    mut players: Query<(Entity, &Client, &Player, &mut GoldPouch, &mut PlayerInventory, &Position)>,
     directory: Res<Directory>,
+    mut spent: ResMut<Spent>,
     entities: Query<Entity>,
     mut disconnect: MessageWriter<ClientDisconnectedEvent>,
 ) {
@@ -515,11 +555,13 @@ fn settle(
         let job = work.jobs.swap_remove(i);
         let fortress = job.fortress;
         let mut player = players.get_mut(job.player).ok().filter(|(_, _, player, ..)| player.character.id == job.character);
-        if let (true, Some((_, _, _, gold, bag))) = (wallet, &mut player) {
+        if let (true, Some((_, _, _, gold, bag, _))) = (wallet, &mut player) {
             bag.quest_pending = false;
             match settled {
                 Settled::Levied(amount) | Settled::Refunded { fee: amount, .. } => gold.gain(amount),
-                Settled::Enrolled { paid, .. } => gold.spend(paid),
+                Settled::Enrolled { paid, .. } | Settled::Employed { paid, .. } | Settled::Improved { paid, .. } => {
+                    gold.spend(paid)
+                },
                 _ => {},
             }
         }
@@ -554,6 +596,28 @@ fn settle(
                 whispers.push((guild, told, FortressNews::ApplicationCancelled { fortress, side }));
                 ManageReply::ApplicationCancelled { fortress, side }
             },
+            Settled::Employed { guild, mask, .. } => {
+                fortresses.change(fortress, |holding| holding.employed = mask);
+                spent.0.push(guild);
+                whispers.push((guild, Some(job.player), FortressNews::Employed { fortress, mask }));
+                ManageReply::Hired { mask }
+            },
+            Settled::Improved { guild, structure, now, branch, .. } => {
+                fortresses.change(fortress, |_| {});
+                fortresses.works.insert((fortress, structure), now);
+                // The client guesses the new form of a tower wrong.
+                whispers.push((guild, None, upgrades::rows(&fortresses.works, fortress)));
+                match branch {
+                    Some(branch) => {
+                        spent.0.push(guild);
+                        ManageReply::Upgraded { fortress, structure, branch }
+                    },
+                    None => {
+                        let health = upgrades::form(now.ref_id).map_or(0, |form| form.health);
+                        ManageReply::Repaired { fortress, structure, health }
+                    },
+                }
+            },
             Settled::Refused(error) => ManageReply::Refused { kind: job.kind.unwrap_or_default(), error },
             Settled::Unknown => {
                 fortresses.change(fortress, |_| {});
@@ -567,15 +631,19 @@ fn settle(
             write.release(&mut vitals);
         }
     }
-    for (entity, client, player, ..) in &players {
+    for (entity, client, player, .., position) in &players {
         // Everybody else gets the list later.
         if player.character.state == SpawningState::Finished {
             for news in &news {
                 client.send(news.clone());
             }
             let guild = directory.0.get(&entity).map(|guild| guild.0);
+            let inside = catalog::at(position.location().region()).map(|fortress| fortress.id);
             for (_, _, news) in whispers.iter().filter(|(own, from, _)| Some(*own) == guild && *from != Some(entity)) {
-                client.send(news.clone());
+                // The window with the structures opens only inside.
+                if !matches!(news, FortressNews::Structures { fortress, .. } if inside != Some(*fortress)) {
+                    client.send(news.clone());
+                }
             }
         }
     }
@@ -604,7 +672,7 @@ fn order(action: &Manage, gold: u64, account: i32, awaits_war: bool) -> Result<O
             Ok(Order::Refund { side: *side, purse: Purse { gold, account } })
         },
         Manage::CancelApplication { side, .. } => Ok(Order::Withdraw { side: *side }),
-        // Employment, blessings and the cave belong to steps that are not built.
+        // Smith, trainer, goods, blessings and the cave belong to steps that are not built.
         _ => Err(codes::WRONG_STATE),
     }
 }
@@ -661,6 +729,15 @@ impl Campaign<'_, '_> {
                 let leads = self.ranks.leads_battles(player, character);
                 (!holds || !leads).then_some(codes::MAY_NOT_OPERATE)
             },
+            Manage::StructureTimes { .. } | Manage::Upgrade { .. } | Manage::Repair { .. } => {
+                let holding = self.fortresses.holding(fortress).filter(|holding| Some(holding.guild) == guild);
+                let builds = self.ranks.siege_role(player, character) & BUILDERS != 0;
+                let Some(holding) = holding.filter(|_| builds) else { return Some(codes::NO_PERMISSION) };
+                if self.wars.settling(fortress) {
+                    return Some(codes::NOT_DURING_WAR);
+                }
+                (holding.employed & AIDE == 0).then_some(codes::WRONG_STATE)
+            },
             _ if guild.is_none() || guild != self.fortresses.holding(fortress).map(|holding| holding.guild) => {
                 Some(codes::NOT_MASTER)
             },
@@ -674,8 +751,14 @@ impl Campaign<'_, '_> {
         let settings = &self.settings.fortress;
         let now = self.wars.now();
         Some(match action {
-            // Nobody can be employed yet.
-            Manage::Employed { .. } => Ok(ManageReply::Employed { mask: 0 }),
+            Manage::Employed { fortress } => {
+                let mask = self.fortresses.holding(*fortress).map_or(0, |holding| holding.employed);
+                Ok(ManageReply::Employed { mask })
+            },
+            Manage::StructureTimes { fortress } => {
+                let times = upgrades::times(&self.fortresses.works, *fortress, now);
+                Ok(ManageReply::StructureTimes { fortress: *fortress, times })
+            },
             Manage::Schedule { fortress } => {
                 let fought = settings.takes_part(*fortress);
                 let day = |opening: Option<Opening>| {
@@ -699,6 +782,28 @@ impl Campaign<'_, '_> {
                     applied: self.fortresses.application(guild).map(|one| (one.fortress, one.side)),
                 })
             },
+            _ => return None,
+        })
+    }
+
+    /// What only the owner of a fortress can buy, if this is such a request.
+    fn purchase(&self, action: &Manage, purse: Purse, level: u8) -> Option<Result<Order, u16>> {
+        let care = |fortress: u32, structure: u32, care: Care| {
+            let place = structures::places(fortress).find(|place| place.id == structure);
+            let place = place.filter(|place| !place.kind.is_put_up()).ok_or(codes::WRONG_STATE)?;
+            Ok(Order::Care { structure, seen: upgrades::stored(&self.fortresses.works, place), care, purse })
+        };
+        let settings = &self.settings.fortress;
+        Some(match *action {
+            // Smith and trainer would have nothing to do.
+            Manage::Employ { fortress, npc: AIDE } if settings.takes_part(fortress) => {
+                let (gold, points) = (settings.employment_gold, settings.employment_points);
+                Ok(Order::Employ { npc: AIDE, gold, points, purse })
+            },
+            Manage::Upgrade { fortress, structure, branch } => {
+                care(fortress, structure, Care::Upgrade { branch, level, now: self.wars.now() })
+            },
+            Manage::Repair { fortress, structure } => care(fortress, structure, Care::Repair),
             _ => return None,
         })
     }
@@ -739,6 +844,7 @@ type Master = (
     Option<&'static Target>,
     &'static GoldPouch,
     &'static mut PlayerInventory,
+    Option<&'static Leveled>,
 );
 
 fn requests(
@@ -752,13 +858,21 @@ fn requests(
 ) {
     for event in requests.read() {
         let action = &event.input.action;
-        let Ok((_, client, player, health, position, target, gold, mut bag)) = players.get_mut(event.player) else {
+        let Ok((_, client, player, health, position, target, gold, mut bag, level)) = players.get_mut(event.player) else {
             continue;
         };
         let (account, character) = (player.user.id, player.character.id);
+        // These come from the bar of a selected guard or structure, without an NPC.
+        // Both stand only in a war, and then the client has a text against it.
+        if let Manage::Dismiss { fortress } | Manage::Remove { fortress } = action {
+            let error = if campaign.wars.settling(*fortress) { codes::NOT_DURING_WAR } else { codes::WRONG_STATE };
+            client.send(ManageReply::Refused { kind: action.kind(), error });
+            continue;
+        }
         let menu = match action {
             Manage::Applications | Manage::Apply { .. } | Manage::CancelApplication { .. } => NPC_MENU_BIT_OFFICIAL,
             Manage::Gate { .. } => NPC_MENU_BIT_PULLEY,
+            Manage::StructureTimes { .. } | Manage::Upgrade { .. } | Manage::Repair { .. } => NPC_MENU_BIT_AIDE,
             _ => NPC_MENU_BIT_MANAGER,
         };
         let desk = target.and_then(|target| npcs.get(target.entity()).ok()).filter(|(model, place, npc)| {
@@ -794,7 +908,13 @@ fn requests(
         }
         if let Some(answer) = campaign.look(event.player, fortress, action) {
             match answer {
-                Ok(reply) => client.send(reply),
+                Ok(reply) => {
+                    if matches!(action, Manage::StructureTimes { .. }) {
+                        // The window shows what the client knows about them.
+                        client.send(upgrades::rows(&campaign.fortresses.works, fortress));
+                    }
+                    client.send(reply);
+                },
                 Err(error) => refuse(error),
             }
             continue;
@@ -819,7 +939,9 @@ fn requests(
         }
         let awaits_war =
             campaign.fortresses.awaits_war(&campaign.settings.fortress, fortress, campaign.wars.now());
-        let order = match order(action, gold.amount(), account, awaits_war) {
+        let purse = Purse { gold: gold.amount(), account };
+        let purchase = campaign.purchase(action, purse, level.map_or(1, Leveled::current_level));
+        let order = match purchase.unwrap_or_else(|| order(action, gold.amount(), account, awaits_war)) {
             Ok(order) => order,
             Err(error) => {
                 refuse(error);
@@ -829,7 +951,11 @@ fn requests(
         // Defending is free.
         let wallet = matches!(
             order,
-            Order::Levy { .. } | Order::Enrol { side: WarSide::Siege, .. } | Order::Refund { .. }
+            Order::Levy { .. }
+                | Order::Enrol { side: WarSide::Siege, .. }
+                | Order::Refund { .. }
+                | Order::Employ { .. }
+                | Order::Care { .. }
         );
         // The transaction checks the rank and the owner again.
         let run = store::run((**saves.pool).clone(), saves.server.0, fortress, character, order);
