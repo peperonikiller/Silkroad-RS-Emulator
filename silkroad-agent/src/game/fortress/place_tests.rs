@@ -1,7 +1,7 @@
 //! Every fortress on the shipped map. Only the Bandit fortress was played.
 use super::super::catalog::{self, FORTRESSES};
 use super::*;
-use crate::ext::NpcPositionList;
+use crate::ext::{Gates, NpcPositionList};
 use crate::game::recovery::gate_position;
 use crate::world::WorldData;
 use silkroad_data::npc_pos::NpcPosition;
@@ -88,15 +88,15 @@ fn the_ways_of_every_fortress_work_on_the_shipped_map() {
             };
             for (from, to) in [(60., -60.), (-60., 60.)] {
                 let from = side(from).with_y(mesh.walkable_height_near(side(from), centre.0.y).unwrap_or(centre.0.y));
-                mesh.close(Vec::new());
+                mesh.close(Gates::Fortress, Vec::new());
                 let open = gets_through(&mesh, from, side(to));
-                mesh.close(vec![place.door().unwrap()]);
+                mesh.close(Gates::Fortress, vec![place.door().unwrap()]);
                 let closed = !gets_through(&mesh, from, side(to));
                 if !open || !closed {
                     wrong.push(format!("{id}: gate {} open {open} closed {closed}", place.id));
                 }
             }
-            mesh.close(Vec::new());
+            mesh.close(Gates::Fortress, Vec::new());
         }
 
         // Each pulley moves a gate of its own, next to it.
