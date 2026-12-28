@@ -8,7 +8,7 @@ A death by a monster takes experience. The number of 2 percent is the owner's de
 - It starts at level 5 (`SRO_MSGTIP_54`, "Experience will be decreased when you die from level 5 onwards.").
 - Every monster counts: normal ones, champions, uniques and the ones in dungeons. So does damage over time that a monster left behind.
 - A death by another player costs nothing. There is no murderer status on this server, because players only fight when both agreed to it. If one is ever added, a death with that status should cost experience as well.
-- Nothing is lost, whoever killed, in a battle or survival arena, in capture the flag once it exists, and for those who take part in a fortress war.
+- Nothing is lost, whoever killed, in a battle or survival arena, in capture the flag, and for those who take part in a fortress war.
 - A cape for free PvP, a job outfit and a guild war do not protect from monsters. Their fights between players cost nothing. If nobody can be named for a death, for example poison of a player who left, it costs nothing there either.
 
 `death-experience-loss` under `[game]` changes the percentage. 0 turns the loss off.

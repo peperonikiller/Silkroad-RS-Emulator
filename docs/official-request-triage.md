@@ -94,7 +94,7 @@ Addresses are image virtual addresses. The sender column uses nearby x86 functio
 | 747C | 1 | 00D3DE60 | 00DE23C0 | Academy · `UIIT_STT_TC_MACHING_PULL_DELETE` | Built, on by default. See [academy](systems/academy.md) |
 | 747E | 1 | 00D41860 | 00DE6A30 | Academy · `UIIT_STT_TC_MACHING_COMPLETE` | Built, on by default. See [academy](systems/academy.md) |
 | 7483 | 1 | 00866070 | 00DFFCB0 | Academy · `UIIT_MSG_TC_RECIEVE_BUFF` | Handled, see [academy](systems/academy.md) |
-| 74B2 | 1 | 00D2B060 | — | Capture the flag, register or cancel | Not built. See [capture the flag](systems/capture-the-flag.md) |
+| 74B2 | 1 | 00D2B060 | — | Capture the flag, register or cancel | Built, on by default. See [capture the flag](systems/capture-the-flag.md) |
 | 74D3 | 2 | 00D2B060, 00E40350 | — | Battle arena, register or cancel | Built, on by default. See [battle arena](systems/battle-arena.md) |
 | 74DF | 1 | 00D47CD0 | 00E05240 | List of temple points | Built, on by default. See [Egypt temple](systems/egypt-temple.md) |
 | 74E0 | 1 | 00D47C30 | 00E051B0 | Refreshes temple points | Built, on by default. See [Egypt temple](systems/egypt-temple.md) |

@@ -54,6 +54,11 @@ impl WorldData {
     }
 
     /// None also while no data is loaded, as in most tests.
+    pub(crate) fn skill(ref_id: u32) -> Option<&'static RefSkillData> {
+        SKILLS.get()?.find_id(ref_id)
+    }
+
+    /// None also while no data is loaded, as in most tests.
     pub(crate) fn character_code(ref_id: u32) -> Option<&'static str> {
         CHARACTERS.get()?.find_id(ref_id).map(|character| character.common.id.as_str())
     }

@@ -5,6 +5,7 @@ use crate::agent::state::AgentStateQueue;
 use crate::comp::exp::Leveled;
 use crate::comp::net::Client;
 use crate::comp::npc::{NpcMenu, NPC};
+use crate::comp::status::ActiveStatusEffects;
 use crate::comp::visibility::Visibility;
 use crate::comp::{EntityReference, Health};
 use crate::event::{ClientDisconnectedEvent, EntityDeath};
@@ -18,7 +19,8 @@ use crate::persistence::{ProgressionWrites, VitalWrites};
 use crate::tasks::TaskCreator;
 use silkroad_definitions::Region;
 use silkroad_game_base::{Heading, LocalPosition, SpawningState};
-use silkroad_protocol::battle_arena::{BattleArenaEvent, BattleArenaNotice, REGISTER_SCORE};
+use silkroad_protocol::battle_arena::{BattleArenaEvent, BattleArenaNotice, REGISTER_FLAG, REGISTER_SCORE};
+use silkroad_protocol::capture_flag::{FlagEvent, FlagNotice};
 use silkroad_protocol::survival_arena::{codes, CancelResult, JoinResult, SurvivalEvent, SurvivalReply};
 use silkroad_protocol::world::WorldReset;
 use skrillax_server::{Connection, DetachedPeer};
@@ -48,10 +50,12 @@ impl World {
             .acquire_timeout(Duration::from_millis(50))
             .connect_lazy_with(sqlx::postgres::PgConnectOptions::new().host("127.0.0.1").port(1));
         let mut config = GameConfig { client_timeout: 30, ..default() };
-        config.systems = crate::config::SystemsConfig { battle_arena: true, survival_arena: true, ..crate::config::SystemsConfig::NONE };
+        config.systems = crate::config::SystemsConfig { battle_arena: true, survival_arena: true, capture_the_flag: true, ..crate::config::SystemsConfig::NONE };
         // Rewards need the item data.
         config.arena.win_rewards = default();
         config.arena.other_rewards = default();
+        config.capture_the_flag.win_rewards = default();
+        config.capture_the_flag.other_rewards = default();
         let mut app = App::new();
         app.insert_resource(config)
             .insert_resource(TaskCreator::from(runtime.clone()))
@@ -66,6 +70,12 @@ impl World {
             .init_resource::<VitalWrites>()
             .init_resource::<Arena>()
             .init_resource::<records::Results>()
+            .init_resource::<crate::ext::EntityIdPool>()
+            .init_resource::<crate::ext::ActionIdCounter>()
+            .init_resource::<crate::sync::SynchronizationCollector>()
+            .add_message::<FlagClick>()
+            .add_message::<crate::event::SpawnMonster>()
+            .add_message::<PlayerInputEvent<FlagRegistration>>()
             .add_message::<EntityDeath>()
             .add_message::<crate::game::titles::Achieved>()
             .add_message::<ClientDisconnectedEvent>()
@@ -75,13 +85,14 @@ impl World {
             .add_systems(
                 Update,
                 (
-                    desk::open_and_close, desk::recheck_parties, desk::battle, desk::survival, desk::rankings,
-                    world::run, records::start, records::settle, world::travel,
+                    desk::open_and_close, desk::recheck_parties, desk::battle, desk::survival, desk::capture,
+                    desk::rankings, world::run, records::start, records::settle, field::furnish, field::bar_doors,
+                    field::mark_carriers, field::dismiss_guards, world::travel,
                 )
                     .chain(),
             )
             .add_systems(PostUpdate, world::leave_game);
-        for ref_id in [BATTLE_MANAGER, SURVIVAL_MANAGER] {
+        for ref_id in [BATTLE_MANAGER, SURVIVAL_MANAGER, SO_OK[0]] {
             let npc = NPC { raw_heading: 0, menu: NpcMenu::Standard, option_mask: 1, travel: None };
             app.world_mut().spawn((GameEntity { unique_id: ref_id, ref_id }, npc, place(TOWN, 500.)));
         }
@@ -110,7 +121,7 @@ impl World {
             .spawn((
                 (player, GameEntity { unique_id: id, ref_id: 1907 }, place(TOWN, 510.), Client(connection)),
                 (Health::new(100), Leveled::new(50, 50), Visibility::with_radius(500.)),
-                (GoalTracker::default(), AgentStateQueue::default()),
+                (GoalTracker::default(), AgentStateQueue::default(), ActiveStatusEffects::default()),
             ))
             .id();
         (entity, peer)
@@ -211,8 +222,14 @@ fn a_battle_takes_both_teams_there_and_back() {
     assert!(!world.opposed(a, b), "the fight ends with the match");
     let achieved = world.app.world().resource::<Messages<crate::game::titles::Achieved>>();
     assert_eq!(achieved.iter_current_update_messages().map(|win| win.player).collect::<Vec<_>>(), [a]);
+    for peer in [&one, &two] {
+        assert!(!battle_events(peer).contains(&BattleArenaEvent::Left { kind: ArenaType::Random }), "the result stays");
+    }
     world.step(10);
     assert!(world.loading(a) && world.loading(b));
+    for peer in [&one, &two] {
+        assert_eq!(battle_events(peer), [BattleArenaEvent::Left { kind: ArenaType::Random }], "no score in town");
+    }
     for player in [a, b] {
         world.arrive(player, TOWN);
     }
@@ -230,7 +247,7 @@ fn a_battle_takes_both_teams_there_and_back() {
 fn registration_is_refused_with_the_right_reason() {
     let mut world = World::new("19:00:00");
     let (a, peer) = world.player();
-    for (kind, rule) in [(1, REGISTER_SCORE), (9, REGISTER_SCORE), (0, 2)] {
+    for (kind, rule) in [(1, REGISTER_SCORE), (9, REGISTER_SCORE), (0, 3)] {
         world.send(a, BattleArenaRequest::Register { kind, rule, members: vec![] });
         assert_eq!(notices(&peer), [BattleArenaNotice::Closed], "{kind} {rule}");
     }
@@ -378,13 +395,17 @@ fn leaving_or_disconnecting_ends_the_match_and_never_saves_the_arena() {
     assert!(world.loading(a) && world.matches() == 0, "the other one goes home");
 
     // A return scroll is a way out as well.
-    let (mut world, [a, b], _peers) = World::battle();
+    let (mut world, [a, b], [_one, two]) = World::battle();
     world.arrive(a, 29910);
     world.arrive(b, 29910);
     world.step(0);
     world.step(60);
+    battle_events(&two);
     world.arrive(b, TOWN);
     world.step(0);
+    assert_eq!(battle_events(&two), [BattleArenaEvent::Left { kind: ArenaType::Random }]);
+    world.step(5);
+    assert!(battle_events(&two).is_empty(), "it hears of this match no more");
     assert!(world.app.world().get::<Contestant>(b).is_none() && !world.loading(b));
     assert!(!world.opposed(a, b));
 }
@@ -455,7 +476,7 @@ fn closing_time_calls_off_who_waits_and_lets_a_match_go_on() {
     let member = |player, id: u32| matches::Member::new(player, id as i32, id, id, "p".into());
     let teams = [vec![member(a, 1)], vec![member(b, 2)]];
     arena.matches.push(Match::new(9, Game::Party(0), 0, teams, fight, Duration::ZERO, &mut Vec::new()));
-    arena.units.push(Unit { game: Game::Solo(1), members: vec![c], levels: 50, since: Duration::ZERO });
+    arena.units.push(Unit { game: Game::Solo(1), members: vec![c], levels: 50, since: Duration::ZERO, side: None, guild: None });
     world.app.insert_resource(Clock(at("22:00:00")));
     world.step(0);
     assert_eq!(replies(&three), [SurvivalReply::CalledOff { kind: SOLO, matching: 1, error: codes::ENTRY_CANCELLED }]);
@@ -495,7 +516,8 @@ fn the_menus_follow_the_state() {
         bevy::ecs::system::RunSystemOnce::run_system_once(world.app.world_mut(), read).unwrap()
     };
     let [battle, survival, other] = menus(&mut world);
-    assert_eq!((battle.option_mask, battle.battle_arena), (1 | 1 << 0x1f, 0x20));
+    assert_eq!((battle.option_mask, battle.battle_arena), (1 | 1 << 0x1f, 0x60), "both rules");
+    assert_eq!(other.flag_war, 0);
     assert_eq!(survival.option_mask, 1 | 1 << 0x37);
     let entries = survival.survival_arena.unwrap().entries;
     let open = |state| Some(SurvivalMenuOpen { state, closes: Some(21 * 3600) });
@@ -528,4 +550,371 @@ fn the_survival_kinds_take_turns_until_the_end() {
     ] {
         assert_eq!(survival_turn(at(now), end), (kind, at(until)), "{now}");
     }
+}
+
+fn flag_events(peer: &DetachedPeer) -> Vec<FlagEvent> {
+    std::iter::from_fn(|| peer.sent()).filter_map(|packet| packet.as_packet::<FlagEvent>().cloned()).collect()
+}
+
+fn flag_notices(peer: &DetachedPeer) -> Vec<FlagNotice> {
+    let notice = |event| match event {
+        FlagEvent::Notice(notice) => Some(notice),
+        _ => None,
+    };
+    flag_events(peer).into_iter().filter_map(notice).collect()
+}
+
+impl World {
+    fn register_for(&mut self, player: Entity, kind: u8, rule: u8, members: Vec<u32>) {
+        self.send(player, BattleArenaRequest::Register { kind, rule, members });
+    }
+
+    /// The next registration takes these teams.
+    fn only(time: &str, teams: config::Teams) -> Self {
+        let mut world = Self::new("12:30:00");
+        world.app.world_mut().resource_mut::<GameConfig>().arena.teams = vec![teams];
+        world.app.world_mut().resource_mut::<GameConfig>().arena.guild_size = 2;
+        world.app.world_mut().resource_mut::<GameConfig>().systems.jobs = true;
+        world.app.insert_resource(Clock(at(time)));
+        world.step(0);
+        world
+    }
+
+    /// From the loading screen of the smallest score arena to the way home.
+    fn play_out(&mut self, players: &[(Entity, DetachedPeer)], kind: ArenaType) {
+        for (player, _) in players {
+            self.arrive(*player, 29910);
+        }
+        self.step(0);
+        self.step(60);
+        self.step(600);
+        self.step(10);
+        for (player, peer) in players {
+            assert!(self.loading(*player));
+            assert_eq!(battle_events(peer).last(), Some(&BattleArenaEvent::Left { kind }), "no score in town");
+        }
+    }
+
+    fn objects(&mut self) -> Vec<(Entity, u32)> {
+        let mut query = self.app.world_mut().query_filtered::<(Entity, &GameEntity), With<FlagObject>>();
+        let mut objects: Vec<_> = query.iter(self.app.world()).map(|(entity, object)| (entity, object.ref_id)).collect();
+        objects.sort_by_key(|object| object.1);
+        objects
+    }
+
+    fn looks(&mut self) -> Vec<u32> {
+        self.objects().into_iter().map(|object| object.1).collect()
+    }
+
+    /// The player goes to the object of this look and clicks on it.
+    fn click(&mut self, player: Entity, look: u32) {
+        let object = self.objects().into_iter().find(|object| object.1 == look).expect("it stands there").0;
+        let there = *self.app.world().get::<Position>(object).unwrap();
+        self.app.world_mut().entity_mut(player).insert(there);
+        let click = move |mut menus: Menus| menus.takes_click(player, object);
+        assert!(bevy::ecs::system::RunSystemOnce::run_system_once(self.app.world_mut(), click).unwrap());
+        self.step(0);
+    }
+
+    fn carries(&self, player: Entity) -> bool {
+        self.app.world().get::<FlagCarrier>(player).is_some()
+    }
+
+    fn marks(&self, player: Entity) -> (u8, u8) {
+        let marks = TeamMarks::of(self.app.world().get::<Contestant>(player));
+        (marks.battle, marks.capture)
+    }
+
+    /// Two players fight in the small flag arena. The first one is red.
+    fn flag_battle() -> (Self, [Entity; 2], [DetachedPeer; 2]) {
+        let mut world = Self::new("19:00:00");
+        let ((a, one), (b, two)) = (world.player(), world.player());
+        world.register_for(a, 0, REGISTER_FLAG, vec![]);
+        world.register_for(b, 0, REGISTER_FLAG, vec![]);
+        world.step(600);
+        world.step(10);
+        for player in [a, b] {
+            assert!(world.loading(player));
+            world.arrive(player, 31194);
+        }
+        world.step(0);
+        world.step(60);
+        assert!(world.opposed(a, b));
+        (world, [a, b], [one, two])
+    }
+
+    /// Two players in the cave, with the red team first.
+    fn event() -> (Self, [Entity; 2], [DetachedPeer; 2]) {
+        let mut world = Self::new("20:00:00");
+        let ((a, one), (b, two)) = (world.player(), world.player());
+        world.send(a, FlagRegistration);
+        world.send(b, FlagRegistration);
+        world.app.insert_resource(Clock(at("20:10:00")));
+        world.step(0);
+        world.step(10);
+        for player in [a, b] {
+            assert!(world.loading(player));
+            world.arrive(player, 0x8009);
+        }
+        world.step(0);
+        (world, [a, b], [one, two])
+    }
+}
+
+#[test]
+fn a_battle_about_the_flag_is_won_at_the_own_pole() {
+    let (mut world, [a, b], [one, two]) = World::flag_battle();
+    assert_eq!((world.marks(a), world.marks(b)), ((0, 0xff), (1, 0xff)), "the client knows its opponents by this");
+    assert_eq!(world.looks(), [26783, 26785, 26788]);
+    notices(&one);
+    world.click(a, 26788);
+    assert_eq!(notices(&one), [BattleArenaNotice::Busy]);
+    world.step(5);
+    assert!(world.carries(a) && !world.carries(b));
+    assert_eq!(world.looks(), [26783, 26785, 26787]);
+    assert!(notices(&two).contains(&BattleArenaNotice::FlagLost));
+    world.click(a, 26785);
+    world.step(5);
+    assert!(!world.carries(a));
+    assert!(notices(&two).contains(&BattleArenaNotice::FlagPlaced { team: 0, name: "p1".into() }));
+    assert_eq!(world.looks(), [26783, 26786, 26787]);
+    world.step(600);
+    let won = BattleArenaEvent::Finished {
+        kind: ArenaType::Random, result: silkroad_protocol::battle_arena::BattleResult::Win, coins: 0, skill_exp: 0,
+    };
+    assert!(battle_events(&one).contains(&won) && !battle_events(&two).contains(&won));
+    world.step(10);
+    assert!(world.looks().is_empty() && world.loading(a) && world.loading(b));
+    for peer in [&one, &two] {
+        assert_eq!(battle_events(peer).last(), Some(&BattleArenaEvent::Left { kind: ArenaType::Random }));
+    }
+    assert_eq!(world.marks(a), (0xff, 0xff), "no team on the way home");
+}
+
+#[test]
+fn a_far_click_and_a_lost_connection_do_not_keep_the_flag() {
+    let (mut world, [a, b], [one, _two]) = World::flag_battle();
+    let centre = world.objects().into_iter().find(|object| object.1 == 26788).unwrap().0;
+    notices(&one);
+    world.app.world_mut().write_message(FlagClick { player: a, object: centre });
+    world.step(0);
+    assert!(notices(&one).is_empty(), "too far away");
+    world.click(b, 26788);
+    world.step(5);
+    assert!(world.carries(b));
+    world.app.world_mut().write_message(ClientDisconnectedEvent(b));
+    world.step(0);
+    assert_eq!(world.app.world().get::<Position>(b).unwrap().location().region().id(), TOWN);
+    world.app.world_mut().despawn(b);
+    world.step(0);
+    let seen = notices(&one);
+    assert!(seen.contains(&BattleArenaNotice::FlagDropped), "{seen:?}");
+    world.step(10);
+    assert!(world.loading(a) && world.matches() == 0 && world.looks().is_empty());
+}
+
+#[test]
+fn both_rules_register_together_and_play_apart() {
+    let mut world = World::new("19:00:00");
+    let ((a, one), (b, _two), (c, _three)) = (world.player(), world.player(), world.player());
+    world.register(a, 0);
+    world.register_for(b, 0, REGISTER_FLAG, vec![]);
+    world.register_for(c, 0, REGISTER_FLAG, vec![]);
+    world.step(600);
+    assert_eq!(world.matches(), 1);
+    assert!(notices(&one).contains(&BattleArenaNotice::TooFewPlayers { kind: ArenaType::Random }));
+    world.step(10);
+    assert!(!world.loading(a) && world.loading(b) && world.loading(c));
+}
+
+#[test]
+fn a_guild_master_registers_the_chosen_members() {
+    use crate::chat::guild::{Directory, Queue};
+    use silkroad_protocol::local_guild::GuildState;
+    let mut world = World::only("19:00:00", config::Teams::Guild);
+    let players: Vec<_> = (0..5).map(|_| world.player()).collect();
+    let [a, b, c, d, e] = [0, 1, 2, 3, 4].map(|index: usize| players[index].0);
+    let register = |world: &mut World, player, members| world.register_for(player, 2, REGISTER_SCORE, members);
+    register(&mut world, a, vec![2]);
+    assert_eq!(notices(&players[0].1), [BattleArenaNotice::NoGuild]);
+    let mut guilds = Directory::default();
+    for (player, guild) in [(a, 7), (b, 7), (c, 8), (d, 8), (e, 7)] {
+        guilds.0.insert(player, (guild, "g".into()));
+    }
+    let mut ranks = Queue::default();
+    for (player, grade) in [(a, 3), (b, 0), (c, 3)] {
+        let state = GuildState {
+            rights: 0, status: String::new(), guild: 7, name: "g".into(), grade, inviter: String::new(), members: vec![],
+        };
+        ranks.remember(player, state);
+    }
+    world.app.insert_resource(guilds).insert_resource(ranks);
+    register(&mut world, b, vec![1]);
+    assert_eq!(notices(&players[1].1), [BattleArenaNotice::Conditions], "only the master");
+    // Player 3 belongs to the other guild and 99 is not online.
+    register(&mut world, a, vec![3, 99]);
+    let kind = ArenaType::Guild;
+    assert_eq!(notices(&players[0].1), [BattleArenaNotice::TooFewPlayers { kind }]);
+    register(&mut world, a, vec![1, 2, 5]);
+    register(&mut world, c, vec![3, 4]);
+    let registered = BattleArenaNotice::Registration { action: BattleArenaNotice::REGISTERED, kind };
+    for (_, peer) in &players {
+        assert_eq!(notices(peer), [registered.clone()]);
+    }
+    // Whoever leaves the guild is not taken along.
+    world.app.world_mut().resource_mut::<Directory>().0.remove(&e);
+    world.step(0);
+    assert_eq!(notices(&players[4].1), [BattleArenaNotice::EntryFailed { kind }]);
+    world.step(600);
+    world.step(10);
+    assert!([a, b, c, d].iter().all(|&player| world.loading(player)) && !world.loading(e));
+    assert_eq!(world.marks(a), world.marks(b));
+    assert_ne!(world.marks(a), world.marks(c));
+    world.play_out(&players[..4], ArenaType::Guild);
+}
+
+#[test]
+fn hunters_fight_thieves_in_their_outfits() {
+    let mut world = World::only("19:00:00", config::Teams::Job);
+    let players: Vec<_> = (0..3).map(|_| world.player()).collect();
+    let [a, b, c] = [0, 1, 2].map(|index: usize| players[index].0);
+    world.register(a, 3);
+    assert_eq!(notices(&players[0].1), [BattleArenaNotice::Conditions], "no outfit");
+    for (player, outfit) in [(a, 3), (b, 2), (c, 3)] {
+        let bag = crate::game::spend_item::bag(&[(8, crate::game::jobs::tests::outfit(outfit))]);
+        world.app.world_mut().entity_mut(player).insert(bag);
+    }
+    world.register(a, 3);
+    world.register(b, 3);
+    world.register(c, 3);
+    world.step(600);
+    world.step(10);
+    assert!([a, b, c].iter().all(|&player| world.loading(player)), "two against one is allowed");
+    assert_eq!([a, b, c].map(|player| world.marks(player).0), [0, 1, 0]);
+    world.play_out(&players, ArenaType::Job);
+}
+
+#[test]
+fn the_event_registers_with_so_ok_and_takes_it_back() {
+    let mut world = World::new("19:59:59");
+    let (a, one) = world.player();
+    let mut npcs = world.app.world_mut().query_filtered::<(Entity, &GameEntity), With<NPC>>();
+    let host = npcs.iter(world.app.world()).find(|(_, npc)| npc.ref_id == SO_OK[0]).unwrap().0;
+    let entry = |world: &mut World| {
+        let read = move |menus: Menus| menus.menu(a, host, 1).flag_war;
+        bevy::ecs::system::RunSystemOnce::run_system_once(world.app.world_mut(), read).unwrap()
+    };
+    world.send(a, FlagRegistration);
+    assert_eq!(flag_events(&one), [FlagEvent::Notice(FlagNotice::Closed)]);
+    world.app.insert_resource(Clock(at("20:00:00")));
+    world.step(0);
+    assert_eq!(flag_events(&one), [FlagEvent::TenMinutesLeft]);
+    assert_eq!(entry(&mut world), 1);
+    world.send(a, FlagRegistration);
+    assert_eq!((flag_notices(&one), entry(&mut world)), (vec![FlagNotice::Registration], 2));
+    // One registration at a time, also across the arenas.
+    world.send(a, FlagRegistration);
+    assert_eq!((flag_notices(&one), entry(&mut world)), (vec![FlagNotice::Registration], 1));
+    assert!(world.app.world().resource::<Arena>().units.is_empty());
+    world.app.world_mut().entity_mut(a).insert(Leveled::new(19, 19));
+    world.send(a, FlagRegistration);
+    assert_eq!(flag_notices(&one), [FlagNotice::Level]);
+    world.app.world_mut().entity_mut(a).insert((Leveled::new(50, 50), place(TOWN, 1900.)));
+    world.send(a, FlagRegistration);
+    assert_eq!(flag_notices(&one), [FlagNotice::Situation], "too far away");
+    world.app.world_mut().entity_mut(a).insert(place(TOWN, 510.));
+    world.send(a, FlagRegistration);
+    for (time, event) in [("20:05:00", FlagEvent::FiveMinutesLeft), ("20:09:00", FlagEvent::OneMinuteLeft)] {
+        flag_events(&one);
+        world.app.insert_resource(Clock(at(time)));
+        world.step(0);
+        world.step(0);
+        assert_eq!(flag_events(&one), [event]);
+    }
+    world.app.insert_resource(Clock(at("20:10:00")));
+    world.step(0);
+    assert_eq!(flag_events(&one), [FlagEvent::Notice(FlagNotice::TooFewPlayers)]);
+    assert!(world.matches() == 0 && !world.loading(a));
+    let mut settings = world.app.world_mut().resource_mut::<GameConfig>();
+    settings.systems.capture_the_flag = false;
+    world.send(a, FlagRegistration);
+    assert_eq!((flag_events(&one).len(), entry(&mut world)), (0, 0));
+}
+
+#[test]
+fn the_event_is_played_from_the_monster_to_the_pole() {
+    let (mut world, [a, b], [one, two]) = World::event();
+    assert_eq!((world.marks(a), world.marks(b)), ((0xff, 0), (0xff, 1)));
+    assert_eq!(world.looks(), [24136, 24138, 24141, 24143, 24144]);
+    let barred = |world: &World| world.app.world().resource::<Navmesh>().doors_for_test();
+    assert_eq!(barred(&world), 2);
+    world.app.world_mut().resource_mut::<Messages<crate::event::SpawnMonster>>().clear();
+    world.step(60);
+    let ordered: Vec<_> = world.app.world_mut().resource_mut::<Messages<crate::event::SpawnMonster>>().drain().collect();
+    let each = maps::CAVE.flag.as_ref().unwrap().guards[0].len();
+    assert_eq!(ordered.len(), 2 * each);
+    assert!(ordered.iter().all(|monster| monster.ref_id == 24345), "the level closest to 50");
+    assert!(world.opposed(a, b));
+    // The last guard of the red key.
+    let by = ordered[0].spawner.unwrap();
+    let identity = GameEntity { unique_id: 900, ref_id: 24345 };
+    let guard = world.app.world_mut().spawn((identity, by, Health::new(1), ordered[0].beside.unwrap())).id();
+    world.die(guard, a);
+    assert!(world.looks().contains(&24135), "the key lies there");
+    flag_notices(&one);
+    flag_notices(&two);
+    world.click(b, 24135);
+    assert!(world.looks().contains(&24135), "not their key");
+    world.click(a, 24144);
+    assert_eq!(flag_notices(&one), [FlagNotice::DoorLocked]);
+    world.click(a, 24135);
+    assert_eq!(flag_notices(&one), [FlagNotice::KeyTaken { player: 1, team: 0, name: "p1".into() }]);
+    assert_eq!((world.looks(), barred(&world)), (vec![24136, 24138, 24141, 24143], 1));
+    world.click(a, 24141);
+    world.step(5);
+    assert!(world.carries(a));
+    world.click(a, 24138);
+    world.step(5);
+    assert_eq!(world.looks(), [24136, 24139, 24140, 24143]);
+    world.step(20 * 60);
+    assert!(flag_notices(&one).contains(&FlagNotice::Won) && flag_notices(&two).contains(&FlagNotice::Lost));
+    assert!(!world.opposed(a, b));
+    world.step(60);
+    assert!(world.loading(a) && world.loading(b));
+    assert!(flag_events(&one) == [FlagEvent::HideTimer] && flag_events(&two) == [FlagEvent::HideTimer]);
+    assert!(world.app.world().get_entity(guard).is_err() && world.looks().is_empty());
+    world.step(0);
+    assert_eq!(barred(&world), 0);
+}
+
+#[test]
+fn a_player_who_is_lost_in_the_event_ends_it_and_keeps_their_old_place() {
+    let (mut world, [a, b], [one, _two]) = World::event();
+    world.step(60);
+    world.die(b, a);
+    world.app.world_mut().write_message(ClientDisconnectedEvent(b));
+    world.step(0);
+    let left = world.app.world().entity(b);
+    assert_eq!(left.get::<Position>().unwrap().location().region().id(), TOWN);
+    assert_eq!(left.get::<Health>().unwrap().current_health, 100);
+    world.app.world_mut().despawn(b);
+    world.step(0);
+    assert!(flag_notices(&one).contains(&FlagNotice::Won));
+    world.step(60);
+    assert!(world.loading(a) && world.matches() == 0);
+}
+
+#[test]
+fn whoever_leaves_the_event_early_takes_no_timer_along() {
+    let (mut world, [a, b], [one, two]) = World::event();
+    world.step(60);
+    let timer = FlagEvent::Notice(FlagNotice::Timer { elapsed_ms: 0 });
+    assert!(flag_events(&two).contains(&timer) && flag_events(&one).contains(&timer));
+    world.arrive(b, TOWN);
+    world.step(0);
+    assert_eq!(flag_events(&two), [FlagEvent::HideTimer]);
+    assert!(world.app.world().get::<Contestant>(b).is_none());
+    assert!(flag_notices(&one).contains(&FlagNotice::Won));
+    world.step(60);
+    assert!(world.loading(a));
 }

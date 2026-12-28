@@ -95,6 +95,8 @@ pub(crate) struct GameConfig {
     #[serde(default)]
     pub(crate) arena: crate::game::arena::ArenaConfig,
     #[serde(default)]
+    pub(crate) capture_the_flag: crate::game::arena::CaptureConfig,
+    #[serde(default)]
     pub(crate) fortress: FortressConfig,
     #[serde(default)]
     pub(crate) egypt_temple: crate::game::egypt_temple::TempleConfig,
@@ -260,6 +262,7 @@ pub(crate) struct SystemsConfig {
     pub(crate) prize_draw: bool,
     pub(crate) survival_arena: bool,
     pub(crate) battle_arena: bool,
+    pub(crate) capture_the_flag: bool,
     pub(crate) battlefield_of_infinity: bool,
     pub(crate) dungeon_calls: bool,
     pub(crate) pharaoh_tomb: bool,
@@ -309,6 +312,7 @@ impl SystemsConfig {
             prize_draw: on,
             survival_arena: on,
             battle_arena: on,
+            capture_the_flag: on,
             battlefield_of_infinity: on,
             dungeon_calls: on,
             pharaoh_tomb: on,
