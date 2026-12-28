@@ -102,6 +102,8 @@ impl BlueBonuses {
                 "MATTR_AVATAR_ER" => &mut self.parry_pct,
                 "MATTR_AVATAR_DRUA" => &mut self.damage_pct,
                 "MATTR_AVATAR_DARA" => &mut self.absorb_pct,
+                "MATTR_AVATAR_HPRG" => &mut self.hp_recovery_pct,
+                "MATTR_AVATAR_MPRG" => &mut self.mp_recovery_pct,
                 "MATTR_AVATAR_MDIA" | "MATTR_AVATAR_MDIA_2" | "MATTR_AVATAR_MDIA_3" | "MATTR_AVATAR_MDIA_4" => {
                     &mut self.ignore_defense_pct
                 },

@@ -204,6 +204,101 @@ fn gear(hp: u16, mp: u16) -> BlueBonuses {
     gear
 }
 
+/// The whole way from the worn piece to the tick, with the real items and options.
+#[test]
+#[ignore = "requires the local 1.696 Media.pk2"]
+fn real_avatar_options_speed_it_up_while_worn() {
+    use crate::comp::{exp::Leveled, inventory::PlayerInventory, player::StatPoints, skill::SkillBook};
+    use crate::game::passive;
+    use silkroad_definitions::TypeId;
+    use silkroad_game_base::{Item, ItemTypeData, MainInventorySlot, Stats};
+    let media = pk2_sync::sync::readonly::Pk2::open_readonly(
+        std::env::var_os("SILKROAD_MEDIA_PK2").unwrap(),
+        crate::world::BLOWFISH_KEY,
+    )
+    .unwrap();
+    WorldData::load_data_from(&media).unwrap();
+    let slot = |raw| MainInventorySlot::from_raw(raw).unwrap();
+    let real = |id: u32, magic: &[u64]| {
+        let mut item = Item {
+            reference: WorldData::items().find_id(id).unwrap(),
+            type_data: ItemTypeData::Equipment { upgrade_level: 0, durability: None },
+            variance: None,
+            magic: [0; 11],
+            advanced: 0,
+            sockets: [-1; 3],
+        };
+        item.set_magic(magic);
+        item
+    };
+    // Avatar clothes never wear out, whatever their row says about durability.
+    let mut clothes = 0;
+    for item in WorldData::items().iter().filter(|item| matches!(item.common.type_id, TypeId(3, 1, 13, _))) {
+        for durability in [None, Some(0)] {
+            let mut piece = real(item.common.ref_id, &[]);
+            piece.type_data = ItemTypeData::Equipment { upgrade_level: 0, durability };
+            assert!(!piece.broken(), "{}", item.common.id);
+        }
+        clothes += 1;
+    }
+    assert!(clothes > 400);
+
+    let option = |id: u64, value: u64| value << 32 | id;
+    let (hp, mp) = (option(255, 25), option(256, 25));
+    let mut inventory = PlayerInventory::for_test(40);
+    inventory.set_item(slot(17), real(23289, &[mp])).unwrap();
+    let mut game = Game::new();
+    game.app.add_systems(Update, passive::refresh.before(tick));
+    game.app.world_mut().entity_mut(game.who).insert((
+        Health { current_health: 1000, max_health: 10_000, change: None },
+        Mana { current_mana: 1000, max_mana: 4000, change: None },
+        SkillBook::new(&[]),
+        Leveled::new(20, 20),
+        StatPoints::new(Stats::new(100, 100), 0),
+        inventory,
+    ));
+    let set = |game: &mut Game, raw: u8, item: Option<Item>| {
+        let mut inventory = game.app.world_mut().get_mut::<PlayerInventory>(game.who).unwrap();
+        inventory.remove_from_slot(slot(raw));
+        if let Some(item) = item {
+            inventory.set_item(slot(raw), item).unwrap();
+        }
+    };
+    // The hat in the bag gives nothing.
+    assert_eq!(game.pass(4), (1050, 1020));
+    // Put on between two ticks, by a player who is already hurt: the next tick counts it.
+    game.pass(2);
+    set(&mut game, 17, None);
+    set(&mut game, 13, Some(real(23289, &[mp])));
+    assert_eq!(game.pass(2), (1100, 1045));
+    // Dress and attachment have the same option: 50%.
+    set(&mut game, 14, Some(real(23293, &[hp])));
+    set(&mut game, 15, Some(real(24154, &[hp])));
+    assert_eq!(game.pass(4), (1175, 1070));
+    // A chest piece with 210% on top: 260% and 235%, rounded once.
+    let mail = WorldData::items()
+        .iter()
+        .find(|item| item.common.service && item.common.type_id == TypeId(3, 1, 1, 3) && item.combat.degree() == 11)
+        .unwrap()
+        .common
+        .ref_id;
+    set(&mut game, 1, Some(real(mail, &[option(303, 210)])));
+    assert_eq!(game.pass(4), (1355, 1137));
+    // A new sign-in starts with fresh effects and the stored inventory.
+    game.app.world_mut().entity_mut(game.who).remove::<ActiveStatusEffects>();
+    game.app.update();
+    game.app.world_mut().entity_mut(game.who).insert(ActiveStatusEffects::default());
+    assert_eq!(game.pass(4), (1535, 1204));
+    // Off again: the plain gains return.
+    for raw in [1, 13, 14, 15] {
+        set(&mut game, raw, None);
+    }
+    assert_eq!(game.pass(4), (1585, 1224));
+    // A stored value above the table is ignored.
+    set(&mut game, 14, Some(real(23293, &[option(255, 26), option(255, 65_561)])));
+    assert_eq!(game.pass(4), (1635, 1244));
+}
+
 #[test]
 fn others_see_it_through_the_ordinary_bar_update() {
     use crate::comp::{net::Client, visibility::Visibility};

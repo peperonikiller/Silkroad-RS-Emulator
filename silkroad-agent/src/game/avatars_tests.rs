@@ -268,10 +268,11 @@ fn real_clothes_and_options_count_only_while_worn() {
     let option = |id: u64, value: u64| value << 32 | id;
     let mut live = PlayerInventory::for_test(40);
     for (raw, item) in [
-        // Hat: STR, ER, MP, absorption. Dress: STR 2 and 3, HP, damage, monster defence.
-        (17, real(23289, &[option(246, 1), option(249, 5), option(251, 150), option(253, 5)])),
-        (18, real(23293, &[option(364, 1), option(365, 1), option(250, 150), option(252, 5), option(254, 1), option(370, 1)])),
-        (19, real(24154, &[option(248, 5)])),
+        // Hat: STR, ER, MP, absorption, MP recovery. Dress: STR 2 and 3, HP, damage, monster
+        // defence, HP recovery. Attachment: HR, HP recovery.
+        (17, real(23289, &[option(246, 1), option(249, 5), option(251, 150), option(253, 5), option(256, 25)])),
+        (18, real(23293, &[option(364, 1), option(365, 1), option(250, 150), option(252, 5), option(254, 1), option(370, 1), option(255, 25)])),
+        (19, real(24154, &[option(248, 5), option(255, 25)])),
         (20, real(10144, &[option(232, 9), option(233, 2)])),
         (21, real(23297, &[])),
         (22, real(23290, &[])),
@@ -289,6 +290,7 @@ fn real_clothes_and_options_count_only_while_worn() {
     let blue = equipment_bonuses(Some(&live));
     assert_eq!((blue.strength, blue.intelligence, blue.hp, blue.mp), (12, 2, 150, 150));
     assert_eq!((blue.hit_pct, blue.parry_pct, blue.damage_pct, blue.absorb_pct, blue.ignore_defense_pct), (5, 5, 5, 5, 2));
+    assert_eq!((blue.hp_recovery_pct, blue.mp_recovery_pct), (50, 25));
     let worn = stats(&live);
     assert!((worn.hit_rate - bare.hit_rate * 1.05).abs() < 0.01);
     assert!((worn.parry_rate - bare.parry_rate * 1.05).abs() < 0.01);
@@ -299,6 +301,7 @@ fn real_clothes_and_options_count_only_while_worn() {
         undress(&mut live, avatar, raw).unwrap();
     }
     assert!(live.equipment_items().next().is_none(), "the attachment left with the dress");
-    assert_eq!(equipment_bonuses(Some(&live)).strength, 0);
+    let blue = equipment_bonuses(Some(&live));
+    assert_eq!((blue.strength, blue.hp_recovery_pct, blue.mp_recovery_pct), (0, 0, 0));
     assert_eq!(stats(&live).hit_rate, bare.hit_rate);
 }

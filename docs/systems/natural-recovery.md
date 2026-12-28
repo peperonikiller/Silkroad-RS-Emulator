@@ -19,7 +19,7 @@ These observations come from the on-screen counters in public gameplay recording
 - The recordings have gaps between gains while moving. The agent skips moving ticks, keeps the clock running, and allows stationary combat. There is no long post-combat lockout. Death and loading reset the clock. Missed ticks never stack up.
 - The 1.696 strings `SRO_MSGTIP_35` and `UIIT_STT_INPUT_TTDESC_24` indicate faster recovery while sitting. The fourfold multiplier (2% per tick) is provisional. A timed seated sample and isolated MP measurements are still needed.
 - Harmony's `irgc` values are interpreted as separate percentage bonuses to each gain before rounding. Zombie blocks HP recovery. Combustion and Panic block MP recovery. These status interactions are inferred.
-- The blue armour option `MATTR_REGENHPMP` adds its percentage to both gains while the piece is worn. See below.
+- The blue armour option `MATTR_REGENHPMP` adds its percentage to both gains while the piece is worn. The avatar options `MATTR_AVATAR_HPRG` and `MATTR_AVATAR_MPRG` do so for one of the two. See below.
 - Gains stop at each maximum. The ordinary `3057` update reaches the owner and nearby observers. The party UI follows normal member updates. This feature does not change potions, pets or mercenaries.
 
 ## The armour option
@@ -46,10 +46,24 @@ The option comes from its magic stone or from a random roll, where it has a thir
 
 As with the other blue options, a piece in the bag or with no durability left gives nothing, and a value above the highest of its row is ignored. The job outfit has its own slot, so the armour under it keeps working. The option is part of the saved item and is worked out again at login. It changes the amount only: movement, death, loading, combat and the states above decide as before whether a tick gives anything.
 
-The avatar options `MATTR_AVATAR_HPRG` and `MATTR_AVATAR_MPRG` and the title bonuses with option 644 are not applied yet. They can add to `hp_recovery_pct` and `mp_recovery_pct` in `BlueBonuses`.
+The title bonuses with option 644 are not applied yet. They can add to `hp_recovery_pct` and `mp_recovery_pct` in `BlueBonuses`.
+
+## The avatar options
+
+A blacksmith can put "HP Recovery 25% Increase" (`MATTR_AVATAR_HPRG`, ID 255) on dresses and attachments, and "MP Recovery 25% Increase" (`MATTR_AVATAR_MPRG`, ID 256) on hats.
+
+**What 25 means.** Settled by the client: percent. The tooltip of an avatar item is built in `00C66A10` with the names from `00C66E80`, here `PARAM_AVATAR_HPRG` or `PARAM_AVATAR_MPRG` and `PARAM_INCREASE`. Only options with `_STR` or `_INT` in their code, and those named `PARAM_HP` or `PARAM_MP`, are printed as points (`%s %d %s`, `00C66D54`). All others, these two included, are printed as `%s %d%% %s` (`00C66DF2`). The option table agrees: column 8 is 6 for these two and for `HR`, `ER`, `DRUA` and `DARA`, which are percentages as well, and 1 for `STR`, `INT`, `HP` and `MP`.
+
+**Inferred.** The client says "HP Recovery" and no more. It does not say how often, or whether potions and skills count too. The server treats the options like the armour option and raises this passive tick only.
+
+**Local choices.** The percentages of all worn pieces are added to those of the armour and of buffs, and the tick rounds once. A dress and an attachment with the option give 50%, and 260% together with armour of 210%.
+
+The option counts from the next tick after the piece is put on, also for a player who is already hurt, and stops when it is taken off. Clothes can be changed in a fight, as before. A piece in the bag gives nothing. Avatar clothes have no durability to lose and never count as broken. A value above 25 is ignored. Worn clothes have no end date on this server. Whoever adds rented clothes has to stop their options in `equipment_bonuses` when the time is up, as the Devil's Spirit does.
 
 ## Official client check
 
 Use a disposable character with both bars below full, no recovery buffs and no automatic potions. Record both maxima. Stand still, then sit with the Action menu or N. Check consecutive gains before and after sitting, then stand again and reconnect. Compare the saved logout values with the next login. Confirm that full bars stay full. For a separate two-player check, watch from a nearby party member. Run `cargo test --locked -p silkroad-agent --bin silkroad-agent natural_recovery` for the timer, caps, status restrictions, movement, combat and observer tests.
 
 For the armour option, wear a chest piece with it, for example after using a matching magic stone. Compare the tooltip with the table, then compare the gains per tick with the piece on, off and broken, and again after reconnecting.
+
+For the avatar options, have a blacksmith add HP recovery to a dress and MP recovery to a hat. The tooltips should say 25%. Sit for the comparison, because rounding can hide 25% when standing: with a maximum of 500 a tick gives 3 points either way when standing, but 13 instead of 10 when sitting. Compare the gains with the pieces on and off while hurt, and again after reconnecting.
