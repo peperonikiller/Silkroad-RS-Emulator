@@ -225,7 +225,7 @@ The entries `2D` and `2E` for sealed runes are not built.
 - **Class and tier in 3541.** Nothing says how a class is earned.
 - **Class and tier.** Two u8 in the spawn data that the client stores. They are sent as 0, for the own character and for others.
 - Chat and mail continue to use the account character name where required.
-- An alias with letters outside ASCII. The client sends it in its own code page, which the server cannot know. The answer is `9013`, "not allowed".
+- An alias with letters outside ASCII. The client sends it in its own code page, which the server cannot know. The answer is `9013`, "not allowed". With the change permit the alias comes in `7517`, and the answer there is `840A` (see [renaming](renaming.md)).
 
 ## Test with the official client
 

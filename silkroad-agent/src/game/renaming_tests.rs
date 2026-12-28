@@ -71,7 +71,7 @@ fn game() -> Game {
 
 impl Game {
     fn send(&mut self, kind: u8, step: u8, name: Option<&str>) {
-        let input = RenameRequest { kind, step, npc: NPC_ID, name: name.map(str::to_owned) };
+        let input = RenameRequest { kind, step, npc: NPC_ID, name: name.map(Into::into) };
         let player = self.player;
         self.app.world_mut().write_message(PlayerInputEvent::new(player, input));
         self.app.update();
@@ -154,7 +154,7 @@ fn a_confirmation_needs_its_own_checked_name() {
 #[test]
 fn unusable_requests_are_refused_without_a_query() {
     let mut game = game();
-    for name in ["", "x", "Thirteenchars", "Two Words", "[GM]Lin"] {
+    for name in ["", "x", "Thirteenchars", "Two Words", "[GM]Lin", "J\u{FFFD}rg"] {
         game.send(CHARACTER_NAME, CHECK, Some(name));
         let refused = RenameResponse::failure(CHARACTER_NAME, CHECK, reason::NAME_UNAVAILABLE);
         assert_eq!(game.answers(), [refused], "{name:?}");
