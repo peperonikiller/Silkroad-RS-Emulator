@@ -28,7 +28,7 @@ fn every_update_has_an_encoder_of_its_own_type() {
         PersonalStatus, EntityBarsUpdate, CharacterPointsUpdate, CharacterEquipmentUpdate, CharacterEquipmentRemove, ReceiveExperience,
         LevelUpEffect, CharacterStatsMessage, EntityMovementInterrupt, PlayerMovementResponse, EntityUpdateState,
         PlayerPickupAnimation, LevelUpMasteryResponse, PerformActionUpdate, SkillRelease, PerformActionResponse,
-        ChangeSpeed, BuffAdded, SingleBuffRemoved, LookChanged, FreePvpReply, CountdownStart, CountdownCancel, BerserkLevelUpdate);
+        ChangeSpeed, BuffAdded, SingleBuffRemoved, LookChanged, FormTaken, FreePvpReply, CountdownStart, CountdownCancel, BerserkLevelUpdate);
     let others = check_every!(OtherUpdate:
         MedicineSeen, MonsterCaptured, EntityBarsUpdate, CharacterEquipmentUpdate, CharacterEquipmentRemove, LevelUpEffect, EntityMovementInterrupt,
         PlayerMovementResponse, EntityUpdateState, PlayerPickupAnimation, PerformActionUpdate, SkillRelease,

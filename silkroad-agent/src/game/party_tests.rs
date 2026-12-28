@@ -285,7 +285,7 @@ fn appointing_a_leader_names_the_reason() {
 /// The client asks for neither in there, so the server decides it too.
 #[test]
 fn nobody_leaves_the_party_inside_the_dungeon_of_shadows() {
-    use silkroad_protocol::dungeon::ShadowsNotice;
+    use silkroad_protocol::dungeon::{BattlefieldNews, BattlefieldNotice, ShadowsNotice};
     let mut game = game();
     game.form(&[0, 1, 2], 0);
     let size = |game: &Game| game.app.world().resource::<Parties>().members(game.people[0].0).map_or(0, <[Entity]>::len);
@@ -298,6 +298,15 @@ fn nobody_leaves_the_party_inside_the_dungeon_of_shadows() {
     assert_eq!(received::<ShadowsNotice>(&game.people[1].1), [ShadowsNotice::CannotLeaveParty]);
     game.send(0, PartyKickRequest { target: 101 });
     assert_eq!(received::<ShadowsNotice>(&game.people[0].1), [ShadowsNotice::CannotDismiss]);
+    assert_eq!(size(&game), 3);
+    // A battlefield has one text for both.
+    let there = silkroad_game_base::LocalPosition(27091.into(), cgmath::Vector3::new(800., 800., 950.)).to_global();
+    game.app.world_mut().entity_mut(game.people[1].0).insert(Position::new(there, Heading(0.)).inside(copy));
+    game.send(1, PartyLeaveRequest);
+    game.send(0, PartyKickRequest { target: 101 });
+    for person in [0, 1] {
+        assert_eq!(received::<BattlefieldNotice>(&game.people[person].1), [BattlefieldNotice::new(BattlefieldNews::PartyIsFixed)]);
+    }
     assert_eq!(size(&game), 3);
     // Outside everything is as before, and a lost connection always ends it.
     game.send(2, PartyLeaveRequest);

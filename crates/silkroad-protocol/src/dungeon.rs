@@ -15,6 +15,8 @@ pub mod menu {
     pub const BATTLEFIELDS: u8 = 0x34;
     /// Entry 53, "Begin battle".
     pub const BEGIN_BATTLE: u8 = 0x35;
+    /// The question "Transform into [name]?" of a Morph Stone. A yes sends 759D.
+    pub const TRANSFORM: u8 = 0x36;
     /// The three entries of the Dungeon of Vicious Shadows: start, release and return to the town.
     pub const START_SHADOWS: u8 = 0x3b;
     pub const RELEASE_SHADOW: u8 = 0x3c;
@@ -164,6 +166,54 @@ pub enum BattlefieldResult {
     Success,
     #[silkroad(value = 2)]
     Failure { code: u16 },
+}
+
+/// Reader 00E0A7D0. The client reads the first byte and does not use it.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, ByteSize, Packet, PartialEq, Eq)]
+#[packet(opcode = 0x3592)]
+pub struct BattlefieldNotice {
+    pub unused: u8,
+    pub news: BattlefieldNews,
+}
+
+impl BattlefieldNotice {
+    pub fn new(news: BattlefieldNews) -> Self {
+        Self { unused: 0, news }
+    }
+}
+
+/// The client knows two more: 43 removes the skill bar of a transformation, as 320E does, and 44
+/// plays the sound and the effect of a repair on the treasure box (type 1/2/7) that is in sight.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, ByteSize, PartialEq, Eq)]
+pub enum BattlefieldNews {
+    /// "Battle began."
+    #[silkroad(value = 0x40)]
+    Began,
+    /// "STAGE %d" with a sound.
+    #[silkroad(value = 0x41)]
+    Wave { number: u8 },
+    #[silkroad(value = 0x42)]
+    Ended(BattlefieldEnd),
+    /// "You cannot modify party information here."
+    #[silkroad(value = 0x45)]
+    PartyIsFixed,
+    /// "You have [%d] time(s) of chance to enter the dungeon today. You will be moved to the town if
+    /// you don't begin the battle in 5 minutes after entering the dungeon."
+    #[silkroad(value = 0x46)]
+    EntriesLeft { entries: u8 },
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, ByteSize, PartialEq, Eq)]
+pub enum BattlefieldEnd {
+    /// "Mission Completed", and the town follows in 3 minutes.
+    #[silkroad(value = 1)]
+    Won,
+    /// "Mission Failed", because the Guardian Stone fell. The town follows in 10 seconds.
+    #[silkroad(value = 2)]
+    StoneFell,
+    /// Nobody began the battle within 5 minutes.
+    #[silkroad(value = 3)]
+    NeverBegan,
 }
 
 /// Dungeon of Vicious Shadows. Writers 00D2F365, 00D2F403 and 00866E6D.
@@ -328,6 +378,26 @@ pub mod codes {
     }
 }
 
+/// A yes to a Morph Stone. It names nothing, so the selected NPC counts.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, ByteSize, Packet, PartialEq, Eq)]
+#[packet(opcode = 0x759D)]
+pub struct MorphRequest;
+
+/// A player gets a new look, and its own client the skills that go with it (00DF88A0). It replaces
+/// 3207 for that player. The bar shows the skills from the second one on, at most eleven.
+#[derive(Clone, Debug, Serialize, Deserialize, ByteSize, Packet, PartialEq, Eq)]
+#[packet(opcode = 0x320D)]
+pub struct FormTaken {
+    pub entity: u32,
+    pub look: crate::world::Look,
+    pub skills: Vec<u32>,
+}
+
+/// Brings the ordinary skill bar back (00DF87C0).
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, ByteSize, Packet, PartialEq, Eq)]
+#[packet(opcode = 0x320E)]
+pub struct FormEnded;
+
 pub fn register_agent_packets(
     builder: skrillax_stream::registry::PacketRegistryBuilder,
 ) -> skrillax_stream::registry::PacketRegistryBuilder {
@@ -338,12 +408,16 @@ pub fn register_agent_packets(
         .register_incoming::<LeaveDungeonRequest>()
         .register_incoming::<BattlefieldRequest>()
         .register_incoming::<ShadowsRequest>()
+        .register_incoming::<MorphRequest>()
         .register_outgoing::<CallListReply>()
         .register_outgoing::<CallReply>()
         .register_outgoing::<CallQuestion>()
         .register_outgoing::<CallAnswerReply>()
         .register_outgoing::<LeaveDungeonReply>()
         .register_outgoing::<BattlefieldReply>()
+        .register_outgoing::<BattlefieldNotice>()
         .register_outgoing::<ShadowsReply>()
         .register_outgoing::<ShadowsNotice>()
+        .register_outgoing::<FormTaken>()
+        .register_outgoing::<FormEnded>()
 }

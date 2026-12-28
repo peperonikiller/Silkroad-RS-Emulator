@@ -309,7 +309,7 @@ fn open(door: &mut Door, journals: &Query<&QuestJournal>, leader: Entity, quest:
         party: Some(party),
         entered: characters,
         anchor: arrival.inside(Copied::new(number, arrival.position())),
-        stage: Stage::Waiting,
+        stage: Stage::Waiting, news: Default::default(),
         // `run` ends it before.
         closes_at: now + vault.time + LOADING + FAREWELL * 2,
         warned: 0,

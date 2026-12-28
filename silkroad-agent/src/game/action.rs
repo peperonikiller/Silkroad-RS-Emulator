@@ -505,6 +505,7 @@ pub(crate) fn handle_action(
                 weapons.get(event.player).is_ok_and(|bag| super::devil::grants(bag, *ref_id))
             } else {
                 learned || socket
+                    || actors.get(event.player).is_ok_and(|(_, _, _, _, _, _, _, status, ..)| disguise::form_grants(status, skill))
             };
             if matches!(skill.type_, silkroad_data::skilldata::SkillType::Passive)
                 || !granted

@@ -1810,6 +1810,8 @@ mod tests {
         crate::spawn::tests::ensure_test_ref_ids();
         let monster = LookChanged { entity: 5, look: Look { model: 1933, person: None } };
         assert_eq!(written(&monster), [5, 0, 0, 0, 0x8d, 7, 0, 0]);
+        let form = crate::dungeon::FormTaken { entity: 5, look: monster.look.clone(), skills: vec![1, 0x0203] };
+        assert_eq!(written(&form), [5, 0, 0, 0, 0x8d, 7, 0, 0, 2, 1, 0, 0, 0, 3, 2, 0, 0]);
         let body = CopiedBody { scale: 34, items: vec![1, 0x0203] };
         let person = LookChanged { entity: 5, look: Look { model: 14717, person: Some(body) } };
         let bytes = written(&person);

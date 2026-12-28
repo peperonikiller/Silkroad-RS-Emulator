@@ -438,6 +438,11 @@ impl Door<'_, '_> {
         }
         let uid = self.ids.request_id()?;
         self.commands.spawn(NpcBundle::in_copy(uid, object.ref_id, npc.raw_heading, mask, *agent, place.inside(here)));
+        for &(stone, place) in &fight.morph_stones {
+            let uid = self.ids.request_id()?;
+            let place = Position::new(place, entrance.rotation()).inside(here);
+            self.commands.spawn(NpcBundle::in_copy(uid, stone, 0, 1 << menu::TRANSFORM, Agent::default(), place));
+        }
         let now = self.time.elapsed();
         self.instances.last_number = number.get();
         self.instances.copies.insert(number.get(), MapCopy {
@@ -446,6 +451,7 @@ impl Door<'_, '_> {
             entered: BTreeSet::new(),
             anchor: entrance.inside(here),
             stage: Stage::Waiting,
+            news: super::fight::News::new(now),
             closes_at: now + fight.lifetime,
             warned: fight.lifetime.as_secs() / 60,
             empty_since: None,
@@ -470,7 +476,7 @@ impl Door<'_, '_> {
             party: Some(party),
             entered: BTreeSet::new(),
             anchor,
-            stage: Stage::Waiting,
+            stage: Stage::Waiting, news: Default::default(),
             closes_at,
             warned: tomb.lifetime.as_secs() / 60,
             empty_since: None,
@@ -502,7 +508,7 @@ impl Door<'_, '_> {
             party: Some(party),
             entered: BTreeSet::new(),
             anchor,
-            stage: Stage::Waiting,
+            stage: Stage::Waiting, news: Default::default(),
             closes_at,
             warned: ground.lifetime.as_secs() / 60,
             empty_since: None,
@@ -559,7 +565,7 @@ impl Door<'_, '_> {
             party: None,
             entered: BTreeSet::from([character]),
             anchor: arrival.inside(Copied::new(number, arrival.position())),
-            stage: Stage::Waiting,
+            stage: Stage::Waiting, news: Default::default(),
             // `trial::run` ends it long before.
             closes_at: now + Duration::from_secs(60 * 60),
             warned: 0,
