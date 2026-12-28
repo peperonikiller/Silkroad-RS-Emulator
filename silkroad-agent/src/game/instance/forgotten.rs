@@ -17,6 +17,7 @@ use crate::comp::{Despawn, GameEntity};
 use crate::config::GameConfig;
 use crate::event::{EntityDeath, SpawnMonster};
 use crate::ext::{EntityIdPool, Navmesh, NpcPositionList};
+use crate::game::collection;
 use crate::game::drop::SpawnDrop;
 use crate::game::inventory::checkout::{Draft, Receipt, Store};
 use crate::game::party::Parties;
@@ -136,11 +137,13 @@ pub(crate) struct ForgottenConfig {
     pub(crate) gate_minutes: u64,
     /// Chance that a monster of level 35 to 110 leaves a Dimension Pillar. 0 turns it off.
     pub(crate) pillar_chance: f64,
+    /// Multiplies Togui and Flame talisman chances. Shipwreck uses progression.ron.
+    pub(crate) talisman_rate: f64,
 }
 
 impl Default for ForgottenConfig {
     fn default() -> Self {
-        Self { minutes: 120, gate_minutes: 10, pillar_chance: 0.002 }
+        Self { minutes: 120, gate_minutes: 10, pillar_chance: 0.002, talisman_rate: 1. }
     }
 }
 
@@ -285,7 +288,9 @@ impl Ground {
             commands.spawn(NpcBundle::in_copy(uid, ref_id, heading, mask, agent, there(place)));
         }
         for nest in &self.nests {
-            commands.spawn((Spawner::once(&settings.spawner, nest.monster, nest.rules), there(nest.place)));
+            let mut spawner = Spawner::once(&settings.spawner, nest.monster, nest.rules);
+            spawner.target_amount = crate::game::quest::crowd(nest.monster.ref_id(), spawner.target_amount);
+            commands.spawn((spawner, there(nest.place)));
         }
         for &(ref_id, place) in &self.rulers {
             commands.write_message(SpawnMonster {
@@ -557,7 +562,8 @@ pub(super) fn close(
 }
 
 /// Local choice, after the texts of the quests: a Dimension Pillar appears among ordinary monsters,
-/// Envy comes out of it, and Envy has the hole. The data has no places and no chances.
+/// Envy comes out of it, and Envy has the hole. The data has no places and no chances. The last boss
+/// of a dungeon and its treasure boxes leave talismans, see `collection`.
 pub(super) fn haunt(
     mut deaths: MessageReader<EntityDeath>,
     dead: Query<(&Position, &SpawnedBy), With<Monster>>,
@@ -578,19 +584,24 @@ pub(super) fn haunt(
                 ref_id, location: place.location(), beside: Some(*place), spawner: None, rarity: None,
             });
         };
-        if let Some(source) = SOURCES.iter().find(|source| source.pillar == reference) {
-            appear(source.envy);
-        } else if let Some(source) = SOURCES.iter().find(|source| source.envy == reference) {
-            let item = WorldData::items().find_id(rng.random_range(source.holes.clone()));
-            let Some(item) = item.and_then(|item| crate::game::alchemy::processing::output(WorldData::items(), item.code()).ok())
-            else {
-                continue;
-            };
-            let shared_party = parties.loot_party(killer.0);
+        let shared_party = parties.loot_party(killer.0);
+        let mut leave = |item| {
+            let Some(item) = WorldData::items().find_id(item) else { return };
+            let Ok(item) = crate::game::alchemy::processing::output(WorldData::items(), item.code()) else { return };
             drops.write(SpawnDrop {
                 item, origin: *place, fallback_y: place.position().y, owner: Some(killer).filter(|_| shared_party.is_none()),
                 shared_party, quest_id: None, trader: None,
             });
+        };
+        if let Some(source) = SOURCES.iter().find(|source| source.pillar == reference) {
+            appear(source.envy);
+        } else if let Some(source) = SOURCES.iter().find(|source| source.envy == reference) {
+            leave(rng.random_range(source.holes.clone()));
+        } else if in_forgotten(place.position().region()) {
+            if settings.systems.collection_book {
+                let rate = settings.dungeons.forgotten_world.talisman_rate;
+                collection::spoils(reference, rate, &mut rng).into_iter().for_each(leave);
+            }
         } else if matches!(origin, SpawnedBy::Spawner(_)) && place.copy_number() == 0 {
             let region = place.position().region();
             let level = WorldData::characters().find_id(reference).map_or(0, |model| model.level);

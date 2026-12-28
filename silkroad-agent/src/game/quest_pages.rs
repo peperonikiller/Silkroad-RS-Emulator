@@ -1,6 +1,10 @@
 //! Quests whose conversations have more pages or answers than an offer, and quests with a clock.
 //! The numbers of the speeches are those of the client. See docs/npc-quests.md for the local choices.
 use super::*;
+use crate::game::boosters::Boosters;
+use crate::game::inventory::current_unix_ms;
+use crate::game::cutscene::{self, Cutscene, Film};
+use silkroad_protocol::quest::EndScene;
 
 /// A question before the offer. Every answer is a speech of the quest. 0 is the usual refusal.
 struct Fork {
@@ -43,6 +47,83 @@ struct Waiting {
     progress: u8,
     ready: u8,
     turn_in: &'static [feats::Step],
+}
+
+/// The trade markets. They have one speech for a full bag at the start and another at the end.
+const MARKETS: std::ops::RangeInclusive<u32> = 211..=213;
+
+/// The quest for Resuscitation Potions, and how many of them the merchants let anybody have:
+/// "You can't have more than 30 pieces".
+const REBIRTH: (u32, u32, u32, u8) = (29, 3673, 30, 23);
+
+/// Quests for whoever uses a premium ticket. `plus` needs one of PLUS. The skill points depend on
+/// how many items the player brings, and the numbers are those of the client.
+struct Premium {
+    quest: u32,
+    plus: bool,
+    steps: [(u16, u32); 5],
+}
+
+static PREMIUM: [Premium; 2] = [
+    Premium { quest: 224, plus: false, steps: [(100, 300), (200, 700), (300, 1200), (400, 1600), (500, 2500)] },
+    Premium { quest: 398, plus: true, steps: [(100, 1200), (200, 2800), (300, 4800), (400, 6400), (500, 10_000)] },
+];
+
+/// How many of a hundred monsters leave the item of a quest. Local choice: the client says only
+/// that all monsters have it.
+const CHANCES: [(u32, u8); 3] = [(29, 20), (224, 50), (398, 50)];
+
+/// What the Medicine Suppliers hand out. Local choice: 20. The client says "plenty".
+const POTIONS: (u32, u16) = (38992, 20);
+
+fn premium(quest: u32) -> Option<&'static Premium> {
+    PREMIUM.iter().find(|premium| premium.quest == quest)
+}
+
+/// Whether the player has the premium ticket that the quest is for.
+pub(super) fn entitled(quest: u32, boosters: Option<&Boosters>) -> bool {
+    premium(quest).is_none_or(|premium| boosters.is_some_and(|b| b.premium(premium.plus, current_unix_ms())))
+}
+
+/// "Quest Item Dropped Only During Gold Time"
+pub(super) fn drops_for(quest: u32, boosters: Option<&Boosters>) -> bool {
+    premium(quest).is_none_or(|premium| boosters.is_some_and(|b| b.gold_time(premium.plus, current_unix_ms())))
+}
+
+pub(super) fn pays_by_count(quest: u32) -> bool {
+    premium(quest).is_some()
+}
+
+/// How many items pay how many skill points.
+pub(super) fn pay_steps(quest: u32) -> &'static [(u16, u32)] {
+    premium(quest).map_or(&[], |premium| &premium.steps)
+}
+
+/// The skill points for what the player has collected.
+pub(super) fn earned(row: &StoredQuest) -> u32 {
+    let count = row.objective_counts.first().copied().unwrap_or(0);
+    pay_steps(row.id).iter().rev().find(|step| step.0 <= count).map_or(0, |step| step.1)
+}
+
+pub(super) fn chance(quest: u32, usual: u8) -> u8 {
+    CHANCES.iter().find(|chance| chance.0 == quest).map_or(usual, |chance| chance.1)
+}
+
+/// Ordinary items that somebody on the way gives.
+pub(super) fn handout(quest: u32) -> Option<(u32, u16)> {
+    matches!(quest, 1117 | 1123).then_some(POTIONS)
+}
+
+/// What is said when the reward cannot be handed over, if it is not the usual speech.
+pub(super) fn no_reward(quest: u32, bag: &Inventory) -> Option<u8> {
+    if MARKETS.contains(&quest) {
+        return Some(8);
+    }
+    has_enough(quest, bag).then_some(REBIRTH.3)
+}
+
+pub(super) fn has_enough(quest: u32, bag: &Inventory) -> bool {
+    quest == REBIRTH.0 && more::held(bag, REBIRTH.1) >= REBIRTH.2
 }
 
 /// People with something to say about a quest that changes nothing.
@@ -102,6 +183,54 @@ pub(super) fn steps(quest: u32, action: QuestTransition, row: Option<&StoredQues
     }
 }
 
+/// What a scene of the client shows instead of the pages. The first page of 309 is the way to it.
+pub(super) fn film(quest: u32, action: QuestTransition) -> Option<Film> {
+    (quest == 309 && action == QuestTransition::Complete)
+        .then_some(Film { name: "qno_tq_baekryoung_15", seconds: 202 })
+}
+
+/// Whoever saw the scene of 307 or 309 only hears the last page.
+pub(super) fn rest(quest: u32, action: QuestTransition, steps: &'static [feats::Step]) -> &'static [feats::Step] {
+    match (quest, action) {
+        (307 | 309, QuestTransition::Complete) => &steps[steps.len().saturating_sub(1)..],
+        _ => steps,
+    }
+}
+
+/// Ends the scenes of conversations. The last page follows, and with it the usual way to the
+/// reward. Whoever dies, leaves or loses the connection can speak to the same person again.
+pub(crate) fn watch_scenes(
+    mut skips: MessageReader<PlayerInputEvent<EndScene>>,
+    mut players: Query<(QuestPlayer, &mut QuestSession), Without<Recovery>>,
+    npcs: Query<(&NPC, &Position)>,
+    rules: Res<StarterQuests>,
+    time: Res<Time<Real>>,
+) {
+    let skipped: Vec<Entity> = skips.read().map(|event| event.player).collect();
+    let now = time.elapsed();
+    for (player, mut session) in &mut players {
+        let Some(Dialogue { npc, page: DialoguePage::Scene { quest, action, scene }, .. }) = session.dialogue.as_ref() else { continue };
+        let (npc, quest, action) = (*npc, *quest, *action);
+        if player.player.character.state != SpawningState::Finished {
+            session.dialogue = None;
+            continue;
+        }
+        if scene.lasts(now) && !player.health.is_dead() && !skipped.contains(&player.entity) {
+            continue;
+        }
+        Cutscene::end(player.client);
+        cutscene::put_back(player.client, player.model, player.position);
+        let near = npcs.get(npc).is_ok_and(|(body, place)| valid_npc(&player, npc, body, place));
+        let page = rules.by_id(quest).filter(|_| near).and_then(|rule| {
+            show_steps(player.client, rule, action, rest(quest, action, steps(quest, action, player.journal.quests.get(&quest))))
+        });
+        if page.is_none() {
+            close_dialogue(player.client);
+        }
+        session.dialogue = page.map(|page| Dialogue { npc, page, expires: now + Duration::from_secs(60) });
+    }
+}
+
 pub(super) fn hint(quest: u32, npc: u32) -> Option<u8> {
     HINTS.iter().find(|hint| (hint.0, hint.1) == (quest, npc)).map(|hint| hint.2)
 }
@@ -111,6 +240,14 @@ pub(super) fn accepted(row: &StoredQuest) -> Option<u8> {
 }
 
 pub(super) fn progress(row: &StoredQuest) -> Option<u8> {
+    if MARKETS.contains(&row.id) {
+        let done = |index: usize, needed| row.objective_counts.get(index).is_some_and(|&count| count >= needed);
+        return Some(match (done(0, 1), done(1, 20)) {
+            (true, false) => 4,
+            (false, true) => 5,
+            _ => 6,
+        });
+    }
     waits(row).then_some(WAITING.progress)
 }
 

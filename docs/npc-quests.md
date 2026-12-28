@@ -1,6 +1,6 @@
 # NPC quest coverage in 1.696
 
-The [quest index](quest-coverage.tsv) lists all 1,248 records by ID, title, level, NPCs and availability. The level 110 server offers **967 quests** across the two origins. A character sees a subset based on origin, prerequisites, level and completion history.
+The [quest index](quest-coverage.tsv) lists all 1,248 records by ID, title, level, NPCs and availability. The level 110 server offers **991 quests** across the two origins. A character sees a subset based on origin, prerequisites, level and completion history.
 
 The regional table uses the extracted Media data. Run `python tools/regional_quests.py PATH_TO_TEXTDATA --check` to validate the checked-in rules and print a route audit. Omit `--check` to regenerate after updating the extraction. The generator reads QuestData, QuestContentsData, Quest, CharacterData, ItemData, RefQuestReward, RefQuestRewardItems, NpcPos and the English quest text tables. The published client catalogue contains 1,248 active quest records.
 
@@ -13,11 +13,11 @@ The regional table uses the extracted Media data. Run `python tools/regional_que
 | Inventory expansions with monster drops | 6 |
 | Goods Supplier equipment gifts | 64 |
 | Egypt field quests | 116 |
-| Hunts, collections, deliveries and errands with limits, jobs or deeds | 432 |
+| Hunts, collections, deliveries and errands with limits, jobs or deeds | 456 |
 | Egypt temple | 27 |
 | Genie's Lamp, see [genie](systems/genie.md) | 35 |
 | Weekend gifts of Event So-Ok | 4 |
-| **Total rules** | **982** |
+| **Total rules** | **1,006** |
 
 The original regional records span CH, WC, EU, CA and KT. Of these, 108 records require at least one predecessor. A character must return to the specified NPC and complete the earlier quest to unlock the next step. The existing normal, non-party monster credit rule is retained. Media lists collection sources without disclosing server drop odds. The local policy is 100% for eligible kills, except for the existing 50% Movoi/Elemental Roots quest (1245). Earth Ghosts (1179) uses the monster named in the objective since its field marker includes three other enemy types.
 
@@ -52,7 +52,7 @@ The server offers five Chinese or nine European weapons. It resolves a six-piece
 
 ## Further quests
 
-`tools/more_quests.py` generates 432 rules: the way to the berserk level (28, see [Test Arena](systems/test-arena.md)), Tomb of Qin-Shi (59), Roc Mountain (29, six of them for the [key of the peak](#the-key-of-mount-roc)), Taklamakan (9), Egypt (83), [Forgotten World](systems/forgotten-world.md) (93), beginner support (6), job quests (96) and daily quests (30). Its tables name the quests and the speeches. Targets, amounts, people, limits and rewards come from the client data. Run `python tools/more_quests.py PATH_TO_TEXTDATA --check`. None of these quests was tested with the official client yet.
+`tools/more_quests.py` generates 456 rules: the way to the berserk level (28, see [Test Arena](systems/test-arena.md)), Tomb of Qin-Shi (59), Roc Mountain (38, six of them for the [key of the peak](#the-key-of-mount-roc)), Taklamakan (9), Egypt (83), [Forgotten World](systems/forgotten-world.md) (98), beginner support (6), job quests (96), trade markets (3), potion merchants (3), first steps (4) and daily quests (30). Its tables name the quests and the speeches. Targets, amounts, people, limits and rewards come from the client data. Run `python tools/more_quests.py PATH_TO_TEXTDATA --check`. None of these quests was tested with the official client yet.
 
 **Repeats.** The limit is the one in the client text: once, a number of times, without limit, or once a day. `character_quests` counts the completions. A quest can be taken again only after the reward of the last time was stored. Giving up a repeated quest keeps the count.
 
@@ -176,34 +176,55 @@ The marks pay for three more quests, which can be repeated without limit:
 - A second Combat Essence is refused while the first one runs (hit and parry rate, 30 each, for one hour).
 - Marks count as soon as they are in the bag. They stay with a player who gives up.
 
+## Quests with places and numbers of our own
+
+The client data leaves something open for these quests. The rows below are local choices. The places are in `silkroad-agent/data/local-quest-places.tsv`, and `[game.systems] quest-places = false` removes the monsters again.
+
+| Quests | Local choice |
+| --- | --- |
+| 377 to 384, Trading the spoils | Roc, Devil Shaitan and the four spirits stand on the open peak of Mount Roc, each alone. They come back after 90 to 180 minutes, like Tahomet. The Roc has 114,709,499 health, as much as Devil Shaitan. The client data says 1,451,891,045, so the bar of the client starts low |
+| 162, Slave Escape Plan 4 | The Slave Watchers are `MOB_QT_01_WINGTRIBE`, whose Korean name is the same words. Eight nests stand beside those of the Wing Tribe Chasers |
+| 806, Ghost Curse | One Ghost Curse waits in each Shipwreck of level 101 to 110, in the nest of a Ghost Beast. Nobody has to fight it to get through |
+| 717, 757, 784, 799, Collections | The [collection book](systems/forgotten-world.md#talismans-and-the-collection-book) and the chances of the talismans |
+| 211 to 213, Trade markets | The client says "Only For Merchants". This version has no such job, and the hunters do the trade, so the quests are for hunters. No outfit is needed. The texts promise trade afterwards, but no shop opens |
+| 29, Resuscitation Potion | "Not available" is a wrong translation. The Korean line means "no condition". 20 of 100 monsters leave a Cursed Heart. Both races can take it, because its texts have speeches for both. Nobody gets another potion while holding 30, as the client says |
+| 224, 398, Purification Seed and Fruit | 224 needs a running premium ticket and 398 one of PLUS. 50 of 100 monsters leave an item, and only while Gold Time is left for the day. The three times count for the character, not for each ticket. The merchant takes everything and pays the highest step that was reached, without a choice |
+| 1117, 1123, First steps | The Medicine Supplier hands out 20 Standard Issue HP Recovery Potions, once for each time the quest is taken. They stay with a player who gives up |
+
+The skill points for seeds and fruits are the numbers of the client. The next quest of this kind can be taken only after the last points were saved.
+
+1116 and 1122 are talks without a reward, as the client says. 1121 and 1127 are notices without a receiver and are not offered.
+
+**826 and 876 stay closed.** They ask for goods of monsters from level 111 to 120. The client data has 257 kinds of monsters from level 111 on with a place. All of them stand in Arabia, in the Sky Temple or in dungeons for these levels.
+
 ## Reproducing the live coverage count
 
 Run the ignored `packed_quest_routes` test from the server project with `--nocapture` and save its output to `target/npc-routes.log`. Run `python tools/goods_supplier.py PATH_TO_TEXTDATA --check` and `python tools/quest_coverage.py PATH_TO_TEXTDATA`. The packed test loads the server's region configuration. Skipping that configuration overstates the result by 12 quests on this installation.
 
 | Index status | Count | Meaning |
 | --- | ---: | --- |
-| AVAILABLE | 967 | The configured world has the required route, subject to individual eligibility. 15 lamp quests of the levels 71 to 100 count here, although the test itself asks at level 110 |
+| AVAILABLE | 991 | The configured world has the required route, subject to individual eligibility. 15 lamp quests of the levels 71 to 100 count here, although the test itself asks at level 110 |
 | ROUTE | 15 | Has a rule, but a target has no place, or it is a lamp quest above level 110. The last column has the reason |
 | REQUIRES | 0 | Has a rule, but the chain before it cannot be started. The last column has the reason |
-| NO_RULE | 266 | Catalogued without a server rule. The last column has the reason |
+| NO_RULE | 242 | Catalogued without a server rule. The last column has the reason |
 
 ## Quests that are not offered
 
-266 records have no rule. 237 of them are above level 110. The other 29 are listed below. The [index](quest-coverage.tsv) has the reason for each quest, taken from `tools/unoffered_quests.py`.
+242 records have no rule. 237 of them are above level 110. The other 5 are listed below. The [index](quest-coverage.tsv) has the reason for each quest, taken from `tools/unoffered_quests.py`.
 
 | Quests up to level 110 | Offered | Not offered | Main reasons |
 | --- | ---: | ---: | --- |
-| Forgotten World | 93 | 5 | The talisman book, and a monster without a place |
+| Forgotten World | 98 | 0 | |
 | Egypt | 226 | 0 | |
 | Hwan | 28 | 0 | |
-| Roc Mountain | 28 | 9 | The monsters for the potions and the Slave Watchers have no place |
+| Roc Mountain | 37 | 0 | |
 | Tomb of Qin-Shi | 59 | 0 | |
 | Genie's Lamp | 20 | 0 | |
-| Tutorial | 0 | 6 | No reward, or free potions of unknown number |
+| Tutorial | 4 | 2 | Notices without a receiver and a reward |
 | Taklamakan | 9 | 0 | |
-| Job quests | 96 | 5 | Merchant job, places above level 110 |
+| Job quests | 99 | 2 | Places above level 110 |
 | Beginner support | 10 | 0 | |
-| Potion merchants | 0 | 3 | Premium items, marked as not available |
+| Potion merchants | 3 | 0 | |
 | Guide entry | 0 | 1 | Not a quest |
 
 ## Test with the official client
@@ -224,4 +245,10 @@ Run the ignored `packed_quest_routes` test from the server project with `--nocap
 14. Take 39 from Mamoje and wait two hours, or bring the teeth in time.
 15. Take 137 from Bukra once with feathers. Read all pages of 138 to 140.
 16. Talk to Event So-Ok on a Friday, Saturday or Sunday at 11, 15, 19 or 23 o'clock. Accept the gift, talk to her again and take the three scrolls. She must not offer it again until the next day, also after signing in again and also not to another character of the same account. Accept one just before the hour ends and wait: the quest must leave the list. Outside of the hour there must be no offer and no marker. To try it on another day, change `[game.events.weekend-gifts]`.
-17. Play 304 to 312 with the steps in [the end of the White Viper story](systems/white-viper.md).
+17. Go through the gate to the peak of Mount Roc. Look for the Roc, Devil Shaitan and the four spirits. Check that each is drawn, stands on the ground and can be hit, and that the bar of the Roc starts at about 8 %.
+18. Take 162 from Shiphr after 134 and hunt ten Slave Watchers beside the Wing Tribe Chasers.
+19. As a hunter take 211 from Seopok at level 20. Come back too early after each half: the speech names the missing one.
+20. Take 29 from a potion merchant at level 20 and bring ten Cursed Hearts.
+21. Start a premium ticket and take 224. Turn in 100 seeds: 300 skill points. Without a ticket nobody offers it.
+22. With a new character take 1116 or 1122, then 1117 or 1123. Read the pages of the Medicine Supplier.
+23. Play 304 to 312 with the steps in [the end of the White Viper story](systems/white-viper.md).

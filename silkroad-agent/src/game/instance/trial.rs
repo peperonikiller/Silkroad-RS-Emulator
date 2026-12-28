@@ -3,6 +3,7 @@
 use super::data::Arena;
 use super::door::{Door, Refusal};
 use super::Instances;
+use crate::game::cutscene::{self, Cutscene};
 use crate::agent::goal::{AgentGoal, GoalTracker};
 use crate::comp::monster::Monster;
 use crate::comp::player::Player;
@@ -21,8 +22,7 @@ use serde::Deserialize;
 use silkroad_agent_persistence::QuestState;
 use silkroad_definitions::Region;
 use silkroad_game_base::{GlobalLocation, GlobalPosition, Heading, LocalPosition, SpawningState};
-use silkroad_protocol::movement::EntityMovementInterrupt;
-use silkroad_protocol::quest::{EndScene, PlayScene, QuestNotice};
+use silkroad_protocol::quest::{EndScene, QuestNotice};
 use silkroad_protocol::world::GateTravelResult;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
@@ -39,8 +39,8 @@ const REMINDER: Duration = Duration::from_secs(5 * 60);
 const FAREWELL: Duration = Duration::from_secs(15);
 /// How long a test that was survived may wait for the database.
 const PATIENCE: Duration = Duration::from_secs(30);
-/// Every scene of a ritual ends itself after 12 seconds. One more is a local choice.
-const SCENE: Duration = Duration::from_secs(13);
+/// Every scene of a ritual ends itself after 12 seconds.
+const SCENE: u64 = 12;
 /// How long the loading screen may take to begin.
 const ON_THE_WAY: Duration = Duration::from_secs(5);
 /// Local choices, in world units around the marker in the middle of the map: where the player
@@ -302,7 +302,7 @@ impl Run {
 pub(super) struct Watching {
     player: Entity,
     arena: &'static Arena,
-    until: Duration,
+    scene: Cutscene,
 }
 
 pub(super) fn enter(
@@ -321,23 +321,18 @@ pub(super) fn enter(
             return false;
         }
         let skip = skipped.contains(&watch.player);
-        if !skip && !row.health.is_dead() && now < watch.until {
+        if !skip && !row.health.is_dead() && watch.scene.lasts(now) {
             return true;
         }
-        // Also at its end, in case it began late. Without a scene the client does nothing.
-        row.client.send(EndScene);
+        Cutscene::end(row.client);
         over.push((watch.player, watch.arena));
         false
     });
     for (player, arena) in over {
         if let Err(refusal) = door.enter_trial(player, arena) {
             refuse(&door, player, arena, refusal);
-            // The scene moved the character on the player's screen.
             if let Ok(row) = door.players.get(player) {
-                row.client.send(EntityMovementInterrupt {
-                    entity_id: row.object.unique_id,
-                    position: row.position.as_protocol(),
-                });
+                cutscene::put_back(row.client, row.object, row.position);
             }
         }
     }
@@ -351,8 +346,8 @@ pub(super) fn enter(
             // Nobody watches a scene in front of a closed door.
             Some(name) => door.trial_ground(request.player, arena).map(|_| {
                 if let Ok(row) = door.players.get(request.player) {
-                    row.client.send(PlayScene { name, unused: 0 });
-                    watching.push(Watching { player: request.player, arena, until: now + SCENE });
+                    let scene = Cutscene::play(row.client, name, SCENE, now);
+                    watching.push(Watching { player: request.player, arena, scene });
                 }
             }),
             None => door.enter_trial(request.player, arena),

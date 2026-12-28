@@ -11,6 +11,8 @@ The layouts come from the handler at the given address in the client named in [s
 | `3592` | Waves, victory and defeat | [Battlefield of Infinity](systems/battlefield-of-infinity.md) |
 | `320D`, `320E` | Skill bar of a transformation, and its end | [Transformations](systems/transformations.md) |
 | `366D`, `3120`, `3124`, `3611`, `305C`, `330F`, `3426` | News, effects and returned skill points | [News of the server](systems/announcements.md) |
+| `30DA`, `B0DB` | Collecting something in the world, and its end | [Gathering](systems/gathering.md) |
+| `3CA2`, `3567` | A scene starts and ends | [Test arena](systems/test-arena.md#the-scene-of-a-ritual) |
 
 ## The server already does it
 
@@ -44,8 +46,7 @@ The layouts come from the handler at the given address in the client named in [s
 | `3405` | `00D96020` | A block of chat or trade until a time | No such punishment, and the texts are Korean |
 | `30E7` | `00DC87A0` | u8. 1: more than 100 m from the transport. 2: more than 30 m from a captured monster | "You cannot move" is a rule that the server does not apply. A captive that cannot follow appears again next to its captor, see [quests](npc-quests.md) |
 | `304D` | `00DDCEA0` | u32 item on the ground: the owner lock ends | The lock of an item never ends here before the item disappears |
-| `30DA`, `30DC`, `B0DB` | `00DE61B0`, `00DD9E30`, `00DE6090` | Collecting something in the world | See [request identification](systems/request-identification.md) |
-| `3567` | `00DFC860` | Empty, ends a scene | The server plays no scenes |
+| `30DC` | `00DD9E30` | u32 unused, u8. 1 starts action `80000020` of the own character | Unknown whether it ends, see [gathering](systems/gathering.md) |
 | `315A`, `315C`, `315D`, `315E`, `3161`, `B160` | `00DF9D70`, `00DF9A90`, `00DF9B90`, `00DF9B20`, `00DF9E00`, `00DF94A0` | More about lent items | Only the use of one (`715F`) is known |
 | `325C`, `325D`, `325E` | `00DF9510`, `00DF9930`, `00DF96F0` | Items with a time in the bag of a pet | No such items in the bag of a pet |
 | `B259`, `B25A` | `00DE30A0`, `00DE6CF0` | Replies to `7259` and `725A` | Both requests are not accepted |
@@ -90,7 +91,6 @@ Nothing in the client says when the former server used these, and no part of thi
 | `3123` | `00E04D50` | Part. A summary of a trade |
 | `3153` | `00DC4C30` | See [companions](systems/companions.md) |
 | `3C55` | `00DEB850` | Part. u8 count and a list, see [academy](systems/academy.md) |
-| `3CA2` | `00DD9D50` | Text, u32 |
 | `B030` | `00DE4CC0` | u8, u16 |
 | `B0BC` | `00DCE390` | Part. u8 kind 1 to 7, effects of skills. The fields depend on the kind |
 | `B0F8` | `00DBCE30` | Part. Alliance |

@@ -278,6 +278,9 @@ pub(crate) struct SystemsConfig {
     pub(crate) test_arena: bool,
     /// The copies of a map where a party fights for the quests 141, 276, 287 and 294.
     pub(crate) quest_fights: bool,
+    /// Our own places for quest monsters that the client data places nowhere.
+    pub(crate) quest_places: bool,
+    pub(crate) collection_book: bool,
     /// The quests 420 to 423 of Event So-Ok.
     pub(crate) weekend_gifts: bool,
     pub(crate) fortress_war: bool,
@@ -285,7 +288,7 @@ pub(crate) struct SystemsConfig {
     pub(crate) weather: bool,
     /// The bar while a quest item gathers something. Without it the item works at once.
     pub(crate) gathering: bool,
-    /// The scenes in front of the summoning rituals.
+    /// The scenes that the client plays for quests: the summoning rituals and the White Viper story.
     pub(crate) scenes: bool,
     /// The four boxes on level 2 of the Tomb of Qin-Shi.
     pub(crate) treasure_boxes: bool,
@@ -334,6 +337,8 @@ impl SystemsConfig {
             vicious_shadows: on,
             test_arena: on,
             quest_fights: on,
+            quest_places: on,
+            collection_book: on,
             weekend_gifts: on,
             fortress_war: on,
             caves: on,

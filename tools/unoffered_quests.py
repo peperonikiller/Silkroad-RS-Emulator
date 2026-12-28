@@ -4,22 +4,10 @@ Every quest without a rule needs a reason here. A reason names what is closed
 or what the client data does not say.
 """
 LEVEL_CAP = 110
-TALISMANS = "Collects the talismans of the Forgotten World. Where they drop is not in the client data, and the server has no collection book"
-MARKET = "Opens a trade market for merchants only. The server has no merchant job, and the texts do not say what opens"
-EXCHANGE = "The monster that drops the spoils stands nowhere in the client data"
 
 REASONS = {
     "1": "A guide entry, not a quest",
-    "29": "The client marks it as not available",
-    "224 398": "Belongs to a premium item, and the drop of the seeds and fruits is not in the texts",
-    "162": "The Slave Watchers to hunt are not in the client data",
-    "211-213": MARKET,
-    "377-384": EXCHANGE,
-    "717 757 784 799": TALISMANS,
-    "806": "The Ghost Curse to hunt stands nowhere in the client data",
-    "826 876": "The monsters of level 111 and above stand in places that are closed",
-    "1116 1122": "A tutorial step without a reward, and the client has no speech for it",
-    "1117 1123": "Needs the free potions of the Medicine Supplier. Their number is not in the client data",
+    "826 876": "Every monster of level 111 and above stands in Arabia, the Sky Temple or a dungeon above level 110, and those are closed",
     "1121 1127": "Only a notice. It has no receiver and no reward",
 }
 

@@ -111,7 +111,7 @@ fn progress_and_gold_are_stored_together_or_not_at_all() -> Result<(), sqlx::Err
                 PRIMARY KEY (skill_group_id, character_id));
              CREATE TEMP TABLE character_masteries (character_id int, mastery_id int, level smallint,
                 PRIMARY KEY (character_id, mastery_id));
-             INSERT INTO characters VALUES (11, 1, NULL, 1000, 5);
+             INSERT INTO characters VALUES (11, 1, NULL, 2000, 5);
              INSERT INTO character_skills VALUES (11, 10, 3)",
         )
         .execute(&pool)
@@ -121,8 +121,10 @@ fn progress_and_gold_are_stored_together_or_not_at_all() -> Result<(), sqlx::Err
         sqlx::raw_sql(include_str!("../../../migrations/20261231230000_recipe_cooldowns.sql")).execute(&pool).await?;
         let schema = include_str!("../../../migrations/20261231231500_stall_decorations.sql");
         sqlx::raw_sql(&schema.replace("CREATE TABLE", "CREATE TEMP TABLE")).execute(&pool).await?;
+        let schema = include_str!("../../../migrations/20261231237000_collection_books.sql");
+        sqlx::raw_sql(&schema.replace("CREATE TABLE", "CREATE TEMP TABLE")).execute(&pool).await?;
         let bag = PlayerInventory::for_test(20);
-        let mut gold = 1000;
+        let mut gold = 2000;
         let later = chrono::Utc::now().timestamp() + 3600;
         for (progress, stored) in [
             (Progress::Recipe { recipe: 5 }, true),
@@ -133,6 +135,10 @@ fn progress_and_gold_are_stored_together_or_not_at_all() -> Result<(), sqlx::Err
             (Progress::RecipeUsed { recipe: 6, ready_at: later }, false),
             (Progress::StallDecoration(Decoration(3847)), true),
             (Progress::StallDecoration(Decoration(3848)), true),
+            (Progress::Talisman(Talisman { theme: 1, page: 0 }), true),
+            (Progress::Talisman(Talisman { theme: 1, page: 7 }), true),
+            (Progress::Talisman(Talisman { theme: 1, page: 0 }), false),
+            (Progress::Talisman(Talisman { theme: 4, page: 1 }), true),
             (Progress::Skill { group: 10, from: 2, to: 1, refund: 1, sp: 6 }, false),
             (Progress::Skill { group: 10, from: 3, to: 1, refund: 1, sp: 6 }, true),
             (Progress::Skill { group: 10, from: 1, to: 0, refund: 1, sp: 7 }, true),
@@ -155,6 +161,9 @@ fn progress_and_gold_are_stored_together_or_not_at_all() -> Result<(), sqlx::Err
         let decorations: Vec<i32> =
             sqlx::query_scalar("SELECT item_ref_id FROM character_stall_decorations").fetch_all(&pool).await?;
         assert_eq!(decorations, [3848]);
+        let books: Vec<(i16, i32)> =
+            sqlx::query_as("SELECT theme, pages FROM character_collections ORDER BY theme").fetch_all(&pool).await?;
+        assert_eq!(books, [(1, 0x81), (4, 2)]);
         Ok(())
     })
 }
