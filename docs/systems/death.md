@@ -45,3 +45,18 @@ The amount is kept in memory. Signing out while dead forgets it.
 5. Let a second player with a cape kill you. Nothing is lost.
 6. Die and let a Force or Cleric character resurrect you, then use a scroll of 60 percent after another death. The bar shows the returned part on arrival.
 7. Sign out and in. The experience is the same.
+
+## Party resurrection in the official client
+
+Two official 1.706 clients on the local server confirmed the following HP and MP values on December 28, 2026. These percentages apply to maximum HP and MP. The experience returned by the skill is a separate calculation.
+
+| Chinese Recovery skill | Recovery | HP after acceptance | MP after acceptance |
+| --- | ---: | ---: | ---: |
+| Spirit Binding, rank 5 | 30% | 3/10 | 64/216 |
+| Spirit Calling, rank 3 | 40% | 4/10 | 86/216 |
+
+1. Form a party with a level 110 Chinese healer and a level 5 recipient. For this check the disposable recipient had 1 STR and 20 INT, giving 10 maximum HP and 216 maximum MP.
+2. Let a monster kill the recipient. Confirm 0 HP and leave the death dialog open. Keep the healer within 25 metres so either skill is in range.
+3. Select the fallen member through the party portrait and cast Spirit Binding. On the recipient's client, accept the healer's offer with **Yes**. Avoid the separate options to revive at a return point or on the spot.
+4. Compare the recipient's bars with the first saved `characters.current_hp` and `characters.current_mp` after acceptance. Check immediately because regeneration changes the readings. Confirm the healer sees the member standing again.
+5. After the cooldown, repeat with a second monster death and Spirit Calling. Both runs matched the first saved values in the table.
