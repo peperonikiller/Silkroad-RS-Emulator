@@ -195,7 +195,7 @@ pub(crate) fn spawn_npcs(
                 option_mask,
                 Agent::from_character_data(character_data),
             ));
-        } else if is_nest(spawn, character_data) && !instance::in_tomb(spawn.region.into()) {
+        } else if !crate::game::statues::trap(spawn.npc_id) && is_nest(spawn, character_data) && !instance::in_tomb(spawn.region.into()) {
             // The monsters of the tomb only stand in its copies.
             let pos = LocalPosition(spawn.region.into(), Vector3::new(spawn.x, spawn.y, spawn.z)).to_global();
             let position = Position::new(pos, Heading(0.0));

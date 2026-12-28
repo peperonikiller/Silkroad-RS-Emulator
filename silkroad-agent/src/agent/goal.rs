@@ -221,6 +221,7 @@ pub(crate) fn apply_goal(
     settings: Res<GameConfig>,
     navmesh: Res<Navmesh>,
     mut hunts: Query<&mut Run>,
+    combos: Query<&crate::game::spawn::RatCombo>,
     time: Res<Time>,
 ) {
     let mut pursuit_budget = std::time::Duration::from_millis(3);
@@ -267,7 +268,10 @@ pub(crate) fn apply_goal(
 
                 let Some(skill) = args.skill.or_else(|| match inventory {
                     Some(inv) => Attack::find_attack_for_player(inv).ok(),
-                    None => Attack::find_attack_for_monster(*game_entity),
+                    None => match combos.get(entity) {
+                        Ok(combo) => WorldData::skills().find_id(combo.next()),
+                        Err(_) => Attack::find_attack_for_monster(*game_entity),
+                    },
                 }) else {
                     if let Some(client) = client.filter(|_| goal.should_notify()) {
                         client.reject_action(PerformActionError::InvalidWeapon);
@@ -459,6 +463,26 @@ pub(crate) fn apply_goal(
                     continue;
                 }
 
+                // Use the hunt's bounded floor-aware route for its own pickups too.
+                // A manual pickup or a pet without an active web hunt keeps its normal goal.
+                if !rooted && position.location().region().is_dungeon() {
+                    if let Ok(mut hunt) = hunts.get_mut(entity) {
+                        match hunt.approach(&navmesh, position, args.target, target_pos, range,
+                            moving, time.elapsed(), &mut pursuit_budget) {
+                            Some(Approach::Walk(step)) => {
+                                state.push(Transition::new(AgentState::Moving(MovementTarget::Location(step))));
+                                continue;
+                            },
+                            Some(Approach::KeepWalking | Approach::Planning) => continue,
+                            Some(Approach::Skip) => {
+                                goal.reset();
+                                if moving.is_some() { state.push(Transition::force(AgentState::Idle)); }
+                                continue;
+                            },
+                            Some(Approach::Attack) | None => {},
+                        }
+                    }
+                }
                 if target_pos.distance_to(position) <= range.powf(2.0) && !navmesh.separated(position, target_pos) {
                     if idle.is_some() || moving.is_some() {
                         let next_state = AgentState::PickingUp((*args).into());

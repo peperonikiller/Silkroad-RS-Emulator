@@ -432,6 +432,7 @@ pub(crate) fn action(
             Option<&ActiveStatusEffects>,
             Option<&mut GoalTracker>,
             Option<&Client>,
+            Option<&mut crate::game::spawn::RatCombo>,
         ),
         Without<Dead>,
     >,
@@ -471,6 +472,7 @@ pub(crate) fn action(
         attacker_status,
         mut goal_tracker,
         client,
+        mut combo,
     ) in query.iter_mut()
     {
         let transformed = players.contains(entity)
@@ -722,6 +724,9 @@ pub(crate) fn action(
                 // Read official Silkroad `mc` (Multi-Hit Count) from RefSkill params (e.g. SKILL_CH_SWORD_BASE_01 = 2 hits,
                 // SKILL_EU_AXE_BASE_01 = 2 hits, SKILL_EU_DAGGER_BASE_01 = 2 hits) so 2nd/3rd swings play sound & deal damage.
                 let hit_count = hit_count(action.parameter.skill);
+                if let Some(combo) = combo.as_deref_mut() {
+                    combo.executed(skill.ref_id);
+                }
                 if action.chain_depth == 0 && skill.mastery.is_some(){
                     if let Ok(mut player)=players.get_mut(entity){
                         player.timers.cast(skill.group,skill.timings.cooldown,skill.timings.next_delay,time.elapsed());

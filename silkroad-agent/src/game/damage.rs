@@ -266,7 +266,7 @@ pub(crate) fn handle_damage(
             hit_parts.push(hit_result(hit, amount, health.is_dead(), target_player.is_some()));
         }
 
-        if push && !any_knockdown && !indirect && attacker_is_player && target_player.is_none() && !health.is_dead() {
+        if push && !super::statues::trap(target.ref_id) && !any_knockdown && !indirect && attacker_is_player && target_player.is_none() && !health.is_dead() {
             use silkroad_data::skilldata::SkillParam;
             let distance = damage_event.attack.skill.params.iter().find_map(|p| match p {
                 SkillParam::Knockback { distance, .. } => Some(*distance),
