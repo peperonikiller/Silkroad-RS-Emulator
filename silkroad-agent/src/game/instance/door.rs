@@ -587,13 +587,12 @@ impl Door<'_, '_> {
         Some(number.get())
     }
 
-    /// A copy of the Test Arena for this player alone. Nobody counts these entries.
-    pub(super) fn enter_trial(&mut self, player: Entity, arena: &'static Arena) -> Result<(), Refusal> {
+    /// Whether this player may enter the Test Arena now, and its ground.
+    pub(super) fn trial_ground(&self, player: Entity, arena: &Arena) -> Result<std::sync::Arc<trial::Ground>, Refusal> {
         if let Some(refusal) = self.unfit(player, arena) {
             return Err(refusal);
         }
-        let now = self.now();
-        let instances = &mut *self.instances;
+        let instances = &self.instances;
         if instances.admissions.iter().any(|admission| admission.player == player) {
             return Err(Refusal::Busy);
         }
@@ -602,6 +601,14 @@ impl Door<'_, '_> {
         if instances.copies.values().filter(|copy| copy.arena == arena).count() >= trial::MAX_COPIES {
             return Err(Refusal::Full);
         }
+        Ok(ground)
+    }
+
+    /// A copy of the Test Arena for this player alone. Nobody counts these entries.
+    pub(super) fn enter_trial(&mut self, player: Entity, arena: &'static Arena) -> Result<(), Refusal> {
+        let ground = self.trial_ground(player, arena)?;
+        let now = self.now();
+        let instances = &mut *self.instances;
         let number = instances.last_number.checked_add(1).and_then(NonZeroU32::new).ok_or(Refusal::Closed)?;
         let character = self.players.get(player).map_err(|_| Refusal::Busy)?.player.character.id;
         let arrival = ground.arrival;

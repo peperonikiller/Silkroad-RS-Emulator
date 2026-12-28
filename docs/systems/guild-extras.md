@@ -2,7 +2,7 @@
 
 Switch: `guild-extras` under `[game.systems]`, on by default. While it is off, the requests on this page are ignored without a reply and rosters look as before.
 
-It adds the guild notice, guild points, guild levels, member titles, guild storage, alliances, guild names above characters, the history of spent points, the vote for a new master and the recall scroll. It has not been tested with the official client or against a database yet.
+It adds the guild notice, guild points, guild levels, member titles, guild storage, alliances, guild names above characters, the history of spent points, the vote for a new master and the recall scroll. The [social phase](../stress-test.md) of the stress test plays most of it with several connections. It has not been tested with the official client yet.
 
 ## Messages
 
@@ -112,6 +112,8 @@ It adds the guild notice, guild points, guild levels, member titles, guild stora
 | `4C60` | Too far from the guild manager |
 
 - **After a teleport.** The character data that the client gets then clears its guild window (`009F7AF3`, `0070E790`). The server sends the roster again as soon as the client has loaded.
+- **War values.** A member row carries, in this order: ID, name, grade, level, contribution, rights, then u32 war contribution, u32 kills and u32 deaths, nickname, u32 character model, role, region and the two dates (`00712190`, `00707D10`). `B0F0` uses the same reader (`00DB89E0`). The server does not store the war values of a member and sends 0, so a roster in the middle of a war sets them back for its reader.
+- **Own title.** The roster writes a title or a role above the own character only when there is one (`00DC7CB0`). When either ends, for example when an officer becomes master, the player gets `30FF` for the own character.
 - **Founding.** `B0F0` only fills the guild window. The roster (`00DC7CB0`) puts the name above the own character, and it is first sent when another member joins. The founder therefore gets `30FF` for the own character right after `B0F0`.
 - **Grades in the member list.** The window writes a text only for grade 0 (Master), 5 (Vice Master) and 10 (Member), read at `00EB9ACC`, `00EB9B48` and `00EB9BC2`. For any other number the line keeps the text of the member that it showed before. The server sent 1 for everybody but the master, so a member could read "Master" after the list was sorted again.
 - **Names.** Every player in view sees the guild name and the title. Joining, leaving, a new title and a new alliance change it at once. A player who left or was expelled gets `3100` for the own character as well, because nothing else takes the name from above it. The server sent the name in the wrong field before, so no name was visible. While the switch is off the name stays in the wrong field, because the Rust client reads it there. The switch is on by default, so the Rust client shows the title of the member in place of the guild name until it reads the name before the ID.

@@ -1,8 +1,10 @@
 //! Stored titles and progress. Every change is one transaction, and a change
 //! counts for the live character only after its COMMIT.
-use super::catalog::Achievement;
+use super::catalog::{Achievement, Timed};
+use silkroad_protocol::titles::OwnedTitle;
 use sqlx::{PgConnection, PgPool};
 use std::collections::{BTreeSet, HashMap};
+use std::time::{Duration, Instant};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct Stored {
@@ -10,13 +12,22 @@ pub(super) struct Stored {
     pub worn: u32,
     /// Condition to amount.
     pub progress: HashMap<u32, u64>,
+    /// When a title ends. The others stay.
+    pub ends: HashMap<u32, Instant>,
 }
 
 pub(super) async fn load(pool: &PgPool, character: i32) -> Result<Stored, sqlx::Error> {
-    let owned: Vec<i32> = sqlx::query_scalar("SELECT title_id FROM character_titles WHERE character_id=$1")
+    // This also takes a worn title off.
+    sqlx::query("DELETE FROM character_titles WHERE character_id=$1 AND expires_at<=now()")
         .bind(character)
-        .fetch_all(pool)
+        .execute(pool)
         .await?;
+    let owned: Vec<(i32, Option<f64>)> = sqlx::query_as(
+        "SELECT title_id,EXTRACT(EPOCH FROM expires_at-now())::float8 FROM character_titles WHERE character_id=$1",
+    )
+    .bind(character)
+    .fetch_all(pool)
+    .await?;
     let worn: Option<i32> = sqlx::query_scalar("SELECT title_id FROM character_worn_title WHERE character_id=$1")
         .bind(character)
         .fetch_optional(pool)
@@ -27,7 +38,11 @@ pub(super) async fn load(pool: &PgPool, character: i32) -> Result<Stored, sqlx::
             .fetch_all(pool)
             .await?;
     Ok(Stored {
-        owned: owned.into_iter().map(|title| title as u32).collect(),
+        ends: owned
+            .iter()
+            .filter_map(|&(title, left)| Some((title as u32, Instant::now() + Duration::from_secs_f64(left?.max(0.0)))))
+            .collect(),
+        owned: owned.into_iter().map(|(title, _)| title as u32).collect(),
         worn: worn.unwrap_or(0) as u32,
         progress: progress
             .into_iter()
@@ -52,7 +67,32 @@ pub(super) async fn wear(pool: &PgPool, character: i32, title: u32) -> Result<()
     query.execute(pool).await.map(drop)
 }
 
+/// Gives a title for its time. False if the character still has it.
+pub(super) async fn lend(db: &mut PgConnection, character: i32, title: Timed) -> Result<bool, sqlx::Error> {
+    // An ended title that nobody has cleared yet was worn at most until now.
+    sqlx::query("DELETE FROM character_titles WHERE character_id=$1 AND title_id=$2 AND expires_at<=now()")
+        .bind(character)
+        .bind(title.id as i32)
+        .execute(&mut *db)
+        .await?;
+    let given = sqlx::query(
+        "INSERT INTO character_titles(character_id,title_id,expires_at) VALUES($1,$2,now()+make_interval(secs=>$3))
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(character)
+    .bind(title.id as i32)
+    .bind(title.lasts.as_secs_f64())
+    .execute(db)
+    .await?;
+    Ok(given.rows_affected() == 1)
+}
+
 impl Stored {
+    pub(super) fn shown(&self, title: u32) -> OwnedTitle {
+        let left = |end: &Instant| end.saturating_duration_since(Instant::now()).as_secs().max(1) as u32;
+        OwnedTitle { title, remaining: self.ends.get(&title).map(left) }
+    }
+
     pub(super) fn completed(&self, achievement: &Achievement) -> bool {
         match achievement.title {
             Some(title) => self.owned.contains(&title),

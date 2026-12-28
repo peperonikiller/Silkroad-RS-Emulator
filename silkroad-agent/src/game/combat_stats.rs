@@ -10,6 +10,7 @@ use silkroad_game_base::{
     compute_character_combat_stats, CombatStatModifiers, ComputedCombatStats, SpawningState, Stats,
 };
 use silkroad_protocol::character::CharacterStatsMessage;
+use std::collections::HashMap;
 
 /// Only worn, usable gear contributes. Never persist these values as spent
 /// character points or apply them twice on the next login.
@@ -149,6 +150,8 @@ pub(crate) fn build_character_stats_message(
 
 /// Automatically pushes updated `0x303D` combat stats whenever a player changes equipment,
 /// masteries, or active buffs/debuffs.
+///
+/// The running times of buffs count as changes in every tick, so the values decide.
 pub(crate) fn sync_combat_stats_on_change(
     collector: Res<SynchronizationCollector>,
     query: Query<
@@ -167,9 +170,16 @@ pub(crate) fn sync_combat_stats_on_change(
             Changed<ActiveStatusEffects>,
         )>,
     >,
+    mut gone: RemovedComponents<Player>,
+    mut sent: Local<HashMap<Entity, CharacterStatsMessage>>,
 ) {
+    for entity in gone.read() {
+        sent.remove(&entity);
+    }
     for (entity, player, level, stat_points, inventory, masteries, status) in query.iter() {
         if player.character.state != SpawningState::Finished {
+            // After a loading screen the client needs them again.
+            sent.remove(&entity);
             continue;
         }
         let msg = build_character_stats_message(
@@ -179,6 +189,40 @@ pub(crate) fn sync_combat_stats_on_change(
             Some(masteries),
             Some(status),
         );
-        collector.send_update(Update::self_update(entity, msg));
+        if sent.insert(entity, msg) != Some(msg) {
+            collector.send_update(Update::self_update(entity, msg));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn running_effects_send_the_stats_only_when_a_value_changes() {
+        let mut app = App::new();
+        app.init_resource::<SynchronizationCollector>().add_systems(bevy::prelude::Update, sync_combat_stats_on_change);
+        let points = |strength| StatPoints::new(Stats::new_preallocated(strength, 20), 0);
+        let bag = PlayerInventory::for_test(45);
+        let person = (Player::for_test("one"), Leveled::new(20, 110), points(20), bag);
+        let player = app.world_mut().spawn((person, MasteryKnowledge::new(&[]), ActiveStatusEffects::default())).id();
+        let mut sent = |app: &mut App, change: &dyn Fn(&mut World)| {
+            change(app.world_mut());
+            // Every tick counts down the effects of everybody.
+            app.world_mut().get_mut::<ActiveStatusEffects>(player).unwrap().set_changed();
+            app.update();
+            app.world_mut().resource_mut::<SynchronizationCollector>().collect_updates().len()
+        };
+        assert_eq!(sent(&mut app, &|_| {}), 1);
+        for _ in 0..5 {
+            assert_eq!(sent(&mut app, &|_| {}), 0);
+        }
+        assert_eq!(sent(&mut app, &|world| { world.entity_mut(player).insert(points(40)); }), 1);
+        assert_eq!(sent(&mut app, &|_| {}), 0);
+        // The client forgets them on a loading screen.
+        let state = |state| move |world: &mut World| world.get_mut::<Player>(player).unwrap().character.state = state;
+        assert_eq!(sent(&mut app, &state(SpawningState::Loading)), 0);
+        assert_eq!(sent(&mut app, &state(SpawningState::Finished)), 1);
     }
 }

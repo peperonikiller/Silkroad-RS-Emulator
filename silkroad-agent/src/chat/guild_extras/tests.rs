@@ -594,6 +594,35 @@ fn a_name_follows_the_guild_of_a_visible_character() {
     assert_eq!(own.iter().filter(|&&opcode| matches!(opcode, 0x30ff | 0x3100)).collect::<Vec<_>>(), [&0x3100]);
 }
 
+/// The roster handler of the client (00DC7CB0) only writes a title or a role
+/// over the own head when there is one, so nothing else takes them away.
+#[test]
+fn the_own_plate_loses_a_title_or_role_that_ended() {
+    use crate::comp::visibility::Visibility;
+    let runtime = Arc::new(Runtime::new().unwrap());
+    let mut app = app(&runtime, true);
+    let (one, one_peer) = master(&mut app, 1, 9, 0.0);
+    let (two, two_peer) = join(&mut app, 2, "P2");
+    for entity in [one, two] {
+        app.world_mut().entity_mut(entity).insert(Visibility::with_radius(500.0));
+    }
+    let mut become_ = |title: &str, role| {
+        let person = sheet::Person { name: "P1".into(), contribution: 0, title: title.into(), role };
+        let sheet = sheet::Sheet { guild: 9, people: [(1, person)].into(), ..default() };
+        app.world_mut().resource_mut::<Queue>().remember_sheet(one, sheet);
+        app.update();
+        received::<GuildPlate>(&one_peer)
+    };
+    let plate = |title: &str, role| GuildPlate::new(1, 9, "Dawn".into(), title.into(), 0).with_role(role);
+    assert!(become_("Officer", 2).is_empty(), "the roster shows these");
+    assert_eq!(become_("Officer", 0), [plate("Officer", 0)]);
+    assert_eq!(become_("", 0), [plate("", 0)], "the new master has no title");
+    assert!(become_("", 0).is_empty(), "once");
+    assert!(become_("Ace", 0).is_empty());
+    assert!(become_("King", 0).is_empty());
+    assert!(two_peer.sent().is_none(), "nobody is in view");
+}
+
 #[test]
 fn local_guild_subscriber_gets_own_plate_on_subscribe_and_change_only() {
     use crate::comp::visibility::Visibility;

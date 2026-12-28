@@ -17,6 +17,15 @@ $pg = "$run/pg"
 $bin = "$repo/target/debug"
 New-Item -ItemType Directory -Path "$run/configs/cluster" -Force | Out-Null
 Copy-Item "$repo/configs/cluster/region_bind_assoc.toml" "$run/configs/cluster/"
+Copy-Item "$repo/configs/loot" "$run/configs/loot" -Recurse
+if ($Phases -eq 'social') {
+    # Weak monsters drop coins instead of gold. The party has to share both.
+    $tokens = "$run/configs/loot/level-tokens.ron"
+    $roll = '(pool: "monks-token",'
+    $text = [IO.File]::ReadAllText($tokens)
+    if (!$text.Contains($roll)) { throw 'No coins in level-tokens.ron' }
+    [IO.File]::WriteAllText($tokens, $text.Replace($roll, "(pool: `"gold`", attempts: 1, chance: 1.0),`n            $roll"))
+}
 function Write-Plain([string] $Path, [string] $Text) { [IO.File]::WriteAllText($Path, $Text) }
 
 $ports = @()
@@ -54,7 +63,7 @@ client-timeout = 60
 unique-spawns-enabled = false
 disabled-regions = [$disabled]
 [game.loot]
-directory = "$repoToml/configs/loot"
+directory = "$($run.Replace('\', '/'))/configs/loot"
 rate = 1.0
 [game.starter-gear]
 directory = "$repoToml/configs/starter-gear"

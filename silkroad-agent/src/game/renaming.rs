@@ -152,6 +152,19 @@ async fn refusal(db: &mut PgConnection, kind: Kind, actor: u32, name: &str) -> R
         if !master {
             return Ok(Some(reason::NOT_MASTER));
         }
+        // The war of a fortress is stored while it runs.
+        let (fights, holds): (bool, bool) = sqlx::query_as(
+            "SELECT EXISTS(SELECT 1 FROM local_fortress_applicant a JOIN local_fortress_war w
+                       ON w.server_id=a.server_id AND w.fortress_id=a.fortress_id WHERE a.guild_id=m.guild_id),
+                    EXISTS(SELECT 1 FROM local_fortress f WHERE f.guild_id=m.guild_id)
+               FROM local_guild_member m WHERE m.character_id=$1",
+        )
+        .bind(actor as i32)
+        .fetch_one(&mut *db)
+        .await?;
+        if fights || holds {
+            return Ok(Some(if fights { reason::GUILD_AT_WAR } else { reason::HOLDS_FORTRESS }));
+        }
     }
     if kind == Kind::Character {
         // A sold listing still holds gold for this seller. The storage lease

@@ -94,6 +94,8 @@ pub(crate) mod exchange;
 mod flowers;
 mod ground;
 mod hawk;
+pub(crate) mod gathering;
+pub(crate) mod treasure_boxes;
 pub(crate) mod natural_recovery;
 pub(crate) mod potion;
 pub(crate) mod passive;
@@ -159,6 +161,8 @@ impl Plugin for GamePlugin {
         crafting::install(app);
         instance::install(app);
         item_boxes::install(app);
+        gathering::install(app);
+        treasure_boxes::install(app);
         announcements::install(app);
         item_exchange::install(app);
         boosters::install(app);
@@ -278,7 +282,7 @@ impl Plugin for GamePlugin {
                         quest::pickup,
                         quest::credit_kills,
                         (quest::credit_deeds, quest::credit_temple_kills).chain(),
-                        (quest::credit_survivors, quest::credit_fights, quest::drop_supplies, quest::spring_traps, quest::use_item, quest::follow_up, quest::send_away).chain(),
+                        (quest::credit_survivors, quest::credit_fights, quest::drop_supplies, quest::spring_traps, gathering::cancel, gathering::watch, quest::use_item, quest::follow_up, quest::send_away).chain(),
                         (quest::subdue, quest::follow_captor, quest::run_out).chain(),
                     )
                         .chain()

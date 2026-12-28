@@ -98,10 +98,12 @@ pub(crate) fn handle_logout(
             }
             ExitCommand::Begin(mode) => {
                 let seconds = countdown(&settings, bag);
+                tracing::info!(player = ?entity, seconds, "Exit requested");
                 client.send(LogoutResponse::new(LogoutResult::success(seconds.into(), mode)));
                 cmd.entity(entity).try_insert(Logout::from_seconds(seconds.into()));
             }
             ExitCommand::Cancel => {
+                tracing::info!(player = ?entity, "Exit cancelled");
                 // Idempotent, including when both requests are still deferred.
                 cmd.entity(entity).try_remove::<Logout>();
                 client.send(CancelLogoutResponse::Success);
