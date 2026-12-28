@@ -1,8 +1,8 @@
 # HP and MP recovery on armour
 
-Claude · In progress · Assigned by the owner. The blue armour option `MATTR_REGENHPMP` raises the passive recovery while worn. Until now the server accepted it on an item and ignored it.
+Claude · Handoff · Assigned by the owner. The blue armour option `MATTR_REGENHPMP` raises the passive recovery while worn. Until now the server accepted it on an item and ignored it.
 
-**Branch and pull request:** `feature/armour-recovery`
+**Branch and pull request:** `feature/armour-recovery`, https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/203 (draft)
 
 **Claim:** https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8161602590
 
@@ -19,7 +19,10 @@ Claude · In progress · Assigned by the owner. The blue armour option `MATTR_RE
 
 ## Verification
 
-Pending.
+- Full local check at `3a065b56`: 1843 and 352 tests passed, all 12 play scenarios and the mall test passed. Not run: two winter boss tests (need a newer Media.pk2), one GM test (needs a prepared character), 7 portal test files (npm packages missing).
+- New tests cover the values of the real 1.696 table, stone 23467 on a real chest piece, wearing, taking off, breaking and repairing it, several options, values out of range, Harmony on top, sitting, death, Zombie and nearly full bars.
+- Official client: not tried. Rust client: not tried, no change needed.
+- Reconnecting has no test of its own. The option is part of the saved item and is worked out again at login like the other blue options.
 
 ## Next
 
