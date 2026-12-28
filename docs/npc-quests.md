@@ -13,7 +13,7 @@ The regional table uses the extracted Media data. Run `python tools/regional_que
 | Inventory expansions with monster drops | 6 |
 | Goods Supplier equipment gifts | 64 |
 | Egypt field quests | 116 |
-| Hunts, collections, deliveries and errands with limits, jobs or deeds | 395 |
+| Hunts, collections, deliveries and errands with limits, jobs or deeds | 423 |
 | **Total rules** | **879** |
 
 The original regional records span CH, WC, EU, CA and KT. Of these, 108 records require at least one predecessor. A character must return to the specified NPC and complete the earlier quest to unlock the next step. The existing normal, non-party monster credit rule is retained. Media lists collection sources without disclosing server drop odds. The local policy is 100% for eligible kills, except for the existing 50% Movoi/Elemental Roots quest (1245). Earth Ghosts (1179) uses the monster named in the objective since its field marker includes three other enemy types.
@@ -49,7 +49,7 @@ The server offers five Chinese or nine European weapons. It resolves a six-piece
 
 ## Further quests
 
-`tools/more_quests.py` generates 395 rules: the way to the berserk level (28, see [Test Arena](systems/test-arena.md)), Tomb of Qin-Shi (38), Roc Mountain (18, six of them for the [key of the peak](#the-key-of-mount-roc)), Taklamakan (4), Egypt (83), [Forgotten World](systems/forgotten-world.md) (93), beginner support (5), job quests (96) and daily quests (30). Its tables name the quests and the speeches. Targets, amounts, people, limits and rewards come from the client data. Run `python tools/more_quests.py PATH_TO_TEXTDATA --check`. None of these quests was tested with the official client yet.
+`tools/more_quests.py` generates 423 rules: the way to the berserk level (28, see [Test Arena](systems/test-arena.md)), Tomb of Qin-Shi (50), Roc Mountain (29, six of them for the [key of the peak](#the-key-of-mount-roc)), Taklamakan (9), Egypt (83), [Forgotten World](systems/forgotten-world.md) (93), beginner support (6), job quests (96) and daily quests (30). Its tables name the quests and the speeches. Targets, amounts, people, limits and rewards come from the client data. Run `python tools/more_quests.py PATH_TO_TEXTDATA --check`. None of these quests was tested with the official client yet.
 
 **Repeats.** The limit is the one in the client text: once, a number of times, without limit, or once a day. `character_quests` counts the completions. A quest can be taken again only after the reward of the last time was stored. Giving up a repeated quest keeps the count.
 
@@ -69,6 +69,14 @@ The server offers five Chinese or nine European weapons. It resolves a six-piece
 
 **Things outside of a quest.** 413 counts when the player opens the academy matching list, 414 when a friend request is sent, 417 when equipment is dismantled and 419 when the player leads an academy.
 
+**Living monsters.** 131 (Slow One), 265 (thief) and 298 (Tomb Snake Master) ask for a living monster. The player selects it and uses the item of the quest. A caught monster is gone for everybody else and walks behind its captor under the captor's name. It is lost when its time is over (50 minutes for 131, 60 for 298), when the captor dies, and when the captor signs out. The hunt then starts again. The giver has more powder or rope once a day, and more feed for 131 at any time.
+
+**Quests with a clock.** 39 ends after two hours, also while the player is away. In 137 the player brings feathers or waits. `character_quests.due_at` keeps the end.
+
+**Items that work in one place.** 140 (essences on the seven peaks, in the order of the speech), 286 (pickaxes on the third and fourth level of the tomb) and 418 (a flag in front of the Donwhang cave).
+
+**Fights of a party.** 141, 276, 287 and 294, see [Fights of a party for a quest](systems/quest-fights.md).
+
 **Monsters by level.** Some collections name levels instead of monsters. They count every ordinary monster of these levels that appears in the fields, the Donwhang cave, the tomb down to level 4 and the temple.
 
 **Local choices**
@@ -80,6 +88,14 @@ The server offers five Chinese or nine European weapons. It resolves a six-piece
 - The texts of 827 and 828 name another level and amount than their title and the reward table. The server follows the title and the table.
 - Quests 296 and 297 name a code that does not exist. The text sends the player to WalYoung in the Wealthy Village, and the server uses that NPC.
 - Where the client has no English speech, the dialogue shows the name of the quest.
+- Capturing: 50% for each use, 10 seconds between two uses, 5 items at a time. The client has words for a failure, for the pause and for a second set, but no numbers. 60 minutes for 265, which has no time in its texts.
+- A captive that cannot follow any more, for example after a gate, appears again next to its captor.
+- Quest 39 says "within 4 days" in the speech and "within 120 minutes" in the notes. So a day has 30 minutes, and the two months of 137 have 30 hours. The quest table says seven times for 39 and the text three times. The server follows the table.
+- 128 needs one Champion of the Wing Tribe Guardians for each crystal.
+- 140: the essences come from the giant monsters that the texts name, up to 20 at a time. A use finds grass in 50% of the cases, within 400 units of the Guardrokies.
+- 286: 20 pickaxes once a day, each works once, 50% find a stone. The whole third and fourth level counts, because the texts call Bi Young "easily found" there.
+- 300: every entertainer can be asked, in any order.
+- 418: within 300 units of the gate of the cave.
 - Job quests and quests with several givers have no marker on the map before they are taken.
 
 ## The key of Mount Roc
@@ -168,3 +184,6 @@ Run the ignored `packed_quest_routes` test from the server project with `--nocap
 10. Buy the key from Wing next to the gate.
 11. Bring 7 marks to Salrihan. Take the quest once with the marks in the bag and once without. Use each of the three essences.
 12. Kill a quest monster with poison, and Apis for quest 539. Both must count.
+13. Take 298 from Leebaek at level 98. Select a Tomb Snake Master and use the powder. The caught snake must walk behind the character with the name of the character, also for a second player and for somebody who arrives later. Use a gate. Sign out: the snake is gone and the quest starts again.
+14. Take 39 from Mamoje and wait two hours, or bring the teeth in time.
+15. Take 137 from Bukra once with feathers. Read all pages of 138 to 140.

@@ -254,7 +254,8 @@ impl Audit {
                     break;
                 }
                 game.talk_about(npc, id);
-                if game.offered() != Some(QuestTransition::Accept) {
+                let asks = game.page().is_some_and(|page| page == format!("Question {{ quest: {id} }}"));
+                if game.offered() != Some(QuestTransition::Accept) && !asks {
                     return Err(format!("{npc} does not offer it: {:?}", game.page()));
                 }
             }
@@ -271,14 +272,18 @@ impl Audit {
                     };
                     for source in sources.into_iter().filter(|&source| source != 0) {
                         let counts = game.rule(id).credited_by(source).iter().any(|&(at, chance)| at == index && chance > 0);
-                        if !counts {
+                        // A captured monster is the objective itself, and a dead one is of no use.
+                        if !counts && captive::of(id).is_none() {
                             return Err(format!("{source} does not count for {index}"));
                         }
                     }
                 }
                 game.fulfil(id);
             }
-            game.relog();
+            // Whoever signs out loses a captured monster.
+            if captive::of(id).is_none() {
+                game.relog();
+            }
             game.equip(id);
             let receivers = more.map_or(vec![definition.turn_in], |more| more.receivers.to_vec());
             for &npc in &receivers {

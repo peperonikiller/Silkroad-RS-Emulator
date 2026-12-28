@@ -29,6 +29,11 @@ def export(directory, report, output):
             if quests[qid][2] != code or qid in supported:
                 raise ValueError((qid, code))
             supported.add(qid)
+    lamps = (ROOT / "silkroad-agent/src/game/lamp_quests.rs").read_text()
+    for raw_id, code in re.findall(r'lamp!\((\d+), "([^"]+)"', lamps):
+        if quests[int(raw_id)][2] != code or int(raw_id) in supported:
+            raise ValueError((raw_id, code))
+        supported.add(int(raw_id))
     log = report.read_text(encoding="utf-8-sig")
     reached = re.search(r"^REACHABLE (\d+) total", log, re.M)
     blocked = {int(k): v for v, k in re.findall(r"^(MISSING|ROUTE|REQUIRES) (\d+) ", log, re.M)}
