@@ -29,6 +29,8 @@ During a hunt the map follows the character. Zoom with + and − and use Fit to 
 
 Enter the desired floor in game first. In **Account → Botting**, check the floor name (for example **Jangan Cave · B1**) and press **Start hunt** to hunt around your position. To move the circle, drag the map and press **Set**. Pick nearby ground on the same deck. The server checks the route at start and rejects centers over 150 m away. Use **Follow me** to clear a saved center on the current map.
 
+In Jangan Cave, web hunts skip trap statues by default. You can still choose one in **Only target these IDs**. An area attack can break a nearby statue even if you skipped it. See [Qin Tomb statues](qin-statues.md).
+
 Each character has one dungeon center in addition to the outdoor center. Entering a different dungeon map defaults to your current position until you save another spot. The server uses only the instance you are in. Crossing to another map or instance ends the hunt. Enter the next floor manually and start again. Normal entry requirements, timers and PLUS restrictions still apply.
 
 Town trips, shopping and automatic sales pause underground. Pack supplies before entering. Protection, skill rotation, drop filters and the hunt radius still apply. Check your monster allowlist for outdoor targets before starting.

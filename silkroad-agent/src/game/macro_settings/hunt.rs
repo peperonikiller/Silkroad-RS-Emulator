@@ -103,7 +103,7 @@ impl Plan {
             && (!party || self.party_mobs)
             && (!engaged || !self.avoid_busy)
             && !self.exclude.contains(&id)
-            && (self.monsters.is_empty() || self.monsters.contains(&id))
+            && (self.monsters.contains(&id) || (self.monsters.is_empty() && !crate::game::statues::trap(id)))
     }
     fn accepts_drop(&self, d: &Drop) -> bool {
         let item = d.item.reference;
@@ -1078,6 +1078,14 @@ mod tests {
         assert!(!plan.accepts(5, 4, false, false));
         assert!(!plan.accepts(5, 1, false, true));
         assert!(plan.pick(15) && !plan.pick(20));
+        for id in (14840..=14845).chain(14862..=14867) {
+            assert!(!plan.accepts(id, 0, false, false));
+            plan.monsters.push(id);
+            assert!(plan.accepts(id, 0, false, false));
+            plan.exclude.push(id);
+            assert!(!plan.accepts(id, 0, false, false));
+            plan.monsters.clear();
+        }
         plan.radius = 101;
         assert!(!plan.valid());
     }

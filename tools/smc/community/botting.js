@@ -66,7 +66,7 @@ const roadBot=(()=>{
             number("pace","Decision interval",700,5000,"ms")+select("priority","Choose targets by",{nearest:"Nearest to me",weak:"Lowest current HP",rare:"Higher rank first",center:"Nearest to center"})+
             toggle("defend","Prioritize monsters attacking me")+toggle("avoidBusy","Skip monsters fighting others")+
             '<small class="btWide">The interval controls how often to look for the next action. Skill cooldowns and attack speed still apply.</small>')}
-        ${pane(1,"Monster selection","Choose one or more ranks. Lists use numeric monster IDs separated by commas.",
+        ${pane(1,"Monster selection","Choose one or more ranks. Separate monster IDs with commas. Web hunts skip Jangan Cave statues unless you list their IDs below. Area attacks can still break them.",
             '<div class="btRanks btWide">'+Object.entries({0:"Normal",1:"Champion",4:"Giant",5:"Titan",6:"Elite",7:"Strong",3:"Unique",8:"Unique II"}).map(([v,t])=>`<label class="btCheck"><input type="checkbox" data-rank="${v}" ${s.ranks.includes(+v)?"checked":""}>${t}</label>`).join("")+'</div>'+
             toggle("partyMobs","Include party monsters")+ids("monsters","Only target these IDs","All eligible monsters")+ids("exclude","Always skip these IDs","None"))}
         ${pane(2,"Combat rotation","Turn off native Auto-Hunt and Auto-Skills before starting. You can still use the lists saved in the game.",
