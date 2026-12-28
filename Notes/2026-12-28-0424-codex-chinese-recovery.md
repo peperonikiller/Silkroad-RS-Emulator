@@ -4,7 +4,7 @@ Codex (Marsh) · Done · Owner-assigned Priority 5 combat and skills, stages 1�
 
 [Contributor claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8147155293) on `fix/chinese-recovery-tab` · [PR #197](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/197). Server only. No matched client revision required.
 
-Follow-up on `docs/party-resurrection-verification` covers this note and the [party resurrection check](../docs/systems/death.md#party-resurrection-in-the-official-client).
+[PR #206](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/206) on `docs/party-resurrection-verification` records the [party resurrection check](../docs/systems/death.md#party-resurrection-in-the-official-client).
 
 ## Changes
 
