@@ -86,6 +86,6 @@ The optional `[game]` setting `fellow-local-rates = true` enables the estimated 
 5. Dismiss the pet and call it at once. The client should show the text about the pause. Try again after 30 seconds.
 6. Use a satiety potion and an HP potion. Let the pet die, use the scroll, then the revival item.
 7. Mount the pet with its saddle and ride. The second player should see it, also one who comes later. Try to use the recall skill of step 10 while riding: the client should refuse. Try to mount it in a cave or the Forgotten World.
-8. Fight until a charm, scale or tattoo loses durability, then repair it at a smith from the window of the pet.
+8. Fight until a charm, scale or tattoo loses durability, then repair it at a smith from the window of the pet. For a piece marked **Repair invalid**, expect the same refusal as in the bag (`B547` failure `0003` for worn gear). The piece keeps its wear and magic options and the owner keeps the gold, including at levels where repairs are free.
 9. Use an evolution potion on a resting attack pet. Move a level between two resting fellow pets.
 10. Wear an amulet that stores skill points, kill monsters and use its recall skill. Compare the skill points of the character before and after, also after a login.

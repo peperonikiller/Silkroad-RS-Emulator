@@ -71,6 +71,10 @@ pub(crate) fn on_battlefield(position: &Position) -> bool {
 }
 
 impl Arena {
+    pub(super) fn is_cave(&self) -> bool {
+        self.manager == super::cave::EXIT
+    }
+
     pub(super) fn of_gate(gate: u32) -> Option<&'static Self> {
         ARENAS.iter().chain(&super::tomb::DEPTHS).chain([&super::shadows::DUNGEON]).find(|arena| u32::from(arena.gate) == gate)
     }
@@ -91,6 +95,9 @@ impl Arena {
     }
 
     pub(super) fn entrance(&self) -> Position {
+        if self.is_cave() {
+            return super::cave::entrance();
+        }
         if self.shadows {
             return super::shadows::entrance();
         }
@@ -108,6 +115,9 @@ impl Arena {
 
     pub(super) fn holds(&self, position: &Position) -> bool {
         let region = position.position().region();
+        if self.is_cave() {
+            return super::cave::in_cave(region);
+        }
         if self.shadows {
             return super::in_shadows(region);
         }
@@ -136,6 +146,7 @@ pub(crate) struct DungeonConfig {
     pub(crate) pharaoh_tomb: TombConfig,
     pub(crate) test_arena: super::trial::TestArenaConfig,
     pub(crate) forgotten_world: super::forgotten::ForgottenConfig,
+    pub(crate) cave_of_discipline: super::cave::CaveConfig,
 }
 
 #[derive(Deserialize, Clone, Debug)]

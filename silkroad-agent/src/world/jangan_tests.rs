@@ -77,6 +77,8 @@ fn jangan_services_match_the_packed_town() {
             "{code}"
         );
         let gate = match id {
+            // RustyRoad shares Kartino's Den route with Gisaeng Yumi.
+            2046 => Some(34),
             2031 => Some(42),
             2034 => Some(43),
             2037 => Some(44),

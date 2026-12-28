@@ -324,7 +324,7 @@ pub(crate) fn handle_action(
     time: Res<Time>,
     navmesh: Res<Navmesh>,
     motion: (Query<&mut Position>, Query<(), With<crate::agent::state::Moving>>, Query<&crate::comp::player::PendingReturnScroll>,
-             Query<(), With<super::recovery::Recovery>>),
+             Query<(), With<super::recovery::Recovery>>, Query<(), With<super::arena::FlagCarrier>>),
     mut revival: super::revival::Revival,
     parties: Res<super::party::Parties>,
     mut pulses:ResMut<super::pulses::Pulses>,
@@ -349,7 +349,7 @@ pub(crate) fn handle_action(
 ) {
     #[cfg(feature = "riding-horses")]
     let (weapons, rides, drops) = gear;
-    let (mut positions, moving, returns, away) = motion;
+    let (mut positions, moving, returns, away, carriers) = motion;
     let (lookup, kinds, mut damage) = targets;
     revival.expire(time.elapsed());
     pending.retain_mut(|cast| {
@@ -427,6 +427,13 @@ pub(crate) fn handle_action(
     for event in reader.read() {
         // A request about a hidden player gets the answer for one that does not exist.
         let find = |uid: u32| lookup.get_entity_for_id(uid).filter(|&other| sight.can_see(event.player, other));
+        let fights = matches!(event.input, PerformAction::Do(DoActionType::Attack { .. } | DoActionType::UseSkill { .. }));
+        if fights && carriers.contains(event.player) {
+            if let Ok((Some(client), ..)) = actors.get(event.player) {
+                client.reject_action(PerformActionError::FlagCarrier);
+            }
+            continue;
+        }
         // Trace, approach, pickup and dash skills can move an actor without a 7021.
         if returns.get(event.player).is_ok_and(|scroll| scroll.town()) && !matches!(event.input, PerformAction::Stop) {
             if let Ok((Some(client), ..)) = actors.get(event.player) {

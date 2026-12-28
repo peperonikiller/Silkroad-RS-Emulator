@@ -88,8 +88,12 @@ pub enum JobError {
     NoTargetTrade = 0x9036,
     /// The time for investments is over.
     InvestmentClosed = 0x9048,
+    /// A consignment needs to be settled before starting another trade.
+    SettlementPending = 0x9049,
     /// Nothing is left to settle.
     NothingToSettle = 0x905A,
+    /// Settlement was requested before the consignment finished.
+    ConsignmentInProgress = 0x905E,
 }
 
 /// 00DC9270, form 1. The client shows the gain itself: it knows how much every
@@ -213,6 +217,8 @@ mod tests {
             (JobResponse::failure(&alias, JobError::AliasTaken), vec![2, 0x12, 0x90]),
             (JobResponse::failure(&JobRequest::Promote { npc: 1 }, JobError::PromotionLevel), vec![3, 0x19, 0x90]),
             (JobResponse::failure(&JobRequest::OpenInvestment { npc: 1 }, JobError::InvestmentClosed), vec![4, 0x48, 0x90]),
+            (JobResponse::failure(&JobRequest::OpenInvestment { npc: 1 }, JobError::SettlementPending), vec![4, 0x49, 0x90]),
+            (JobResponse::failure(&JobRequest::SettleInvestment { npc: 1 }, JobError::ConsignmentInProgress), vec![6, 0x5E, 0x90]),
             (JobResponse::failure(&JobRequest::SettleInvestment { npc: 1 }, JobError::NothingToSettle), vec![6, 0x5A, 0x90]),
             (JobResponse::failure(&JobRequest::StartTargetTrade { npc: 1 }, JobError::NoSpecialBoxes), vec![7, 0x34, 0x90]),
             (JobResponse::failure(&JobRequest::FinishTargetTrade { npc: 1 }, JobError::NoTargetTrade), vec![8, 0x36, 0x90]),

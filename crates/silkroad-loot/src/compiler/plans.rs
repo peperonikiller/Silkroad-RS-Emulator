@@ -89,6 +89,141 @@ impl LootCompiler<'_> {
         }
     }
 
+    // Resolve independent rewards once, before the world starts. A monster
+    // can have both an exact assignment and a level-based material roll.
+    fn attach_rewards(
+        &self,
+        plans: &mut HashMap<u32, CompiledMonsterPlan>,
+        profiles: &HashMap<String, CompiledProfileEntry>,
+        issues: &mut Vec<LootValidationIssue>,
+    ) {
+        use super::generators::{as_supported_equipment, equipment_source, EquipmentSource};
+        use crate::definition::RewardSource;
+        use crate::runtime::ExtraReward;
+        use crate::runtime::{CompiledPool, CompiledRoll};
+        use silkroad_definitions::rarity::EntityRarityType;
+        // One optional roll per named boss, never per piece. No eligible
+        // named accessories in 1.696. Do not substitute Egyptian equipment.
+        let mut sets: HashMap<_, Vec<_>> = HashMap::new();
+        for item in self
+            .items
+            .iter()
+            .filter(|i| matches!(i.common.type_id.2, 5 | 12) && i.common.type_id.1 == 1)
+        {
+            if let EquipmentSource::Boss(code) = equipment_source(item) {
+                if as_supported_equipment(item).is_some() && matches!(item.combat.item_class, 1..=33) {
+                    sets.entry(code)
+                        .or_default()
+                        .push(CompiledGenerator::BossAccessory(item));
+                }
+            }
+        }
+        for (code, entries) in sets {
+            let Some(plan) = self
+                .monsters
+                .find_code(code)
+                .and_then(|m| plans.get_mut(&m.common.ref_id))
+            else {
+                issues.push(self.issue("boss accessories", Some(code.into()), "unknown boss".into()));
+                continue;
+            };
+            let total_weight = entries.len() as u64;
+            let pool = CompiledPool {
+                entries,
+                total_weight,
+                cumulative_weights: (1..=total_weight).collect(),
+            };
+            let profile = CompiledProfile {
+                rolls: vec![CompiledRoll {
+                    pool,
+                    attempts: 1,
+                    chance: 0.10,
+                }],
+            };
+            plan.rewards.push(ExtraReward {
+                profile: profile.into(),
+                min: 1,
+                max: 1,
+            });
+        }
+        let mut seen = std::collections::HashSet::new();
+        for entry in &self.definitions.extra_rewards {
+            let def = &entry.value;
+            let error = |msg: &str| {
+                Self::issue_at(
+                    entry.source.clone(),
+                    "extra reward",
+                    Some(def.profile.clone()),
+                    msg.to_owned(),
+                )
+            };
+            let Some(profile) = profiles.get(&def.profile) else {
+                issues.push(error("unknown reward profile"));
+                continue;
+            };
+            let profile = std::sync::Arc::new(profile.profile.clone());
+            if def.copies.min == 0
+                || def.copies.min > def.copies.max
+                || profile.rolls.iter().any(|r| {
+                    r.attempts != 1
+                        || r.pool
+                            .entries
+                            .iter()
+                            .any(|g| !matches!(g, CompiledGenerator::Item { .. }))
+                })
+            {
+                issues.push(error("expected positive copy range and single-attempt stackable rolls"));
+                continue;
+            }
+            let mut ids = Vec::new();
+            match &def.source {
+                RewardSource::Monsters(codes) => {
+                    for code in codes {
+                        if let Some(m) = self
+                            .monsters
+                            .find_code(code)
+                            .filter(|m| plans.contains_key(&m.common.ref_id))
+                        {
+                            ids.push(m.common.ref_id);
+                        } else {
+                            issues.push(error(&format!("unknown reward monster {code}")));
+                        }
+                    }
+                },
+                RewardSource::Levels { min, max, unique } => {
+                    ids.extend(
+                        self.monsters
+                            .iter()
+                            .filter(|m| {
+                                (*min..=*max).contains(&m.level)
+                                    && plans.contains_key(&m.common.ref_id)
+                                    && !m.common.id.contains("TREASUREBOX")
+                                    && !m.common.id.ends_with("_DROP")
+                                    && matches!(m.rarity.kind(), EntityRarityType::Unique | EntityRarityType::Unique2)
+                                        == *unique
+                            })
+                            .map(|m| m.common.ref_id),
+                    );
+                },
+            }
+            if ids.is_empty() {
+                issues.push(error("no eligible monsters"));
+            }
+            for id in ids {
+                let plan = plans.get_mut(&id).expect("validated reward target");
+                if !seen.insert((id, &def.profile)) {
+                    issues.push(error(&format!("duplicate reward for {id}")));
+                    continue;
+                }
+                plan.rewards.push(ExtraReward {
+                    profile: profile.clone(),
+                    min: def.copies.min,
+                    max: def.copies.max,
+                });
+            }
+        }
+    }
+
     pub(super) fn build_plans(
         &self,
         default_profile: &str,
@@ -192,12 +327,36 @@ impl LootCompiler<'_> {
                 character.common.ref_id,
                 CompiledMonsterPlan {
                     monster_level: character.level,
+                    rewards: Vec::new(),
                     gold_range,
                     profiles: compiled_profiles,
                 },
             );
         }
 
+        self.attach_rewards(&mut plans, profiles, issues);
+        for (id, plan) in &plans {
+            if plan.rewards.is_empty() {
+                continue;
+            }
+            let extra: u64 = plan
+                .rewards
+                .iter()
+                .map(|r| u64::from(r.max) * r.profile.rolls.len() as u64)
+                .sum();
+            let world = output_upper_bound(
+                &plan.profiles,
+                self.rate.min(1.0),
+                WorstCaseFactors::from_modifiers(modifiers),
+            );
+            if world.saturating_add(extra) > MAX_DROPS_PER_DEATH as u64 {
+                issues.push(self.issue(
+                    "plan",
+                    Some(id.to_string()),
+                    format!("world and assigned rewards exceed {MAX_DROPS_PER_DEATH} drops"),
+                ));
+            }
+        }
         plans
     }
 

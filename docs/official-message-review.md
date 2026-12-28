@@ -12,12 +12,13 @@ The layouts come from the handler at the given address in the client named in [s
 | `320D`, `320E` | Skill bar of a transformation, and its end | [Transformations](systems/transformations.md) |
 | `366D`, `3120`, `3124`, `3611`, `305C`, `330F`, `3426` | News, effects and returned skill points | [News of the server](systems/announcements.md) |
 
-## The server already does it in another way
+## The server already does it
 
 | ID | Address | Layout | Instead |
 | --- | --- | --- | --- |
 | `B024` | `00DD0200` | u32 object, u16 heading. The own character is skipped | A turn goes to everybody in view with `B021` |
 | `B061`, `B063` | `00DBD8D0`, `00DB6920` | u8. 1: cannot leave the party in the dungeon. 2: cannot expel | `366A` prints the same two texts |
+| `34B1` | `00D9BB10` | See [capture the flag](systems/capture-the-flag.md) | Sent since that event was built |
 | `B680` | `00DCAB70` | See [boxes](systems/item-boxes.md) | Sent. The list missed it |
 | `3E6E` | `00DBFC00` | Part. u8 kind, member joined, left or expelled | The party messages of [party basics](systems/party-basics.md) |
 | `3E70`, `3E71` | `00DB9A50`, `00E00910` | Part. u8 kind, changes of a guild and of an academy | The guild and academy messages that the server sends |
@@ -56,7 +57,6 @@ The layouts come from the handler at the given address in the client named in [s
 | `3587`, `B586` | `00E08F20`, `00E08C20` | Web pages and surveys | No such pages |
 | `B4F8`, `B58A` | `00DE4DE0`, `00DB97D0` | Replies to `74F8` and `758A` | Both requests are not accepted |
 | `B620` | `00E0B260` | u8 1, 2 or 3, after some a u8 level: an item as support for a level | No such support. The rewards are a decision of the owner |
-| `34B1` | `00D9BB10` | [Capture the flag](systems/capture-the-flag.md) | Another task |
 | `3607` | `00E0D8F0` | [Survival arena](systems/survival-arena.md) | Another task |
 | `34F2`, `3603`, `B4E3` | `00E067C0`, `00DFC5E0`, `00DFC570` | Moon event | Seasonal |
 | `34F3`, `34F4` | `00DFB980`, `00DFBE80` | Halloween | Seasonal |

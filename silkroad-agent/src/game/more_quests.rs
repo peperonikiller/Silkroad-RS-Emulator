@@ -91,6 +91,9 @@ include!("more_quests_data.rs");
 include!("egypt_temple_data.rs");
 include!("lamp_quests.rs");
 
+#[path = "weekend_gifts.rs"]
+pub(super) mod weekend;
+
 /// What the quests of the temple have in common.
 const PLAIN: More = More {
     rule: HuntDefinition {
@@ -114,7 +117,7 @@ const PLAIN: More = More {
 };
 
 pub(super) fn rules() -> impl Iterator<Item = &'static HuntDefinition> {
-    MORE.iter().chain(TEMPLE).map(|more| &more.rule)
+    MORE.iter().chain(TEMPLE).chain(weekend::GIFTS).map(|more| &more.rule)
 }
 
 /// The Guardrokies of Mount Roc. One lives on each of the seven peaks.
@@ -135,7 +138,7 @@ pub(crate) fn is_quarry(monster: u32) -> bool {
 }
 
 pub(super) fn find(id: u32) -> Option<&'static More> {
-    MORE.iter().chain(TEMPLE).chain(LAMPS).find(|more| more.rule.id == id)
+    MORE.iter().chain(TEMPLE).chain(LAMPS).chain(weekend::GIFTS).find(|more| more.rule.id == id)
 }
 
 pub(super) fn of_temple(id: u32) -> bool {
@@ -186,6 +189,9 @@ impl More {
     }
 
     pub(super) fn line(&self, data: &QuestDefinition, number: u8) -> String {
+        if let Some(key) = weekend::line(number).filter(|_| weekend::is_gift(self.rule.id)) {
+            return key.into();
+        }
         if number == 0 { data.name_key.clone() } else { format!("SN_TALK_{}_{number:02}", self.talk) }
     }
 

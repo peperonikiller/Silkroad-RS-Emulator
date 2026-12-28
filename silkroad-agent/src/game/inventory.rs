@@ -926,6 +926,7 @@ pub(in crate::game) fn ready_item_reuse(
 
 pub(crate) fn handle_item_use_input(
     instances: Option<Res<super::instance::Instances>>,
+    companions: Option<Res<super::companions::Companions>>,
     #[cfg(feature = "riding-horses")] mut rides: ResMut<super::mounts::Rides>,
     mut cmd: Commands,
     mut id_pool: ResMut<EntityIdPool>,
@@ -1061,9 +1062,27 @@ pub(crate) fn handle_item_use_input(
         };
         let returns = matches!(ObjectType::from_type_id(&reference.common.type_id),
             Some(ObjectType::Item(ObjectItem::Consumable(ObjectConsumable::Scroll(ObjectConsumableScroll::Return)))));
-        let destination = (returns && !pending_return_point)
-            .then(|| player_return_point(player.character.race, player.return_teleport_id, &navmesh))
-            .flatten();
+        #[cfg(feature = "riding-horses")]
+        let riding = rides.mounted(event.player);
+        #[cfg(not(feature = "riding-horses"))]
+        let riding = false;
+        let den = reference.common.ref_id == 2128;
+        if den && (!returns || !settings.systems.jobs || !career || position.copy_number() != 0
+            || position.location().region().is_dungeon()
+            || !super::recovery::den_access(player.user.job, super::jobs::side_of(&inventory), true, riding,
+                keeper.is_some_and(super::companions::PetKeeper::blocks_den_travel)
+                || companions.as_ref().is_some_and(|c| c.has_transport(event.player)))) {
+            client.send(ItemUseResponse::Failure { error_code: INVALID_ITEM });
+            continue;
+        }
+        let destination = if pending_return_point || !returns {
+            None
+        } else if den {
+            super::recovery::gate_position(8, &navmesh)
+                .filter(|p| p.location().region().id() == 24758 && !settings.disabled_regions.contains(&24758))
+        } else {
+            player_return_point(player.character.race, player.return_teleport_id, &navmesh)
+        };
         let town_return = starting.contains(&event.player) || pending.is_some_and(PendingReturnScroll::town);
         let channeling = town_return || pending.is_some();
         if reference.common.ref_id == BATTLE_NOSTRUM || event.input.kind() == NOSTRUM_TYPE {
@@ -1089,7 +1108,7 @@ pub(crate) fn handle_item_use_input(
             client.send(ItemUseResponse::Failure { error_code: INVALID_ITEM });
             continue;
         }
-        if keeper.is_some_and(super::companions::PetKeeper::has_cargo)
+        if !den && keeper.is_some_and(super::companions::PetKeeper::has_cargo)
             && matches!(ObjectType::from_type_id(&reference.common.type_id),
                 Some(ObjectType::Item(ObjectItem::Consumable(ObjectConsumable::Scroll(
                     ObjectConsumableScroll::Return | ObjectConsumableScroll::Reverse)))))
@@ -1397,11 +1416,11 @@ pub(crate) fn handle_item_use_input(
                     cmd.entity(event.player).try_insert(PendingReturnScroll {
                         destination: target,
                         expires_at: time.elapsed() + Duration::from_millis(cast_ms),
-                        kind: ReturnKind::Town,
+                        kind: if den { ReturnKind::ThiefDen } else { ReturnKind::Town },
                         settling: true,
                     });
                 } else {
-                    player.reverse.recall(*position);
+                    if !den { player.reverse.recall(*position); }
                     start_scroll_teleport(
                         event.player,
                         client,
@@ -1592,6 +1611,9 @@ pub(crate) fn clear_persisted_speed_drug(
 }
 
 pub(crate) fn tick_pending_return_scrolls(
+    riders: super::caves::Riders,
+    inventories: Query<&PlayerInventory>,
+    companions: Option<Res<super::companions::Companions>>,
     mut cmd: Commands,
     settings: Res<crate::config::GameConfig>,
     collector: Res<SynchronizationCollector>,
@@ -1636,7 +1658,14 @@ pub(crate) fn tick_pending_return_scrolls(
     ) in &mut query
     {
         // A transport can come after the scroll was used.
-        let cargo = keeper.is_some_and(super::companions::PetKeeper::has_cargo);
+        let cargo = if matches!(scroll.kind, ReturnKind::ThiefDen) {
+            !settings.systems.jobs || position.copy_number() != 0 || position.location().region().is_dungeon()
+                || !super::recovery::den_access(player.user.job, inventories.get(entity).ok().and_then(|bag| super::jobs::side_of(bag)),
+                    true, riders.mounted(entity), keeper.is_some_and(super::companions::PetKeeper::blocks_den_travel)
+                    || companions.as_ref().is_some_and(|c| c.has_transport(entity)))
+        } else {
+            keeper.is_some_and(super::companions::PetKeeper::has_cargo)
+        };
         // The item is spent and the goal is gone, but the last swing or step
         // before it still ends. A new goal is a new action. During a town
         // return `handle_action` and `movement_input` refuse those.
@@ -1670,7 +1699,7 @@ pub(crate) fn tick_pending_return_scrolls(
                     update: UpdatedState::Scroll(0),
                 },
             ));
-            if scroll.town() {
+            if matches!(scroll.kind, ReturnKind::Town) {
                 player.reverse.recall(*position);
             }
             let destination = scroll.destination;

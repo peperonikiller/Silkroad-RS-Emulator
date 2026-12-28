@@ -188,6 +188,16 @@ impl Schedule {
         })
     }
 
+    /// The same time on several days of the week. For constants only.
+    pub(crate) fn on(days: &[&str], from: &str, to: &str) -> Self {
+        Self::built(RawWindow {
+            days: Some(days.iter().map(|day| (*day).to_owned()).collect()),
+            from: Some(from.to_owned()),
+            to: Some(to.to_owned()),
+            ..RawWindow::default()
+        })
+    }
+
     fn built(raw: RawWindow) -> Self {
         Self(vec![Window::try_from(raw).expect("a schedule in the code is valid")])
     }

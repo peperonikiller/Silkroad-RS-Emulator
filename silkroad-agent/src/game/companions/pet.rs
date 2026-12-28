@@ -333,6 +333,11 @@ impl PetKeeper {
     }
 
     #[cfg(test)]
+    pub(crate) fn pouch_for_test() -> Self {
+        Self { target_trade: true, ..Self::new([]) }
+    }
+
+    #[cfg(test)]
     pub(crate) fn leading_for_test() -> Self {
         Self { leading: true, ..Self::new([]) }
     }
@@ -353,8 +358,12 @@ impl PetKeeper {
         self.leading
     }
 
-    /// Goods must travel by foot. Putting the transport away does not help. A
-    /// player without a job cannot get rid of goods, so they block nothing.
+    // The Den accepts a specialty pouch, never a transport or stored physical cargo.
+    pub(crate) fn blocks_den_travel(&self) -> bool {
+        self.leading || self.locked || self.stores_cargo()
+    }
+
+    /// Ordinary gates and scrolls also block registered target pouches.
     pub(crate) fn has_cargo(&self) -> bool {
         self.leading || self.target_trade || (self.working && self.stores_cargo())
     }
@@ -364,7 +373,7 @@ impl PetKeeper {
         self.target_trade || self.stores_cargo()
     }
 
-    fn stores_cargo(&self) -> bool {
+    pub(super) fn stores_cargo(&self) -> bool {
         self.pets.values().any(|pet| pet.kind == Kind::Transport && pet.bag.items().next().is_some())
     }
 

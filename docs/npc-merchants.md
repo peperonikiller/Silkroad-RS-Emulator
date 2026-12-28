@@ -27,7 +27,17 @@ Machun (2009) uses tabs 0 and 1 for vehicles and pills. His separate Fellow Item
 
 The 1.696 reader at `01062996` branches on item category 5. It reads the same data64, upgrade, variance, durability, magic and binding fields as equipment at `0106247D`. Use that inventory shape for the backpack and storage. Fellow gear has no player equipment slot. A pet wears it, see [fellow pets](systems/fellow-pets.md). The world-drop representation is separate work.
 
-For a live check, buy a 495 gold charm in each gear tab, verify one new bag item per purchase, reconnect and open storage. Confirm the item and balance after each step. The packed catalog and purchase/reload tests cover the local logic. Official on-screen results and pet-specific durability values still need a live check.
+For a live check, buy a 495 gold charm in each gear tab, verify one new bag item per purchase, reconnect and open storage. Confirm the item and balance after each step. The packed catalog and purchase/reload tests cover the local logic. The purchase and storage steps still need a live check.
+
+For first-degree Fellow items, the installed official client (1.706) shows different durability limits from the raw fields 63 and 64. The agent uses the observed ranges only for matching first-degree rows. The raw combat fields stay intact.
+
+| Item | Raw fields | Durability at roll 0 | Durability at roll 31 |
+| --- | --- | ---: | ---: |
+| Charm | 100, 44 | 61 | 74 |
+| Scale | 100, 133 | 183 | 224 |
+| Tattoo | 100, 133 | 183 | 224 |
+
+The Scale of Bravery shows 204 at roll 16, consistent with the ordinary five-bit interpolation. At roll 0 and 70 durability, a level 80 owner should pay 113 gold and see 183/183 after reconnecting. A second repair should cost nothing. Higher degrees need separate measurements.
 
 ## Packet checks
 

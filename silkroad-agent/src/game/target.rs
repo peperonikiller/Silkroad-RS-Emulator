@@ -136,12 +136,12 @@ pub(crate) fn player_update_target(
         Option<&crate::game::egypt_temple::Board>,
         Option<&crate::game::instance::HoleGate>,
     )>,
-    fortresses: Option<Res<crate::game::fortress::Fortresses>>,
+    fortresses: crate::game::fortress::Menus,
     mut conversations: Query<&mut QuestSession>,
     mut reader_target: MessageReader<PlayerInputEvent<TargetEntity>>,
     mut reader_untarget: MessageReader<PlayerInputEvent<UnTargetEntity>>,
     mut talks: MessageReader<PlayerInputEvent<NpcTalkRequest>>,
-    arenas: super::arena::Menus,
+    mut arenas: super::arena::Menus,
     sight: super::stealth::Sight,
     mut tomb: crate::game::instance::TombClicks,
     states: Query<&crate::comp::status::ActiveStatusEffects>,
@@ -182,6 +182,13 @@ pub(crate) fn player_update_target(
                     client.send(TargetEntityResponse::new(TargetEntityResult::failure(
                         TargetEntityError::InvalidTarget,
                     )));
+                    continue;
+                }
+
+                if arenas.takes_click(entity, target_entity) {
+                    // The client waits for an answer. This one opens no window (0x0885120),
+                    // so the next click on the same object works.
+                    client.send(TargetEntityResponse::new(TargetEntityResult::failure(TargetEntityError::InvalidTarget)));
                     continue;
                 }
 
@@ -260,8 +267,11 @@ pub(crate) fn player_update_target(
                         }
                         tracing::info!(uid = target.unique_id, menu = ?npc.menu, mask, "B045 NPC menu");
                         let shop = model.map_or(0, |model| model.ref_id);
-                        let tax = fortresses.as_ref().map_or(0, |fortresses| i16::from(fortresses.rate_at(shop)));
-                        let menu = arenas.menu(entity, target_entity, mask);
+                        let tax = fortresses.tax(shop);
+                        let mut menu = arenas.menu(entity, target_entity, mask);
+                        if mask & (1 << silkroad_protocol::fortress::NPC_MENU_BIT_PULLEY) != 0 {
+                            menu.gate_state = fortresses.gate_state(target_pos);
+                        }
                         let result =
                             TargetEntityResult::success_standard_npc_with_menu(target.unique_id, menu).with_fortress_tax(tax);
                         client.send(TargetEntityResponse::new(result));

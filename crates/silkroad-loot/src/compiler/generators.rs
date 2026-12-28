@@ -4,7 +4,7 @@ use crate::definition::{
     DefinitionSource, EquipmentKindDef, EquipmentSelectorDef, GeneratorDef, ItemRarityDef, LootValidationIssue,
     OriginDef, RarityKindDef,
 };
-use crate::runtime::{CompiledGenerator, EquipmentCandidates, EquipmentLevelBucket};
+use crate::runtime::{CompiledGenerator, EquipmentCandidates};
 use silkroad_data::itemdata::{RefItemData, RefItemRarity};
 use silkroad_definitions::rarity::EntityRarityType;
 use silkroad_definitions::type_id::{ObjectEquippable, ObjectItem, ObjectType};
@@ -108,14 +108,6 @@ impl LootCompiler<'_> {
             )
         };
 
-        if selector.required_level.min > selector.required_level.max {
-            issues.push(context(format!(
-                "required level window is reversed ({}..={})",
-                selector.required_level.min, selector.required_level.max
-            )));
-            return None;
-        }
-
         if selector.origins.is_empty() || selector.kinds.is_empty() || selector.item_rarities.is_empty() {
             issues.push(context(String::from(
                 "origin, kind, and rarity filters must not be empty",
@@ -125,7 +117,7 @@ impl LootCompiler<'_> {
 
         let upgrade = self.compile_distribution(&selector.upgrade, source, "upgrade", issues)?;
 
-        let mut by_level: HashMap<u8, Vec<&'static RefItemData>> = HashMap::new();
+        let mut by_class: HashMap<u8, Vec<&'static RefItemData>> = HashMap::new();
         for item in self.items.iter() {
             let Some(equippable) = as_supported_equipment(item) else {
                 continue;
@@ -144,29 +136,24 @@ impl LootCompiler<'_> {
                 continue;
             }
 
-            let Some(required_level) = item.required_level else {
-                continue;
-            };
-
-            by_level.entry(required_level.get()).or_default().push(item);
+            // Only the world index is restricted. Keep the full catalogue
+            // available to Awakening, exchanges and other equipment sources.
+            if matches!(equipment_source(item), EquipmentSource::World) {
+                by_class.entry(item.combat.item_class).or_default().push(item);
+            }
         }
 
-        if by_level.is_empty() {
+        if by_class.is_empty() {
             issues.push(context(String::from(
                 "selector matches no items in the media catalogue",
             )));
             return None;
         }
 
-        let candidates = EquipmentCandidates::new(
-            (selector.required_level.min, selector.required_level.max),
-            by_level
-                .into_iter()
-                .map(|(level, items)| EquipmentLevelBucket { level, items })
-                .collect(),
+        let candidates = EquipmentCandidates {
+            by_class: by_class.into(),
             upgrade,
-        );
-
+        };
         Some(CompiledGenerator::Equipment(candidates))
     }
 }
@@ -238,14 +225,48 @@ pub(super) fn as_supported_equipment(item: &RefItemData) -> Option<ObjectEquippa
     }
     match ObjectType::from_type_id(&item.common.type_id) {
         Some(ObjectType::Item(ObjectItem::Equippable(equippable))) => match equippable {
-            ObjectEquippable::Weapon(_)
-            | ObjectEquippable::Shield(_)
-            | ObjectEquippable::Clothing(_, _) if item.repair_cost > 0 && item.durability_range[0] > 1
-                && !silkroad_data::itemdata::is_honor_weapon(&item.common) => Some(equippable),
+            ObjectEquippable::Weapon(_) | ObjectEquippable::Shield(_) | ObjectEquippable::Clothing(_, _)
+                if item.repair_cost > 0
+                    && item.durability_range[0] > 1
+                    && !silkroad_data::itemdata::is_honor_weapon(&item.common) =>
+            {
+                Some(equippable)
+            },
             // Jewelry has no durability or repair fee.
             ObjectEquippable::Jewelry(_, _) => Some(equippable),
             _ => None,
         },
         _ => None,
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum EquipmentSource {
+    World,
+    Boss(&'static str),
+    SetExchange,
+    Upgrade,
+}
+
+pub(super) fn equipment_source(item: &RefItemData) -> EquipmentSource {
+    use EquipmentSource::*;
+    let code = &item.common.id;
+    if matches!(item.common.type_id.2, 5 | 12) {
+        if code.contains("_ROC_") {
+            return Boss("MOB_RM_ROC");
+        }
+        if code.contains("_BEAKYUNG_") || code.contains("_MEDUSA_") {
+            return Boss("MOB_TQ_WHITESNAKE");
+        }
+    }
+    if !matches!(item.combat.item_class, 1..=33) {
+        return Upgrade;
+    }
+    if item.combat.set_id != 0
+        || code.contains("_SET_")
+        || !matches!(item.rarity, RefItemRarity::General | RefItemRarity::Seal)
+    {
+        return SetExchange;
+    }
+    World
 }
