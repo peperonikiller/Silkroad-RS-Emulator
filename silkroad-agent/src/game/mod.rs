@@ -111,6 +111,7 @@ pub(crate) mod spend_item;
 pub(crate) mod starter_gear;
 pub(crate) mod stall;
 mod stats;
+pub(crate) mod statues;
 pub(crate) mod status;
 pub(crate) mod target;
 pub(crate) mod links;
@@ -173,6 +174,7 @@ impl Plugin for GamePlugin {
         trace::install(app);
         disguise::install(app);
         flowers::install(app);
+        statues::install(app);
         weather::install(app);
         app.add_plugins(ChatPlugin)
             .init_resource::<party::Parties>()
