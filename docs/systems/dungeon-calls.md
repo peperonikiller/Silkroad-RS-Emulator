@@ -1,6 +1,6 @@
 # Dungeon copies and party calls
 
-Switch: `dungeon-calls` under `[game.systems]`, on by default. It covers `7519`, `751A`, `751C` and `751D`. Two dungeons have calls: the [Forgotten World](forgotten-world.md), and the [Battlefield of Infinity](battlefield-of-infinity.md), which is closed until the owner fills in its fights. The [Pharaoh's Tomb](pharaoh-tomb.md) uses the same copies, but its data has no manager who could call.
+Switch: `dungeon-calls` under `[game.systems]`, on by default. It covers `7519`, `751A`, `751C` and `751D`. Two dungeons have calls: the [Forgotten World](forgotten-world.md), and the [Battlefield of Infinity](battlefield-of-infinity.md), which is closed until the owner fills in its fights. The [Pharaoh's Tomb](pharaoh-tomb.md) and the [Dungeon of Vicious Shadows](vicious-shadows.md) use the same copies, but their data has no manager who could call.
 
 ## Messages
 
