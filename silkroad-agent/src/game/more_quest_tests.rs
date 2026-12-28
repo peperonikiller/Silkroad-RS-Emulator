@@ -349,6 +349,10 @@ impl Game {
 
     /// What the job quests ask for.
     fn equip(&mut self, id: u32) {
+        if pages::pays_by_count(id) {
+            let ticket = crate::game::boosters::plus_for_test(24305, i64::MAX);
+            self.app.world_mut().entity_mut(self.player).insert(ticket);
+        }
         let Some(job) = self.rule(id).more.and_then(|more| more.job.as_ref()) else { return };
         let side = job.side;
         self.app.world_mut().get_mut::<Player>(self.player).unwrap().user.job = side as i16;
@@ -459,6 +463,14 @@ impl Game {
                 more::Deed::AcademyFounding => {
                     let id = self.player::<Player, _>(|player| player.character.id);
                     self.app.world_mut().resource_mut::<crate::game::academy::Academies>().found_for_test(id);
+                    self.app.update();
+                },
+                more::Deed::Collection(theme) => {
+                    self.app.update();
+                    assert_eq!(self.open_writes(), 0, "{id}");
+                    let book = (theme, 0xff, chrono::Utc::now());
+                    let mut journal = self.app.world_mut().get_mut::<QuestJournal>(self.player).unwrap();
+                    journal.book = crate::game::collection::Book::restore(&[book]);
                     self.app.update();
                 },
                 more::Deed::TemplePlayers => {
@@ -594,16 +606,16 @@ fn play(game: &mut Game, id: u32, safe_mode: bool) {
     let select = more.map_or(&[][..], |more| more.select);
     if select.is_empty() {
         let gifts = more.map_or(&[][..], |more| more.gifts());
-        assert_eq!(reward, definition.item_reward.iter().chain(gifts).copied().collect(), "{id}");
+        assert_eq!(reward, definition.item_reward.iter().chain(gifts).copied().chain(pages::handout(id)).collect(), "{id}");
     } else {
         assert_eq!(reward, BTreeMap::from([(select[0].0, 1)]), "{id}");
     }
     let gold = game.rule(id).gold_reward();
     assert_eq!(game.stored.gold, if id == 222 { paid - 10_000 } else { paid + gold }, "{id}");
     let sp_exp = more.map_or(0, |more| more.sp_exp);
-    assert_eq!(game.player::<SP, _>(SP::current) - sp, definition.sp + sp_exp / 400, "{id}");
+    assert_eq!(game.player::<SP, _>(SP::current) - sp, definition.sp + sp_exp / 400 + pages::earned(&game.stored.rows[&id]), "{id}");
     let row = &game.stored.rows[&id];
-    let points = definition.exp > 0 || definition.sp > 0 || sp_exp > 0;
+    let points = definition.exp > 0 || definition.sp > 0 || sp_exp > 0 || pages::pays_by_count(id);
     if points {
         assert!(row.reward_pending, "{id}");
         assert_eq!(game.player::<QuestJournal, _>(QuestJournal::settled_rewards), [(id, 1)], "{id}");
@@ -697,6 +709,8 @@ fn the_further_rules_are_consistent() {
         assert!(rule.exp > 0 || rule.sp > 0 || rule.item_reward.is_some() || job > 0
             // The way to the berserk level pays only at its end.
             || (346..=373).contains(&rule.id)
+            // The first steps lead to the next quest, and the premium quests pay by the number.
+            || matches!(rule.id, 1116 | 1122) || pages::pays_by_count(rule.id) || !more.select.is_empty()
             // So does the way to the key of Mount Roc.
             || more.in_round(), "{}", rule.code);
         for other in more.same_day {
@@ -1009,6 +1023,7 @@ fn every_quest_of_the_client_data_leads_to_its_reward() {
     let mut settings = GameConfig::default();
     settings.egypt_temple.haroeris_place = Some([8240., 102., 37.]);
     crate::game::egypt_temple::place_haroeris(&settings, &mut npcs, &mesh);
+    crate::game::quest_places::add(&settings.systems, &mut npcs);
     let rules = StarterQuests::from_world(&npcs, &mesh, true);
     let ids: Vec<_> = rules.0.iter().filter(|quest| quest.can_offer(LEVEL)).map(StarterQuest::id).collect();
     for rule in more::rules() {
@@ -1024,6 +1039,7 @@ fn every_quest_of_the_client_data_leads_to_its_reward() {
             crate::world::spawning::is_nest(spawn, monster) || crate::game::instance::is_god(spawn, monster)
                 || crate::game::egypt_temple::in_shrine(spawn.region.into())
                 || crate::game::instance::is_ruler(spawn, monster)
+                || crate::game::quest_places::is_boss(id)
         };
         npcs.positions_of(id).filter(stands).any(|spawn| {
             let nest = LocalPosition(spawn.region.into(), Vector3::new(spawn.x, spawn.y, spawn.z)).to_global();
@@ -1484,4 +1500,177 @@ fn genie_manager_packed_quest_and_regions() {
         assert!(quest.credited_by(1954).is_empty());
         assert!(npcs.positions_of(lamp.rule.giver).count()>0);
     }
+}
+
+/// The three trade markets: a delivery and a hunt in any order, for hunters.
+#[test]
+fn the_trade_markets_are_for_hunters_and_say_what_is_missing() {
+    for (id, trader, receiver) in [(211, 7565, 2043), (212, 7566, 2057), (213, 7569, 2077)] {
+        let mut game = game(&[id]);
+        game.talk(trader);
+        assert_eq!(game.offered(), None, "{id}: nobody without a job");
+        game.accept(id, false);
+        let missing = |game: &Game| pages::progress(&game.stored.rows[&id]);
+        assert_eq!(missing(&game), Some(6));
+        let quarry = game.rule(id).definition.monsters[1].0;
+        for _ in 0..20 {
+            game.kill(quarry);
+        }
+        assert_eq!((missing(&game), game.state(id)), (Some(5), Some(QuestState::Hunting)), "{id}");
+        game.kill(quarry);
+        assert_eq!(game.stored.rows[&id].objective_counts[1], 20);
+        game.talk(receiver);
+        game.choose(FIRST_CHOICE);
+        game.answer(false);
+        assert_eq!(game.state(id), Some(QuestState::Ready), "{id}");
+        // The place of the confirmation is room enough for the pets.
+        for slot in 17..109 {
+            game.stored.bag.entry(slot).or_insert((1, 250));
+        }
+        game.relog();
+        game.equip(id);
+        game.turn_in(id, trader);
+        // The delivery first, and then the hunt.
+        game.join(2, Race::Chinese);
+        game.accept(id, false);
+        game.talk(receiver);
+        game.choose(FIRST_CHOICE);
+        game.answer(false);
+        assert_eq!(missing(&game), Some(4), "{id}");
+        // Without the job the trader has nothing to say.
+        game.app.world_mut().get_mut::<Player>(game.player).unwrap().user.job = 0;
+        game.talk(trader);
+        assert_eq!(game.offered(), None);
+    }
+}
+
+/// A premium quest needs the ticket for the offer and for every seed. The seeds that a player has
+/// are paid later too, by their number.
+#[test]
+fn seeds_and_fruits_need_a_ticket_and_pay_by_their_number() {
+    use crate::game::boosters::{plus_for_test, Boosters};
+    const MERCHANT: u32 = 2053;
+    for (id, item, ordinary, pay) in [(224, 10136, true, [300, 700, 2500]), (398, 24308, false, [1200, 2800, 10_000])] {
+        let mut game = game(&[id]);
+        let monster = game.rule(id).definition.monsters[0].0;
+        let ticket = |game: &mut Game, ticket: Option<(u32, i64)>| {
+            let ticket = ticket.map_or_else(Boosters::default, |(item, until)| plus_for_test(item, until));
+            game.app.world_mut().entity_mut(game.player).insert(ticket);
+        };
+        for (held, offered) in [(None, false), (Some((24305, 1)), false), (Some((24196, i64::MAX)), ordinary), (Some((24305, i64::MAX)), true)] {
+            ticket(&mut game, held);
+            game.talk(MERCHANT);
+            assert_eq!(game.offered().is_some(), offered, "{id}: {held:?}");
+        }
+        game.choose(FIRST_CHOICE);
+        game.answer(false);
+        ticket(&mut game, None);
+        for _ in 0..200 {
+            game.kill(monster);
+        }
+        assert_eq!(game.held(item), 0, "{id}: only with the ticket");
+        let mut paid = 0;
+        for (time, (count, pay)) in [(100, pay[0]), (299, pay[1]), (500, pay[2])].into_iter().enumerate() {
+            if time > 0 {
+                game.equip(id);
+                // The last reward has to be settled, because it depends on the row.
+                game.talk(MERCHANT);
+                game.choose(FIRST_CHOICE);
+                assert_eq!(game.answer(false), QuestWriteResult::Rejected, "{id}");
+                game.save();
+                game.accept(id, false);
+            }
+            game.equip(id);
+            while game.held(item) == 0 {
+                game.kill(monster);
+            }
+            game.talk(MERCHANT);
+            assert_eq!(game.offered(), None, "{id}: one is not enough");
+            game.stored.rows.get_mut(&id).unwrap().objective_counts = vec![count];
+            game.stored.bag = [(17, (item, count.min(250))), (18, (item, count.saturating_sub(250)))].into_iter().filter(|held| held.1 .1 > 0).collect();
+            if count == 500 {
+                game.stored.rows.get_mut(&id).unwrap().state = QuestState::Ready;
+            }
+            // Without a ticket by now.
+            game.relog();
+            game.talk(MERCHANT);
+            let wanted = if count == 500 { QuestTransition::Complete } else { QuestTransition::CompletePart };
+            assert_eq!(game.offered(), Some(wanted), "{id}: {count}");
+            let before = game.player::<SP, _>(SP::current);
+            game.choose(FIRST_CHOICE);
+            game.choose(FIRST_CHOICE);
+            assert_eq!(game.open_writes(), 1, "a second click changes nothing");
+            game.answer(false);
+            assert_eq!(game.player::<SP, _>(SP::current) - before, pay, "{id}: {count}");
+            assert!(game.stored.bag.is_empty(), "{id}: everything is handed over");
+            assert_eq!(pages::earned(&game.stored.rows[&id]), pay, "a restart pays the same");
+            paid += 1;
+        }
+        game.save();
+        game.equip(id);
+        game.talk(MERCHANT);
+        assert_eq!((game.offered(), paid), (None, 3), "{id}: three times are all");
+    }
+}
+
+/// "You can't have more than 30 pieces of Resuscitation potion."
+#[test]
+fn thirty_resuscitation_potions_are_enough() {
+    let mut game = game(&[29]);
+    game.accept(29, false);
+    game.fulfil(29);
+    game.stored.bag.insert(40, (3673, 30));
+    game.relog();
+    game.talk(7532);
+    game.choose(FIRST_CHOICE);
+    assert_eq!((game.open_writes(), game.state(29)), (0, Some(QuestState::Ready)));
+    game.stored.bag.insert(40, (3673, 29));
+    game.relog();
+    game.turn_in(29, 7532);
+    assert_eq!(game.held(3673), 30);
+}
+
+/// The Medicine Supplier hands out the potions once, and they stay when the quest is given up.
+#[test]
+fn the_medicine_supplier_hands_out_potions() {
+    for (id, supplier, race) in [(1117, 38657, Race::European), (1123, 38652, Race::Chinese)] {
+        let mut game = game(&[id]);
+        game.join(1, race);
+        game.accept(id, false);
+        for slot in 17..109 {
+            game.stored.bag.insert(slot, (1, 250));
+        }
+        game.relog();
+        game.talk(supplier);
+        game.choose(FIRST_CHOICE);
+        assert_eq!((game.open_writes(), game.state(id)), (0, Some(QuestState::Hunting)), "{id}: a full bag");
+        game.stored.bag.clear();
+        game.relog();
+        game.talk(supplier);
+        game.choose(FIRST_CHOICE);
+        game.choose(FIRST_CHOICE);
+        assert_eq!(game.open_writes(), 1);
+        game.answer(false);
+        assert_eq!((game.held(38992), game.state(id)), (20, Some(QuestState::Ready)));
+        game.talk(supplier);
+        assert_eq!(game.offered(), None);
+        game.send(AbandonQuest { id });
+        game.answer(false);
+        assert_eq!(game.held(38992), 20);
+    }
+}
+
+#[test]
+fn a_collection_quest_ends_with_the_last_talisman() {
+    let mut game = game(&[717]);
+    game.accept(717, false);
+    let mut fill = |pages| {
+        let mut journal = game.app.world_mut().get_mut::<QuestJournal>(game.player).unwrap();
+        journal.book = crate::game::collection::Book::restore(&[(1, pages, chrono::Utc::now()), (2, 0xff, chrono::Utc::now())]);
+        game.app.update();
+        game.open_writes()
+    };
+    assert_eq!([0x7f, 0xff, 0xff].map(&mut fill), [0, 1, 1]);
+    game.answer(false);
+    assert_eq!(game.state(717), Some(QuestState::Ready));
 }

@@ -267,6 +267,9 @@ pub(crate) struct SystemsConfig {
     pub(crate) test_arena: bool,
     /// The copies of a map where a party fights for the quests 141, 276, 287 and 294.
     pub(crate) quest_fights: bool,
+    /// Our own places for quest monsters that the client data places nowhere.
+    pub(crate) quest_places: bool,
+    pub(crate) collection_book: bool,
     pub(crate) fortress_war: bool,
     pub(crate) caves: bool,
     pub(crate) weather: bool,
@@ -313,6 +316,8 @@ impl SystemsConfig {
             vicious_shadows: on,
             test_arena: on,
             quest_fights: on,
+            quest_places: on,
+            collection_book: on,
             fortress_war: on,
             caves: on,
             weather: on,

@@ -119,6 +119,8 @@ pub struct QuestTerms {
     pub temple: Option<TemplePoints>,
     /// When the time of a quest that is taken now is over.
     pub due_at: Option<i64>,
+    /// The counts decide the reward. They have to stay until the last one is settled.
+    pub settle_first: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -375,7 +377,7 @@ pub fn advance(
     use QuestTransition as T;
     match action {
         T::Accept | T::AcceptDelivery => {
-            if !terms.limit.open(row, today) {
+            if !terms.limit.open(row, today) || terms.settle_first && row.is_some_and(|row| row.reward_pending) {
                 return Next::Rejected;
             }
             let state = if matches!(action, T::Accept) { QuestState::Hunting } else { QuestState::Ready };

@@ -439,6 +439,14 @@ pub(super) async fn load_world_join(
         .await
         .map_err(CharacterReadError::from)?;
     character.quests = super::quest::load(&mut transaction, character_id).await?;
+    let collections: Vec<(i16, i32, chrono::DateTime<chrono::Utc>)> = sqlx::query_as(
+        "SELECT theme, pages, started_at FROM character_collections WHERE character_id = $1 ORDER BY theme",
+    )
+    .bind(character_id)
+    .fetch_all(&mut *transaction)
+    .await
+    .map_err(CharacterReadError::from)?;
+    character.collections = collections.into_iter().map(|(theme, pages, begun)| (theme as u32, pages as u32, begun)).collect();
     character.macro_settings = sqlx::query_as(
         "SELECT section, config, potion_enabled FROM character_macro_settings WHERE character_id = $1 ORDER BY section",
     )
@@ -617,6 +625,7 @@ fn world_join_character(
         return_teleport_id: None,
         reverse_points: [None; 5],
         quests: Vec::new(),
+        collections: Vec::new(),
         mall_bag_expanded: false,
         academy_xp: 0,
         macro_settings: Vec::new(),

@@ -286,7 +286,7 @@ fn removed_levels<'a>(progress: &Progress, count: u16, catalog: impl Iterator<It
             ranks.into_iter().map(|rank| rank.1).filter(|&level| level > 0).collect()
         },
         Progress::Mastery { to, .. } => (u16::from(to)..u16::from(to) + count).map_while(|level| level.try_into().ok()).collect(),
-        Progress::Recipe { .. } | Progress::RecipeUsed { .. } | Progress::StallDecoration(_) | Progress::Event(_) | Progress::Boost(_) | Progress::Berserk { .. } => Vec::new(),
+        Progress::Recipe { .. } | Progress::RecipeUsed { .. } | Progress::StallDecoration(_) | Progress::Talisman(_) | Progress::Event(_) | Progress::Boost(_) | Progress::Berserk { .. } => Vec::new(),
     }
 }
 

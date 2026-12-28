@@ -6,6 +6,38 @@ const LEVEL_1_TO_9: &[(u32, u8)] = &[
     (1951, 100), (5850, 100), (5851, 100), (5852, 100), (5853, 100), (5854, 100), (5855, 100), (5856, 100), (5857, 100), (5858, 100),
 ];
 #[rustfmt::skip]
+const LEVEL_1_TO_110: &[(u32, u8)] = &[
+    (1933, 100), (1934, 100), (1935, 100), (1936, 100), (1937, 100), (1938, 100), (1939, 100), (1940, 100), (1941, 100), (1942, 100),
+    (1943, 100), (1944, 100), (1945, 100), (1946, 100), (1947, 100), (1948, 100), (1949, 100), (1950, 100), (1951, 100), (1952, 100),
+    (1953, 100), (1955, 100), (1956, 100), (1958, 100), (1960, 100), (1962, 100), (1963, 100), (1964, 100), (1965, 100), (1966, 100),
+    (1967, 100), (1968, 100), (1969, 100), (1970, 100), (1971, 100), (1972, 100), (1973, 100), (1974, 100), (1975, 100), (1976, 100),
+    (1977, 100), (1978, 100), (1979, 100), (1980, 100), (1981, 100), (1983, 100), (1984, 100), (1985, 100), (1987, 100), (1990, 100),
+    (1991, 100), (1994, 100), (1995, 100), (1996, 100), (2000, 100), (2097, 100), (2098, 100), (2099, 100), (2100, 100), (2101, 100),
+    (2102, 100), (2103, 100), (2104, 100), (2105, 100), (2106, 100), (2107, 100), (2108, 100), (2109, 100), (2110, 100), (2111, 100),
+    (2112, 100), (2113, 100), (2114, 100), (2117, 100), (2118, 100), (2124, 100), (2125, 100), (2126, 100), (2127, 100), (3667, 100),
+    (3668, 100), (3669, 100), (3670, 100), (3671, 100), (3672, 100), (3796, 100), (3797, 100), (3798, 100), (3799, 100), (3800, 100),
+    (3801, 100), (3802, 100), (3803, 100), (3804, 100), (3805, 100), (3806, 100), (3807, 100), (3808, 100), (3809, 100), (3863, 100),
+    (3864, 100), (3865, 100), (3866, 100), (3867, 100), (3868, 100), (3869, 100), (3870, 100), (3871, 100), (3872, 100), (3873, 100),
+    (3874, 100), (5850, 100), (5851, 100), (5852, 100), (5853, 100), (5854, 100), (5855, 100), (5856, 100), (5857, 100), (5858, 100),
+    (5859, 100), (5860, 100), (5861, 100), (5862, 100), (5863, 100), (5864, 100), (5865, 100), (5866, 100), (5867, 100), (5868, 100),
+    (5869, 100), (5870, 100), (14766, 100), (14767, 100), (14768, 100), (14769, 100), (14770, 100), (14771, 100), (14772, 100), (14773, 100),
+    (14774, 100), (14775, 100), (14776, 100), (14777, 100), (14779, 100), (14780, 100), (14781, 100), (14782, 100), (14783, 100), (14784, 100),
+    (14785, 100), (14786, 100), (14787, 100), (14788, 100), (14789, 100), (14790, 100), (14791, 100), (14792, 100), (14793, 100), (14794, 100),
+    (14795, 100), (14796, 100), (14797, 100), (14798, 100), (14799, 100), (14800, 100), (14801, 100), (14802, 100), (14803, 100), (14804, 100),
+    (14805, 100), (14806, 100), (14807, 100), (14808, 100), (14809, 100), (14810, 100), (14811, 100), (14812, 100), (14813, 100), (14814, 100),
+    (14815, 100), (14816, 100), (14817, 100), (14818, 100), (14819, 100), (14820, 100), (14840, 100), (14841, 100), (14842, 100), (14843, 100),
+    (14844, 100), (14845, 100), (32709, 100), (32710, 100), (32711, 100), (32712, 100), (32713, 100), (32716, 100), (32721, 100), (32724, 100),
+    (32725, 100), (32728, 100), (32731, 100), (32734, 100), (32739, 100), (32740, 100), (32741, 100), (32745, 100), (32746, 100), (32747, 100),
+    (32748, 100), (32772, 100), (32773, 100), (32774, 100), (32775, 100), (32776, 100), (32777, 100), (32778, 100), (32779, 100), (32780, 100),
+    (32783, 100), (32785, 100), (32786, 100), (32787, 100), (32788, 100), (32791, 100), (32792, 100), (32795, 100), (32796, 100), (32798, 100),
+    (32799, 100), (32800, 100), (32801, 100), (32802, 100), (32803, 100), (32804, 100), (32805, 100), (32806, 100), (32807, 100), (32808, 100),
+    (32809, 100), (32810, 100), (32813, 100), (33376, 100), (33378, 100), (33380, 100), (33382, 100), (33384, 100), (33386, 100), (33388, 100),
+    (33390, 100), (33392, 100), (33394, 100), (33396, 100), (33398, 100), (33400, 100), (33402, 100), (33404, 100), (33406, 100), (33408, 100),
+    (33410, 100), (33412, 100), (33414, 100), (33416, 100), (33538, 100), (33542, 100), (33546, 100), (33550, 100), (33554, 100), (33558, 100),
+    (33562, 100), (33566, 100), (33570, 100), (33574, 100), (33578, 100), (33582, 100), (33586, 100), (33590, 100), (33614, 100), (44374, 100),
+    (44375, 100),
+];
+#[rustfmt::skip]
 const LEVEL_10_TO_19: &[(u32, u8)] = &[
     (1942, 100), (1943, 100), (1944, 100), (1945, 100), (1946, 100), (1947, 100), (1948, 100), (1949, 100), (1952, 100), (1953, 100),
     (1955, 100), (5859, 100), (5860, 100), (5861, 100), (5862, 100), (5863, 100), (5864, 100), (5865, 100), (5866, 100), (5867, 100),
@@ -96,10 +128,25 @@ const LEVEL_100_TO_110: &[(u32, u8)] = &[
     (32773, 100), (32774, 100), (32775, 100), (32776, 100), (32777, 100), (32778, 100), (32779, 100), (32780, 100), (32783, 100), (32785, 100),
     (32786, 100), (32787, 100), (32788, 100), (32791, 100), (32792, 100), (32795, 100), (32796, 100), (32798, 100), (32799, 100), (32800, 100),
     (32801, 100), (32802, 100), (32803, 100), (32804, 100), (32805, 100), (32806, 100), (32807, 100), (32808, 100), (32809, 100), (32810, 100),
-    (32813, 100), (33542, 100), (33550, 100), (33558, 100), (33566, 100), (33574, 100), (33582, 100), (33590, 100), (44374, 100), (44375, 100),
+    (32813, 100), (33542, 100), (33550, 100), (33558, 100), (33566, 100), (33574, 100), (33582, 100), (33590, 100), (33614, 100), (44374, 100),
+    (44375, 100),
 ];
 #[rustfmt::skip]
 const MORE: &[More] = &[
+    More {
+        rule: HuntDefinition {
+            id: 29, code: "QSP_ALL_POTION_1", race: None, previous: &[],
+            giver: 2005, turn_in: 2005, turn_in_line: 4, ready_line: 0,
+            monsters: &[(1933, 10)], collection: Some(CollectionDefinition { items: &[3674], sources: LEVEL_1_TO_110 }),
+            packages: &[], exp: 0, sp: 0, item_reward: Some((3673, 1)),
+        },
+        talk: "QSP_ALL_POTION_1", lines: Lines { offer: 1, again: 1, accepted: 0, refused: 0, progress: 2, full: 3 },
+        limit: QuestLimit::Unlimited, same_day: &[], givers: &[2005, 2053, 2074, 7497, 7532], receivers: &[2005, 2053, 2074, 7497, 7532],
+        sp_exp: 0, gold: 0, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
     More {
         rule: HuntDefinition {
             id: 38, code: "QNO_KT_SOLDIER_EA2_1", race: None, previous: &[],
@@ -278,6 +325,65 @@ const MORE: &[More] = &[
         },
         talk: "QNO_RM_OLDWOMAN_1", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
         limit: QuestLimit::Once, same_day: &[], givers: &[5909], receivers: &[5903],
+        sp_exp: 0, gold: 0, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 211, code: "QNO_TRADE_CH_SPECIAL2_1", race: Some(Race::Chinese), previous: &[],
+            giver: 7565, turn_in: 7565, turn_in_line: 12, ready_line: 13,
+            monsters: &[(0, 1), (1953, 20)], collection: None,
+            packages: &[9241], exp: 0, sp: 0, item_reward: Some((2133, 5)),
+        },
+        talk: "QNO_TRADE_CH_SPECIAL2_1", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 6, full: 7 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[7565], receivers: &[7565],
+        sp_exp: 0, gold: 0, also: &[], returns: &[9242],
+        visits: &[
+            Visit { npcs: &[2043], takes: &[9241], gives: &[9242], done: 1, speech: 9, given: 9, after: 10, full: 11, notice: None },
+        ],
+        job: Some(JobTerms { side: JobType::Hunter, outfit: false, transport: false, modes: false, unfit: 0, danger: 0, exp: 0, part: None }), deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 212, code: "QNO_TRADE_WC_SPECIAL2_1", race: Some(Race::Chinese), previous: &[],
+            giver: 7566, turn_in: 7566, turn_in_line: 12, ready_line: 13,
+            monsters: &[(0, 1), (1970, 20)], collection: None,
+            packages: &[9243], exp: 0, sp: 0, item_reward: Some((2134, 5)),
+        },
+        talk: "QNO_TRADE_WC_SPECIAL2_1", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 6, full: 7 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[7566], receivers: &[7566],
+        sp_exp: 0, gold: 0, also: &[], returns: &[9244],
+        visits: &[
+            Visit { npcs: &[2057], takes: &[9243], gives: &[9244], done: 1, speech: 9, given: 9, after: 10, full: 11, notice: None },
+        ],
+        job: Some(JobTerms { side: JobType::Hunter, outfit: false, transport: false, modes: false, unfit: 0, danger: 0, exp: 0, part: None }), deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 213, code: "QNO_TRADE_TK_SPECIAL_1", race: None, previous: &[],
+            giver: 7569, turn_in: 7569, turn_in_line: 12, ready_line: 13,
+            monsters: &[(0, 1), (3796, 20)], collection: None,
+            packages: &[9245], exp: 0, sp: 0, item_reward: Some((3906, 5)),
+        },
+        talk: "QNO_TRADE_TK_SPECIAL_1", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 6, full: 7 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[7569], receivers: &[7569],
+        sp_exp: 0, gold: 0, also: &[], returns: &[9246],
+        visits: &[
+            Visit { npcs: &[2077], takes: &[9245], gives: &[9246], done: 1, speech: 9, given: 9, after: 10, full: 11, notice: None },
+        ],
+        job: Some(JobTerms { side: JobType::Hunter, outfit: false, transport: false, modes: false, unfit: 0, danger: 0, exp: 0, part: None }), deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 224, code: "QSP_ALL_POTION_3", race: None, previous: &[],
+            giver: 2005, turn_in: 2005, turn_in_line: 6, ready_line: 13,
+            monsters: &[(1933, 500)], collection: Some(CollectionDefinition { items: &[10136], sources: LEVEL_1_TO_110 }),
+            packages: &[], exp: 0, sp: 0, item_reward: None,
+        },
+        talk: "QSP_ALL_POTION_3", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Times(3), same_day: &[], givers: &[2005, 2053, 2074, 7497, 7532], receivers: &[2005, 2053, 2074, 7497, 7532],
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
@@ -694,6 +800,132 @@ const MORE: &[More] = &[
     },
     More {
         rule: HuntDefinition {
+            id: 377, code: "QNO_RM_ARCHEMY_1", race: None, previous: &[],
+            giver: 2072, turn_in: 2072, turn_in_line: 6, ready_line: 7,
+            monsters: &[(3877, 3)], collection: Some(CollectionDefinition { items: &[24171], sources: &[(3877, 100)] }),
+            packages: &[], exp: 0, sp: 0, item_reward: Some((23464, 1)),
+        },
+        talk: "QNO_RM_ARCHEMY_1", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 5 },
+        limit: QuestLimit::Unlimited, same_day: &[], givers: &[2072], receivers: &[2072],
+        sp_exp: 0, gold: 0, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 378, code: "QNO_RM_ARCHEMY_2", race: None, previous: &[],
+            giver: 2073, turn_in: 2073, turn_in_line: 6, ready_line: 7,
+            monsters: &[(3877, 3)], collection: Some(CollectionDefinition { items: &[24172], sources: &[(3877, 100)] }),
+            packages: &[], exp: 0, sp: 0, item_reward: Some((23465, 1)),
+        },
+        talk: "QNO_RM_ARCHEMY_2", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 5 },
+        limit: QuestLimit::Unlimited, same_day: &[], givers: &[2073], receivers: &[2073],
+        sp_exp: 0, gold: 0, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 379, code: "QNO_RM_ARCHEMY_3", race: None, previous: &[],
+            giver: 2075, turn_in: 2075, turn_in_line: 6, ready_line: 7,
+            monsters: &[(3877, 3)], collection: Some(CollectionDefinition { items: &[24173], sources: &[(3877, 100)] }),
+            packages: &[], exp: 0, sp: 0, item_reward: Some((23466, 1)),
+        },
+        talk: "QNO_RM_ARCHEMY_3", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 5 },
+        limit: QuestLimit::Unlimited, same_day: &[], givers: &[2075], receivers: &[2075],
+        sp_exp: 0, gold: 0, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 380, code: "QNO_RM_ARCHEMY_4", race: None, previous: &[],
+            giver: 2084, turn_in: 2084, turn_in_line: 6, ready_line: 7,
+            monsters: &[(23636, 3)], collection: Some(CollectionDefinition { items: &[24174], sources: &[(23636, 100)] }),
+            packages: &[], exp: 0, sp: 0, item_reward: Some((23467, 1)),
+        },
+        talk: "QNO_RM_ARCHEMY_4", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 5 },
+        limit: QuestLimit::Unlimited, same_day: &[], givers: &[2084], receivers: &[2084],
+        sp_exp: 0, gold: 0, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 381, code: "QNO_RM_ARCHEMY_5", race: None, previous: &[],
+            giver: 2084, turn_in: 2084, turn_in_line: 6, ready_line: 7,
+            monsters: &[(23632, 3)], collection: Some(CollectionDefinition { items: &[24175], sources: &[(23632, 100)] }),
+            packages: &[], exp: 0, sp: 0, item_reward: Some((23468, 1)),
+        },
+        talk: "QNO_RM_ARCHEMY_5", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 5 },
+        limit: QuestLimit::Unlimited, same_day: &[], givers: &[2084], receivers: &[2084],
+        sp_exp: 0, gold: 0, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 382, code: "QNO_RM_ARCHEMY_6", race: None, previous: &[],
+            giver: 2084, turn_in: 2084, turn_in_line: 6, ready_line: 7,
+            monsters: &[(23633, 3)], collection: Some(CollectionDefinition { items: &[24176], sources: &[(23633, 100)] }),
+            packages: &[], exp: 0, sp: 0, item_reward: Some((23469, 1)),
+        },
+        talk: "QNO_RM_ARCHEMY_6", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 5 },
+        limit: QuestLimit::Unlimited, same_day: &[], givers: &[2084], receivers: &[2084],
+        sp_exp: 0, gold: 0, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 383, code: "QNO_RM_ARCHEMY_7", race: None, previous: &[],
+            giver: 2084, turn_in: 2084, turn_in_line: 6, ready_line: 7,
+            monsters: &[(23634, 3)], collection: Some(CollectionDefinition { items: &[24177], sources: &[(23634, 100)] }),
+            packages: &[], exp: 0, sp: 0, item_reward: Some((23470, 1)),
+        },
+        talk: "QNO_RM_ARCHEMY_7", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 5 },
+        limit: QuestLimit::Unlimited, same_day: &[], givers: &[2084], receivers: &[2084],
+        sp_exp: 0, gold: 0, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 384, code: "QNO_RM_ARCHEMY_8", race: None, previous: &[],
+            giver: 2084, turn_in: 2084, turn_in_line: 6, ready_line: 7,
+            monsters: &[(23635, 3)], collection: Some(CollectionDefinition { items: &[24178], sources: &[(23635, 100)] }),
+            packages: &[], exp: 0, sp: 0, item_reward: Some((23471, 1)),
+        },
+        talk: "QNO_RM_ARCHEMY_8", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 5 },
+        limit: QuestLimit::Unlimited, same_day: &[], givers: &[2084], receivers: &[2084],
+        sp_exp: 0, gold: 0, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 398, code: "QSP_ALL_POTION_4", race: None, previous: &[],
+            giver: 2005, turn_in: 2005, turn_in_line: 6, ready_line: 13,
+            monsters: &[(1933, 500)], collection: Some(CollectionDefinition { items: &[24308], sources: LEVEL_1_TO_110 }),
+            packages: &[], exp: 0, sp: 0, item_reward: None,
+        },
+        talk: "QSP_ALL_POTION_4", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Times(3), same_day: &[], givers: &[2005, 2053, 2074, 7497, 7532], receivers: &[2005, 2053, 2074, 7497, 7532],
+        sp_exp: 0, gold: 0, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
             id: 413, code: "QEV_ALL_BASIC2_1", race: None, previous: &[],
             giver: 2005, turn_in: 2005, turn_in_line: 6, ready_line: 7,
             monsters: &[(0, 1)], collection: None,
@@ -846,6 +1078,20 @@ const MORE: &[More] = &[
         visits: &[
         ],
         job: Some(JobTerms { side: JobType::Thief, outfit: false, transport: false, modes: false, unfit: 0, danger: 0, exp: 0, part: None }), deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 717, code: "QNO_FW_RB1_001", race: None, previous: &[],
+            giver: 2078, turn_in: 2078, turn_in_line: 6, ready_line: 7,
+            monsters: &[(0, 1)], collection: None,
+            packages: &[], exp: 0, sp: 0, item_reward: None,
+        },
+        talk: "QNO_FW_RB1_001", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 5 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[2078], receivers: &[2078],
+        sp_exp: 0, gold: 0, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: Some(Deed::Collection(1)), select: &[(4073, "SN_ITEM_CH_BLADE_08_C_RARE"), (4181, "SN_ITEM_CH_BOW_08_C_RARE"), (4109, "SN_ITEM_CH_SPEAR_08_C_RARE"), (4037, "SN_ITEM_CH_SWORD_08_C_RARE"), (4145, "SN_ITEM_CH_TBLADE_08_C_RARE"), (11194, "SN_ITEM_EU_AXE_08_C_RARE"), (11230, "SN_ITEM_EU_CROSSBOW_08_C_RARE"), (11086, "SN_ITEM_EU_DAGGER_08_C_RARE"), (11266, "SN_ITEM_EU_DARKSTAFF_08_C_RARE"), (11338, "SN_ITEM_EU_HARP_08_C_RARE"), (11374, "SN_ITEM_EU_STAFF_08_C_RARE"), (11122, "SN_ITEM_EU_SWORD_08_C_RARE"), (11302, "SN_ITEM_EU_TSTAFF_08_C_RARE"), (11158, "SN_ITEM_EU_TSWORD_08_C_RARE")],
     },
     More {
         rule: HuntDefinition {
@@ -1143,6 +1389,20 @@ const MORE: &[More] = &[
     },
     More {
         rule: HuntDefinition {
+            id: 757, code: "QNO_FW_BA1_001", race: None, previous: &[],
+            giver: 2085, turn_in: 2085, turn_in_line: 6, ready_line: 7,
+            monsters: &[(0, 1)], collection: None,
+            packages: &[], exp: 0, sp: 0, item_reward: None,
+        },
+        talk: "QNO_FW_BA1_001", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 5 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[2085], receivers: &[2085],
+        sp_exp: 0, gold: 0, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: Some(Deed::Collection(2)), select: &[(4076, "SN_ITEM_CH_BLADE_09_C_RARE"), (4184, "SN_ITEM_CH_BOW_09_C_RARE"), (4112, "SN_ITEM_CH_SPEAR_09_C_RARE"), (4040, "SN_ITEM_CH_SWORD_09_C_RARE"), (4148, "SN_ITEM_CH_TBLADE_09_C_RARE"), (11197, "SN_ITEM_EU_AXE_09_C_RARE"), (11233, "SN_ITEM_EU_CROSSBOW_09_C_RARE"), (11089, "SN_ITEM_EU_DAGGER_09_C_RARE"), (11269, "SN_ITEM_EU_DARKSTAFF_09_C_RARE"), (11341, "SN_ITEM_EU_HARP_09_C_RARE"), (11377, "SN_ITEM_EU_STAFF_09_C_RARE"), (11125, "SN_ITEM_EU_SWORD_09_C_RARE"), (11305, "SN_ITEM_EU_TSTAFF_09_C_RARE"), (11161, "SN_ITEM_EU_TSWORD_09_C_RARE")],
+    },
+    More {
+        rule: HuntDefinition {
             id: 758, code: "QNO_FW_BA1_002", race: None, previous: &[],
             giver: 7514, turn_in: 2085, turn_in_line: 5, ready_line: 4,
             monsters: &[(0, 1)], collection: None,
@@ -1381,6 +1641,20 @@ const MORE: &[More] = &[
     },
     More {
         rule: HuntDefinition {
+            id: 784, code: "QNO_FW_GS1_001", race: None, previous: &[],
+            giver: 9274, turn_in: 9274, turn_in_line: 6, ready_line: 7,
+            monsters: &[(0, 1)], collection: None,
+            packages: &[], exp: 0, sp: 0, item_reward: None,
+        },
+        talk: "QNO_FW_GS1_001", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 5 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[9274], receivers: &[9274],
+        sp_exp: 0, gold: 0, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: Some(Deed::Collection(3)), select: &[(4078, "SN_ITEM_CH_BLADE_10_B_RARE"), (4186, "SN_ITEM_CH_BOW_10_B_RARE"), (4114, "SN_ITEM_CH_SPEAR_10_B_RARE"), (4042, "SN_ITEM_CH_SWORD_10_B_RARE"), (4150, "SN_ITEM_CH_TBLADE_10_B_RARE"), (11199, "SN_ITEM_EU_AXE_10_B_RARE"), (11235, "SN_ITEM_EU_CROSSBOW_10_B_RARE"), (11091, "SN_ITEM_EU_DAGGER_10_B_RARE"), (11271, "SN_ITEM_EU_DARKSTAFF_10_B_RARE"), (11343, "SN_ITEM_EU_HARP_10_B_RARE"), (11379, "SN_ITEM_EU_STAFF_10_B_RARE"), (11127, "SN_ITEM_EU_SWORD_10_B_RARE"), (11307, "SN_ITEM_EU_TSTAFF_10_B_RARE"), (11163, "SN_ITEM_EU_TSWORD_10_B_RARE")],
+    },
+    More {
+        rule: HuntDefinition {
             id: 785, code: "QNO_FW_GS1_002", race: None, previous: &[],
             giver: 2019, turn_in: 2085, turn_in_line: 5, ready_line: 4,
             monsters: &[(0, 1)], collection: None,
@@ -1535,6 +1809,20 @@ const MORE: &[More] = &[
     },
     More {
         rule: HuntDefinition {
+            id: 799, code: "QNO_FW_RS1_001", race: None, previous: &[],
+            giver: 26756, turn_in: 26756, turn_in_line: 6, ready_line: 7,
+            monsters: &[(0, 1)], collection: None,
+            packages: &[], exp: 0, sp: 0, item_reward: None,
+        },
+        talk: "QNO_FW_RS1_001", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 5 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[26756], receivers: &[26756],
+        sp_exp: 0, gold: 0, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: Some(Deed::Collection(4)), select: &[(25401, "SN_ITEM_CH_SWORD_11_SET_A"), (25402, "SN_ITEM_CH_BLADE_11_SET_A"), (25403, "SN_ITEM_CH_SPEAR_11_SET_A"), (25404, "SN_ITEM_CH_TBLADE_11_SET_A"), (25405, "SN_ITEM_CH_BOW_11_SET_A"), (25410, "SN_ITEM_EU_SWORD_11_SET_A"), (25411, "SN_ITEM_EU_TSWORD_11_SET_A"), (25412, "SN_ITEM_EU_AXE_11_SET_A"), (25413, "SN_ITEM_EU_DAGGER_11_SET_A"), (25414, "SN_ITEM_EU_CROSSBOW_11_SET_A"), (25415, "SN_ITEM_EU_TSTAFF_11_SET_A"), (25416, "SN_ITEM_EU_DARKSTAFF_11_SET_A"), (25417, "SN_ITEM_EU_STAFF_11_SET_A"), (25418, "SN_ITEM_EU_HARP_11_SET_A")],
+    },
+    More {
+        rule: HuntDefinition {
             id: 800, code: "QNO_FW_RS1_002", race: None, previous: &[],
             giver: 26756, turn_in: 26758, turn_in_line: 5, ready_line: 4,
             monsters: &[(0, 1)], collection: None,
@@ -1565,12 +1853,26 @@ const MORE: &[More] = &[
         rule: HuntDefinition {
             id: 805, code: "QNO_FW_RS2_001", race: None, previous: &[],
             giver: 26756, turn_in: 26756, turn_in_line: 6, ready_line: 7,
-            monsters: &[(33606, 200)], collection: Some(CollectionDefinition { items: &[33166], sources: &[(33606, 100), (33607, 100), (33608, 100), (33609, 100), (33574, 100), (33575, 100), (33576, 100), (33577, 100), (33598, 100), (33599, 100), (33600, 100), (33601, 100), (33558, 100), (33559, 100), (33560, 100), (33561, 100), (33542, 100), (33543, 100), (33544, 100), (33545, 100), (33566, 100), (33567, 100), (33568, 100), (33569, 100), (33550, 100), (33551, 100), (33552, 100), (33553, 100), (33582, 100), (33583, 100), (33584, 100), (33585, 100), (33652, 100), (33653, 100), (33654, 100), (33655, 100), (33590, 100), (33591, 100), (33592, 100), (33593, 100)] }),
+            monsters: &[(33606, 200)], collection: Some(CollectionDefinition { items: &[33166], sources: &[(33606, 100), (33607, 100), (33608, 100), (33609, 100), (33574, 100), (33575, 100), (33576, 100), (33577, 100), (33614, 100), (33615, 100), (33616, 100), (33617, 100), (33598, 100), (33599, 100), (33600, 100), (33601, 100), (33558, 100), (33559, 100), (33560, 100), (33561, 100), (33542, 100), (33543, 100), (33544, 100), (33545, 100), (33566, 100), (33567, 100), (33568, 100), (33569, 100), (33550, 100), (33551, 100), (33552, 100), (33553, 100), (33582, 100), (33583, 100), (33584, 100), (33585, 100), (33652, 100), (33653, 100), (33654, 100), (33655, 100), (33590, 100), (33591, 100), (33592, 100), (33593, 100)] }),
             packages: &[], exp: 5260000, sp: 100, item_reward: None,
         },
         talk: "QNO_FW_RS2_001", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
         limit: QuestLimit::Daily, same_day: &[], givers: &[26756], receivers: &[26756],
         sp_exp: 0, gold: 0, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 806, code: "QNO_FW_RS2_002", race: None, previous: &[],
+            giver: 26734, turn_in: 26734, turn_in_line: 6, ready_line: 7,
+            monsters: &[(33614, 1)], collection: None,
+            packages: &[], exp: 1316770, sp: 100, item_reward: None,
+        },
+        talk: "QNO_FW_RS2_002", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Daily, same_day: &[], givers: &[26734], receivers: &[26734],
+        sp_exp: 0, gold: 0, also: &[(33615, 0), (33616, 0), (33617, 0)], returns: &[],
         visits: &[
         ],
         job: None, deed: None, select: &[],
@@ -3030,6 +3332,64 @@ const MORE: &[More] = &[
         visits: &[
         ],
         job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 4112700, part: None }), deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 1116, code: "TUTORIAL_2011_EU_1", race: Some(Race::European), previous: &[],
+            giver: 19072, turn_in: 19519, turn_in_line: 7, ready_line: 8,
+            monsters: &[(0, 1)], collection: None,
+            packages: &[], exp: 0, sp: 0, item_reward: None,
+        },
+        talk: "2011_TUTORIAL_EU_1", lines: Lines { offer: 1, again: 1, accepted: 3, refused: 5, progress: 6, full: 6 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[19072], receivers: &[19519],
+        sp_exp: 0, gold: 0, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 1117, code: "TUTORIAL_2011_EU_2", race: Some(Race::European), previous: &[],
+            giver: 19519, turn_in: 38904, turn_in_line: 5, ready_line: 8,
+            monsters: &[(0, 1)], collection: None,
+            packages: &[], exp: 0, sp: 0, item_reward: Some((38989, 2)),
+        },
+        talk: "2011_TUTORIAL_EU_2", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 6 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[19519], receivers: &[38904],
+        sp_exp: 0, gold: 0, also: &[], returns: &[],
+        visits: &[
+            Visit { npcs: &[38657], takes: &[], gives: &[], done: 1, speech: 7, given: 8, after: 8, full: 6, notice: None },
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 1122, code: "TUTORIAL_2011_CH_1", race: Some(Race::Chinese), previous: &[],
+            giver: 2019, turn_in: 2037, turn_in_line: 6, ready_line: 7,
+            monsters: &[(0, 1)], collection: None,
+            packages: &[], exp: 0, sp: 0, item_reward: None,
+        },
+        talk: "2011_TUTORIAL_CH_1", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 4, progress: 5, full: 5 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[2019], receivers: &[2037],
+        sp_exp: 0, gold: 0, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 1123, code: "TUTORIAL_2011_CH_2", race: Some(Race::Chinese), previous: &[],
+            giver: 2037, turn_in: 38972, turn_in_line: 5, ready_line: 8,
+            monsters: &[(0, 1)], collection: None,
+            packages: &[], exp: 0, sp: 0, item_reward: Some((38989, 2)),
+        },
+        talk: "2011_TUTORIAL_CH_2", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 6 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[2037], receivers: &[38972],
+        sp_exp: 0, gold: 0, also: &[], returns: &[],
+        visits: &[
+            Visit { npcs: &[38652], takes: &[], gives: &[], done: 1, speech: 7, given: 8, after: 8, full: 6, notice: None },
+        ],
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -4788,6 +5148,20 @@ const MORE: &[More] = &[
     },
     More {
         rule: HuntDefinition {
+            id: 162, code: "QNO_RM_SLAVE2_2", race: None, previous: &[134],
+            giver: 5905, turn_in: 5904, turn_in_line: 6, ready_line: 9,
+            monsters: &[(5950, 10)], collection: None,
+            packages: &[], exp: 2573000, sp: 0, item_reward: Some((9235, 5)),
+        },
+        talk: "QNO_RM_SLAVE2_2", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 5 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[5905], receivers: &[5904],
+        sp_exp: 0, gold: 0, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
             id: 263, code: "QNO_TQ_FINDFRIEND_4", race: None, previous: &[262],
             giver: 2045, turn_in: 2045, turn_in_line: 5, ready_line: 6,
             monsters: &[(14798, 500)], collection: None,
@@ -6048,7 +6422,7 @@ pub(super) const BERSERK_LEVELS: &[(u32, u8)] = &[(353, 1), (359, 2), (367, 1), 
 const MORE_GIFTS: &[(u32, &[(u32, u16)])] = &[(96, &[(24167, 1), (24292, 1), (24293, 1)]), (128, &[(5921, 10)])];
 /// The texts of all objectives, where the quest table has only some.
 #[rustfmt::skip]
-const OBJECTIVES: &[(u32, &[&str])] = &[(91, &["SN_CON_QNO_RM_MEETROC_1_01", "SN_CON_QNO_RM_MEETROC_1_02", "SN_CON_QNO_RM_MEETROC_1_03"]), (96, &["SN_CON_QNO_RM_MEETROC_6_01", "SN_CON_QNO_RM_MEETROC_6_02", "SN_CON_QNO_RM_MEETROC_6_03", "SN_CON_QNO_RM_MEETROC_6_04", "SN_CON_QNO_RM_MEETROC_6_05", "SN_CON_QNO_RM_MEETROC_6_06", "SN_CON_QNO_RM_MEETROC_6_07"]), (138, &["SN_CON_QNO_RM_OLDWOMAN_3_01"]), (140, &["SN_CON_QNO_RM_OLDWOMAN_5_01", "SN_CON_QNO_RM_OLDWOMAN_5_02", "SN_CON_QNO_RM_OLDWOMAN_5_03", "SN_CON_QNO_RM_OLDWOMAN_5_04", "SN_CON_QNO_RM_OLDWOMAN_5_05", "SN_CON_QNO_RM_OLDWOMAN_5_06", "SN_CON_QNO_RM_OLDWOMAN_5_07"])];
+const OBJECTIVES: &[(u32, &[&str])] = &[(91, &["SN_CON_QNO_RM_MEETROC_1_01", "SN_CON_QNO_RM_MEETROC_1_02", "SN_CON_QNO_RM_MEETROC_1_03"]), (96, &["SN_CON_QNO_RM_MEETROC_6_01", "SN_CON_QNO_RM_MEETROC_6_02", "SN_CON_QNO_RM_MEETROC_6_03", "SN_CON_QNO_RM_MEETROC_6_04", "SN_CON_QNO_RM_MEETROC_6_05", "SN_CON_QNO_RM_MEETROC_6_06", "SN_CON_QNO_RM_MEETROC_6_07"]), (138, &["SN_CON_QNO_RM_OLDWOMAN_3_01"]), (140, &["SN_CON_QNO_RM_OLDWOMAN_5_01", "SN_CON_QNO_RM_OLDWOMAN_5_02", "SN_CON_QNO_RM_OLDWOMAN_5_03", "SN_CON_QNO_RM_OLDWOMAN_5_04", "SN_CON_QNO_RM_OLDWOMAN_5_05", "SN_CON_QNO_RM_OLDWOMAN_5_06", "SN_CON_QNO_RM_OLDWOMAN_5_07"]), (1116, &["SN_CON_TUTORIAL_2011_EU_1"]), (1117, &["SN_CON_TUTORIAL_2011_EU_2"]), (1122, &["SN_CON_TUTORIAL_2011_CH_1"]), (1123, &["SN_CON_TUTORIAL_2011_CH_2"])];
 /// These follow each other, and the first one opens again only after the last.
 #[rustfmt::skip]
 const ROUND: &[u32] = &[91, 92, 96];

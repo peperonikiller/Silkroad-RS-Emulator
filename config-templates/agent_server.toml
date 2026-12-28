@@ -64,6 +64,8 @@ data-location = "./Silkroad"
 # minutes = 120
 # gate-minutes = 10
 # pillar-chance = 0.002
+# Multiplies the chances for talismans. 0 turns them off.
+# talisman-rate = 1.0
 
 # The soldiers who come "on occasion" in the Test Arena: how many together, after
 # how many seconds, and how many may live at once with their captain. The game
@@ -223,6 +225,10 @@ data-location = "./Silkroad"
 # vicious-shadows = false
 # test-arena = false
 # quest-fights = false
+# Monsters for quests that stand nowhere in the game data, see docs/npc-quests.md:
+# quest-places = false
+# The talismans of the Forgotten World and their book:
+# collection-book = false
 # fortress-war = false
 # egypt-temple = false
 # caves = false

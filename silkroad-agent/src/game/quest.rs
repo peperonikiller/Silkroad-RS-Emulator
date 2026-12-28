@@ -482,8 +482,10 @@ impl StarterQuest {
     }
 
     fn terms(&self, row: Option<&StoredQuest>, safe_mode: bool, job: Option<QuestJobGain>) -> QuestTerms {
-        let paid = self.definition.exp > 0 || self.definition.sp > 0 || self.more.is_none_or(|more| more.sp_exp > 0);
+        let paid = self.definition.exp > 0 || self.definition.sp > 0 || self.more.is_none_or(|more| more.sp_exp > 0)
+            || pages::pays_by_count(self.id());
         QuestTerms {
+            settle_first: pages::pays_by_count(self.id()),
             limit: self.limit(),
             same_day: self.more.map_or(&[], |more| more.same_day),
             safe_mode,
@@ -525,7 +527,7 @@ impl StarterQuest {
             QuestTransition::Accept => (packages || feats::of(self.id()).is_some_and(feats::Feat::equips_at_the_start)) && !self.delivery(),
             QuestTransition::AcceptDelivery => packages,
             QuestTransition::Visit { done, .. } => self.more.and_then(|more| more.visit(done))
-                .is_some_and(|visit| !visit.takes.is_empty() || !visit.gives.is_empty()),
+                .is_some_and(|visit| !visit.takes.is_empty() || !visit.gives.is_empty()) || pages::handout(self.id()).is_some(),
             QuestTransition::Complete | QuestTransition::CompletePart => {
                 packages || errands || self.definition.collection.is_some() || self.definition.item_reward.is_some()
                     || self.more.is_some_and(|more| !more.select.is_empty())
@@ -649,10 +651,10 @@ impl StarterQuest {
         format!("SN_TALK_{}_{number:02}", self.data.code)
     }
 
-    fn grant_reward(&self, level: &mut Leveled, exp: &mut Experienced, sp: &mut SP, cap: u8, on_level: impl FnMut(u8)) {
+    fn grant_reward(&self, row: &StoredQuest, level: &mut Leveled, exp: &mut Experienced, sp: &mut SP, cap: u8, on_level: impl FnMut(u8)) {
         let sp_exp = self.more.map_or(0, |more| more.sp_exp);
         apply_gain(level, exp, sp, cap, self.definition.exp, sp_exp.into(), None, on_level);
-        sp.gain(self.definition.sp);
+        sp.gain(self.definition.sp + pages::earned(row));
     }
 }
 
@@ -664,6 +666,7 @@ pub(crate) struct QuestJournal {
     pub(crate) academy_xp_applied: bool,
     /// Open captures without an item to go on with.
     empty_handed: std::collections::BTreeSet<u32>,
+    pub(crate) book: super::collection::Book,
 }
 
 impl QuestJournal {
@@ -673,6 +676,7 @@ impl QuestJournal {
             settled: Vec::new(),
             academy_xp_applied: false,
             empty_handed: Default::default(),
+            book: super::collection::Book::restore(&loaded.collections),
         };
         let mut level = Leveled::new(loaded.level, loaded.max_level);
         let mut experience = Experienced::new(loaded.experience, loaded.skill_experience.into());
@@ -680,7 +684,7 @@ impl QuestJournal {
         let mut level_ups = 0;
         for row in &loaded.quests {
             if let Some(quest) = rules.by_id(row.id).filter(|_| row.reward_pending) {
-                quest.grant_reward(&mut level, &mut experience, &mut sp, cap, |_| level_ups += 1);
+                quest.grant_reward(row, &mut level, &mut experience, &mut sp, cap, |_| level_ups += 1);
                 journal.settled.push((row.id, row.completions));
             }
         }
@@ -1092,6 +1096,9 @@ fn quest_inventory(
     for &id in given {
         next.add_item(quest_item(id, 1)?)?;
     }
+    if let Some((id, amount)) = pages::handout(def.id).filter(|_| matches!(action, QuestTransition::Visit { .. })) {
+        next.add_item(quest_item(id, amount)?)?;
+    }
     if let Some(feat) = feats::of(def.id) {
         match action {
             QuestTransition::Accept if feat.equips_at_the_start() => feat.equip(&mut next)?,
@@ -1104,6 +1111,9 @@ fn quest_inventory(
         }
     }
         if matches!(action, QuestTransition::Complete) {
+            if pages::has_enough(def.id, inventory) {
+                return None;
+            }
             if fee == TurnInFee::GeneralTokens {
                 let mut remaining = 2;
                 let mut stacks: Vec<_> = inventory.items()
@@ -1207,6 +1217,7 @@ pub(crate) struct QuestPlayer {
     journal: &'static QuestJournal,
     career: Option<&'static super::jobs::Career>,
     pets: Option<&'static super::companions::PetKeeper>,
+    boosters: Option<&'static super::boosters::Boosters>,
 }
 
 fn valid_npc(player: &QuestPlayerItem<'_, '_>, npc_entity: Entity, npc: &NPC, position: &Position) -> bool {
@@ -1273,7 +1284,8 @@ fn quest_page(
         None if (at_giver || quest.offer_marker.is_none())
             && quest.open(player.journal, quest_day())
             && quest.definition.unlocked(player.journal)
-            && quest.can_offer(player.level.current_level()) =>
+            && quest.can_offer(player.level.current_level())
+            && pages::entitled(id, player.boosters) =>
         {
             let line = quest.more.map_or(1, |more| if player.journal.done(id) { more.lines.again } else { more.lines.offer });
             let shares = parties.formed(player.entity).is_some_and(|(.., settings)| settings & 3 == 3);
@@ -1290,6 +1302,9 @@ fn quest_page(
             });
             if let Some((line, _)) = part {
                 return unfit.or(Some((Some(QuestTransition::CompletePart), line)));
+            }
+            if at_receiver && row.is_some_and(|row| pages::earned(row) > 0) {
+                return Some((Some(QuestTransition::CompletePart), quest.definition.turn_in_line));
             }
             if let Some(&(line, _)) = feats::of(id).filter(|_| at_giver).and_then(|feat| feat.steps(false)?.first()) {
                 return Some((Some(QuestTransition::Exchange), line));
@@ -1815,7 +1830,7 @@ pub(crate) fn select_dialogue(
                     if matches!(action, QuestTransition::Accept) {
                         terms.due_at = pages::due(quest, waits);
                     }
-                    if turn_in && row.is_some_and(|row| row.completions > 0) {
+                    if (turn_in || pages::pays_by_count(quest)) && row.is_some_and(|row| row.completions > 0) {
                         // The last reward has to be settled before the next one is stored.
                         if let Ok(progress) = progress.get(entity) {
                             let QuestWrites { repository, tasks, writes, .. } = &mut writes;
@@ -1847,7 +1862,9 @@ pub(crate) fn select_dialogue(
                                 QuestTransition::Visit { done, .. } => rule.more.and_then(|more| more.visit(done)),
                                 _ => None,
                             };
+                            let no_reward = pages::no_reward(quest, &inventory).filter(|_| turn_in);
                             let line = if let Some(visit) = visit { visit.full }
+                                else if let Some(line) = no_reward { line }
                                 else if let Some(more) = rule.more {
                                     let paid = more.price().is_none_or(|(item, n)| more::held(&inventory, item) >= n.into());
                                     if paid { more.lines.full } else { more.lines.progress }
@@ -2029,7 +2046,7 @@ pub(crate) fn credit_kills(
     mut deaths: MessageReader<EntityDeath>,
     monsters: Query<(&GameEntity, &Position, &Monster)>,
     mut players: Query<
-        (&Player, &GameEntity, &QuestJournal, &mut QuestSession, &Position, &Health),
+        (&Player, &GameEntity, &QuestJournal, &mut QuestSession, &Position, &Health, Option<&super::boosters::Boosters>),
         Without<Recovery>,
     >,
     rules: Res<StarterQuests>,
@@ -2044,14 +2061,14 @@ pub(crate) fn credit_kills(
         let Ok((identity, position, monster)) = monsters.get(death.died.0) else {
             continue;
         };
-        let Ok((_, actor, _, _, stands, _)) = players.get(killer.0) else {
+        let Ok((_, actor, _, _, stands, ..)) = players.get(killer.0) else {
             continue;
         };
         if *actor != killer.1 || *identity != death.died.1 {
             continue;
         }
         let (party, members) = hunting_party(&parties, killer.0, |member| {
-            players.get(member).is_ok_and(|(player, _, _, _, place, health)| {
+            players.get(member).is_ok_and(|(player, _, _, _, place, health, _)| {
                 player.character.state == SpawningState::Finished && !health.is_dead() && in_range(stands, place)
             })
         });
@@ -2062,8 +2079,9 @@ pub(crate) fn credit_kills(
             }
             let id = quest.id();
             let hunts = |member: &Entity| {
-                players.get(*member).is_ok_and(|(player, _, journal, session, ..)| {
+                players.get(*member).is_ok_and(|(player, _, journal, session, _, _, boosters)| {
                     quest.definition.allowed(player.character.race)
+                        && pages::drops_for(id, boosters)
                         && journal.quests.get(&id).is_some_and(|row| row.state == QuestState::Hunting && !pages::waits(row))
                         && !session
                             .pending
@@ -2084,7 +2102,7 @@ pub(crate) fn credit_kills(
                         })
                     };
                     let needy: Vec<Entity> = hunters.iter().copied().filter(needs).collect();
-                    if needy.is_empty() || rand::rng().random_range(0..100) >= chance {
+                    if needy.is_empty() || rand::rng().random_range(0..100) >= pages::chance(id, chance) {
                         continue;
                     }
                     let last = party.and_then(|party| turns.get(&(party, id, index)).copied());
@@ -2271,6 +2289,7 @@ pub(crate) fn apply_writes(
                     if row.reward_pending && !player.journal.settled.contains(&reward) {
                         let target = EntityReference(player.entity, *player.identity);
                         quest.grant_reward(
+                            &row,
                             &mut player.level,
                             &mut player.exp,
                             &mut player.sp,

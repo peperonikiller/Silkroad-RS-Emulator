@@ -62,7 +62,7 @@ pub(crate) fn do_spawn_mobs(
             health: if effective_rarity.is_party() {
                 crate::world::spawning::monster_health(character_def.hp, effective_rarity)
             } else {
-                Health::new(character_def.hp)
+                Health::new(super::quest_places::health(event.ref_id, character_def.hp))
             },
             position: {
                 let heading = Heading(rng.random_range(0.0..360.0));

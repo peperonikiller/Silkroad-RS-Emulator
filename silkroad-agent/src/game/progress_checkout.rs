@@ -4,6 +4,8 @@ use crate::comp::skill::SkillBook;
 use crate::game::boosters::{Boost, Boosters};
 use crate::game::crafting::KnownRecipes;
 use crate::game::events::claims::{Claim, Claims};
+use crate::game::collection::Talisman;
+use crate::game::quest::QuestJournal;
 use crate::game::stall::Decoration;
 
 /// The new values are complete, not differences, so that the stored state
@@ -20,6 +22,7 @@ pub(in crate::game) enum Progress {
     Event(Claim),
     Boost(Vec<Boost>),
     StallDecoration(Decoration),
+    Talisman(Talisman),
 }
 
 pub(super) type ProgressParts = (
@@ -30,6 +33,7 @@ pub(super) type ProgressParts = (
     Option<&'static mut Claims>,
     Option<&'static mut Boosters>,
     Option<&'static mut Decoration>,
+    Option<&'static mut QuestJournal>,
 );
 
 impl Progress {
@@ -131,6 +135,19 @@ impl Progress {
                 .execute(&mut **tx)
                 .await?
             },
+            // A page that is in the book already changes no row.
+            Self::Talisman(talisman) => {
+                sqlx::query(
+                    "INSERT INTO character_collections AS book (character_id, theme, pages) VALUES ($1, $2, $3)
+                     ON CONFLICT (character_id, theme) DO UPDATE SET pages = book.pages | excluded.pages
+                     WHERE book.pages & excluded.pages = 0",
+                )
+                .bind(character)
+                .bind(talisman.theme as i16)
+                .bind(talisman.bit() as i32)
+                .execute(&mut **tx)
+                .await?
+            },
             Self::Event(_) | Self::Boost(_) => return Ok(false),
         };
         if changed.rows_affected() != 1 {
@@ -150,7 +167,7 @@ impl Progress {
     /// Skill points that the player gained meanwhile stay, so add the refund.
     pub(super) fn apply(
         self,
-        (skills, masteries, points, recipes, claims, boosters, decoration): &mut <ProgressParts as bevy::ecs::query::QueryData>::Item<'_, '_>,
+        (skills, masteries, points, recipes, claims, boosters, decoration, journal): &mut <ProgressParts as bevy::ecs::query::QueryData>::Item<'_, '_>,
         player: Option<&mut Player>,
     ) {
         let refund = match self {
@@ -184,6 +201,12 @@ impl Progress {
             Self::StallDecoration(new) => {
                 if let Some(shown) = decoration {
                     **shown = new;
+                }
+                return;
+            },
+            Self::Talisman(talisman) => {
+                if let Some(journal) = journal {
+                    journal.book.put(talisman);
                 }
                 return;
             },
