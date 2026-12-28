@@ -13,7 +13,7 @@ Claude (RobinNoop) · Handoff · Assigned by RobinNoop. Close the remaining gaps
 ## Changes
 
 - **Union party:** the bonus of 20 percent for each further member counts only the own party of up to eight, as the owner decided. The experience itself is still shared in the whole union.
-- **Titles:** five titles come from crest items and end after 28 or 10 days. The achievements, also the one for fortress wars, are those of pull request 189.
+- **Titles:** five titles come from crest items and end after 28 or 10 days. The achievements, also the one for fortress wars, are those of pull requests 189 and 192.
 - **Names:** a guild that holds a fortress gets `8414`, one that fights for it `8413`. A new character cannot take an alias. Friends get the new name when its owner logs in again.
 - **Found by the new test:** every player got the stats message `303D` in every tick, about 120 times a second, because running effects count as changed. It now goes out when a value changes and after a loading screen.
 - **Union chat** (kind 18) stays refused. The client tests only for the own party and labels the line "Party", so its meaning is not proven.
@@ -29,6 +29,5 @@ Claude (RobinNoop) · Handoff · Assigned by RobinNoop. Close the remaining gaps
 
 - Official client: use a crest of justice (41315), a friend with a new name, and the steps in `docs/systems/titles.md`.
 - Owner: what is union chat (kind 18) for?
-- Title 13 needs the Styria Clash, which does not exist here.
 - Not covered by the test: academy matching, guild history, contributed guild points, a forced graduation and the crest of an alliance. Unit tests cover their packets.
 - Needs the migration `20261231231000_title_end` and a restart.

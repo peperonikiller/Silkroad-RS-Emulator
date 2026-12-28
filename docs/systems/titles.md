@@ -24,7 +24,7 @@ The spawn of a player carries the worn title as the last u32 before the two fina
 
 ## Achievement catalog
 
-The 1.696 pack enables 32 achievements with 62 active conditions. Only 14 grant a title, including one reserved for Styria Clash. The other 18 still need progress, a completion notification and a completed state on the next login. Keep disabled rows out, including the level 130 condition. The 288 entries in the title catalog alone grant no ownership.
+The 1.696 pack enables 32 achievements with 62 active conditions. Only 14 grant a title, including title 13 for the Styria Clash. The other 18 still need progress, a completion notification and a completed state on the next login. Keep disabled rows out, including the level 130 condition. The 288 entries in the title catalog alone grant no ownership.
 
 | Achievement IDs | Minimum level | Requirement | Title ID |
 | --- | ---: | --- | --- |
