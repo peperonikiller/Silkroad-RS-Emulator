@@ -176,6 +176,10 @@ impl GoalTracker {
         }
     }
 
+    pub(crate) fn follows(&self, target: Entity) -> bool {
+        matches!(&self.goal, AgentGoal::Following(goal) if goal.target == target)
+    }
+
     pub fn has_goal(&self) -> bool {
         !self.goal.is_none()
     }

@@ -99,6 +99,8 @@ pub(crate) struct GameConfig {
     #[serde(default)]
     pub(crate) fortress: FortressConfig,
     #[serde(default)]
+    pub(crate) guild_mercenaries: crate::game::mercenaries::MercenaryConfig,
+    #[serde(default)]
     pub(crate) egypt_temple: crate::game::egypt_temple::TempleConfig,
     /// Which boxes can be opened. Only the recipe box, unless the owner lists others.
     #[serde(default)]
@@ -284,6 +286,9 @@ pub(crate) struct SystemsConfig {
     /// The quests 420 to 423 of Event So-Ok.
     pub(crate) weekend_gifts: bool,
     pub(crate) fortress_war: bool,
+    /// Has no effect without `fortress-war`.
+    pub(crate) siege_vehicles: bool,
+    pub(crate) guild_mercenaries: bool,
     pub(crate) caves: bool,
     pub(crate) weather: bool,
     /// The bar while a quest item gathers something. Without it the item works at once.
@@ -341,6 +346,8 @@ impl SystemsConfig {
             collection_book: on,
             weekend_gifts: on,
             fortress_war: on,
+            siege_vehicles: on,
+            guild_mercenaries: on,
             caves: on,
             weather: on,
             gathering: on,

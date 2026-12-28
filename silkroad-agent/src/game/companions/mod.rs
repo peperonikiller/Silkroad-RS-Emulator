@@ -6,6 +6,7 @@ mod cargo;
 mod quotes;
 pub(in crate::game) use quotes::specialty_quotes;
 mod combat;
+pub(super) use combat::pause as swing_pause;
 mod commands;
 mod defence;
 mod fellow;

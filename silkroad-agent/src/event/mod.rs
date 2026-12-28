@@ -27,6 +27,8 @@ pub(crate) enum DamageOrigin {
     Effect,
     /// World ID of the pet that strikes for its owner. It is shown as the attacker.
     Companion(u32),
+    /// World ID of a siege vehicle. Its shots hurt structures and nothing else.
+    Engine(u32),
 }
 
 pub(crate) struct SkillDefinition {

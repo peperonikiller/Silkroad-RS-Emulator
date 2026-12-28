@@ -59,6 +59,7 @@ type Prey<'a> = (&'a GameEntity, &'a Position, &'a Health, &'a Monster, Option<&
 pub(super) fn fight(
     mut requests: MessageReader<PlayerInputEvent<CompanionRequest>>,
     mut companions: ResMut<Companions>,
+    #[cfg(feature = "riding-horses")] rides: Option<Res<crate::game::mounts::Rides>>,
     owners: Query<(Collector, &Visibility), Without<Recovery>>,
     monsters: Query<Prey, (With<Monster>, Without<Dead>)>,
     clients: Query<&Client, Without<Recovery>>,
@@ -71,6 +72,11 @@ pub(super) fn fight(
             continue;
         }
         let uid = event.input.vehicle;
+        // `fortress::siege` answers for its vehicles.
+        #[cfg(feature = "riding-horses")]
+        if rides.as_ref().is_some_and(|rides| rides.engine(event.player).is_some_and(|engine| engine.unique_id == uid)) {
+            continue;
+        }
         let Ok((owner, view)) = owners.get(event.player) else { continue };
         let shown = companions.shown_to_owner(event.player, uid);
         // `fellow::battle` answers for its pets.
@@ -183,7 +189,7 @@ fn refusal(vehicle: u32, reason: u16) -> CompanionResponse {
     CompanionResponse::Failure { operation: COMPANION_ATTACK, reason, vehicle, item: None }
 }
 
-pub(super) fn pause(skill: &RefSkillData) -> Duration {
+pub(in crate::game) fn pause(skill: &RefSkillData) -> Duration {
     let timings = &skill.timings;
     let swing = u64::from(timings.cast_time) + timings.duration.max(0) as u64;
     let wait = u64::from(timings.cooldown.max(timings.next_delay));

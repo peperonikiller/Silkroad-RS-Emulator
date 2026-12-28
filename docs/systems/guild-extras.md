@@ -148,7 +148,7 @@ It adds the guild notice, guild points, guild levels, member titles, guild stora
 | ID | Purpose | What is missing |
 | --- | --- | --- |
 | `70F6` | Older way to give points | The writer `00D3E120` has no caller in this client. `7258` replaced it |
-| `7259` | Abilities of guild soldiers | There are no guild soldiers, see [mercenaries.md](mercenaries.md) |
+| `7259` | Abilities of guild soldiers | Their strength is not known, see [mercenaries.md](mercenaries.md) |
 
 Other guild systems have pages of their own: [guild wars](guild-wars.md), [roles](guild-roles.md) and [crests](guild-crests.md).
 

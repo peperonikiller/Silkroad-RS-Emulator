@@ -259,6 +259,13 @@ impl Queue {
         self.last.insert(player, state);
     }
 
+    #[cfg(test)]
+    pub(crate) fn appoint_for_test(&mut self, player: Entity, character: u32, role: u8) {
+        use super::guild_extras::sheet::Person;
+        let person = Person { name: String::new(), contribution: 0, title: String::new(), role };
+        self.sheets.entry(player).or_default().people.insert(character, person);
+    }
+
     pub(crate) fn is_master(&self, player: Entity) -> bool {
         self.last.get(&player).is_some_and(|state| state.grade == 3)
     }
