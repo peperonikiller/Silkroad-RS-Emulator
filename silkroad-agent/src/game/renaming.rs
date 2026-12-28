@@ -416,7 +416,7 @@ fn requests(
         let checked = renames.checked.remove(&event.player);
         let name = match input.step {
             START => String::new(),
-            CHECK => input.name.clone().unwrap_or_default(),
+            CHECK => input.name.as_deref().unwrap_or_default().to_owned(),
             CONFIRM => match checked {
                 Some((checked, name)) if checked == kind => name,
                 _ => continue,

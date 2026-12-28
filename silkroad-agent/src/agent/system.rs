@@ -757,7 +757,10 @@ pub(crate) fn action(
                 }
                 if action.chain_depth == 0 && skill.mastery.is_some(){
                     if let Ok(mut player)=players.get_mut(entity){
-                        player.timers.cast(skill.group,skill.timings.cooldown,skill.timings.next_delay,time.elapsed());
+                        // The client counts from B070 (00DCF190, 0086BA80), which comes before the wind-up.
+                        let passed = if prepared { skill.timings.preparation_time.saturating_add(skill.timings.cast_time) } else { 0 };
+                        let left = |ms: u32| ms.saturating_sub(passed);
+                        player.timers.cast(skill.group,left(skill.timings.cooldown),left(skill.timings.next_delay),time.elapsed());
                     }
                 }
                 let instance = action.pending_release.take().unwrap_or_else(|| attack_instance_counter.next());

@@ -101,6 +101,9 @@ fn run(systems: bool, winter: bool) {
         .count();
     assert!(entities > monsters, "NPCs should be in the world");
     assert!(app.should_exit().is_none());
+    if systems {
+        the_ghosts_of_the_ritual_leave_their_fragment(&mut app);
+    }
     if winter {
         use crate::comp::{monster::SpawnedBy, GameEntity};
         let world = app.world_mut();
@@ -135,4 +138,80 @@ fn run(systems: bool, winter: bool) {
             assert!(world.query::<&GameEntity>().iter(world).any(|id| id.ref_id == manager), "missing daily manager {manager}");
         }
     }
+}
+
+/// Quests 352 and 358 from the way in to the drop, with the client data and all systems at work.
+fn the_ghosts_of_the_ritual_leave_their_fragment(app: &mut App) {
+    use crate::agent::component::{Agent, MovementState};
+    use crate::agent::{goal::GoalTracker, state::{AgentStateQueue, Idle}};
+    use crate::comp::{damage::DamageReceiver, drop::Drop, exp::Leveled, inventory::PlayerInventory, net::Client};
+    use crate::comp::{monster::Monster, player::Player, pos::Position, status::ActiveStatusEffects, visibility::Visibility};
+    use crate::comp::{EntityReference, GameEntity, Health, Mana};
+    use crate::event::{DamageHitInstance, DamageOrigin, DamageReceiveEvent, SkillDefinition};
+    use crate::game::quest::{QuestJournal, QuestSession};
+    use crate::game::recovery::Recovery;
+    use bevy::prelude::Entity;
+    use silkroad_agent_persistence::{QuestState, StoredQuest};
+    use silkroad_data::DataEntry;
+    use silkroad_game_base::{Heading, LocalPosition, Race, SpawningState};
+    // The films have tests of their own.
+    let films = std::mem::take(&mut app.world_mut().resource_mut::<crate::config::GameConfig>().systems.scenes);
+    for (quest, ghost_ref, fragment) in [(352, 23476, 23336), (358, 23481, 23345)] {
+        let (connection, peer) = skrillax_server::Connection::detached();
+        let mut player = Player::for_test("ghosthunter");
+        player.character.race = Race::Chinese;
+        player.character.state = SpawningState::Finished;
+        (player.user.id, player.character.id) = (900_000 + quest as i32, 900_000 + quest);
+        let town = LocalPosition(25000.into(), cgmath::Vector3::new(1000., 0., 1000.)).to_global();
+        let me = GameEntity { unique_id: 900_000 + quest, ref_id: 1907 };
+        let hunter = app.world_mut().spawn((
+            (Client(connection), player, me, Position::new(town, Heading(0.)), Health::new(1_000_000), Mana::with_max(100)),
+            (Leveled::new(100, 100), PlayerInventory::for_test(45), Visibility::with_radius(500.)),
+            (GoalTracker::default(), AgentStateQueue::default(), Agent::default(), MovementState::default_player(), Idle),
+            (ActiveStatusEffects::default(), DamageReceiver::default()),
+            (QuestSession::default(), QuestJournal::for_test(StoredQuest::new(quest, QuestState::Hunting))),
+        )).id();
+        app.world_mut().write_message(crate::game::instance::EnterTrial { player: hunter, quest });
+        app.update();
+        let mut entity = app.world_mut().entity_mut(hunter);
+        let place = entity.get::<Recovery>().and_then(Recovery::destination).expect("the way in is open");
+        entity.insert(place).remove::<Recovery>();
+        entity.get_mut::<Player>().unwrap().character.state = SpawningState::Finished;
+        entity.get_mut::<ActiveStatusEffects>().unwrap().frenzy_until = Some(Duration::from_secs(90_000));
+        for _ in 0..20 {
+            app.update();
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let world = app.world_mut();
+        let ghost = world.query_filtered::<(Entity, &GameEntity, &Position), With<Monster>>().iter(world)
+            .find(|(_, body, at)| body.ref_id == ghost_ref && at.copy_number() == place.copy_number())
+            .map(|(entity, body, at)| (EntityReference(entity, *body), *at));
+        let (ghost, grave) = ghost.expect("the ghost has come");
+        while peer.sent().is_some() {}
+        let skill = crate::world::WorldData::skills().find_id(7128).unwrap();
+        world.write_message(DamageReceiveEvent {
+            primary: ghost, source: EntityReference(hunter, me), target: ghost,
+            attack: SkillDefinition { origin: DamageOrigin::Direct, skill, instance: 77, prepared: false },
+            hits: vec![DamageHitInstance {
+                amount: u32::MAX, is_crit: false, is_blocked: false, is_knockdown: false, is_knockback: false,
+            }],
+            threat_pct: 100,
+        });
+        for _ in 0..3 {
+            app.update();
+        }
+        let world = app.world_mut();
+        let drops: Vec<_> = world.query::<(Entity, &Drop, &Position)>().iter(world)
+            .filter(|(_, _, at)| at.copy_number() == place.copy_number())
+            .map(|(entity, drop, at)| (entity, drop.quest_id, drop.item.reference.ref_id(), drop.owner.map(|owner| owner.0), *at))
+            .collect();
+        let [(item, of, reference, owner, at)] = drops[..] else { panic!("{quest}: {} drops", drops.len()) };
+        assert_eq!((of, reference, owner), (Some(quest), fragment, Some(hunter)));
+        assert!(at.distance_to(&grave) <= 9. && (at.position().0.y - grave.position().0.y).abs() < 1., "it lies where the ghost fell");
+        assert!(world.get::<Visibility>(hunter).unwrap().entities_in_radius.iter().any(|seen| seen.0 == item));
+        let sent: Vec<_> = std::iter::from_fn(|| peer.sent()).map(|packet| packet.opcode()).collect();
+        assert!(sent.contains(&0x3019), "{sent:x?}");
+        world.despawn(hunter);
+    }
+    app.world_mut().resource_mut::<crate::config::GameConfig>().systems.scenes = films;
 }

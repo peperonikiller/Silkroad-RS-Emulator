@@ -1,5 +1,6 @@
 //! 1.696 name changes at an NPC. Requests 0xd29f20 (check a name), 0xd2a770
 //! (confirm) and 0xd2b060 (start), answer 0xdb7560.
+use crate::jobs::TypedText;
 use skrillax_packet::Packet;
 use skrillax_serde::*;
 use skrillax_stream::registry::PacketRegistryBuilder;
@@ -49,7 +50,7 @@ pub struct RenameRequest {
     /// Unique ID of the NPC in the talk window.
     pub npc: u32,
     #[silkroad(when = "step == 2")]
-    pub name: Option<String>,
+    pub name: Option<TypedText>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ByteSize, Packet)]
@@ -98,12 +99,21 @@ mod tests {
             (&[1, 2, 9, 0, 0, 0, 3, 0, b'L', b'i', b'n'], CHECK, Some("Lin")),
             (&[1, 3, 9, 0, 0, 0], CONFIRM, None),
         ] {
-            let request = RenameRequest { kind: CHARACTER_NAME, step, npc: 9, name: name.map(str::to_owned) };
+            let request = RenameRequest { kind: CHARACTER_NAME, step, npc: 9, name: name.map(TypedText::from) };
             let mut reader = wire;
             let parsed = RenameRequest::read_from(&mut reader, &SerdeContext::default()).unwrap();
             assert_eq!((reader.len(), parsed), (0, request.clone()));
             assert_eq!(bytes(request), wire);
         }
+    }
+
+    /// The client sends one byte for each letter, in its own code page (here Windows-1252).
+    #[test]
+    fn a_name_with_letters_of_the_code_page_is_still_a_request() {
+        let mut wire = &[4, 2, 9, 0, 0, 0, 5, 0, b'J', 0xF6, b'r', b'g', 0xE9][..];
+        let request = RenameRequest::read_from(&mut wire, &SerdeContext::default()).unwrap();
+        assert_eq!((wire.len(), request.kind, request.step, request.npc), (0, JOB_ALIAS, CHECK, 9));
+        assert_eq!(request.name.as_deref(), Some("J\u{FFFD}rg\u{FFFD}"));
     }
 
     #[test]

@@ -67,7 +67,7 @@ The numbers are constants in `scene.rs`, and in `vault.rs` for quest 311.
 
 - A victory over ShinMoo in 304 counts like a defeat. A death in this duel costs no experience. Leaving, a lost connection and the end of the time do not count, and Leebaek opens the way again.
 - 20 minutes for a scene, 4 seconds between two lines, one second more than the length of a client scene, 15 seconds until the way back.
-- 308 and 310: two pursuers every 20 seconds, at most six at once. The companion cannot be hurt and appears again next to a player who is too far away. The goal is reached within 200 units.
+- 308 and 310: two pursuers every 20 seconds, at most six at once. The companion cannot be hurt and appears again next to a player who is too far away. It goes around walls, and it runs at least 10 percent faster than the player, because the client data gives WalYoung a running speed of 20 and ShinMoo one of 55. A player has 50 without a speed potion. A change of its speed is sent as `30D0`. The goal is reached within 200 units.
 - A death in 308 or 310 costs experience as usual, and the scene begins again.
 - 311 plays in one place, where the client has a world for each of the three. The foes come one after the other, with 60 minutes for all.
 - The item of 311 (10579) comes with the third victory. 312 uses the second item of the same name (10580).

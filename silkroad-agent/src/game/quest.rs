@@ -2210,6 +2210,8 @@ pub(crate) fn credit_kills(
                             }
                             continue;
                         }
+                        let place = position.position().to_local();
+                        tracing::info!(quest = id, item = collection.items[index], owner = owner_object.unique_id, %place, "A monster leaves a quest item");
                         drops.write(SpawnDrop {
                             shared_party: None,
                             item,

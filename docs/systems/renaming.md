@@ -41,6 +41,7 @@ Kinds: 1 character, 2 guild, 4 job alias. The menu entries are bits 34, 35 and 3
 - Character names follow the rules for new characters. A name must be unique on the server, also against characters that are being deleted. Guild names follow the rules for new guilds: 2 to 12 letters, digits or underscores, a letter first.
 - A player in a party, listed for party matching or with an open invitation cannot change the character name.
 - The same is true while the character has consignment listings. The transaction checks this again. A sold listing counts until its gold is collected.
+- The client sends one byte for each letter in its own code page. The server cannot know which one that is. A name with such letters gets the usual answer for an unusable name (`8407`, `8408` or `840A`), and the permit stays.
 - Only the name from the last check can be confirmed, once. The NPC must be selected and close.
 - **Alias.** The character needs a job and an alias. The new alias follows the rules for a first alias and must differ from every other alias and character name on the server. A new character name must differ from every alias in the same way.
 - After a new alias the player stays in the game. The server sends the success and then `B533` with action 2, which sets the alias in the client (00DC89C0). Others see it when the outfit is put on.

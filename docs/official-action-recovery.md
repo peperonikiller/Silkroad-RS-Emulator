@@ -17,6 +17,12 @@ B074 does not end the wait animation of a skill. Only B071 does, see "When a cur
 
 The database outage caused gateway timeouts. The local shortcut now checks the database and services before launch. The earlier December 20 22:26 local crash was a null read at 0x72E1B1 during reference data loading. It predates the observed outage and remains unconfirmed on retry. Preserve any new dump and compare its timestamp with the gateway and agent logs before attributing it to a server packet.
 
+## Reuse time of an attack with a wind-up
+
+The client starts the reuse time of its own skill when B070 arrives (00DCF190, 0086BA80, 01030EF0), which is before the wind-up. The server counts from the same moment. It used to count from the release. For the normal attacks of the cleric rod, both staffs and the crossbow the reuse time is exactly wind-up plus recovery (for the rod 801 + 865 = 1666 ms), so the second blow was always refused with a cooldown error. The normal attacks of all other weapons have no wind-up.
+
+To verify, attack a strong monster once with each of these weapons and wait. The blows must go on until it is dead.
+
 ## Ghost Walk Phantom and Shadow
 
 All 12 Phantom ranks (Gyeonggong B, group 261) and eight Shadow ranks (D, group 768) use an area target in 7074. Both families have a 500 ms tele parameter. The second operand limits the distance in decimetres. Phantom spans 10 to 21 metres and Shadow spans 21.5 to 25 metres. The wait animation uses ANI_SKILL_7 and the movement trails are lightning_bobeop_move_a and lightning_bobeop_move_b respectively. No separate damage release is required.
