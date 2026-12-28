@@ -70,6 +70,9 @@ const NEEDED: &[(&str, &str, &str)] = &[
     ("20261231210000_character_hunt", "character_hunt", "offline"),
     ("20261231225000_job_caravans", "characters", "job_caravan_id"),
     ("20261231230000_recipe_cooldowns", "character_recipes", "ready_at"),
+    ("20261231230500_fortress_defences", "local_fortress", "employed"),
+    ("20261231230500_fortress_defences", "local_fortress_structure", "ready_at"),
+    ("20261231230500_fortress_defences", "local_fortress_guard", "ref_id"),
     ("20261231231000_title_end", "character_titles", "expires_at"),
     ("20261231231500_stall_decorations", "character_stall_decorations", "item_ref_id"),
     ("20261231234000_quest_times", "character_quests", "due_at"),
@@ -124,6 +127,7 @@ mod tests {
                     || name == "20261231173000_account_pets"
                     || name == "20261231200000_egypt_temple"
                     || name == "20261231210000_character_hunt"
+                    || name == "20261231230500_fortress_defences"
                     || name == "20261231225000_job_caravans"
                     || name == "20261231230000_recipe_cooldowns"
                     || name == "20261231231000_title_end"

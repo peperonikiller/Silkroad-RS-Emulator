@@ -271,6 +271,7 @@ fn loaded_character() -> WorldJoinCharacter {
         skills: vec![],
         hotbar: vec![],
         quests: vec![],
+        account_quests: vec![],
         mall_bag_expanded: false,
         macro_settings: vec![],
         guide_flags: 0,

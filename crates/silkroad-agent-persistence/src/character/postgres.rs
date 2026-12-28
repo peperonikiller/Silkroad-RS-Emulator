@@ -441,6 +441,7 @@ pub(super) async fn load_world_join(
         .await
         .map_err(CharacterReadError::from)?;
     character.quests = super::quest::load(&mut transaction, character_id).await?;
+    character.account_quests = super::quest::load_account(&mut transaction, owner.user_id).await?;
     character.macro_settings = sqlx::query_as(
         "SELECT section, config, potion_enabled FROM character_macro_settings WHERE character_id = $1 ORDER BY section",
     )
@@ -619,6 +620,7 @@ fn world_join_character(
         return_teleport_id: None,
         reverse_points: [None; 5],
         quests: Vec::new(),
+        account_quests: Vec::new(),
         mall_bag_expanded: false,
         academy_xp: 0,
         macro_settings: Vec::new(),
