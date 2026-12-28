@@ -92,11 +92,15 @@ pub(super) fn pays_by_count(quest: u32) -> bool {
     premium(quest).is_some()
 }
 
+/// How many items pay how many skill points.
+pub(super) fn steps(quest: u32) -> &'static [(u16, u32)] {
+    premium(quest).map_or(&[], |premium| &premium.steps)
+}
+
 /// The skill points for what the player has collected.
 pub(super) fn earned(row: &StoredQuest) -> u32 {
     let count = row.objective_counts.first().copied().unwrap_or(0);
-    let steps = premium(row.id).map_or(&[][..], |premium| &premium.steps);
-    steps.iter().rev().find(|step| step.0 <= count).map_or(0, |step| step.1)
+    steps(row.id).iter().rev().find(|step| step.0 <= count).map_or(0, |step| step.1)
 }
 
 pub(super) fn chance(quest: u32, usual: u8) -> u8 {

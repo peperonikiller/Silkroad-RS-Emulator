@@ -178,7 +178,7 @@ The client data leaves something open for these quests. The rows below are local
 | --- | --- |
 | 377 to 384, Trading the spoils | Roc, Devil Shaitan and the four spirits stand on the open peak of Mount Roc, each alone. They come back after 90 to 180 minutes, like Tahomet. The Roc has 114,709,499 health, as much as Devil Shaitan. The client data says 1,451,891,045, so the bar of the client starts low |
 | 162, Slave Escape Plan 4 | The Slave Watchers are `MOB_QT_01_WINGTRIBE`, whose Korean name is the same words. Eight nests stand beside those of the Wing Tribe Chasers |
-| 806, Ghost Curse | One Ghost Curse waits in each Shipwreck of level 101 to 110, beside a Ghost Beast. Nobody has to fight it to get through |
+| 806, Ghost Curse | One Ghost Curse waits in each Shipwreck of level 101 to 110, in the nest of a Ghost Beast. Nobody has to fight it to get through |
 | 717, 757, 784, 799, Collections | The [collection book](systems/forgotten-world.md#talismans-and-the-collection-book) and the chances of the talismans |
 | 211 to 213, Trade markets | The client says "Only For Merchants". This version has no such job, and the hunters do the trade, so the quests are for hunters. No outfit is needed. The texts promise trade afterwards, but no shop opens |
 | 29, Resuscitation Potion | "Not available" is a wrong translation. The Korean line means "no condition". 20 of 100 monsters leave a Cursed Heart. Both races can take it, because its texts have speeches for both. Nobody gets another potion while holding 30, as the client says |

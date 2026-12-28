@@ -100,7 +100,7 @@ The first three pages of a theme come with 20 % each, the next three with 10 % a
 All 98 quests are offered.
 
 - 717, 757, 784 and 799 are done as soon as the book has all eight pages of their theme, also if they were filled before.
-- 806 hunts the Ghost Curse. The client data has no place for it, so ours is beside a Ghost Beast of each Shipwreck of level 101 to 110.
+- 806 hunts the Ghost Curse. The client data has no place for it, so ours is the nest of a Ghost Beast in each Shipwreck of level 101 to 110.
 - The marker of a hunt points at the person who takes the quest back, because the way in is a gate of the player's own.
 - 726, 731, 738 and 764 let the player choose one weapon. The server lists only those of the own origin and gives the chosen one in the transaction that ends the quest.
 - "Togui" in 720, 732, 741 and 753 means only the monster of that name.

@@ -95,13 +95,12 @@ fn packed_places_can_be_reached_on_foot_and_the_models_exist() {
             assert!(gap(&here, &gate) > 500., "{line}: too close to the gate");
             assert!(stands.iter().all(|other| gap(other, &here) > 500.), "{line}: too close to another");
             stands.push(here);
+        } else if let Some(beast) = [33614, 33615, 33616, 33617].iter().position(|&id| id == spot.npc_id) {
+            // A Ghost Curse shares the nest of a Ghost Beast of its Shipwreck.
+            let nests: Vec<_> = client.positions_of(33606 + beast as u32).map(|beast| (beast.region, beast.x, beast.y, beast.z)).collect();
+            assert!(nests.contains(&(spot.region, spot.x, spot.y, spot.z)), "{line}: {nests:?}");
         } else {
-            // A Ghost Curse belongs to whoever lives in its Shipwreck.
-            let relative = client.iter().filter(|other| if spot.npc_id == 5950 {
-                CHASERS.contains(&other.npc_id)
-            } else {
-                other.region == spot.region && WorldData::characters().find_id(other.npc_id).is_some_and(|npc| npc.level > 100)
-            }).map(global)
+            let relative = CHASERS.iter().flat_map(|&id| client.positions_of(id)).map(global)
                 .min_by(|a, b| gap(a, &here).total_cmp(&gap(b, &here))).unwrap();
             assert!(gap(&relative, &here) < 400., "{line}: far from its relatives");
             assert!(navmesh.walk(&relative, here.location(), |_| true).is_some(), "{line}: no way to a relative");
