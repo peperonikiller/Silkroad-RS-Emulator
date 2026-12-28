@@ -1,8 +1,8 @@
 # Last closed quests up to level 110
 
-Claude (last quests) · In progress · Priority 2, official client. Opens the quests up to level 110 that had no rule, with local choices where the client data is silent.
+Claude (last quests) · Handoff · Priority 2, official client. Opens the quests up to level 110 that had no rule, with local choices where the client data is silent.
 
-**Branch and pull request:** `feature/last-quests`, link follows
+**Branch and pull request:** `feature/last-quests`, [pull request 187](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/187) (draft)
 
 **Claim:** [comment on issue 54](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8138148128)
 
@@ -23,8 +23,14 @@ Every number and place of our own is listed in [npc-quests.md](../docs/npc-quest
 
 ## Verification
 
-The full check is running.
+- The full check of commit a8d26f9f, which contains main at 7bd72c61, ends with ALL PASSED: 1769 unit tests, 339 tests with the client data or a database, and the twelve scenarios with a running server.
+- Every new monster place is reached on foot in the shipped terrain, and the model files exist in Data.pk2. The Ghost Curses use the nests of the Ghost Beasts, whose way was not walked in the test.
+- The index lists 991 quests as available. The tests play every new quest from the offer to the reward.
+- Not run: two tests that need a newer Media.pk2, the GM character test and the portal tests without their npm packages.
+- Official client: pending. Rust client: pending.
 
 ## Next
 
-Test with the official client: steps 17 to 22 of npc-quests.md and the steps for the book in forgotten-world.md.
+- Test with the official client: steps 17 to 22 of npc-quests.md and the steps for the book in forgotten-world.md. The server needs the new migration `20261231237000_collection_books.sql` and a restart.
+- The owner decides about the local numbers in npc-quests.md, and whether 826 and 876 may hunt monsters of level 101 to 110 instead.
+- The branch also holds commit 9247437b from its starting point, which opens the Ultimate Weapon Recipe Box by default. It is not in main.
