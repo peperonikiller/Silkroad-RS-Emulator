@@ -1,7 +1,7 @@
 # Player knockback landing
 
 Codex (Marsh) | Handoff | Priority 5, official verification stages 1-3
-[Claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8137316528) · [Draft #181](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/181) · `fix/player-knockback-landing` on [server #179](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/179)
+[Claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8137316528) · [PR #181](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/181) · `fix/player-knockback-landing` on [server #179](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/179)
 
 The server now appends the validated SkillPoint to the 0x05 damage result in B070/B071. Position changes preserve the victim's facing and suppress competing B021/B023 packets. A correction alone landed correctly but appeared as a teleport. Monster movement, roll chances and distances are unchanged.
 
@@ -19,4 +19,4 @@ Repeat on open ground with two official logins, select the opponent by mouse and
 
 The locked workspace check and agent build passed. Agent, protocol and persistence tests passed (1,424 passed, 309 ignored), as did a separate 41-test selection with local assets. The regressions verify the hit boundary, both viewers' destinations, absence of extra movement packets and recovery. All 2,192 active skill records with a knockback operand in the local archive matched the server parser.
 
-Keep the draft open for a frame-by-frame comparison of the hit reaction, exact 1.696 testing, live charge and monster pushes and a held arrow-key release. Screenshots established contact and landing but could not resolve the full motion. The Rust client was outside the server-only assignment and was neither changed nor run. Rebuild and restart the agent with this revision. No database migration.
+Ready for review after the two-client test. Remaining checks include a frame-by-frame comparison of the hit reaction, exact 1.696 testing, live charge and monster pushes and a held arrow-key release. Screenshots established contact and landing but could not resolve the full motion. The Rust client was outside the server-only assignment and was neither changed nor run. Rebuild and restart the agent with this revision. No database migration.
