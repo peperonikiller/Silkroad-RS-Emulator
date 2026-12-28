@@ -9,7 +9,7 @@ test("portal chat validates the session, channels, recipient and send sequence",
     assert.deepEqual(checkChat({session,send}),{...send,text:"hello"});
     assert.equal(checkChat({session}),null);
     assert.throws(()=>checkChat({session:"",send}));
-    for(const bad of [{channel:"GM"},{recipient:" "},{sequence:0},{channel:"Log"},{text:" .admin"},{text:"/x"},{channel:"Global",text:"x".repeat(101)}])
+    for(const bad of [{channel:"GM"},{recipient:" "},{recipient:"朋".repeat(11)},{recipient:"A\nB"},{text:"hey\u007f"},{sequence:0},{channel:"Log"},{text:" .admin"},{text:"/x"},{channel:"Global",text:"x".repeat(101)}])
         assert.throws(()=>checkChat({session,send:{...send,...bad}}));
 });
 
@@ -78,7 +78,13 @@ test("botting owner, agent and PLUS contract", {skip:!process.env.BOTTING_TEST_U
         await request("start",start);
         await assert.rejects(request("start",start));
         assert.equal((await report(1,null))[0].run_session,key);
-        await request("stop");
+        await assert.rejects(request("stop",{session:key,command:0}),{status:409});
+        await assert.rejects(request("stop",{session:"b".repeat(32),command:1}),{status:409});
+        await assert.rejects(request("stop",{session:null,command:1}),{status:409});
+        await assert.rejects(request("stop"),{status:400});
+        assert.equal((await request("view")).command,1);
+        await request("stop",{session:key,command:1});
+        await assert.rejects(request("stop",{session:key,command:1}),{status:409});
         assert.equal((await report(2,1))[0].run_session,null);
         await assert.rejects(request("offline",{...start,command:2}));
         await report(2,Date.now()+60000);
@@ -87,7 +93,7 @@ test("botting owner, agent and PLUS contract", {skip:!process.env.BOTTING_TEST_U
         const [row]=await report(3,Date.now()+60000);
         assert.equal(row.run_session,key);
         assert.equal(JSON.parse(Object.values(row)[4]).offline,true);
-        await request("stop");
+        await request("stop",{session:key,command:3});
         assert.equal((await report(4,null))[0].run_session,null);
         const line={slot:15,token:key,amount:2,price:3000};
         const stall={title:"Potions",offline:true,goods:[line]};
@@ -96,7 +102,7 @@ test("botting owner, agent and PLUS contract", {skip:!process.env.BOTTING_TEST_U
         const [order]=await report(5,null);
         assert.deepEqual(JSON.parse(Object.values(order)[4]).webStall,stall);
         assert.equal((await request("view")).settings.webStall,undefined);
-        await request("stop");
+        await request("stop",{session:key,command:5});
         assert.equal(JSON.parse(Object.values((await report(6,null))[0])[4]).webStall,undefined);
         for(const goods of [[],[line,line],[{...line,price:-5}],[{...line,amount:1.2}],[{...line,token:"foo"}]])
             assert.throws(()=>checkGoods({...stall,goods}));
@@ -112,7 +118,7 @@ test("botting owner, agent and PLUS contract", {skip:!process.env.BOTTING_TEST_U
         await assert.rejects(request("start",{...sales,confirmFinalSales:"true"}));
         await request("start",{...sales,confirmFinalSales:true});
         await assert.rejects(request("start",{...sales,confirmFinalSales:true}));
-        await request("stop");
+        await request("stop",{session:key,command:7});
         const cave={town:false,dungeon:true,dungeonKey:"32775:3"};
         const command={...sales,command:8,dungeonKey:cave.dungeonKey};
         await report(8,null,10,cave);
@@ -125,10 +131,10 @@ test("botting owner, agent and PLUS contract", {skip:!process.env.BOTTING_TEST_U
         const saved=(await request("view")).settings;
         assert.equal(saved.webDungeon,undefined);
         assert.equal(saved.supply.enabled,true);
-        await request("stop");
+        await request("stop",{session:key,command:9});
         await report(10,Date.now()+60000,10,cave);
         await request("offline",{...command,command:10});
-        await request("stop");
+        await request("stop",{session:key,command:11});
         await report(12,Date.now()+60000);
         await assert.rejects(request("start",{...command,command:12}));
         await assert.rejects(request("start",{...sales,command:12}));

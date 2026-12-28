@@ -4,7 +4,7 @@ import {mkdtempSync,rmSync,writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {validate,defaults,pvpManager} from "./pvp.mjs";
-import {rates} from "./health.mjs";
+import {rates,loginReady} from "./health.mjs";
 
 test("PvP defaults inherit all desks, reject invalid capacity and unsafe starts",()=>{
     const plan=defaults();
@@ -51,4 +51,15 @@ test("Host rates exclude reset adapters, first samples and stale readings",()=>{
     assert.equal(rates(now).cpu,null);
     assert.equal(rates({...now,at:50000},prev).rx,null);
     assert.equal(rates({...now,adapters:{}},prev).tx,null);
+});
+
+test("login readiness requires a fresh agent, world and matching shard services",()=>{
+    const state={checked:123,agent:true,database:true,gateway:true,rpc:{healthy:true,accepting:true}};
+    const ports=new Map([[15780,3],[15337,3],[15890,4],[15900,4],[16001,5]]);
+    const owner=p=>ports.get(p);
+    assert.equal(loginReady(state,owner,123),true);
+    for(const p of ports.keys())assert.equal(loginReady(state,k=>k===p?null:owner(k),123),false);
+    for(const p of [15337,15900])assert.equal(loginReady(state,k=>k===p?9:owner(k),123),false);
+    assert.equal(loginReady(state,owner,30000),false);
+    assert.equal(loginReady({...state,rpc:{healthy:true,accepting:false}},owner,123),false);
 });

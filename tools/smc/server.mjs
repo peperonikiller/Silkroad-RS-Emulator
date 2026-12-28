@@ -1,3 +1,4 @@
+import { jsonBody, RequestError } from "./request.mjs";
 import { createServer } from "node:http";
 import { spawn } from "node:child_process";
 import { randomBytes, timingSafeEqual } from "node:crypto";
@@ -12,7 +13,7 @@ import { manager as seasonalManager } from "./seasons.mjs";
 import { agentOverlay, fields, validateSettings } from "./settings.mjs";
 import { systems } from "./systems.mjs";
 import { noticeSender } from "./notices.mjs";
-import { agentKey, localAgent } from "./local-agent.mjs";
+import { AGENT_BODY_LIMIT, agentKey, localAgent } from "./local-agent.mjs";
 import { localAccess } from "./auth.mjs";
 import { scheduler } from "./scheduler.mjs";
 import { scheduledWorldRestart } from "./world-restart.mjs";
@@ -206,20 +207,6 @@ function authorized(request) {
         && timingSafeEqual(Buffer.from(header, "latin1"), Buffer.from(expected));
 }
 
-async function jsonBody(request, limit = 262144) {
-    if (request.headers["content-type"]?.split(";")[0] !== "application/json") {
-        throw new Error("Expected JSON.");
-    }
-    let length = 0;
-    const chunks = [];
-    for await (const chunk of request) {
-        length += chunk.length;
-        if (length > limit) throw new Error("Request too large.");
-        chunks.push(chunk);
-    }
-    return JSON.parse(Buffer.concat(chunks).toString("utf8"));
-}
-
 const server = createServer(async (request, response) => {
     try {
         const authority = request.headers.host;
@@ -234,7 +221,7 @@ const server = createServer(async (request, response) => {
         // cookie and one-use order nonce. A supplied Origin must still match.
         const nativeForm = viaHttps && request.method === "POST" && /^\/community\/game-shop\/[0-9a-f]{32}$/.test(request.url)
             && request.headers.origin === undefined && !request.headers["sec-fetch-site"];
-        if (!nativeForm && (request.headers.origin !== undefined || (community && request.method !== "GET"))
+        if (!nativeForm && (request.headers.origin !== undefined || (community && request.method !== "GET" && !(request.method === "HEAD" && request.url === "/b")))
             && request.headers.origin !== origin) {
             return reply(response, 403, { error: "Invalid origin" });
         }
@@ -328,7 +315,7 @@ const server = createServer(async (request, response) => {
             return reply(response, code, result);
         }
         if (agent && request.method === "POST" && ["/api/players", "/api/items", "/api/change", "/api/restart"].includes(route)) {
-            const body = await jsonBody(request);
+            const body = await jsonBody(request, AGENT_BODY_LIMIT);
             if (route === "/api/change") await community?.history?.prepare(operator,body);
             const [code, result] = await agent.call(route.slice(5), body, settings.revision);
             if (code===200 && route==="/api/players") await community?.history?.record(operator,"Player lookup");
@@ -388,6 +375,7 @@ const server = createServer(async (request, response) => {
         }
         return reply(response, 404, { error: "Not found" });
     } catch (error) {
+        if (!response.headersSent && error instanceof RequestError) return reply(response, error.status, { error: error.message });
         if (!response.headersSent) reply(response, 400, { error: args.local ? "Check the submitted values." : error.message });
         else response.end();
     }
