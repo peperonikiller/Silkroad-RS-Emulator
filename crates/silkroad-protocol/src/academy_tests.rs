@@ -128,8 +128,8 @@ fn answers_match_the_client_readers() {
 #[test]
 fn matching_answers_match_the_client_readers() {
     // 0xde68b0 and 0xdeba40.
-    let published = AcademyPublished::Success { form: form(), unknown: 0 };
-    assert_eq!(bytes(&published), [&[1][..], &form_bytes(), &[0; 4]].concat());
+    let published = AcademyPublished::Success { form: form(), graduates: 3 };
+    assert_eq!(bytes(&published), [&[1][..], &form_bytes(), &[3, 0, 0, 0]].concat());
     assert_eq!(bytes(&AcademyEdited::Success { form: form() }), [&[1][..], &form_bytes()].concat());
     assert_eq!(bytes(&AcademyEdited::Failure { reason: 0x6817 }), [2, 0x17, 0x68]);
     // 0xde23c0 and 0xde6a30.
