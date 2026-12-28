@@ -60,7 +60,7 @@ The Media audit found 821 by-product definitions, 594 usable tablet links out of
 
 The server reads the player's current slots, checks the state, stages the result and costs on a copy, and verifies the affected rows at commit. A concurrent write or stale inventory cannot silently overwrite an item. A confirmed serialization abort can retry the same roll. No success response or material change goes to the client before commit. The agent rejects overlapping actions and debounces successful commits for 750 ms. Stop ends a UI sequence and cannot refund a committed roll. The protocol has no permanent request identifier.
 
-On equipped and intact gear the combat path uses the effective level, STR, INT, HP/MP limits, attack and parry ratings, critical and block values, avoidance, selected status resistances and unique damage. Honor weapons spend a repair-limit charge only on a real repair, including via a hammer. Socket passives contribute while worn. Active socket skills still go through the normal cast checks.
+On equipped and intact gear the combat path uses the effective level, STR, INT, HP/MP limits, attack and parry ratings, critical and block values, avoidance, selected status resistances, unique damage and [passive recovery](systems/natural-recovery.md#the-armour-option). Honor weapons spend a repair-limit charge only on a real repair, including via a hammer. Socket passives contribute while worn. Active socket skills still go through the normal cast checks.
 
 ## Reproducing the checks
 
@@ -113,7 +113,7 @@ Run a separate agent bound to `127.0.0.1:25780` with that database and region en
 
 Use a disposable character and the local official 1.696 client against the updated test agent. Open Y, try the same equipment, runes and processing inputs, and check the displayed slot counts, effect, tooltip and failure text after each action. Repeat with invalid materials, a full bag and an interrupted attempt. Try both protected and unprotected failures with replaceable items. Equip the results, rejoin, move an item through personal storage and trade one to a second test character. Verify the recipient's tooltip, combat values and ability to use a granted socket skill after login.
 
-Remaining checks include native animation and error timing, special event restrictions, integrated reroll distribution, regeneration option behavior and high-degree protection rules. The client data cannot establish every production server rate. The 14 level-restricted Immortal and Astral tablet rows whose named result is unavailable are rejected without spending anything. Separate fortress crafting recipes, NPC avatar enchanting and timed consumable buffs use other systems. This change adds no Rust alchemy window.
+Remaining checks include native animation and error timing, special event restrictions, integrated reroll distribution, the gains with the regeneration option and high-degree protection rules. The client data cannot establish every production server rate. The 14 level-restricted Immortal and Astral tablet rows whose named result is unavailable are rejected without spending anything. Separate fortress crafting recipes, NPC avatar enchanting and timed consumable buffs use other systems. This change adds no Rust alchemy window.
 
 ## Used up ingredients
 

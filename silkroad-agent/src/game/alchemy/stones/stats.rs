@@ -23,6 +23,9 @@ pub(crate) struct BlueBonuses {
     pub damage_pct: u16,
     pub absorb_pct: u16,
     pub ignore_defense_pct: u16,
+    /// Percent on top of the passive recovery, see `natural_recovery`.
+    pub hp_recovery_pct: u16,
+    pub mp_recovery_pct: u16,
     pub repair_invalid: bool,
     durability_pct: u16,
     loss_pct: u16,
@@ -114,6 +117,11 @@ impl BlueBonuses {
                 "MATTR_EVADE_CRITICAL" => &mut self.evade_critical,
                 "MATTR_EVADE_BLOCK" => &mut self.evade_block,
                 "MATTR_DUR" => &mut self.durability_pct,
+                // One value for both, as the client's tooltip shows it.
+                "MATTR_REGENHPMP" => {
+                    self.hp_recovery_pct = self.hp_recovery_pct.saturating_add(value);
+                    &mut self.mp_recovery_pct
+                },
                 "MATTR_RESIST_FROSTBITE" => {
                     self.resist[Freezing as usize] = self.resist[Freezing as usize].saturating_add(value);
                     &mut self.resist[Frostbite as usize]

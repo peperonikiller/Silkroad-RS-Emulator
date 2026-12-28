@@ -19,8 +19,37 @@ These observations come from the on-screen counters in public gameplay recording
 - The recordings have gaps between gains while moving. The agent skips moving ticks, keeps the clock running, and allows stationary combat. There is no long post-combat lockout. Death and loading reset the clock. Missed ticks never stack up.
 - The 1.696 strings `SRO_MSGTIP_35` and `UIIT_STT_INPUT_TTDESC_24` indicate faster recovery while sitting. The fourfold multiplier (2% per tick) is provisional. A timed seated sample and isolated MP measurements are still needed.
 - Harmony's `irgc` values are interpreted as separate percentage bonuses to each gain before rounding. Zombie blocks HP recovery. Combustion and Panic block MP recovery. These status interactions are inferred.
+- The blue armour option `MATTR_REGENHPMP` adds its percentage to both gains while the piece is worn. See below.
 - Gains stop at each maximum. The ordinary `3057` update reaches the owner and nearby observers. The party UI follows normal member updates. This feature does not change potions, pets or mercenaries.
+
+## The armour option
+
+"HP recovery/MP recovery 150% Increase" is a blue option of chest armour (`MATTR_REGENHPMP`).
+
+**What the value means.** Settled by the client. An option is stored as its ID in the low 32 bits and one value in the high 32 bits. There are no separate parts for HP and MP. Every place where 1.696 prints this option puts that one value before a percent sign, with both names in front: `%s/%s %d%% %s` with `PARAM_HEAL_HP`, `PARAM_HEAL_MP` and `PARAM_INCREASE` (`00F69035`, `00C96404`, and the alchemy messages at `00A48A51`, `00E78FAF`, `00A442F6`, `00E634A0` and `00E74393`).
+
+**Which values exist.** The rows in `magicoption_500.txt` and `magicoption_750.txt` only name the chest piece (`mail`):
+
+| Degree | Values in percent |
+| --- | --- |
+| 1 | 90, 100, 110 |
+| 2 | 90, 100, 110, 120 |
+| 3 | 90 to 130 in steps of 10 |
+| 4 to 11 | Five steps of 10, each degree 10 higher than the one before: 100 to 140 at degree 4, 170 to 210 at degree 11 |
+| 12 to 17 | 180 to 220 |
+
+The option comes from its magic stone or from a random roll, where it has a third of the weight of STR, INT, HP or MP.
+
+**Inferred.** The texts do not say which recovery grows. The server raises this passive tick only, the same one that Harmony raises. Potions, healing skills and other sources stay as they are.
+
+**Local choices.** The percentages of the option, of a second one and of Harmony are added together, and the tick rounds once: 390% and 220% give 7.1 times the plain gain. No set bonus touches recovery, so sets cannot count twice.
+
+As with the other blue options, a piece in the bag or with no durability left gives nothing, and a value above the highest of its row is ignored. The job outfit has its own slot, so the armour under it keeps working. The option is part of the saved item and is worked out again at login. It changes the amount only: movement, death, loading, combat and the states above decide as before whether a tick gives anything.
+
+The avatar options `MATTR_AVATAR_HPRG` and `MATTR_AVATAR_MPRG` and the title bonuses with option 644 are not applied yet. They can add to `hp_recovery_pct` and `mp_recovery_pct` in `BlueBonuses`.
 
 ## Official client check
 
 Use a disposable character with both bars below full, no recovery buffs and no automatic potions. Record both maxima. Stand still, then sit with the Action menu or N. Check consecutive gains before and after sitting, then stand again and reconnect. Compare the saved logout values with the next login. Confirm that full bars stay full. For a separate two-player check, watch from a nearby party member. Run `cargo test --locked -p silkroad-agent --bin silkroad-agent natural_recovery` for the timer, caps, status restrictions, movement, combat and observer tests.
+
+For the armour option, wear a chest piece with it, for example after using a matching magic stone. Compare the tooltip with the table, then compare the gains per tick with the piece on, off and broken, and again after reconnecting.
