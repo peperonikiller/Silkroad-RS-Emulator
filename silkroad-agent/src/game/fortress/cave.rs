@@ -110,7 +110,7 @@ pub(super) fn collect(
     mut saves: Saves,
 ) {
     for &CaveFee { player: entity, fortress } in due.read() {
-        let Ok((_, client, player, _, _, _, gold, mut bag)) = players.get_mut(entity) else { continue };
+        let Ok((_, client, player, _, _, _, gold, mut bag, _)) = players.get_mut(entity) else { continue };
         let refuse = |error| client.send(ManageReply::Refused { kind: 0x1f, error });
         if gold.amount() < GOLD {
             refuse(codes::GOLD);
