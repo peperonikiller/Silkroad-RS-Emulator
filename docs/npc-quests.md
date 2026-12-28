@@ -1,6 +1,6 @@
 # NPC quest coverage in 1.696
 
-The [quest index](quest-coverage.tsv) lists all 1,248 records by ID, title, level, NPCs and availability. The level 110 server offers **955 quests** across the two origins. A character sees a subset based on origin, prerequisites, level and completion history.
+The [quest index](quest-coverage.tsv) lists all 1,248 records by ID, title, level, NPCs and availability. The level 110 server offers **958 quests** across the two origins. A character sees a subset based on origin, prerequisites, level and completion history.
 
 The regional table uses the extracted Media data. Run `python tools/regional_quests.py PATH_TO_TEXTDATA --check` to validate the checked-in rules and print a route audit. Omit `--check` to regenerate after updating the extraction. The generator reads QuestData, QuestContentsData, Quest, CharacterData, ItemData, RefQuestReward, RefQuestRewardItems, NpcPos and the English quest text tables. The published client catalogue contains 1,248 active quest records.
 
@@ -180,19 +180,19 @@ Run the ignored `packed_quest_routes` test from the server project with `--nocap
 
 | Index status | Count | Meaning |
 | --- | ---: | --- |
-| AVAILABLE | 955 | The configured world has the required route, subject to individual eligibility. 15 lamp quests of the levels 71 to 100 count here, although the test itself asks at level 110 |
-| ROUTE | 16 | Has a rule, but a target has no place (556), or it is a lamp quest above level 110. The last column has the reason |
-| REQUIRES | 2 | Has a rule, but the chain before it cannot be started. The last column has the reason |
+| AVAILABLE | 958 | The configured world has the required route, subject to individual eligibility. 15 lamp quests of the levels 71 to 100 count here, although the test itself asks at level 110 |
+| ROUTE | 15 | Has a rule, but a target has no place, or it is a lamp quest above level 110. The last column has the reason |
+| REQUIRES | 0 | Has a rule, but the chain before it cannot be started. The last column has the reason |
 | NO_RULE | 275 | Catalogued without a server rule. The last column has the reason |
 
 ## Quests that are not offered
 
-275 records have no rule. 237 of them are above level 110. The other 38 are listed below, with the 3 that have a rule and cannot be started. The [index](quest-coverage.tsv) has the reason for each quest, taken from `tools/unoffered_quests.py`.
+275 records have no rule. 237 of them are above level 110. The other 38 are listed below. The [index](quest-coverage.tsv) has the reason for each quest, taken from `tools/unoffered_quests.py`.
 
 | Quests up to level 110 | Offered | Not offered | Main reasons |
 | --- | ---: | ---: | --- |
 | Forgotten World | 93 | 5 | The talisman book, and a monster without a place |
-| Egypt | 223 | 3 | Haroeris has no place, see [Egypt temple](systems/egypt-temple.md) |
+| Egypt | 226 | 0 | |
 | Hwan | 28 | 0 | |
 | Roc Mountain | 28 | 9 | The monsters for the potions and the Slave Watchers have no place |
 | Tomb of Qin-Shi | 50 | 9 | Quest 304 is a played scene with ShinMoo without a known course, and eight quests follow it |

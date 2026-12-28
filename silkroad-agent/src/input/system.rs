@@ -296,6 +296,7 @@ fn dispatch_events(packet: DynamicPacket, cmd: &mut Commands, entity: Entity) ->
             silkroad_protocol::prize_draw::EnterPrizeDraw,
             silkroad_protocol::avatar_options::AvatarOptionRequest,
             silkroad_protocol::battle_arena::BattleArenaRequest,
+            silkroad_protocol::capture_flag::FlagRegistration,
             silkroad_protocol::survival_arena::SurvivalRequest,
             silkroad_protocol::survival_arena::RankingRequest,
             silkroad_protocol::fortress::FortressReturn,

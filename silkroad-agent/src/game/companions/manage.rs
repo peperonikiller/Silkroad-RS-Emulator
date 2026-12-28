@@ -35,9 +35,16 @@ pub(super) fn pet_requests(
             .shown_to_owner(player, uid)
             .and_then(|id| owner.keeper.as_ref()?.get(id))
             .filter(|pet| (pet.kind == Kind::Transport) == transport);
+        #[cfg(feature = "riding-horses")]
+        let mounted = rides.mounted(player);
+        #[cfg(not(feature = "riding-horses"))]
+        let mounted = false;
+        // A dismissed Bugle has no inventory. The registered pouch stays at risk on the owner.
+        let leave_bugle = !mounted && owner.side() == Some(silkroad_protocol::world::JobType::Thief)
+            && owner.keeper.as_ref().is_some_and(|k| k.has_bugle_cart() && !k.stores_cargo());
         let error = if pet.is_none() {
             Some(INVALID_ITEM)
-        } else if owner.keeper.as_ref().is_none_or(|keeper| keeper.locked || (transport && keeper.target_trade))
+        } else if owner.keeper.as_ref().is_none_or(|keeper| keeper.locked || (transport && keeper.target_trade && !leave_bugle))
             || (transport && owner.inventory.busy()) || companions.pinned(player, uid) {
             Some(BUSY)
         } else {

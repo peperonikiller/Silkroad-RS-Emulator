@@ -2,7 +2,13 @@ use super::*;
 use silkroad_protocol::battle_arena::ArenaType;
 
 const FIGHT: Duration = Duration::from_secs(300);
-const RANDOM: Game = Game::Battle(ArenaType::Random);
+const RANDOM: Game = Game::Battle(ArenaType::Random, Rule::Score);
+const FLAG: Game = Game::Battle(ArenaType::Random, Rule::Flag);
+
+fn at(x: f32) -> Position {
+    let place = silkroad_game_base::GlobalPosition(cgmath::Vector3::new(10_000. + x, 0., 10_000.));
+    Position::new(place, silkroad_game_base::Heading(0.))
+}
 
 struct Play {
     game: Match,
@@ -48,9 +54,31 @@ impl Play {
         acts
     }
 
+    fn click(&mut self, player: usize, thing: Thing) -> Vec<Act> {
+        let mut acts = Vec::new();
+        self.game.click(self.players[player], thing, at(0.), self.now, &mut acts);
+        acts
+    }
+
+    /// Clicks and waits until it is done.
+    fn handle(&mut self, player: usize, thing: Thing) -> Vec<Act> {
+        self.click(player, thing);
+        self.wait(super::super::flag::HANDLING).1
+    }
+
+    fn looks(&self) -> Vec<(Thing, u32)> {
+        self.game.objects().into_iter().map(|object| (object.thing, object.ref_id)).collect()
+    }
+
+    /// The door of this team is open.
+    fn unlock(&mut self, player: usize, team: usize) -> Vec<Act> {
+        self.game.guard_fell(team, true, at(0.));
+        self.click(player, Thing::Key(team))
+    }
+
     fn leave(&mut self, player: usize) -> Vec<Act> {
         let mut acts = Vec::new();
-        self.game.drop_out(self.players[player], &mut acts);
+        self.game.drop_out(self.players[player], self.now, &mut acts);
         acts
     }
 
@@ -237,4 +265,146 @@ fn a_late_client_still_gets_its_timer() {
     play.game.arrived(play.players[1], play.now, &mut acts);
     let state = BattleArenaNotice::State { total_ms: 300_000, elapsed_ms: 10_000, kind: ArenaType::Random, team: 1 };
     assert_eq!(acts[0], Act::Battle(play.players[1], BattleArenaEvent::Notice(state)));
+}
+
+fn told(acts: &[Act], player: Entity, notice: BattleArenaNotice) -> bool {
+    acts.contains(&Act::Battle(player, BattleArenaEvent::Notice(notice)))
+}
+
+fn heard(acts: &[Act], player: Entity, notice: FlagNotice) -> bool {
+    acts.contains(&Act::Capture(player, FlagEvent::Notice(notice)))
+}
+
+#[test]
+fn a_planted_flag_is_worth_a_thousand_points_and_a_kill_one() {
+    let mut play = Play::fighting(FLAG, [2, 1]);
+    let [taker, mate, other] = play.players[..] else { panic!() };
+    assert_eq!(play.looks(), [(Thing::Centre, 26788), (Thing::Pole(0), 26785), (Thing::Pole(1), 26783)]);
+    assert!(told(&play.click(0, Thing::Centre), taker, BattleArenaNotice::Busy));
+    let acts = play.wait(Duration::from_secs(5)).1;
+    let name = "p1".to_owned();
+    assert!(told(&acts, taker, BattleArenaNotice::FlagTaken { name: name.clone() }));
+    assert!(told(&acts, mate, BattleArenaNotice::FlagTaken { name: name.clone() }));
+    assert!(told(&acts, other, BattleArenaNotice::FlagLost));
+    assert_eq!((play.game.carrier(), play.looks()[0]), (Some(taker), (Thing::Centre, 26787)));
+    assert!(told(&play.click(0, Thing::Pole(1)), taker, BattleArenaNotice::HasFlag));
+    let acts = play.handle(0, Thing::Pole(0));
+    for player in [taker, mate, other] {
+        assert!(told(&acts, player, BattleArenaNotice::FlagPlaced { team: 0, name: name.clone() }));
+    }
+    assert!(told(&acts, taker, BattleArenaNotice::PointsGained { points: 1000 }));
+    assert_eq!((play.game.scores(), play.looks()[1]), ([1000, 0], (Thing::Pole(0), 26786)));
+    assert!(told(&play.kill(1, 2), other, BattleArenaNotice::PointsGained { points: 1 }));
+    assert_eq!(play.game.scores(), [1000, 1]);
+    play.wait(Duration::from_secs(10));
+    assert_eq!(play.looks()[0], (Thing::Centre, 26788), "the flag is back for the next round");
+    let (_, acts) = play.wait(FIGHT);
+    assert_eq!(play.results(&acts).iter().map(|r| r.1).collect::<Vec<_>>(), [Outcome::Win, Outcome::Win, Outcome::Loss]);
+    assert_eq!(play.game.carrier(), None);
+}
+
+#[test]
+fn a_carrier_who_dies_or_leaves_drops_the_flag() {
+    for leaves in [false, true] {
+        let mut play = Play::fighting(FLAG, [2, 1]);
+        play.handle(0, Thing::Centre);
+        let taker = play.players[0];
+        play.game.track(taker, at(400.));
+        let acts = if leaves { play.leave(0) } else { play.kill(0, 2) };
+        assert!(told(&acts, play.players[2], BattleArenaNotice::FlagDropped));
+        assert_eq!(play.game.carrier(), None);
+        let loose = play.game.objects().into_iter().find(|object| object.thing == Thing::Loose).unwrap();
+        assert!(matches!(loose.at, Place::Here(place) if place.position().0.x == 10_400.));
+        if !leaves {
+            assert!(play.click(0, Thing::Loose).is_empty(), "the dead take nothing");
+        }
+        play.handle(2, Thing::Loose);
+        assert_eq!(play.game.carrier(), Some(play.players[2]));
+    }
+}
+
+#[test]
+fn a_match_without_a_flag_has_no_objects() {
+    let mut play = Play::fighting(RANDOM, [1, 1]);
+    assert!(play.looks().is_empty() && play.click(0, Thing::Centre).is_empty());
+    // The arena is furnished before anybody loads it, but nobody can start early.
+    let mut play = Play::called(FLAG, [1, 1]);
+    assert!(play.looks().is_empty());
+    play.wait(CALL);
+    play.load();
+    assert_eq!(play.looks().len(), 3);
+    assert!(play.click(0, Thing::Centre).is_empty());
+}
+
+#[test]
+fn the_event_goes_from_the_key_to_the_pole() {
+    let mut play = Play::called(Game::Capture, [1, 1]);
+    assert!(play.wait(CALL).1.iter().all(|act| matches!(act, Act::Enter { .. })));
+    play.load();
+    let acts = play.wait(WAITING).1;
+    let [red, blue] = play.players[..] else { panic!() };
+    assert_eq!(count(&acts, |act| *act == Act::Guards), 1);
+    for player in [red, blue] {
+        assert!(acts.contains(&Act::Capture(player, FlagEvent::Started)));
+        let elapsed_ms = 15 * 60 * 1000;
+        assert!(heard(&acts, player, FlagNotice::Timer { elapsed_ms }), "five minutes are left");
+    }
+    let doors = |play: &Play| play.game.closed_doors().count();
+    assert_eq!((doors(&play), play.looks().len()), (2, 5));
+    assert!(heard(&play.click(0, Thing::Door(0)), red, FlagNotice::DoorLocked));
+    play.game.guard_fell(0, false, at(0.));
+    assert!(play.click(0, Thing::Key(0)).is_empty(), "this monster had no key");
+    play.game.guard_fell(0, true, at(0.));
+    assert!(play.click(1, Thing::Key(0)).is_empty(), "only the own team");
+    let acts = play.click(0, Thing::Key(0));
+    let key = FlagNotice::KeyTaken { player: 1, team: 0, name: "p1".into() };
+    assert_eq!((acts.len(), heard(&acts, red, key)), (1, true));
+    assert_eq!(doors(&play), 1);
+    play.game.guard_fell(0, true, at(0.));
+    assert_eq!(count(&play.click(0, Thing::Key(0)), |_| true), 0, "one key is enough");
+    let acts = play.click(0, Thing::Centre);
+    assert_eq!(acts, [Act::Capture(red, FlagEvent::Busy { player: 1 })]);
+    let acts = play.wait(Duration::from_secs(5)).1;
+    assert!(heard(&acts, red, FlagNotice::FlagTaken { name: "p1".into() }) && heard(&acts, blue, FlagNotice::FlagLost));
+    let acts = play.handle(0, Thing::Pole(0));
+    assert!(heard(&acts, blue, FlagNotice::FlagPlaced { team: 0, name: "p1".into() }));
+    let (_, acts) = play.wait(FIGHT);
+    assert!(acts.contains(&Act::Capture(red, FlagEvent::Ended)));
+    assert!(heard(&acts, red, FlagNotice::Won) && heard(&acts, blue, FlagNotice::Lost));
+    assert!(play.wait(Duration::from_secs(59)).0);
+    let (running, acts) = play.wait(Duration::from_secs(1));
+    assert_eq!((running, count(&acts, |act| matches!(act, Act::Home(_)))), (false, 2));
+}
+
+#[test]
+fn the_flag_can_be_brought_back_from_the_other_pole() {
+    let mut play = Play::fighting(Game::Capture, [1, 1]);
+    play.unlock(0, 0);
+    play.unlock(1, 1);
+    play.handle(0, Thing::Centre);
+    play.handle(0, Thing::Pole(0));
+    play.handle(1, Thing::Pole(0));
+    assert_eq!(play.game.carrier(), Some(play.players[1]));
+    play.handle(1, Thing::Pole(1));
+    let (_, acts) = play.wait(FIGHT);
+    assert_eq!(play.results(&acts).iter().map(|r| r.1).collect::<Vec<_>>(), [Outcome::Loss, Outcome::Win]);
+}
+
+#[test]
+fn the_event_ends_in_a_draw_unless_a_pole_has_the_flag() {
+    let mut play = Play::fighting(Game::Capture, [1, 1]);
+    play.handle(0, Thing::Centre);
+    play.kill(1, 0);
+    // Thirty seconds in the camp, and a kill decides nothing.
+    assert_eq!(count(&play.wait(Duration::from_secs(29)).1, |act| matches!(act, Act::Restart { .. })), 0);
+    assert_eq!(count(&play.wait(Duration::from_secs(1)).1, |act| matches!(act, Act::Restart { .. })), 1);
+    let (_, acts) = play.wait(FIGHT);
+    assert!(play.players.iter().all(|&player| heard(&acts, player, FlagNotice::Draw)));
+    assert!(play.results(&acts).iter().all(|result| result.1 == Outcome::Draw));
+    // Whoever stays when the others have left wins.
+    let mut play = Play::fighting(Game::Capture, [1, 1]);
+    let acts = play.leave(1);
+    assert_eq!(play.results(&acts), [(1, Outcome::Loss, [0, 0], 0)]);
+    let (_, acts) = play.wait(Duration::ZERO);
+    assert_eq!(play.results(&acts), [(0, Outcome::Win, [0, 0], 1)]);
 }

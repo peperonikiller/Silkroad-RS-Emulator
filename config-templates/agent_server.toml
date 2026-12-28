@@ -52,6 +52,11 @@ data-location = "./Silkroad"
 #     { seconds = 120, monsters = [{ code = "MOB_...", count = 5, x = 800.0, z = 1000.0 }] },
 # ]
 
+# How long a Cave of Discipline of a fortress stays open, 1 to 180. A local
+# number, see docs/systems/fortress-war.md.
+# [game.dungeons.cave-of-discipline]
+# minutes = 120
+
 # How long a party has in a copy of the Pharaoh's Tomb, 1 to 180. The game data
 # only has the warnings before the end, see docs/systems/pharaoh-tomb.md.
 # [game.dungeons.pharaoh-tomb]
@@ -81,10 +86,12 @@ data-location = "./Silkroad"
 # [game.arena]
 # schedule = [{ from = "19:00", to = "22:00" }]
 # min-level = 20
+# teams = ["random", "party", "guild", "job"]
 # registration-minutes = 10
 # battle-minutes = 10
 # round-minutes = 5
 # party-size = 4
+# guild-size = 9
 # fill-seconds = 120
 # daily-rewards = 5
 # win-rewards = [
@@ -99,6 +106,29 @@ data-location = "./Silkroad"
 #     { item = "ITEM_ETC_MP_POTION_03", amount = 10, chance = 0.3 },
 # ]
 # End of the arena example.
+
+# Capture the Flag. Players register with So-Ok in a town while a window of the
+# schedule is open. The match begins when the window ends and lasts 20 minutes at
+# most. Rewards work as in the arenas, with a limit of their own. See
+# docs/systems/capture-the-flag.md.
+# [game.capture-the-flag]
+# schedule = [{ every-minutes = 120, for-minutes = 10 }]
+# min-level = 20
+# match-minutes = 20
+# min-players = 2
+# daily-rewards = 3
+# win-rewards = [
+#     { gold = 10000, chance = 0.3 },
+#     { item = "ITEM_ETC_HP_POTION_03", amount = 20, chance = 0.25 },
+#     { item = "ITEM_ETC_MP_POTION_03", amount = 20, chance = 0.25 },
+#     { item = "ITEM_ETC_SCROLL_RETURN_02", amount = 2, chance = 0.2 },
+# ]
+# other-rewards = [
+#     { gold = 3000, chance = 0.4 },
+#     { item = "ITEM_ETC_HP_POTION_03", amount = 10, chance = 0.3 },
+#     { item = "ITEM_ETC_MP_POTION_03", amount = 10, chance = 0.3 },
+# ]
+# End of the capture example.
 
 # Events. All values are optional. Times are the local time of this computer.
 # Carnival runs all day by default. Free pairs run from :50 to the hour. The
@@ -165,13 +195,13 @@ data-location = "./Silkroad"
 # all of them are local choices: the client has no times. At the beginning of a
 # window the points of the two job unions are compared and cleared, and the ways in
 # open later. The end of the window empties the shrines. No windows means never.
-# Haroeris has no place in the client's data. With one (x, y, z in its shrine) it
-# appears, and quests 556 to 558 open. See docs/systems/egypt-temple.md.
+# Haroeris has no place in the client's data. Its place in the shrine is a local
+# choice, and haroeris-place (x, y, z) moves it. See docs/systems/egypt-temple.md.
 # [game.egypt-temple]
 # anubis = [{ from = "15:00", to = "17:00" }, { from = "21:00", to = "23:00" }]
 # haroeris = [{ from = "17:00", to = "19:00" }, { from = "22:00", to = "24:00" }]
 # gates-open-minutes = 30
-# haroeris-place = [0.0, 0.0, 0.0]
+# haroeris-place = [9150.0, 102.0, 25.0]
 
 # Boxes that players can open. The items in each box come from the client data
 # (refsilkroadbox_smcdata.txt), every row with the same chance. The client has
@@ -222,6 +252,7 @@ data-location = "./Silkroad"
 # prize-draw = false
 # survival-arena = false
 # battle-arena = false
+# capture-the-flag = false
 # battlefield-of-infinity = false
 # dungeon-calls = false
 # pharaoh-tomb = false

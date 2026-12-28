@@ -623,8 +623,6 @@ fn a_smith_repairs_one_piece_for_its_price() {
     charm.type_data = ItemTypeData::Equipment { upgrade_level: 0, durability: Some(20) };
     pet.bag.set(1, Some(charm));
     let (owner, peer) = game.master(vec![pet], &[(17, scroll_of(DINO))], place(1000.0));
-    // Repairs are free up to level 72.
-    game.app.world_mut().entity_mut(owner).insert((crate::comp::exp::Leveled::new(80, 80), GoldPouch::new(29)));
     let uid = game.call(owner);
     let smith = WorldData::characters().iter().find(|npc| npc.common.id.ends_with("_SMITH")).unwrap();
     let npc = NPC { raw_heading: 0, menu: NpcMenu::Shop, option_mask: u64::MAX, travel: None };
@@ -638,6 +636,23 @@ fn a_smith_repairs_one_piece_for_its_price() {
     };
     let request = |slot| FellowRepairRequest { npc: 8000, pet: uid, slot };
     answers(&peer);
+    // The smith must respect Repair invalid even when the charm is worn.
+    // Use enough gold to cover its increased maximum durability.
+    let mut restricted = charm;
+    restricted.set_magic(&[(1u64 << 32) | 65]);
+    assert!(restricted.max_durability() > charm.max_durability());
+    game.pet(owner, DINO).bag.set(1, Some(restricted));
+    for (level, balance) in [(72, 0), (80, 500)] {
+        game.app.world_mut().entity_mut(owner).insert((
+            crate::comp::exp::Leveled::new(level, level), GoldPouch::new(balance),
+        ));
+        game.send(owner, request(1));
+        assert!(matches!(answers(&peer)[..], [Got::Repair(Some(0x03))]));
+        assert_eq!(state(&mut game), (balance, 20, 0));
+        assert_eq!(game.pet(owner, DINO).bag.get(1).unwrap().magic, restricted.magic);
+    }
+    game.pet(owner, DINO).bag.set(1, Some(charm));
+    game.app.world_mut().entity_mut(owner).insert(GoldPouch::new(29));
     // 30 points for one gold each.
     game.send(owner, request(1));
     assert!(matches!(answers(&peer)[..], [Got::Repair(Some(NOT_ENOUGH_GOLD))]));

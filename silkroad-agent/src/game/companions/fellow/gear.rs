@@ -205,6 +205,10 @@ pub(super) fn repairs(
             let slot = u8::try_from(event.input.slot).ok();
             pet.ok_or(NO_ACTIVE_PET).and_then(|pet| {
                 let (slot, item) = slot.and_then(|slot| Some((slot, pet.bag.get(slot)?))).ok_or(CANNOT_CONTROL)?;
+                // Match the smith's bag check, including free repairs through level 72.
+                if crate::game::alchemy::stones::bonuses(item.magic_options()).repair_invalid {
+                    return Err(0x03);
+                }
                 let Some((price, whole)) = restored(item, highest) else { return Ok(None) };
                 let before = owner.gold.amount();
                 let after = before.checked_sub(price).ok_or(NOT_ENOUGH_GOLD)?;

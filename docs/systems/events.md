@@ -9,8 +9,8 @@ This page lists the event systems. Each has its own page with the messages, rule
 | [Battle arena](battle-arena.md) | `battle-arena` | Open every day from 19:00 to 22:00, with potions and return scrolls as rewards | Nothing. `[game.arena]` changes times, sizes and rewards |
 | [Survival arena](survival-arena.md) | `survival-arena` | Open every day from 19:00 to 22:00, with potions and return scrolls as rewards | Nothing. `[game.arena]` changes times, sizes and rewards |
 | [Fortress war](fortress-war.md) | `fortress-war` | Gates, return and taxes work for a fortress with an owner. No fortress has one. The war is not built | Owners under `[game.fortress.owners]` |
-| [Capture the flag](capture-the-flag.md) | none | Not built. The data has no places for teams, flag and poles | Places of these objects |
-| [Egypt temple](egypt-temple.md) | `egypt-temple` | Two periods a day for each group of shrines, at local times | Nothing. `[game.egypt-temple]` changes the times and can give Haroeris a place |
+| [Capture the flag](capture-the-flag.md) | `capture-the-flag` | Registration for 10 minutes every two hours, from midnight on | Nothing. `[game.capture-the-flag]` changes times, sizes and rewards |
+| [Egypt temple](egypt-temple.md) | `egypt-temple` | Two periods a day for each group of shrines, at local times | Nothing. `[game.egypt-temple]` changes the times and can move Haroeris |
 | [Battlefield of Infinity](battlefield-of-infinity.md) | `battlefield-of-infinity` | Closed. The game data does not say which monsters come, when, or what they reward | The fights under `[game.dungeons]` |
 | [Dungeon copies and party calls](dungeon-calls.md) | `dungeon-calls` | Works, but the only dungeon behind it is the Battlefield of Infinity | The same |
 | [Dungeon of Vicious Shadows](vicious-shadows.md) | `vicious-shadows` | On | The way to a ticket |

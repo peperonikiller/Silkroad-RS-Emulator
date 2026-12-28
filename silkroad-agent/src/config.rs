@@ -48,6 +48,8 @@ impl DbOptions {
 #[derive(Deserialize, Default, Clone, Resource)]
 #[serde(rename_all = "kebab-case")]
 pub(crate) struct GameConfig {
+    #[serde(default)]
+    pub(crate) caravans: crate::game::jobs::Rates,
     pub(crate) max_level: u8,
     pub(crate) client_timeout: u8,
     pub(crate) logout_duration: u8,
@@ -92,6 +94,8 @@ pub(crate) struct GameConfig {
     pub(crate) events: crate::game::events::config::EventsConfig,
     #[serde(default)]
     pub(crate) arena: crate::game::arena::ArenaConfig,
+    #[serde(default)]
+    pub(crate) capture_the_flag: crate::game::arena::CaptureConfig,
     #[serde(default)]
     pub(crate) fortress: FortressConfig,
     #[serde(default)]
@@ -258,6 +262,7 @@ pub(crate) struct SystemsConfig {
     pub(crate) prize_draw: bool,
     pub(crate) survival_arena: bool,
     pub(crate) battle_arena: bool,
+    pub(crate) capture_the_flag: bool,
     pub(crate) battlefield_of_infinity: bool,
     pub(crate) dungeon_calls: bool,
     pub(crate) pharaoh_tomb: bool,
@@ -307,6 +312,7 @@ impl SystemsConfig {
             prize_draw: on,
             survival_arena: on,
             battle_arena: on,
+            capture_the_flag: on,
             battlefield_of_infinity: on,
             dungeon_calls: on,
             pharaoh_tomb: on,

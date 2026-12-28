@@ -122,6 +122,7 @@ pub(crate) mod titles;
 pub(crate) mod toggles;
 pub(crate) mod academy;
 pub(crate) mod caves;
+pub(crate) mod desert;
 mod renaming;
 pub(crate) mod union;
 pub(crate) mod stealth;
