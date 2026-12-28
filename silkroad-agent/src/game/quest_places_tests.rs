@@ -76,7 +76,7 @@ fn packed_places_can_be_reached_on_foot_and_the_models_exist() {
     let data = open!("SILKROAD_DATA_PK2");
     WorldData::load_data_from(&media).unwrap();
     let mesh = silkroad_navmesh::builder::NavmeshBuilder::build_filtered(&data, |region| {
-        region.is_dungeon() || (90..=112).contains(&region.y()) && (100..=200).contains(&region.x())
+        (90..=112).contains(&region.y()) && (100..=200).contains(&region.x()) || crate::game::instance::in_forgotten(region)
     }).unwrap();
     let navmesh = Navmesh::from(mesh);
     let client: NpcPositionList = NpcPosition::from(&media).unwrap().into();
