@@ -36,13 +36,10 @@ pub(crate) fn menu(mask: u64, npc: u32, side: Option<JobType>, robbery: bool) ->
 /// Use the same catalog for the client view and the authoritative transaction.
 /// Undressed players retain the native outfit shop. Trader is a goods service,
 /// not a third selectable career in the 1.696 character record.
-pub(crate) fn catalog(npc: u32, side: Option<JobType>, robbery: bool) -> u32 {
+pub(crate) fn catalog(npc: u32, side: Option<JobType>, _robbery: bool) -> u32 {
     match (side, npc) {
         (Some(JobType::Hunter), 35_148..=35_152 | 39_624 | 41_123) => 42_905,
         (Some(JobType::Thief), 35_153..=35_157 | 39_625 | 41_124) => 42_906,
-        (Some(JobType::Thief), _) if robbery && stolen_goods(npc) => super::BUYER_OF_STOLEN_GOODS,
-        (Some(JobType::Hunter), _) => specialty(npc).unwrap_or(npc),
-        (Some(JobType::Thief), _) if !robbery => specialty(npc).unwrap_or(npc),
         _ => npc,
     }
 }
@@ -57,7 +54,7 @@ mod tests {
         let thief = Some(JobType::Thief);
         for (npc, side, other, shop) in [
             (35_148, hunter, thief, 42_905), (35_153, thief, hunter, 42_906),
-            (2010, hunter, thief, 42_907), (2177, thief, hunter, 42_914),
+            (2010, hunter, thief, 2010), (2177, thief, hunter, 2177),
         ] {
             assert_eq!(catalog(npc, None, true), npc);
             assert_eq!(catalog(npc, other, true), npc);
@@ -66,11 +63,11 @@ mod tests {
         let shop = 1 << silkroad_protocol::world::NPC_MENU_BIT_SHOP;
         assert_eq!(menu(5 | shop, 2010, None, true), 5);
         assert_eq!(menu(5 | shop, 2010, thief, true), 5);
-        assert_eq!(menu(5 | shop, 2010, hunter, true), 5 | shop);
-        assert_eq!(menu(5 | shop, 2177, thief, true), 5 | shop);
+        assert_eq!(menu(5 | shop, 2010, hunter, true), 5);
+        assert_eq!(menu(5 | shop, 2177, thief, true), 5);
         assert_eq!(menu(5 | shop, 35_148, None, true), 5 | shop);
         assert_eq!(catalog(2177, thief, false), 2177);
-        assert_eq!(catalog(2010, thief, false), 42_907);
+        assert_eq!(catalog(2010, thief, false), 2010);
         assert_eq!(catalog(2003, hunter, true), 2003);
     }
 
@@ -102,6 +99,6 @@ mod tests {
                 }
             }
         }
-        assert_eq!(routes, 24);
+        assert_eq!(routes, 14);
     }
 }

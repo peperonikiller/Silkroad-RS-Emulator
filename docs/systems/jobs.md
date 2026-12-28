@@ -59,7 +59,7 @@ The client reads a player with a hunter or thief outfit differently: three more 
 - The NPC must be near and must show the job menu for the player's job.
 - **Alias.** The first one is free, as the client says. It must be unique and must not be the name of another character. It cannot be taken while the outfit is worn (9008). A second one is refused with 5. The client has the text "Only 1 alias can be created per job", but not in the list of this reply. A change costs a permit, see [renaming](renaming.md). The client also has a change window with a price in gold. Its price was not traced, so it is not built.
 - **Promotion.** The job level table says which rank a level needs, and the promotion table says what a rank costs. Both come from the client's data. Gold, items and rank change in one transaction.
-- **Leaving.** It costs 10,000,000 gold, as the client's question says. It removes the job and the job data of all characters of the account on that server. It is refused if one of them wears an outfit (9014), if a transport is out (9016) or if a transport of one of them still holds goods (9018). Without a job nobody could sell them.
+- **Leaving.** It costs 10,000,000 gold, as the client's question says. It removes the job and the job data of all characters of the account on that server. It is refused if one of them wears an outfit (9014), if a transport is out (9016) or if a transport of one of them still holds goods (9018).
 - **Outfit.** It can only be put on or taken off in a town (`18A2`), outside a party (`18A0`) and not while riding. It needs an alias (`189F`) and the right job (`18A3`). Another outfit cannot replace a worn one (`1846`). After taking it off a player waits ten minutes (`1870`).
 - **While it is worn.** Others see the alias. A party or a trade works only between players of the same side. Two players without an outfit are the same side.
 - **Logout.** Wearing a Hunter or Thief outfit sets the countdown to 60 seconds even without a transport or cargo (local rule). With no job outfit the configured duration applies. For 10 seconds after a blow given or taken a logout is refused with `0801` "Cannot close the game during combat." (`00CD88DF`). The 10 seconds are a local choice. Poison and other damage over time do not count, and the dead may leave. A blow during a countdown does not stop it. Closing the window still ends the session at once.
@@ -100,7 +100,9 @@ The owner decided on 2026-12-23 that it is allowed. Two sides: hunters, who are 
 - **Safe Mode.** A player on a job quest in Safe Mode takes no part in these fights, unless the transport carries goods. That exception is a local choice. See [further quests](../npc-quests.md#further-quests).
 - **Destroyed.** Its goods fall to the ground around it, one drop for each stack, and it leaves. A Thief dealing the killing blow to a loaded Hunter transport earns 80 Job EXP (local rule). The bag loss and reward commit together before the drops appear. Empty transports earn nothing. The scroll stays and calls a new, whole and empty transport.
 - **Taking goods.** Only the original purchasing character dressed as a Hunter (Trader) or a dressed Thief can recover loose cargo. They need a transport near the drop. Party membership and aliases grant no rights. On these consumables the server uses the saved variance field as the buyer's character ID. This keeps stacks from different buyers separate and preserves ownership through theft, resale of part of a stack, and another loss. Older stacks without a buyer use their carrier at first loss. The whole stack must fit. Without a transport the answer is 1861, with a full one 18B4. The buyer may take them back on foot or riding a job transport. Both scroll transports and the two skill calls (Merchant Pipe and Caravan Bugle) accept loose goods. A skill call can buy and sell ordinary goods through the appropriate dealer. Skill calls share one cargo bag per character. Releasing a loaded transport, losing it in combat or logging out with it active drops the contents after storage confirms the loss. Its storage key is i64::MAX − u32::MAX + character ID with scroll_ref 0. The called animal itself never resumes automatically. Empty the bag before starting a sealed target shipment.
-- **Selling.** Thieves sell only to the buyer of stolen goods (42914), and only thieves can. Thieves cannot buy or sell at the merchants for trade goods. The fence still pays 5000 gold per unit.
+- **Legacy fence.** Gold sales are disabled for both jobs.
+
+
 - For 20 seconds after a hit the owner cannot send the transport away (`181E`). Boarding is blocked for 20 seconds after the latest combat hit involving the rider or damage to the cart (`B0CB` failure `E40B`). Dismounting remains available.
 
 How goods stay single:
@@ -120,17 +122,7 @@ Ghidra confirmed the union president names `NPC_SD_M_AREA_HUNTER` and `NPC_SD_T_
 
 The normal 1.696 view always uses the placed NPC's model, including in job clothes. The 1.696 commerce managers keep their names and job options. The separate specialty catalogs are unplaced models whose English name is literally *0*. The placement check covers the Hunter manager, Thief manager and specialty seller in each of Hotan and Jangan, plus all 24 catalog mappings. Do not add a second NPC or edit the client pack.
 
-While leading an unsealed job transport, a suited player automatically gets the relevant specialty seller or stolen-goods catalog. Merchant Pipe and Caravan Bugle can buy, recover and sell ordinary cargo. A sealed run cannot mix in shop purchases. The native NPC model returns when the transport leaves. The 1.696 goods model may display the name *0*. No second NPC is spawned.
-
-The optional `.jobshops on` command in local All chat also exposes older transport shops until `.jobshops off` or logout. It is unnecessary for normal goods purchases. The server consumes it privately.
-
-| Placed NPC | Without a transport | With matching suit and transport or optional shop mode |
-| --- | --- | --- |
-| Hunter and Thief outfit merchants | Original outfit catalog | 42905 for Hunter or 42906 for Thief |
-| Seven regional specialty merchants | Original dialogue | Automatic catalog 42907–42913 for Hunters leading a transport |
-| Three buyers in thief areas | Original dialogue | Automatic buyer 42914 for Thieves leading a transport with robbery enabled |
-
-When robbery is disabled, Thieves can use the specialty merchants. The character record supports Hunter and Thief. Trading is a merchant activity. The old Trader model 42904 and legacy Trader suits remain excluded.
+The job outfit merchants still expose 42905 and 42906. The server no longer maps any NPC to the obsolete gold goods or fence catalogs 42907–42914. A transport or the optional job shop display cannot restore those transactions. Before upgrading an existing server, audit stored cargo and reimburse confirmed legacy purchase costs separately. The migration preserves existing inventory.
 
 ### Suits and parties
 
@@ -182,9 +174,24 @@ Local balance assumptions and shipment rules follow.
 * A natural monster within nine levels has a 1% chance to drop a specialty box for an unsuited killer with room in a learned sack. Temporary summons and road attackers do not supply these boxes.
 * With robbery enabled, a loaded transport in the open world attracts the opposing side. The first wave is due after 45 seconds, then every 90 seconds while eligible. Towns, copies and dungeons are excluded. One to five stars use load boundaries of 14%, 32%, 50% and 75%. Capacity is 40 units per cargo slot or 120 boxes for the sealed shipment. A wave is between one and two enemies per star, at character level plus stars minus one, capped at 140. A raider can pursue its shipment or its owner. The raider follows the same shipment within the owner’s visibility radius, even after a failed path. It leaves when the owner moves out of view, the run ends or either side enters town. There is no fixed expiry, ordinary loot or combat XP.
 * Road attackers use the same walkable surfaces as players for spawning, pursuit and each movement step. The route follows a bridge deck over blocked water and respects the rails. Test both directions near Grassland (5776, 687), (5914, 446) and (5844, 128) with a loaded cart. Approach from the side as well as down the middle.
-* With job progression on, talk in the matching outfit to a commerce manager. The 1.696 consignment box (`ITEM_TRADE_SPECIAL_BOX`, 35024) comes from hunting. Consigning it costs no gold. The 28 separate legacy `ITEM_TRADE_SPECIALTY_*` offers have zero gold package overrides, so our shop importer uses their 10,000 gold item base price per unit. This fallback does not establish a live retail price. Actions 4–6 consign the whole specialty sack and later collect a stone per box. The investment selector byte does not identify a backpack slot. One batch per character matures after 30 minutes of database time. This is a timed settlement. There is no physical consignment caravan or server quota yet.
-* For actions 7–8, reach promotion rank 2, disable Safe Mode, call the Caravan Bugle and start at Jangan, Donwhang, Constantinople or Samarkand. Finish at the matching Hotan manager with the Bugle transport for two stones per box. The sack stays sealed while traveling. Reconnecting retains the shipment and requires calling the temporary transport again. With robbery enabled a wreck or player death spills the stored quantity once. The target run has no time limit.
-* Either path pays blue stones (35025) for Hunter or black stones (35026) for Thief to the account chest in stacks of up to 50. The shipment update and chest insertion commit together. Collect before leaving the career. Only one shipment of either type may be active per character.
+## Legend VII trade runs
+
+Enable jobs and job progression. Learn Trader Sack, hunt naturally spawned monsters within nine levels with room in the sack, and collect Specialty Goods Boxes (35024). No gold purchase is required. The client help describes ordinary hunting, faction raids and a proportional reward with random Tickets. [A contemporary walkthrough](https://princessjane25.wordpress.com/2011/04/12/silkroad-online-legend-vii-rise-of-the-thief-hunter-some-simple-tutorial-guide/) also describes pooling goods. The precise rates and route below are RustyRoad choices.
+
+1. Wear the matching outfit with an alias. A Trader accepts Hunter consignments and a Smuggler accepts Thief consignments. Actions 4–6 confirm the entire sack and later settle it. Each faction in each server pools one loading caravan. Top up while loading up to 120 boxes per character. At the threshold, investments close and the departure warning goes to the server.
+2. The Hunter or Thief caravan (35161 or 35748) travels from Jangan via the eastern ferry to Donwhang. Only the opposing job may raid it outside town. Checkpoints save HP and road progress. Destruction clears claims and scatters the boxes. Arrival enables individual settlement even for absent investors. Older timed consignments retain their original one stone per box and deadline.
+3. For a personal target run (7–8), reach promotion rank 2, disable Safe Mode, summon the Caravan Bugle and start at Jangan, Donwhang, Constantinople or Samarkand. Deliver at the matching Hotan manager with the Bugle. The sack stays sealed on the road. Summon the temporary transport again on reconnect. With robbery enabled, a wreck or player death spills the load. Only one shipment type may be active per character.
+
+### Adjustable estimates
+
+In the local admin dashboard use Game settings → Legend VII, save and restart the agent. The ten integer overrides live under `game.caravans`. The default threshold is 40 boxes with 60 seconds of notice. Hunting drops are 1% normally and 2% in a job outfit.
+
+| Per delivered box | Job EXP before level and promotion limits | Stones | Chance of a Ticket |
+| --- | ---: | ---: | ---: |
+| Consignment | 4,200 | 1 | 10% |
+| Target | 8,400 | 2 | 100% |
+
+The first contribution locks the batch's payout rates. Target delivery uses the current rates. The target benchmark is 504,000 uncapped Job EXP, 120 stones and 60 Tickets per 60 boxes. XP goes to the career via 3541. Blue Stones (Hunter, 35025), Black Stones (Thief, 35026) and Tickets (35027) go to the account chest in stacks up to 50. Shipment, XP and chest writes commit together. Collect before leaving the job.
 
 ## Not built
 
@@ -218,7 +225,8 @@ Local balance assumptions and shipment rules follow.
 | --- | --- |
 | Are the amounts of job experience right? | Keep them, they are low |
 | Should kills give job experience? | Yes. Fixed XP per opposing player death, including repeat opponents, without a daily limit |
-| Should a trade earn gold? | The owner authorized [local estimates](companions.md#specialty-prices) pending verified quotes. The two shops that share a catalog have no premium between them |
+| Should a trade earn gold? | No. Use the Legend VII reward table above. |
+
 | Can an owner save the goods by logging out before the transport falls? | The countdown of a minute gives the attacker time. Closing the window also drops active cargo after storage confirms the loss |
 | Should a destroyed transport come back at once? | Yes. It returns empty |
 | When do investments and target trades open, and what do they pay? | See estimated shipment rules above |

@@ -428,7 +428,7 @@ fn regular_outfits_keep_named_merchants_and_legacy_shops_are_per_session() {
     for on in [true, false] {
         game.app.world_mut().entity_mut(hunter).insert(ShopMode(on));
         game.app.update();
-        assert_eq!(models(&mut game, hunter), if on { [42905, 35153, 42907, 42905, 35157, 42910] } else { native });
+        assert_eq!(models(&mut game, hunter), if on { [42905, 35153, 2010, 42905, 35157, 2077] } else { native });
         assert_eq!(models(&mut game, other), native);
     }
 }
@@ -441,7 +441,7 @@ fn changing_outfit_refreshes_only_the_wearers_merchant_and_closes_the_old_shop()
     let (hunter, _first) = game.join(1, &[]);
     let (other, _second) = game.join(2, &[]);
     game.app.world_mut().entity_mut(hunter).insert(ShopMode(true));
-    let dealer = EntityReference(game.npc, GameEntity { ref_id: 2010, unique_id: NPC_UID });
+    let dealer = EntityReference(game.npc, GameEntity { ref_id: 35148, unique_id: NPC_UID });
     game.app.update();
     for player in [hunter, other] {
         let mut entity = game.app.world_mut().entity_mut(player);

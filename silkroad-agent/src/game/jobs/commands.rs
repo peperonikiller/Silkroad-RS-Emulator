@@ -130,6 +130,9 @@ pub(super) fn settle(
                         keeper.target_trade = worker.career.target_trade;
                     }
                 }
+                if let Outcome::Paid(gain) = outcome {
+                    worker.client.send(worker.career.grown(gain));
+                }
                 if trade.pays() {
                     worker.client.send(silkroad_protocol::item_chest::ItemChestNotify);
                 }

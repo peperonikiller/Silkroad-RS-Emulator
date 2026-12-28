@@ -243,7 +243,7 @@ pub(super) fn fall(
     }
 }
 
-fn stacks(total: u16) -> impl Iterator<Item = u16> {
+pub(super) fn stacks(total: u16) -> impl Iterator<Item = u16> {
     (0..total).step_by(usize::from(STACK)).map(move |start| (total - start).min(STACK))
 }
 
@@ -361,8 +361,8 @@ fn sack_addition_is_all_or_nothing() {
 }
 /// Local rates. The installed help describes hunting out of uniform and
 /// raiding the other side's caravan in uniform. Never farm summoned mobs.
-fn earns_box(level: u8, monster: u8, roll: u8) -> bool {
-    level.abs_diff(monster) <= 9 && roll == 0
+fn earns_box(level: u8, monster: u8, roll: i32, chance: i32) -> bool {
+    level.abs_diff(monster) <= 9 && roll < chance
 }
 
 pub(crate) fn hunting(
@@ -377,9 +377,11 @@ pub(crate) fn hunting(
         let Some(killer) = death.killer else {continue};
         let Ok((place, SpawnedBy::Spawner(_))) = monsters.get(death.died.0) else {continue};
         let Ok((player,level,career,skills,bag)) = players.get(killer.0) else {continue};
-        if career.target_trade || super::side_of(bag).is_some() {continue;}
+        if career.target_trade {continue;}
+        let rate=super::runs::rates();
+        let chance=if super::side_of(bag).is_some() {rate.outfit_drop} else {rate.drop};
         let Some(data) = WorldData::characters().find_id(death.died.1.ref_id) else {continue};
-        if !earns_box(level.current_level(), data.level, rand::rng().random_range(0..100))
+        if !earns_box(level.current_level(), data.level, rand::rng().random_range(0..100), chance)
             || career.boxes >= u16::from(career.capacity(player.user.job, skills.entries())) * STACK {continue;}
         let Some(reference) = WorldData::items().find_id(SPECIAL_BOX) else {continue};
         let item = Item {
@@ -393,7 +395,7 @@ pub(crate) fn hunting(
 #[test]
 fn hunting_box_drop_rate_and_level_window() {
     for level in 1..=140 {
-        let wins = (0..100).filter(|&roll| earns_box(60,level,roll)).count();
+        let wins = (0..100).filter(|&roll| earns_box(60,level,roll,1)).count();
         assert_eq!(wins,usize::from((51..=69).contains(&level)));
     }
 }

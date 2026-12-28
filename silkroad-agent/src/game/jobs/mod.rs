@@ -6,6 +6,8 @@ mod transition;
 pub(crate) use transition::ChangingOutfit;
 mod kills;
 mod runs;
+pub(crate) mod caravans;
+pub(crate) use runs::Rates;
 pub(crate) mod merchants;
 mod progress;
 pub(crate) mod robbery;
@@ -56,6 +58,10 @@ const HUNTER_OPTION: u64 = 1 << 0x14;
 const THIEF_OPTION: u64 = 1 << 0x13;
 
 pub(crate) fn install(app: &mut App) {
+    if let Some(config) = app.world().get_resource::<GameConfig>() {
+        let _ = runs::RATES.set(config.caravans);
+    }
+    caravans::install(app);
     let enabled = |settings: Res<GameConfig>| settings.systems.jobs;
     app.init_resource::<sack::Pending>()
         .add_systems(Update, transition::advance.before(super::inventory::checkout::finish))
