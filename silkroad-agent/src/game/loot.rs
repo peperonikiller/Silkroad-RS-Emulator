@@ -573,3 +573,7 @@ mod test {
         tx.rollback().await.unwrap();
     }
 }
+
+#[cfg(test)]
+#[path = "loot_audit.rs"]
+mod audit;
