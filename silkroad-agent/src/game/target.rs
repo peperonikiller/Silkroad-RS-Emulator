@@ -144,6 +144,7 @@ pub(crate) fn player_update_target(
     arenas: super::arena::Menus,
     sight: super::stealth::Sight,
     mut tomb: crate::game::instance::TombClicks,
+    states: Query<&crate::comp::status::ActiveStatusEffects>,
 ) {
     let mut just_clicked = std::collections::HashSet::new();
     // The 1.696 store can close the dialogue and request the shop in the
@@ -170,7 +171,9 @@ pub(crate) fn player_update_target(
         let target = &event.input;
         tracing::info!(player = ?entity, target = target.unique_id, "7045 selection");
         // The answer for a hidden player is the same as for one that does not exist.
-        if let Some(target_entity) = lookup.get_entity_for_id(target.unique_id).filter(|&other| sight.can_see(entity, other)) {
+        if let Some(target_entity) = lookup.get_entity_for_id(target.unique_id).filter(|&other| sight.can_see(entity, other)
+            // "You cannot select or attack the target you fear."
+            && !states.get(entity).is_ok_and(|own| own.bad_status.fears(target.unique_id))) {
             if let Ok((target_pos, health, monster, npc, player, gate, cart, model, structure, board, hole)) = target_lookup.get(target_entity) {
                 let distance = target_pos.gap_to(pos);
                 tracing::info!(meters = distance.sqrt() / 10., mob = monster.is_some(), hp = ?health.map(|h| h.current_health), "target lookup");
