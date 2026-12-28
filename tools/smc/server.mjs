@@ -6,6 +6,8 @@ import { isIPv4 } from "node:net";
 import { resolve, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { healthMonitor } from "./health.mjs";
+import { pvpManager } from "./pvp.mjs";
 import { manager as seasonalManager } from "./seasons.mjs";
 import { agentOverlay, fields, validateSettings } from "./settings.mjs";
 import { systems } from "./systems.mjs";
@@ -164,6 +166,8 @@ const schedule = args.local && scheduler({
     restart: at => agent.scheduledRestart(pid => scheduledWorldRestart(localRoot, localDir, pid, at)),
 });
 
+const pvp = args.local && pvpManager(localDir);
+const health = args.local && healthMonitor(localRoot, observedStatus);
 const seasons = args.local && seasonalManager(localDir,agent);
 const access = args.local && localAccess(localDir);
 const siteFile = args.local && join(localDir, "community.json");
@@ -173,6 +177,7 @@ const community = siteFile && existsSync(siteFile) && await (await import("./com
 const secret = !args.local && randomBytes(32).toString("hex");
 const host = "127.0.0.1:" + port(args.port, "SMC port");
 const staticFiles = new Map([
+    ...(args.local ? [["/operations.js",["operations.js","text/javascript; charset=utf-8"]]] : []),
     ["/", [args.local ? "local.html" : "index.html", "text/html; charset=utf-8"]],
     ["/smc.css", [args.local ? "local.css" : "smc.css", "text/css; charset=utf-8"]],
     ["/smc.js", [args.local ? "local.js" : "smc.js", "text/javascript; charset=utf-8"]],
@@ -287,6 +292,20 @@ const server = createServer(async (request, response) => {
         if (args.local && request.method === "GET" && route === "/api/overview") {
             const current = await observedStatus();
             return reply(response, 200, { current, admin: true, agent: agent.state, schedule: schedule.view() });
+        }
+        if (health && route === "/api/server-health" && request.method === "GET") {
+            return reply(response,200,await health());
+        }
+        if (pvp && route === "/api/pvp") {
+            if(request.method==="GET")return reply(response,200,pvp.view());
+            if(request.method==="PUT"){
+                const [code,result]=pvp.save(await jsonBody(request,8192));
+                if(code===200){
+                    audit("pvp-settings",{revision:result.revision,updates:result.updates});
+                    await community?.history?.record(operator,"PvP schedule updated",result.updates.join(" · "));
+                }
+                return reply(response,code,result);
+            }
         }
         if (seasons && route === "/api/seasons") {
             if(request.method==="GET")return reply(response,200,await seasons.view());

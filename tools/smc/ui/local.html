@@ -6,6 +6,7 @@
 <title>RustyRoad · Administration</title>
 <link rel="stylesheet" href="/smc.css">
 <script src="/smc.js" defer></script>
+<script src="/operations.js" defer></script>
 </head>
 <body>
 <header><div class="wrap row">
@@ -23,6 +24,10 @@
 </form>
 </section>
 <main class="wrap" id="dashboard" hidden>
+<nav class="opsLinks" aria-label="Administration">
+<a href="#overview">Overview</a><a href="#pvp">PvP scheduler</a><a href="#health">Server health</a>
+</nav>
+<div id="overviewPage">
 <section class="hero">
 <svg viewBox="0 0 620 190" aria-hidden="true" preserveAspectRatio="xMaxYMax meet">
 <circle cx="441" cy="87" r="48" fill="#f2bf79"/>
@@ -80,24 +85,6 @@
 <p role="status" id="seasonResult"></p>
 </form>
 </details>
-<section class="card" id="scheduleCard" hidden>
-<div class="row"><h2>Scheduled restarts</h2><small id="scheduleBadge">Off</small></div>
-<form id="scheduleForm">
-<div class="scheduleOptions">
-<label class="scheduleToggle"><input type="checkbox" id="scheduleEnabled"> Automatic restarts</label>
-<label>Server time<input id="scheduleTime" type="time" required></label>
-<fieldset><legend>Repeat on</legend><div id="scheduleDays"></div></fieldset>
-</div>
-<div class="scheduleInfo">
-<div><small>Next restart</small><strong id="scheduleNext"></strong><p id="scheduleZone"></p></div>
-<div><small>Player notices</small><strong>15, 5 and 1 minute before</strong><p id="scheduleNotice">The in-game countdown follows.</p></div>
-<div><small>Last restart</small><strong id="scheduleLast"></strong><p id="scheduleDate"></p></div>
-</div>
-<p>The game agent and world restart even with players online. The login gateway and database stay online.</p>
-<div class="buttons"><span id="scheduleMessage" role="status"></span>
-<button type="submit" id="scheduleSave" disabled>Save schedule</button></div>
-</form>
-</section>
 <section class="card" id="players" hidden>
 <div class="row"><h2>Player management</h2><small>OFFLINE EDITS</small></div>
 <div class="desk">
@@ -156,6 +143,59 @@
 <div id="fields"></div>
 <div class="buttons"><span id="saveStatus" role="status"></span><button type="submit">Save settings</button></div>
 </form>
+</section>
+</div>
+<section id="healthPage" hidden>
+<div class="opsTitle"><div><small>Operations &nbsp; / &nbsp; Live metrics</small><h1>Server health</h1></div>
+<span id="healthState" role="status">Collecting counters…</span></div>
+<div id="healthMetrics" class="meterGrid"></div>
+<section class="card">
+<div class="opsTitle"><h2>Service status</h2><span id="hostUptime"></span></div>
+<p id="healthPresence"></p>
+<div class="opsScroll"><table class="opsTable"><thead><tr><th>Service</th><th>State</th><th>CPU</th><th>Memory</th><th>Uptime</th></tr></thead>
+<tbody id="serviceList"></tbody></table></div>
+<p class="opsNote">Listening confirms a local port is open. Login readiness also checks the game agent, gateway and database. Network rates include all active host interfaces except loopback and tunnels.</p>
+</section>
+<section class="card" id="scheduleCard" hidden>
+<div class="row"><h2>Scheduled restarts</h2><small id="scheduleBadge">Off</small></div>
+<form id="scheduleForm">
+<div class="scheduleOptions">
+<label class="scheduleToggle"><input type="checkbox" id="scheduleEnabled"> Automatic restarts</label>
+<label>Server time<input id="scheduleTime" type="time" required></label>
+<fieldset><legend>Repeat on</legend><div id="scheduleDays"></div></fieldset>
+</div>
+<div class="scheduleInfo">
+<div><small>Next restart</small><strong id="scheduleNext"></strong><p id="scheduleZone"></p></div>
+<div><small>Player notices</small><strong>15, 5 and 1 minute before</strong><p id="scheduleNotice">The in-game countdown follows.</p></div>
+<div><small>Last restart</small><strong id="scheduleLast"></strong><p id="scheduleDate"></p></div>
+</div>
+<p>The game agent and world restart even with players online. The login gateway and database stay online.</p>
+<div class="buttons"><span id="scheduleMessage" role="status"></span>
+<button type="submit" id="scheduleSave" disabled>Save schedule</button></div>
+</form>
+</section>
+
+</section>
+<section id="pvpPage" hidden>
+<div class="opsTitle"><div><small>Matchmaking &nbsp; / &nbsp; Chicago time</small><h1>PvP scheduler</h1></div>
+<span role="status" id="arenaState">Loading events…</span></div>
+<div id="pvpLayout" hidden>
+<div class="arenaLayout">
+<nav id="arenaNav" aria-label="Select an event"></nav>
+<form class="card" id="arenaForm">
+<small id="arenaDesk"></small>
+<h2 id="arenaTitle"></h2>
+<div id="queueReport"></div>
+<div id="arenaSettings"></div>
+<p id="arenaPreview"></p>
+<div class="buttons"><button id="arenaReload" type="button" class="secondary">Reload</button>
+<button id="arenaSave" type="submit">Save schedule</button></div>
+<p role="status" id="arenaResult"></p>
+</form>
+</div>
+<section class="card"><div class="opsTitle"><h2>Fortress War</h2><small>View only</small></div>
+<p id="fortressWindow"></p></section>
+</div>
 </section>
 <footer>RustyRoad &nbsp; · &nbsp; Administrator access</footer>
 </main>

@@ -35,6 +35,8 @@ test("local dashboard separates status, admin controls and cross-origin requests
     const home = await fetch(base);
     assert.equal(home.status, 200);
     const html = await home.text();
+    const ids = [...html.matchAll(/ id="([^"]+)"/g)].map(m=>m[1]);
+    assert.equal(new Set(ids).size,ids.length);
     assert.match(html, /Server notices/);
     assert.match(html, /Scheduled restarts/);
     assert.doesNotMatch(html, /Open-Silkroad-Admin/);
@@ -73,6 +75,21 @@ test("local dashboard separates status, admin controls and cross-origin requests
     assert.match(key, /^[a-f0-9]{64}$/);
     assert.equal(String(output[0]).includes(key) || html.includes(key), false);
     const headers = { Authorization: "Bearer " + key, Origin: base, "Content-Type": "application/json" };
+    const pvpUrl = base + "/api/pvp";
+    for (const path of ["/api/pvp", "/api/server-health"]) {
+        assert.equal((await fetch(base + path)).status, 401);
+    }
+    assert.equal((await fetch(pvpUrl, {method:"PUT", body:"{}"})).status, 401);
+    const pvp = await (await fetch(pvpUrl,{headers})).json();
+    assert.equal(pvp.events.length,8);
+    assert.equal(pvp.events[4].source,"server");
+    pvp.events[5].source="off";
+    const savePvp = () => fetch(pvpUrl, {method:"PUT",headers,body:JSON.stringify(pvp)});
+    assert.equal((await savePvp()).status,200);
+    assert.equal((await savePvp()).status,409);
+    const health = await (await fetch(base+"/api/server-health",{headers})).json();
+    assert.ok(health.ram > 0 && health.services.some(row=>row.name==="Game agent"));
+    assert.ok(!JSON.stringify(health).includes(key));
     const eventsUrl = base + "/api/seasons";
     assert.equal((await fetch(eventsUrl)).status,401);
     const events = await (await fetch(eventsUrl,{headers})).json();

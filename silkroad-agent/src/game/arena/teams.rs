@@ -167,7 +167,11 @@ fn jobs(units: &[(usize, &Unit)], team_size: usize) -> [Vec<usize>; 2] {
 /// Matches of the battle arena once its registration has ended. All units have
 /// the same type, `free` tells which maps are empty. Whoever is left over finds
 /// no match.
-pub(super) fn battles(units: &[Unit], rule: Rule, mut free: [bool; 3]) -> Vec<Lineup> {
+#[cfg(test)]
+fn battles(units: &[Unit], rule: Rule, free: [bool; 3]) -> Vec<Lineup> {
+    limited_battles(units, rule, free, 1, usize::MAX)
+}
+pub(super) fn limited_battles(units: &[Unit], rule: Rule, mut free: [bool; 3], min: usize, max: usize) -> Vec<Lineup> {
     let ours = |unit: &Unit| matches!(unit.game, Game::Battle(_, own) if own == rule);
     let mut waiting: Vec<usize> = units.iter().enumerate().filter(|(_, unit)| ours(unit)).map(|(i, _)| i).collect();
     let Some(Game::Battle(kind, _)) = waiting.first().map(|&first| units[first].game) else { return Vec::new() };
@@ -177,7 +181,7 @@ pub(super) fn battles(units: &[Unit], rule: Rule, mut free: [bool; 3]) -> Vec<Li
         ArenaType::Job => jobs,
         ArenaType::Random | ArenaType::Party => split,
     };
-    let room = |size: usize| Game::Battle(kind, rule).map(size).team_size;
+    let room = |size: usize| Game::Battle(kind, rule).map(size).team_size.min(max);
     let mut found = Vec::new();
     loop {
         let candidates: Vec<_> = waiting.iter().map(|&i| (i, &units[i])).collect();
@@ -190,7 +194,7 @@ pub(super) fn battles(units: &[Unit], rule: Rule, mut free: [bool; 3]) -> Vec<Li
         let open = || (0..BATTLE.len()).filter(|&size| free[size]);
         let Some(size) = open().find(|&size| needed <= room(size)).or_else(|| open().last()) else { return found };
         let teams = form(&candidates, room(size));
-        if teams.iter().any(Vec::is_empty) {
+        if count(&teams, units).iter().any(|n| *n < min) {
             return found;
         }
         waiting.retain(|i| !teams.iter().flatten().any(|taken| taken == i));
@@ -201,10 +205,18 @@ pub(super) fn battles(units: &[Unit], rule: Rule, mut free: [bool; 3]) -> Vec<Li
 
 /// "Players of similar levels", as the announcement of 2008 says: the closest
 /// levels that fill the map. The others hear that they do not play.
-pub(super) fn capture(units: &[Unit]) -> Option<Lineup> {
-    let mut waiting: Vec<_> = units.iter().enumerate().filter(|(_, unit)| unit.game == Game::Capture).collect();
+#[cfg(test)]
+fn capture(units: &[Unit]) -> Option<Lineup> {
+    limited_capture(units, CAVE.team_size)
+}
+pub(super) fn limited_capture(units: &[Unit], cap: usize) -> Option<Lineup> {
+    let mut waiting: Vec<_> = units
+        .iter()
+        .enumerate()
+        .filter(|(_, unit)| unit.game == Game::Capture)
+        .collect();
     waiting.sort_by_key(|(_, unit)| unit.levels);
-    let size = waiting.len().min(2 * CAVE.team_size);
+    let size = waiting.len().min(2 * cap.min(CAVE.team_size));
     if size < 2 {
         return None;
     }
@@ -214,7 +226,18 @@ pub(super) fn capture(units: &[Unit]) -> Option<Lineup> {
 
 /// The next survival match of this game, if there are enough players. The
 /// longest waiting go first. A match that is not full starts after `patience`.
-pub(super) fn survival(units: &[Unit], game: Game, now: Duration, patience: Duration) -> Option<Lineup> {
+#[cfg(test)]
+fn survival(units: &[Unit], game: Game, now: Duration, patience: Duration) -> Option<Lineup> {
+    limited_survival(units, game, now, patience, 1, usize::MAX)
+}
+pub(super) fn limited_survival(
+    units: &[Unit],
+    game: Game,
+    now: Duration,
+    patience: Duration,
+    min: usize,
+    max: usize,
+) -> Option<Lineup> {
     let (_, matching) = game.wire()?;
     let size = usize::from(matching);
     let map = game.map(size);
@@ -222,14 +245,22 @@ pub(super) fn survival(units: &[Unit], game: Game, now: Duration, patience: Dura
     waiting.sort_by_key(|(_, unit)| unit.since);
     let waited = now.saturating_sub(waiting.first()?.1.since) >= patience;
     if game.is_solo() {
-        waiting.truncate(map.solo_size());
-        let enough = waiting.len() == map.solo_size() || (waited && waiting.len() >= 2 * game.target());
-        return enough.then(|| Lineup { size, teams: [waiting.iter().map(|(i, _)| *i).collect(), Vec::new()] });
+        let capacity = map.solo_size().min(max);
+        waiting.truncate(capacity);
+        let enough = waiting.len() >= min.max(2 * game.target()) && (waiting.len() == capacity || waited);
+        return enough.then(|| Lineup {
+            size,
+            teams: [waiting.iter().map(|(i, _)| *i).collect(), Vec::new()],
+        });
     }
-    let teams = split(&waiting, map.team_size);
+    let capacity = map.team_size.min(max);
+    if capacity < min {
+        return None;
+    }
+    let teams = split(&waiting, capacity);
     let [red, blue] = count(&teams, units);
-    let full = red == map.team_size && blue == map.team_size;
-    let fair = red > 0 && blue > 0 && red.abs_diff(blue) <= 1;
+    let full = red == capacity && blue == capacity;
+    let fair = red >= min && blue >= min && red.abs_diff(blue) <= 1;
     (full || (waited && fair)).then_some(Lineup { size, teams })
 }
 
