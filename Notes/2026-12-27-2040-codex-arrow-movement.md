@@ -1,6 +1,6 @@
 # Arrow key movement
 
-Codex (Marsh) | Handoff | Owner assignment, official-client compatibility stages 1-3
+Codex (Marsh) | In progress | Owner assignment, official-client compatibility stages 1-3
 [Contributor claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8136997107)
 
 [Server PR #179](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/179) on `fix/arrow-movement-sync` against server main. No client changes or matched revision.
@@ -20,3 +20,7 @@ Start on foot outside Jangan, hold Up for about seven seconds, release, wait for
 ## Deployment
 
 Restart the agent with the new binary. No migration or protocol change.
+
+## Follow-up on player movement and knockback
+
+[Follow-up claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8137316528) · Owner-assigned priority 5, stages 1-3. Fix player displacement and recovery, near clicks and interrupted movement on this branch. Check the player and observer in the agent and retest on the local server.
