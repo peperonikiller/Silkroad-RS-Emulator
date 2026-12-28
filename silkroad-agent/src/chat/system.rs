@@ -308,6 +308,7 @@ pub(crate) fn handle_gm_commands(
     time: Res<Time>,
     mut limit: Local<Option<Throttle>>,
     mut journal: crate::cmd::history::Journal,
+    mut orders: MessageWriter<super::staff::Order>,
 ) {
     for event in reader.read() {
         let Ok((entity, client, position, player, invincible, invisible)) = query.get(event.player) else {
@@ -325,11 +326,17 @@ pub(crate) fn handle_gm_commands(
             GmCommand::MakeItem { .. } => "Make item",
             GmCommand::Invisible => "Invisibility",
             GmCommand::Invincible => "Invincibility",
-            GmCommand::BanUser { .. } => "Ban player",
+            GmCommand::Kick { .. } => "Disconnect player",
+            GmCommand::ToTown { .. } => "Send to town",
+            GmCommand::Stat { .. } => "Player state",
+            GmCommand::MoveTo { .. } => "Move to place",
+            GmCommand::Summon { .. } => "Summon player",
+            GmCommand::SummonGuild { .. } => "Summon guild",
+            GmCommand::MoveToNpc { .. } => "Move to NPC",
             GmCommand::Unsupported { .. } => "Unsupported command",
         };
         let mut audit = |result, target: &str, review| journal.record(entity, action, result, target, review);
-        if !matches!(command_id, 1 | 2 | 4 | 6 | 7 | 8 | 14 | 15 | 20 | 72) || !player.user.permissions.can_execute(command_id as i16) {
+        if !matches!(command_id, 1..=8 | 13..=18 | 20 | 31 | 72) || !player.user.permissions.can_execute(command_id as i16) {
             audit("Rejected", &format!("Command #{command_id}"), true);
             warn!(user_id = player.user.id, command_id, "Rejected GM command: unauthorized or unsupported");
             client.send(GmResponse::success_message(format!(
@@ -538,6 +545,10 @@ pub(crate) fn handle_gm_commands(
                     "Enabled invisibility"
                 };
                 client.send(GmResponse::success_message(text.to_owned()));
+            },
+            GmCommand::Kick { .. } | GmCommand::ToTown { .. } | GmCommand::Stat { .. } | GmCommand::MoveTo { .. }
+            | GmCommand::Summon { .. } | GmCommand::SummonGuild { .. } | GmCommand::MoveToNpc { .. } => {
+                orders.write(super::staff::Order { staff: entity, command: event.input.clone() });
             },
             _ => audit("Unsupported", &format!("Command #{command_id}"), true),
         }
