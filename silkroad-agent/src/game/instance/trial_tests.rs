@@ -76,7 +76,7 @@ fn scenes(peer: &DetachedPeer) -> Vec<String> {
 }
 
 impl Game {
-    fn with_scenes(quest: u32) -> (Self, Entity, DetachedPeer) {
+    fn before_a_ritual(quest: u32) -> (Self, Entity, DetachedPeer) {
         let mut game = Self::with_trials();
         game.app.world_mut().resource_mut::<GameConfig>().systems.scenes = true;
         let (player, peer) = game.student(1, quest);
@@ -99,7 +99,7 @@ fn a_ritual_begins_with_its_scene() {
     for (quest, name) in
         [(352, "qno_ch_hwan_1_5"), (358, "qno_ch_hwan_2_5"), (366, "qno_eu_hwan_1_5"), (372, "qno_eu_hwan_2_5")]
     {
-        let (mut game, a, peer) = Game::with_scenes(quest);
+        let (mut game, a, peer) = Game::before_a_ritual(quest);
         let (_b, other) = game.student(2, quest);
         game.ask_in(a, quest);
         game.ask_in(a, quest);
@@ -113,14 +113,14 @@ fn a_ritual_begins_with_its_scene() {
         assert_eq!(game.open_copies(), 1);
         assert!(other.sent().is_none(), "nobody else sees anything of it");
     }
-    let (mut game, a, peer) = Game::with_scenes(346);
+    let (mut game, a, peer) = Game::before_a_ritual(346);
     game.ask_in(a, 346);
     assert!(game.arrive(a) && scenes(&peer).is_empty(), "the tests have none");
 }
 
 #[test]
 fn escape_ends_the_scene_and_opens_the_way() {
-    let (mut game, a, peer) = Game::with_scenes(352);
+    let (mut game, a, peer) = Game::before_a_ritual(352);
     game.skip(a);
     assert!(scenes(&peer).is_empty() && !game.arrive(a), "there is no scene");
     game.ask_in(a, 352);
@@ -135,7 +135,7 @@ fn escape_ends_the_scene_and_opens_the_way() {
 
 #[test]
 fn nobody_watches_a_scene_in_front_of_a_closed_door() {
-    let (mut game, a, peer) = Game::with_scenes(352);
+    let (mut game, a, peer) = Game::before_a_ritual(352);
     crate::game::jobs::dress_for_test(game.app.world_mut(), a, 3);
     game.ask_in(a, 352);
     game.step(13);
@@ -151,7 +151,7 @@ fn nobody_watches_a_scene_in_front_of_a_closed_door() {
 #[test]
 fn whoever_dies_or_leaves_during_the_scene_does_not_enter() {
     use silkroad_protocol::movement::EntityMovementInterrupt;
-    let (mut game, a, peer) = Game::with_scenes(358);
+    let (mut game, a, peer) = Game::before_a_ritual(358);
     game.ask_in(a, 358);
     game.change(a, |a| a.get_mut::<Health>().unwrap().current_health = 0);
     scenes(&peer);
