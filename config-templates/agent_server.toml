@@ -85,7 +85,10 @@ data-location = "./Silkroad"
 # daily-rewards counts the finished matches a day that bring a reward, for all
 # characters of an account together. One entry of a list is drawn each time. Items go to the item chest,
 # gold to the purse. A wrong code, amount or chance stops the start.
+# Styria Clash is off by default. For a one-hour registration window see docs/systems/styria.md.
 # [game.arena]
+# styria = []
+# styria-client-rewards = false
 # schedule = [{ from = "19:00", to = "22:00" }]
 # min-level = 20
 # teams = ["random", "party", "guild", "job"]

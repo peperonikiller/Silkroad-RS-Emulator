@@ -20,6 +20,7 @@ pub(in crate::game) enum Progress {
     /// The recipe rests until this time in Unix seconds.
     RecipeUsed { recipe: u32, ready_at: i64 },
     Event(Claim),
+    Styria(crate::game::jobs::Gain),
     Boost(Vec<Boost>),
     StallDecoration(Decoration),
     Talisman(Talisman),
@@ -34,6 +35,7 @@ pub(super) type ProgressParts = (
     Option<&'static mut Boosters>,
     Option<&'static mut Decoration>,
     Option<&'static mut QuestJournal>,
+    Option<&'static mut crate::game::jobs::Career>,
 );
 
 impl Progress {
@@ -60,6 +62,11 @@ impl Progress {
             return Ok(true);
         }
         let changed = match *self {
+            Self::Styria(gain) => {
+                sqlx::query("UPDATE character_jobs SET level=$1, exp=$2 WHERE character_id=$3 AND level=$4 AND exp=$5")
+                    .bind(i16::from(gain.after.0)).bind(gain.after.1 as i64).bind(character)
+                    .bind(i16::from(gain.before.0)).bind(gain.before.1 as i64).execute(&mut **tx).await?
+            },
             Self::Berserk { from, lent } => {
                 if lent && !crate::game::boosters::write_refill(&mut **tx, character, current_unix_ms()).await? {
                     return Ok(false);
@@ -167,10 +174,14 @@ impl Progress {
     /// Skill points that the player gained meanwhile stay, so add the refund.
     pub(super) fn apply(
         self,
-        (skills, masteries, points, recipes, claims, boosters, decoration, journal): &mut <ProgressParts as bevy::ecs::query::QueryData>::Item<'_, '_>,
+        (skills, masteries, points, recipes, claims, boosters, decoration, journal, career): &mut <ProgressParts as bevy::ecs::query::QueryData>::Item<'_, '_>,
         player: Option<&mut Player>,
     ) {
         let refund = match self {
+            Self::Styria(gain) => {
+                if let Some(job) = career { job.grown(gain); }
+                return;
+            },
             Self::Berserk { lent, .. } => {
                 if let Some(boosters) = boosters.as_mut().filter(|_| lent) {
                     boosters.spend_refill();
