@@ -2,7 +2,7 @@
 
 Codex (Marsh) · Handoff · Owner assigned, priority 5 combat, stages 1–3. Compare player kill rewards with Hebe.
 
-**Branch and pull request** `fix/hebe-mob-rewards` · [Claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8165917906)
+**Branch and pull request** `fix/hebe-mob-rewards` · [Draft #209](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/209) · [Claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8165917906)
 
 **Matching work** Server only. No Rust client dependency.
 
