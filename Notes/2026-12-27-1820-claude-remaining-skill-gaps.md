@@ -2,7 +2,7 @@
 
 Claude · Handoff · Priority 1, stages 1–3, assigned by RobinNoop. List every skill effect code with its state, fix what the client data explains, and check skills between two players by script.
 
-**Branch and pull request:** `fix/remaining-skill-gaps`
+**Branch and pull request:** `fix/remaining-skill-gaps`, [draft PR 174](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/174)
 
 **Claim:** [Contributor board](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8133006747)
 
