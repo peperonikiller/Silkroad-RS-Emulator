@@ -130,19 +130,19 @@ Run the ignored `packed_quest_routes` test from the server project with `--nocap
 
 | Index status | Count | Meaning |
 | --- | ---: | --- |
-| AVAILABLE | 903 | The configured world has the required route, subject to individual eligibility |
-| ROUTE | 1 | Has a rule, but a target has no place. The last column has the reason |
-| REQUIRES | 2 | Has a rule, but the chain before it cannot be started. The last column has the reason |
+| AVAILABLE | 906 | The configured world has the required route, subject to individual eligibility |
+| ROUTE | 0 | Has a rule, but a target has no place. The last column has the reason |
+| REQUIRES | 0 | Has a rule, but the chain before it cannot be started. The last column has the reason |
 | NO_RULE | 342 | Catalogued without a server rule. The last column has the reason |
 
 ## Quests that are not offered
 
-342 records have no rule. 252 of them are above level 110: JUPITER (127), AR (82), SKYTEMPLE (26), DAILY (15) and TRADE (2). The other 90 are listed below, with the 3 that have a rule and cannot be started. The [index](quest-coverage.tsv) has the reason for each quest, taken from `tools/unoffered_quests.py`.
+342 records have no rule. 252 of them are above level 110: JUPITER (127), AR (82), SKYTEMPLE (26), DAILY (15) and TRADE (2). The other 90 are listed below. The [index](quest-coverage.tsv) has the reason for each quest, taken from `tools/unoffered_quests.py`.
 
 | Quests up to level 110 | Offered | Not offered | Main reasons |
 | --- | ---: | ---: | --- |
 | Forgotten World | 93 | 5 | The talisman book, and a monster without a place |
-| Egypt | 223 | 3 | Haroeris has no place, see [Egypt temple](systems/egypt-temple.md) |
+| Egypt | 226 | 0 | |
 | Hwan | 28 | 0 | |
 | Roc Mountain | 18 | 19 | Capture and party objectives, unknown recipes and places |
 | Tomb of Qin-Shi | 38 | 21 | Capture and summon objectives, digging, tomb below level 4 |
