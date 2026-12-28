@@ -2,6 +2,14 @@
 
 Local client and server, December 22, 2026. This report covers the 1.696 data installed here. The F10 mall is still reserved for a later pass.
 
+## Chinese Recovery tab
+
+The Chinese character spawn list must include mastery `276` without a secondary ID. The official 1.706 data places it in `UIIT_CTL_CURE_SKILL` (Recovery) and calls the skill tree inside it Force. The three elemental trees use `277` and remain separate. A missing reference such as `267` is skipped at login, so the client will not show the tab even for a trained character.
+
+With the updated agent, log in on a Chinese character, press S and open Recovery between Force and Job. Check that Force Mastery starts at level zero. Raise it, log out, and check the saved level after signing in again. Installations that override `game.masteries.chinese` should also replace `267` with `276` in their override and restart the agent. No database migration is needed.
+
+To check learning and effects, set `SILKROAD_MEDIA_PK2` to the local official archive and run `cargo test --locked -p silkroad-agent --bin silkroad-agent packed_recovery_ranks_and_effects -- --ignored`. The test sends each eligible rank through the learning handler and checks the main effect of each skill at its highest rank through level 110.
+
 ## Player debuff timers in 1.696
 
 The owner's `0x30D2` table comes before the public `0x3057` status mask. Each set bit in ascending order has a 32-bit total duration, 16-bit elapsed time and 16-bit effect value. The client multiplies both times by 100 ms at `00DDC89B` and `00DDC8A6`. The icon stores them at offsets 8 and 24, advances the second and subtracts it from the first (`00B83C48`, `00B871C9`). A six-second burn after 100 ms therefore sends 60 and 1. Reapplying the same effect starts a new timer even when the mask stays the same.
