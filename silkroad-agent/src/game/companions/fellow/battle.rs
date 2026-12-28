@@ -3,6 +3,7 @@
 //! `growth::stats`. Damage goes through `game::damage` like that of an attack pet.
 use super::super::combat::SPARE_RANGE;
 use super::super::pet::Pet;
+use super::super::way::Step;
 use super::super::world::{beside, flat, Companions, LOST};
 use super::super::{store as pets, COMPANION_ATTACK};
 use super::growth;
@@ -190,7 +191,8 @@ pub(super) fn fight(
 
     // States on a player wait until no master is borrowed any more.
     let mut states = Vec::new();
-    for (&(entity, _), active) in companions.of_kind(Kind::Fellow) {
+    let (pets, searches) = companions.with_searches(Kind::Fellow);
+    for (&(entity, _), active) in pets {
         let Ok(mut master) = masters.get_mut(entity) else {
             (active.fight.prey, active.fight.engaged, active.fellow.order) = (None, None, None);
             continue;
@@ -289,7 +291,17 @@ pub(super) fn fight(
         let reach = AttackSkill::get_range_for_attack(skill, None) + SPARE_RANGE;
         let near = apart(place, &active.position) <= reach;
         if !near || !tools.nav.clear_segment(&active.position, place, |_| true) {
-            if near {
+            if active.in_dungeon() {
+                if !active.body.rooted() {
+                    match active.approach(&tools.nav, place.position(), reach / 2.0, reach, now, searches) {
+                        Step::Go(message) => tell(&|client| client.send(message.clone())),
+                        Step::Stay => {},
+                        Step::NoWay => {
+                            (active.fight.prey, active.fight.engaged, active.fellow.order) = (None, None, None);
+                        },
+                    }
+                }
+            } else if near {
                 // It stands behind something.
                 (active.fight.prey, active.fight.engaged, active.fellow.order) = (None, None, None);
             } else if !active.body.rooted() && active.destination.is_none_or(|old| flat(old, place.position()) > reach) {
