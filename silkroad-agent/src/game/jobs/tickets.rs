@@ -186,7 +186,7 @@ fn choose(
         let items = items.as_deref().map_or_else(WorldData::items, |goods| goods.0);
         let mut draft = Draft::new(&bag, *gold);
         match exchange(&mut draft, items, deal, job_type(player.user.job), &mut rand::rng()) {
-            Ok(()) => store.submit(event.player, player, &mut bag, draft, Receipt::Tickets(deal), client),
+            Ok(()) => store.submit(event.player, player, &mut bag, draft, Receipt::Bundles(deal), client),
             Err(line) => deal.say(client, line),
         }
     }

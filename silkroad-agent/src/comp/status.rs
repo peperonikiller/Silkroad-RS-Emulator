@@ -221,7 +221,15 @@ impl ActiveStatusEffects {
         let left = self.buffs.iter().chain(&self.passives).filter_map(|buff| buff.mods.resistance)
             .filter(|r| r.mask & kind.bit() != 0 && level <= r.level)
             .fold(f32::from(chance.min(100)), |left, r| left * f32::from(100 - r.percent.min(100)) / 100.0);
-        left.round() as u8
+        self.bad_status.catching(left).round().min(100.0) as u8
+    }
+
+    /// Strength that a state of this strength has on this body (`reat`, `bgra`: "Effect reduced").
+    /// It stays a state, but a weaker cure ends it.
+    pub(crate) fn weakened(&self, kind: BadStatusType, level: u8) -> u8 {
+        let points: u32 = self.buffs.iter().chain(&self.passives).filter_map(|buff| buff.mods.state_reduction)
+            .filter(|(mask, _)| mask & kind.bit() != 0).map(|(_, points)| points).sum();
+        u32::from(level).saturating_sub(points).max(1) as u8
     }
 
     /// Cancels a buff matching either `skill_id` or `token` (used by `0x7074 CancelBuff`).
@@ -275,12 +283,17 @@ impl ActiveStatusEffects {
         for buff in &self.buffs {
             mods.phy_atk_pct += buff.mods.phy_atk_pct.min(most);
             mods.mag_atk_pct += buff.mods.mag_atk_pct.min(most);
+            mods.phy_atk_flat += buff.mods.phy_atk_flat.min(most);
+            mods.mag_atk_flat += buff.mods.mag_atk_flat.min(most);
         }
         for buff in &self.passives {
             mods.phy_atk_pct += buff.mods.phy_atk_pct;
             mods.mag_atk_pct += buff.mods.mag_atk_pct;
+            mods.phy_atk_flat += buff.mods.phy_atk_flat;
+            mods.mag_atk_flat += buff.mods.mag_atk_flat;
         }
         for buff in self.buffs.iter().chain(&self.passives) {
+            mods.shield_def_loss_pct = mods.shield_def_loss_pct.max(buff.mods.shield_def_loss_pct);
             mods.phy_def_pct += buff.mods.phy_def_pct;
             mods.mag_def_pct += buff.mods.mag_def_pct;
             mods.phy_def_flat += buff.mods.phy_def_flat;

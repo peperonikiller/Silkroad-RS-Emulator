@@ -13,7 +13,7 @@ This page lists the event systems. Each has its own page with the messages, rule
 | [Egypt temple](egypt-temple.md) | `egypt-temple` | Two periods a day for each group of shrines, at local times | Nothing. `[game.egypt-temple]` changes the times and can give Haroeris a place |
 | [Battlefield of Infinity](battlefield-of-infinity.md) | `battlefield-of-infinity` | Closed. The game data does not say which monsters come, when, or what they reward | The fights under `[game.dungeons]` |
 | [Dungeon copies and party calls](dungeon-calls.md) | `dungeon-calls` | Works, but the only dungeon behind it is the Battlefield of Infinity | The same |
-| [Dungeon of Vicious Shadows](vicious-shadows.md) | none | Not built. Only the messages are known | Stages, monsters and rewards |
+| [Dungeon of Vicious Shadows](vicious-shadows.md) | `vicious-shadows` | On | The way to a ticket |
 | Christmas socks, below | none | Not built. The owner has not decided yet | See below |
 
 The switch `events` has no effect.

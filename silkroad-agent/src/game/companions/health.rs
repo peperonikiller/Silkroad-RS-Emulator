@@ -50,7 +50,7 @@ impl Body {
 
     /// The states of a monster's skill, after a hit that the pet survived.
     pub fn suffer_from(&mut self, skill: &RefSkillData, attacker: u32) {
-        self.status.bad_status.on_damage_received();
+        self.status.bad_status.on_damage_received(skill.is_magical_attack());
         roll_and_apply_debuffs(skill, None, attacker, &mut self.status);
     }
 

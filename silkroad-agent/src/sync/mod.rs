@@ -292,6 +292,25 @@ mod tests {
     use crate::agent::state::Idle;
     use crate::comp::{pos::Position, GameEntity};
 
+    #[cfg(feature = "riding-horses")]
+    #[test]
+    fn transport_correction_stops_the_vehicle_for_rider_and_observers() {
+        use crate::game::mounts::Rides;
+        let mut app = App::new();
+        app.init_resource::<SynchronizationCollector>().init_resource::<Rides>()
+            .add_systems(bevy::prelude::Update, collect_movement_update);
+        let place = silkroad_game_base::GlobalLocation::from_ingame_location(6450., 959.).with_y(0.);
+        let mut pos = Position::new(place, silkroad_game_base::Heading(0.));
+        pos.move_to(place);
+        let owner = app.world_mut().spawn((GameEntity { ref_id: 1907, unique_id: 1 }, pos, Idle)).id();
+        app.world_mut().resource_mut::<Rides>().mount_transport_for_test(owner);
+        app.update();
+        let updates = app.world_mut().resource_mut::<SynchronizationCollector>().collect_updates();
+        assert_eq!(updates.len(), 1);
+        assert!(matches!(&updates[0].change_self, Some(SelfUpdate::EntityMovementInterrupt(p)) if p.entity_id == 900));
+        assert!(matches!(&updates[0].change_others, Some(OtherUpdate::EntityMovementInterrupt(p)) if p.entity_id == 900));
+    }
+
     /// B023 puts the own character down even inside a wall. See `docs/systems/walls-outdoors.md`.
     #[test]
     fn at_a_wall_only_the_others_get_the_place() {

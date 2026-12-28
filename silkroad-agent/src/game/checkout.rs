@@ -70,9 +70,11 @@ pub(in crate::game) enum Receipt {
     Scroll(crate::game::boosters::Reply),
     Hole(crate::game::instance::HoleReply),
     /// The commerce manager says how it went.
-    Tickets(crate::game::jobs::tickets::Deal),
+    Bundles(crate::game::jobs::tickets::Deal),
     Box(crate::game::item_boxes::Reply),
     Decoration(ItemUseResponse),
+    /// The entry into the Dungeon of Vicious Shadows. Its answer comes from there.
+    Ticket(crate::game::instance::TicketReply),
 }
 
 impl Receipt {
@@ -97,9 +99,10 @@ impl Receipt {
             Self::Avatar(reply) => reply.send(client),
             Self::Scroll(reply) => reply.send(client),
             Self::Hole(reply) => reply.send(client),
-            Self::Tickets(deal) => deal.say(client, 'C'),
+            Self::Bundles(deal) => deal.say(client, 'C'),
             Self::Box(reply) => reply.send(client),
             Self::Decoration(used) => client.send(used),
+            Self::Ticket(_) => {},
             Self::Expansion { used, update, .. } => {
                 client.send(used);
                 client.send(update);
@@ -150,13 +153,14 @@ impl Receipt {
                 client.send(crate::game::item_exchange::equipment::refusal(InventoryOperationError::Busy))
             },
             Self::Event(reply) => reply.reject(client),
-            Self::Tickets(deal) => deal.say(client, 'E'),
+            Self::Bundles(deal) => deal.say(client, 'E'),
             Self::Box(reply) => reply.reject(client),
             Self::Decoration(_) => client.send(ItemUseResponse::Failure { error_code: 0x181e }),
             Self::Avatar(reply) => reply.reject(client),
             Self::Scroll(reply) => reply.reject(client),
             Self::Trade(_) => client.send(InventoryOperationResult::Failure(InventoryOperationError::Busy)),
             Self::Restore(_) => client.send(BuybackResponse::Failure { error_code: 0x181e }),
+            Self::Ticket(_) => {},
             Self::Supply(_) => {}, // No client request to reject. The loop verifies the result.
             Self::Repair(_) => client.send(ItemRepairResponse::Failure { error_code: 0x181e }),
             Self::Expansion { .. } | Self::Spirit(_) | Self::SpiritBoost(..) | Self::Hammer { .. } | Self::Berserk { .. }
@@ -757,6 +761,9 @@ pub(crate) fn finish(
             crate::game::events::seasonal::contribute(&mut cmd, *season);
         }
         if let (Outcome::Saved, Receipt::Hole(reply)) = (&result, &mut receipt) {
+            reply.paid();
+        }
+        if let (Outcome::Saved, Receipt::Ticket(reply)) = (&result, &mut receipt) {
             reply.paid();
         }
         if let (Outcome::Saved, Some(bill), Some(spent)) = (&result, draft.bill, &mut spent) {
