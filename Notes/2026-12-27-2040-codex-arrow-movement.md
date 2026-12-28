@@ -3,7 +3,7 @@
 Codex (Marsh) | Handoff | Owner assignment, official-client compatibility stages 1-3
 [Contributor claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8136997107)
 
-Branch `fix/arrow-movement-sync` against server main. No client changes or matched revision.
+[Server PR #179](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/179) on `fix/arrow-movement-sync` against server main. No client changes or matched revision.
 
 ## Changes
 
