@@ -89,7 +89,7 @@ fn nearest(mut found: Vec<(f32, Entity)>, limit: usize) -> impl Iterator<Item = 
     found.into_iter().take(limit).map(|(_, entity)| entity)
 }
 
-fn restore(health: &mut Health, mana: Option<&mut Mana>, skill: &RefSkillData, status: &ActiveStatusEffects) {
+pub(super) fn restore(health: &mut Health, mana: Option<&mut Mana>, skill: &RefSkillData, status: &ActiveStatusEffects) {
     let Some((hp, hp_pct, mp, mp_pct)) = skill.params.iter().find_map(|param| match *param {
         SkillParam::Heal { hp_abs, hp_percentage, mp_abs, mp_percentage } => Some((hp_abs, hp_percentage, mp_abs, mp_percentage)),
         _ => None,

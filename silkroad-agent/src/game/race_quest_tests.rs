@@ -265,6 +265,8 @@ impl Audit {
             if !game.rule(id).delivery() {
                 for (index, objective) in game.rule(id).objectives.iter().enumerate() {
                     let sources: Vec<u32> = match &definition.collection {
+                        // The second objective is the wait, which takes the place of the feathers.
+                        Some(_) if index == 1 && pages::one_is_enough(id) => vec![],
                         Some(all) if all.items.len() == 1 => all.sources.iter().map(|source| source.0).collect(),
                         // What is behind the sources is a visit.
                         Some(all) => all.sources.get(index).map(|source| source.0).into_iter().collect(),

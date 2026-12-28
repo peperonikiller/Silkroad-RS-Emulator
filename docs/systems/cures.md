@@ -47,7 +47,7 @@ Read: `curt` is a mask and a strength, `curl` a mask, a percentage and a level, 
 - A pure cure shows no buff icon. The status update 3057 tells everybody nearby what ended.
 - A cast without anything to end costs its MP and starts its timer, like any other cast.
 
-Fire Shield (`bgra 63 18 0`) used to end every state, stun included. Its text says that it decreases the power of abnormal states. The amount, 18 to 78, is on the scale of the strength, but nothing says how the server applies it. It is now only a buff with its icon. The other resistance in its record (`real`) is not built either.
+Fire Shield (`bgra 63 18 0`) used to end every state, stun included. Its text says that it decreases the power of abnormal states. The amount, 18 to 78, is on the scale of the strength. States that arrive while it runs are weaker by that number, so a weaker pill ends them, see [skills](../skill-parity.md#effects-of-skills-in-combat). It ends nothing that is already there. The resistance in its record (`real`) works too.
 
 The text of Innocent also says that it removes a cursed Bloody Trap. That is bit 24 of its mask, and it works. One monster skill (25049) has the same three tags. Monsters do not cure.
 

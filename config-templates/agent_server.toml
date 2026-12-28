@@ -202,6 +202,7 @@ data-location = "./Silkroad"
 # dungeon-calls = false
 # pharaoh-tomb = false
 # forgotten-world = false
+# vicious-shadows = false
 # test-arena = false
 # quest-fights = false
 # fortress-war = false

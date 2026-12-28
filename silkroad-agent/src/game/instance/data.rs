@@ -29,10 +29,12 @@ pub(crate) struct Arena {
     pub(super) trial: Option<super::trial::Trial>,
     pub(super) hole: Option<super::forgotten::Hole>,
     pub(super) vault: Option<super::vault::Vault>,
+    /// The Dungeon of Vicious Shadows.
+    pub(super) shadows: bool,
 }
 
 const fn arena(name: &'static str, gate: u16, manager: u32, party: bool, lowest: u8) -> Arena {
-    Arena { name, gate, manager, party, levels: (lowest, lowest + 9), tomb: None, trial: None, hole: None, vault: None }
+    Arena { name, gate, manager, party, levels: (lowest, lowest + 9), tomb: None, trial: None, hole: None, vault: None, shadows: false }
 }
 
 /// teleportdata.txt and gameworldconfigdata.txt of Media.pk2. The limit is
@@ -57,7 +59,7 @@ const REGION: u16 = 27091;
 const ENTRANCE: Vector3<f32> = Vector3::new(800., 800., 950.);
 
 /// Gates that lead into the Dungeon of Vicious Shadows.
-const SHADOWS: [u16; 2] = [340, 341];
+const SHADOWS: [u16; 2] = [super::shadows::PRIEST_GATE, 341];
 
 /// A place that nobody may reach in the open world.
 pub(crate) fn separate_copy(gate: u16) -> bool {
@@ -66,7 +68,7 @@ pub(crate) fn separate_copy(gate: u16) -> bool {
 
 impl Arena {
     pub(super) fn of_gate(gate: u32) -> Option<&'static Self> {
-        ARENAS.iter().chain(&super::tomb::DEPTHS).find(|arena| u32::from(arena.gate) == gate)
+        ARENAS.iter().chain(&super::tomb::DEPTHS).chain([&super::shadows::DUNGEON]).find(|arena| u32::from(arena.gate) == gate)
     }
 
     pub(super) fn capacity(&self) -> usize {
@@ -76,14 +78,18 @@ impl Arena {
         if self.party { PARTY_SIZE } else { 1 }
     }
 
-    /// The battlefields ask for the highest level that a character ever had, the tomb and the
-    /// Forgotten World for the one that it has (LEVEL_MINIMUM_NUM without MAX).
+    /// The battlefields ask for the highest level that a character ever had, the other
+    /// dungeons for the one that it has (LEVEL_MINIMUM_NUM without MAX).
     pub(super) fn admits(&self, level: &Leveled) -> bool {
-        let level = if self.tomb.is_some() || self.hole.is_some() { level.current_level() } else { level.max_level_reached() };
+        let today = self.tomb.is_some() || self.hole.is_some() || self.shadows;
+        let level = if today { level.current_level() } else { level.max_level_reached() };
         (self.levels.0..=self.levels.1).contains(&level)
     }
 
     pub(super) fn entrance(&self) -> Position {
+        if self.shadows {
+            return super::shadows::entrance();
+        }
         if let Some(trial) = &self.trial {
             return trial.entrance();
         }
@@ -98,6 +104,9 @@ impl Arena {
 
     pub(super) fn holds(&self, position: &Position) -> bool {
         let region = position.position().region();
+        if self.shadows {
+            return super::in_shadows(region);
+        }
         if let Some(trial) = &self.trial {
             return trial.holds(region);
         }

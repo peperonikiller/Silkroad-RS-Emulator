@@ -90,7 +90,7 @@ pub(super) struct Vault {
 const fn vault(name: &'static str, level: u8, vault: Vault) -> Arena {
     Arena {
         name, gate: 0, manager: 0, party: true, levels: (level, u8::MAX),
-        tomb: None, trial: None, hole: None, vault: Some(vault),
+        tomb: None, trial: None, hole: None, vault: Some(vault), shadows: false,
     }
 }
 
@@ -302,6 +302,7 @@ fn open(door: &mut Door, journals: &Query<&QuestJournal>, leader: Entity, quest:
         arena,
         fight: None,
         trial: None,
+        shadows: None,
         vault: Some(Run {
             ground, entered: now, began: None, foe: 0, next_at: None, called: now, warned: 0, home_at: None,
         }),

@@ -1,6 +1,6 @@
 # NPC quest coverage in 1.696
 
-The [quest index](quest-coverage.tsv) lists all 1,248 records by ID, title, level, NPCs and availability. The level 110 server reports **879 available quests** across the two origins. A character sees a subset based on origin, prerequisites, level and completion history.
+The [quest index](quest-coverage.tsv) lists all 1,248 records by ID, title, level, NPCs and availability. The level 110 server offers **951 quests** across the two origins. A character sees a subset based on origin, prerequisites, level and completion history.
 
 The regional table uses the extracted Media data. Run `python tools/regional_quests.py PATH_TO_TEXTDATA --check` to validate the checked-in rules and print a route audit. Omit `--check` to regenerate after updating the extraction. The generator reads QuestData, QuestContentsData, Quest, CharacterData, ItemData, RefQuestReward, RefQuestRewardItems, NpcPos and the English quest text tables. The published client catalogue contains 1,248 active quest records.
 
@@ -14,7 +14,9 @@ The regional table uses the extracted Media data. Run `python tools/regional_que
 | Goods Supplier equipment gifts | 64 |
 | Egypt field quests | 116 |
 | Hunts, collections, deliveries and errands with limits, jobs or deeds | 423 |
-| **Total rules** | **879** |
+| Egypt temple | 27 |
+| Genie's Lamp, see [genie](systems/genie.md) | 35 |
+| **Total rules** | **969** |
 
 The original regional records span CH, WC, EU, CA and KT. Of these, 108 records require at least one predecessor. A character must return to the specified NPC and complete the earlier quest to unlock the next step. The existing normal, non-party monster credit rule is retained. Media lists collection sources without disclosing server drop odds. The local policy is 100% for eligible kills, except for the existing 50% Movoi/Elemental Roots quest (1245). Earth Ghosts (1179) uses the monster named in the objective since its field marker includes three other enemy types.
 
@@ -72,6 +74,8 @@ The server offers five Chinese or nine European weapons. It resolves a six-piece
 **Living monsters.** 131 (Slow One), 265 (thief) and 298 (Tomb Snake Master) ask for a living monster. The player selects it and uses the item of the quest. A caught monster is gone for everybody else and walks behind its captor under the captor's name. It is lost when its time is over (50 minutes for 131, 60 for 298), when the captor dies, and when the captor signs out. The hunt then starts again. The giver has more powder or rope once a day, and more feed for 131 at any time.
 
 **Quests with a clock.** 39 ends after two hours, also while the player is away. In 137 the player brings feathers or waits. `character_quests.due_at` keeps the end.
+
+**How a captive appears.** The captives are characters of type 1.2.3.6 and follow the player as a companion does. In spawn packets (3015, 3019) such an entry ends, after the usual character part, with the name of the owner and the world ID of the owner (u32). Other companions have more fields there. The client reads the name in `009D27D0`, where subtype 6 reads nothing else, and the ID in `009D1E90`. Only the single 3015 has the spawn event byte behind it. This comes from the program code and was not yet seen on screen in the official client. The Rust client does not know this form yet.
 
 **Items that work in one place.** 140 (essences on the seven peaks, in the order of the speech), 286 (pickaxes on the third and fourth level of the tomb) and 418 (a flag in front of the Donwhang cave).
 
@@ -146,27 +150,27 @@ Run the ignored `packed_quest_routes` test from the server project with `--nocap
 
 | Index status | Count | Meaning |
 | --- | ---: | --- |
-| AVAILABLE | 903 | The configured world has the required route, subject to individual eligibility |
-| ROUTE | 1 | Has a rule, but a target has no place. The last column has the reason |
+| AVAILABLE | 951 | The configured world has the required route, subject to individual eligibility. 15 lamp quests of the levels 71 to 100 count here, although the test itself asks at level 110 |
+| ROUTE | 16 | Has a rule, but a target has no place (556), or it is a lamp quest above level 110. The last column has the reason |
 | REQUIRES | 2 | Has a rule, but the chain before it cannot be started. The last column has the reason |
-| NO_RULE | 342 | Catalogued without a server rule. The last column has the reason |
+| NO_RULE | 279 | Catalogued without a server rule. The last column has the reason |
 
 ## Quests that are not offered
 
-342 records have no rule. 252 of them are above level 110: JUPITER (127), AR (82), SKYTEMPLE (26), DAILY (15) and TRADE (2). The other 90 are listed below, with the 3 that have a rule and cannot be started. The [index](quest-coverage.tsv) has the reason for each quest, taken from `tools/unoffered_quests.py`.
+279 records have no rule. 237 of them are above level 110. The other 42 are listed below, with the 3 that have a rule and cannot be started. The [index](quest-coverage.tsv) has the reason for each quest, taken from `tools/unoffered_quests.py`.
 
 | Quests up to level 110 | Offered | Not offered | Main reasons |
 | --- | ---: | ---: | --- |
 | Forgotten World | 93 | 5 | The talisman book, and a monster without a place |
 | Egypt | 223 | 3 | Haroeris has no place, see [Egypt temple](systems/egypt-temple.md) |
 | Hwan | 28 | 0 | |
-| Roc Mountain | 18 | 19 | Capture and party objectives, unknown recipes and places |
-| Tomb of Qin-Shi | 38 | 21 | Capture and summon objectives, digging, tomb below level 4 |
-| Genie's Lamp | 0 | 20 | Random reward without published chances |
+| Roc Mountain | 28 | 9 | The monsters for the potions and the Slave Watchers have no place |
+| Tomb of Qin-Shi | 50 | 9 | Quest 304 is a played scene with ShinMoo without a known course, and eight quests follow it |
+| Genie's Lamp | 20 | 0 | |
 | Tutorial | 0 | 6 | No reward, or free potions of unknown number |
-| Taklamakan | 4 | 5 | Time limit of 4 days without a unit, and its followers |
+| Taklamakan | 9 | 0 | |
 | Job quests | 96 | 5 | Merchant job, places above level 110 |
-| Beginner support | 5 | 5 | Unpublished event rules, unknown place |
+| Beginner support | 6 | 4 | The weekend gift of So-Ok, a decision of the owner |
 | Potion merchants | 0 | 3 | Premium items, marked as not available |
 | Guide entry | 0 | 1 | Not a quest |
 

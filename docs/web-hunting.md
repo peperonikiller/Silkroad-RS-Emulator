@@ -21,9 +21,19 @@ The active PLUS effect is checked by the agent on every update. PLUS expiry, the
 
 While idle, drag the outdoor map beneath the gold circle. Arrow keys move the center by one metre, or ten with Shift. **Set** saves the selected center and radius immediately for this character. Save other edits separately. **Cancel** discards the preview. **Follow me** clears the saved center and uses your position at the next start.
 
-With a saved center, an outdoor character outside the circle walks to training before attacking. A town start requires an enabled online Loop and a saved wilderness center. It starts with shopping and repair, skipping the return scroll. Blocked centers, instances and destinations inside town cannot be selected for hunting. Walkability is checked on Start. The character must be in the world to browse terrain. Moving the map never reveals distant characters, enemies or drops.
+With a saved center, an outdoor character outside the circle walks to training before attacking. A town start requires an enabled online Loop and a saved wilderness center. It starts with shopping and repair, skipping the return scroll. The outdoor map cannot select blocked centers, town destinations or dungeon entrances as routes into an instance. Walkability is checked on Start. The character must be in the world to browse terrain. Moving the map never reveals distant characters, enemies or drops.
 
-During a hunt the map follows the character. Zoom with + and − and use Fit to reset. Gold marks monsters, red shows attackers, and green squares mark your own nearby drops. Point at a marker for its name, ID, health and distance. The training circle also limits pickup. Inside dungeons the grid works without outdoor tiles.
+During a hunt the map follows the character. Zoom with + and − and use Fit to reset. Gold marks monsters, red shows attackers, and green squares mark your own nearby drops. Point at a marker for its name, ID, health and distance. The training circle also limits pickup. Inside a dungeon the map uses signed local coordinates and a gold overlay sampled from the floor mesh every five metres. It is a guide to nearby terrain. Paths are checked separately against walls, doors and elevation.
+
+### Cave hunts
+
+Enter the desired floor in game first. In **Account → Botting**, check the floor name (for example **Jangan Cave · B1**) and press **Start hunt** to hunt around your position. To move the circle, drag the map and press **Set**. Pick nearby ground on the same deck. The server checks the route at start and rejects centers over 150 m away. Use **Follow me** to clear a saved center on the current map.
+
+In Jangan Cave, web hunts skip trap statues by default. You can still choose one in **Only target these IDs**. An area attack can break a nearby statue even if you skipped it. See [Qin Tomb statues](qin-statues.md).
+
+Each character has one dungeon center in addition to the outdoor center. Entering a different dungeon map defaults to your current position until you save another spot. The server uses only the instance you are in. Crossing to another map or instance ends the hunt. Enter the next floor manually and start again. Normal entry requirements, timers and PLUS restrictions still apply.
+
+Town trips, shopping and automatic sales pause underground. Pack supplies before entering. Protection, skill rotation, drop filters and the hunt radius still apply. Check your monster allowlist for outdoor targets before starting.
 
 In Skills, add learned attacks to the rotation or choose the saved game list. The controller skips unavailable ranks, rotates on the same live target and leaves basic attacks running between casts. Select one imbue for combat. Missing self buffs, speed, Devil’s Spirit and Berserk each have separate switches. A learned speed skill takes priority over a selected drug. Speed drugs consume real items. Ordinary cooldowns, gear and MP rules still apply.
 

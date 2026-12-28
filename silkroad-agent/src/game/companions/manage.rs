@@ -1,12 +1,8 @@
 //! Dismissing, naming and setting up a pet.
-use super::commands::Owner;
+use super::commands::{Effect, Owner, Store};
 use super::pet::Kind;
-use super::store;
 use super::world::Companions;
 use super::*;
-use crate::ext::DbPool;
-use crate::persistence::ProgressionWrites;
-use crate::tasks::TaskCreator;
 
 /// Local choice: the client shows longer names, but nothing needs them.
 const LONGEST_NAME: usize = 12;
@@ -23,9 +19,7 @@ pub(super) fn pet_requests(
     mut settings: MessageReader<PlayerInputEvent<PetSettingsRequest>>,
     mut owners: Query<Owner>,
     mut companions: ResMut<Companions>,
-    mut writes: ResMut<ProgressionWrites>,
-    tasks: Res<TaskCreator>,
-    pool: Res<DbPool>,
+    mut store: Store,
 ) {
     // The client sends one request for transports and one for all other pets.
     let dismissals = dismissals.read().map(|event| (event.player, event.input.unique_id, false));
@@ -33,7 +27,7 @@ pub(super) fn pet_requests(
     for (player, uid, transport) in dismissals.chain(releases) {
         // The riding system answers for its horses.
         #[cfg(feature = "riding-horses")]
-        if transport && rides.has_vehicle(player, uid) {
+        if transport && rides.has_vehicle(player, uid) && !rides.on_transport(player) {
             continue;
         }
         let Ok(mut owner) = owners.get_mut(player) else { continue };
@@ -58,6 +52,12 @@ pub(super) fn pet_requests(
             continue;
         }
         if transport {
+            if let Some(mut cart) = pet.filter(|p| p.bag.items().next().is_some()).cloned() {
+                let place = companions.position(player, uid).expect("shown transport");
+                let spoils = super::raid::unload(&mut cart, &place, &owner);
+                store.submit(player, &mut owner, vec![], cart, Effect::Raid { spoils, rewards: vec![], manual: true });
+                continue;
+            }
             owner.client.send(PetReleaseResponse::Success);
         } else {
             owner.client.send(DismissPetResult::Success);
@@ -65,7 +65,7 @@ pub(super) fn pet_requests(
             if let Some(pet) = id.and_then(|id| owner.keeper.as_deref_mut()?.get_mut(id)) {
                 if let Some(fellow) = &mut pet.fellow {
                     fellow.rested_at = unix_now() + super::fellow::REST;
-                    store::save(&mut writes, &tasks, &pool, owner.player, pet);
+                    store.save_pet(owner.player, pet);
                 }
             }
         }
@@ -83,7 +83,7 @@ pub(super) fn pet_requests(
         };
         if pet.name != event.input.name {
             pet.name = event.input.name.clone();
-            store::save(&mut writes, &tasks, &pool, owner.player, pet);
+            store.save_pet(owner.player, pet);
         }
         owner.client.send(PetRenameResponse::Success);
         owner.client.send(CompanionUpdate {
@@ -103,7 +103,7 @@ pub(super) fn pet_requests(
         };
         if pet.settings != settings {
             pet.settings = settings;
-            store::save(&mut writes, &tasks, &pool, owner.player, pet);
+            store.save_pet(owner.player, pet);
         }
         owner.client.send(PetSettingsResponse::Success { pet: uid, kind, settings });
     }

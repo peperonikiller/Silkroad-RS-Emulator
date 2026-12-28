@@ -20,8 +20,8 @@ const FORGOTTEN_WARNINGS: &[u8] = &[60, 10, 5];
 
 impl MapCopy {
     fn warning(&mut self, now: Duration) -> Option<u8> {
-        if self.arena.trial.is_some() || self.arena.vault.is_some() {
-            // It has words of its own.
+        if self.arena.trial.is_some() || self.arena.vault.is_some() || self.arena.shadows {
+            // They have words of their own.
             return None;
         }
         let left = self.closes_at.saturating_sub(now);

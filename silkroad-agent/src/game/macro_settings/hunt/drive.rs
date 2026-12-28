@@ -85,6 +85,10 @@ pub(super) fn drugs(bag: &PlayerInventory) -> Vec<(u32, u8, u16)> {
         .collect()
 }
 pub(super) fn xy(at: &Position) -> [f32; 2] {
+    let local = at.position().to_local();
+    if local.0.is_dungeon() {
+        return [local.1.x / 10., local.1.z / 10.];
+    }
     let p = at.position().0;
     [p.x / 10. - 135. * 192., p.z / 10. - 92. * 192.]
 }

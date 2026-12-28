@@ -121,7 +121,7 @@ More about kits, cures and states:
 - A return scroll or recall that is still counting down ends when a transport appears.
 - A guild recall is refused with a transport or stored goods.
 - Stalls, trades, consignment, chest and guild storage refuse goods. Letters and gifts only hand out new items.
-- Leaving the job is refused while a transport is out or holds goods, see [jobs](jobs.md). Goods are lost only with a destroyed transport. On the death of the owner the transport stays. After dismissal or logout the goods wait in the scroll. A transport does not expire.
+- Leaving the job is refused while a transport is out or holds goods, see [jobs](jobs.md). A destroyed transport or an active transport at logout drops its goods. On the death of the owner the transport stays. Manual transport release drops ordinary cargo once the empty bag is committed, including while mounted. Dismounting alone keeps the animal and bag. Logout clears the active scroll's summon flag and cargo together before publishing the ground drops. A transport does not expire.
 - Only the robbery between jobs can hurt a transport, see [jobs](jobs.md). With `job_robbery = false` nothing can. Then thieves trade at the normal merchants.
 - With `pet_extras` on a kit heals a transport that was hit. At full health it is refused with `187A`. States never stay on a transport, so there is nothing to cure. It starts with full health each time it is called.
 
