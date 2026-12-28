@@ -284,7 +284,7 @@ pub(crate) fn handle_damage(
             if let Some(end) = landing {
                 if player {
                     if let SkillPartDamage::Default(value) = hit_parts[index] {
-                        hit_parts[index] = SkillPartDamage::Knockback(value);
+                        hit_parts[index] = SkillPartDamage::Knockback(value, super::action::skill_point(end));
                     }
                     if let Some(goal) = target_goal.as_deref_mut().filter(|goal| goal.can_stop_movement()) {
                         goal.reset();
@@ -301,9 +301,10 @@ pub(crate) fn handle_damage(
                     }
                     let Some(mut position) = victim.get_mut::<Position>() else { return };
                     if position.position().0 != start.0 { return; }
-                    position.move_to(end);
                     if player {
-                        position.interrupt_route();
+                        position.push_to(end);
+                    } else {
+                        position.move_to(end);
                     }
                     victim.insert(Pushback { until });
                     if victim.contains::<Moving>() {
@@ -751,7 +752,7 @@ mod tests {
         use crate::comp::visibility::Visibility;
         use crate::input::PlayerInputEvent;
         use silkroad_protocol::movement::{
-            EntityMovementInterrupt, MovementDestination, MovementTarget as Input, PlayerMovementRequest,
+            EntityMovementInterrupt, MovementTarget as Input, PlayerMovementRequest,
             PlayerMovementResponse,
         };
         let skill = Box::leak(Box::new(dummy_skill(SkillType::Action, vec![
@@ -813,26 +814,26 @@ mod tests {
             assert_eq!(victim.contains::<Pushback>(), pushed);
             assert_eq!(victim.get::<GoalTracker>().unwrap().has_goal(), !pushed);
             for peer in peers {
-                let (mut flags, mut stops, mut corrections) = (0, 0, 0);
+                let mut results = 0;
                 while let Some(packet) = peer.sent() {
                     if let Some(PerformActionUpdate::Success { kind: ActionType::Attack { damage }, .. })
                         = packet.as_packet::<PerformActionUpdate>()
                     {
-                        flags += damage.entities[0].damage.iter().filter(|hit| matches!(hit, SkillPartDamage::Knockback(_))).count();
+                        let hits = &damage.entities[0].damage;
+                        assert_eq!(hits.len(), 2);
+                        if pushed {
+                            assert!(matches!(hits[0], SkillPartDamage::Knockback(value, point)
+                                if value.amount == 10 && point == super::super::action::skill_point(pos.position())));
+                            assert!(matches!(hits[1], SkillPartDamage::Default(value) if value.amount == 10));
+                        } else {
+                            assert!(hits.iter().all(|hit| !matches!(hit, SkillPartDamage::Knockback(..))));
+                        }
+                        results += 1;
                     }
-                    if let Some(stop) = packet.as_packet::<PlayerMovementResponse>() {
-                        assert_eq!(stop.player_id, 1);
-                        assert!(matches!(stop.destination, MovementDestination::Location { x: 450, z: 400, .. }));
-                        assert_eq!(stop.source_position.unwrap().x, 4500);
-                        stops += 1;
-                    }
-                    if let Some(update) = packet.as_packet::<EntityMovementInterrupt>() {
-                        assert_eq!(update.entity_id, 1);
-                        assert_eq!(update.position.pos_x, pos.as_protocol().pos_x);
-                        corrections += 1;
-                    }
+                    assert!(packet.as_packet::<PlayerMovementResponse>().is_none());
+                    assert!(packet.as_packet::<EntityMovementInterrupt>().is_none());
                 }
-                assert_eq!((flags, stops, corrections), if pushed { (1, 1, 1) } else { (0, 0, 0) });
+                assert_eq!(results, 1);
             }
             if pushed {
                 let walk = || PlayerInputEvent::new(target.0, PlayerMovementRequest { kind: Input::direction(1, 0) });

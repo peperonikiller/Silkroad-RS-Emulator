@@ -193,7 +193,14 @@ impl Position {
 
     pub fn dash_to(&mut self, end: GlobalPosition) {
         let direction = end.to_location().0 - self.location().0;
-        self.step(end, Heading::from(direction));
+        self.rotation = Heading::from(direction);
+        self.push_to(end);
+    }
+
+    /// The hit carries the destination. Preserve the victim's facing and skip
+    /// the movement correction that would put them there before impact.
+    pub(crate) fn push_to(&mut self, end: GlobalPosition) {
+        self.location = end;
         self.has_rotated = false;
         self.displacement = Displacement::Dash;
     }
