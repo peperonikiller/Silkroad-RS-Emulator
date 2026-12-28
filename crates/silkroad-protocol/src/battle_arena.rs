@@ -9,29 +9,32 @@ use skrillax_serde::*;
 pub const NPC_MENU_BIT_BATTLE_ARENA: u8 = 0x1f;
 
 /// How teams are formed. The client names 0 random, 1 party, 2 guild, 3 job,
-/// 4 ghost and 5 job war. Only the first two are built.
+/// 4 ghost and 5 job war. The last two are not built.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, ByteSize, PartialEq, Eq, Hash)]
 pub enum ArenaType {
     #[silkroad(value = 0)]
     Random,
     #[silkroad(value = 1)]
     Party,
+    #[silkroad(value = 2)]
+    Guild,
+    #[silkroad(value = 3)]
+    Job,
 }
 
-/// Rule mask of the notices and of the NPC menu. 0x40 is the flag rule.
+/// Rule masks of the notices and of the NPC menu. With both, the rule window
+/// has two entries (00E3FA20).
 pub const RULE_SCORE: u16 = 0x20;
-/// Rule number that the score entry of the menu puts into 74D3.
+pub const RULE_FLAG: u16 = 0x40;
+/// Rule numbers that the entries of that window put into 74D3.
 pub const REGISTER_SCORE: u8 = 1;
+pub const REGISTER_FLAG: u8 = 2;
 /// Menu word that shows "cancel registration" instead of the entries.
 const MENU_REGISTERED: u16 = 0x8000;
 
 /// First word after the mask in B045 (00D1EA80).
-pub fn menu_word(kind: ArenaType, registered: bool) -> u16 {
-    let kind = match kind {
-        ArenaType::Random => 0,
-        ArenaType::Party => 1,
-    };
-    kind | RULE_SCORE | if registered { MENU_REGISTERED } else { 0 }
+pub fn menu_word(kind: ArenaType, rules: u16, registered: bool) -> u16 {
+    kind as u16 | rules | if registered { MENU_REGISTERED } else { 0 }
 }
 
 /// Writers 00D2E32F (cancel) and 00E40350. A guild registration carries member
@@ -86,6 +89,11 @@ pub enum BattleArenaEvent {
     /// Sets type and team for the windows of the match.
     #[silkroad(value = 4)]
     Entered { kind: ArenaType, team: u8 },
+    /// Says that the arena has ended. The client drops its whole match with it:
+    /// the score, the list of the best, the result and the timer (0086A020,
+    /// 006DAC60). Nothing else removes them, not even a loading screen.
+    #[silkroad(value = 5)]
+    Left { kind: ArenaType },
     /// The timer runs for `total_ms`.
     #[silkroad(value = 8)]
     Started { total_ms: u32, elapsed_ms: u32 },
@@ -138,6 +146,9 @@ pub enum BattleArenaNotice {
     Situation,
     #[silkroad(value = 0x0b)]
     Party,
+    /// "You are not in a guild."
+    #[silkroad(value = 0x0c)]
+    NoGuild,
     #[silkroad(value = 0x0d)]
     JobOutfit,
     #[silkroad(value = 0x40)]
@@ -145,6 +156,28 @@ pub enum BattleArenaNotice {
     #[silkroad(value = 0x41)]
     /// Blue comes first (00E41930): the first number stands beside the tiger.
     Score { blue: u32, red: u32, rows: Vec<RankRow> },
+    /// To the team of the player who has the flag now.
+    #[silkroad(value = 0x80)]
+    FlagTaken { name: String },
+    /// To the other team.
+    #[silkroad(value = 0x81)]
+    FlagLost,
+    /// A bar of five seconds over the own character (00A12B80).
+    #[silkroad(value = 0x82)]
+    Busy,
+    #[silkroad(value = 0x83)]
+    FlagDropped,
+    /// 0 is the red team, anything else the blue one.
+    #[silkroad(value = 0x84)]
+    FlagPlaced { team: u8, name: String },
+    /// Another player is taking the flag.
+    #[silkroad(value = 0x85)]
+    TakingElsewhere,
+    /// Another player is placing a flag.
+    #[silkroad(value = 0x86)]
+    PlacingElsewhere,
+    #[silkroad(value = 0x89)]
+    HasFlag,
     /// Restores timer and windows after the client loaded again.
     #[silkroad(value = 0xf0)]
     State { total_ms: u32, elapsed_ms: u32, kind: ArenaType, team: u8 },

@@ -16,15 +16,18 @@ use bevy::prelude::*;
 use chrono::{NaiveDateTime, Timelike};
 use matches::Match;
 use silkroad_protocol::battle_arena::{menu_word, ArenaType, BattleArenaRequest, NPC_MENU_BIT_BATTLE_ARENA};
+use silkroad_protocol::capture_flag::{FlagRegistration, MENU_CANCEL, MENU_REGISTER};
 use silkroad_protocol::survival_arena::{
     RankingRequest, SurvivalRequest, NPC_MENU_BIT_SURVIVAL_ARENA, PARTY, SOLO,
 };
 use silkroad_protocol::world::{StandardNpcTargetMenu, SurvivalMenu, SurvivalMenuEntry, SurvivalMenuOpen};
 use std::time::Duration;
-use teams::{Game, Unit};
+use teams::{Game, Rule, Unit};
 
 mod config;
 mod desk;
+mod field;
+mod flag;
 mod maps;
 mod matches;
 mod records;
@@ -33,13 +36,25 @@ mod world;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use config::ArenaConfig;
+pub(crate) use config::{ArenaConfig, CaptureConfig};
+pub(crate) use field::{FlagCarrier, FlagClick, FlagObject};
 pub(crate) use maps::contains;
-pub(crate) use world::Contestant;
+pub(crate) use world::{Contestant, TeamMarks};
 
 /// `NPC_BATTLE_ARENA_MANAGER` and `NPC_SURVIVAL_ARENA_MANAGER`.
 const BATTLE_MANAGER: u32 = 26790;
 const SURVIVAL_MANAGER: u32 = silkroad_protocol::world::SURVIVAL_MANAGER_REF;
+
+/// `NPC_CH_EVENT_KISAENG1` and `NPC_CH_EVENT_SANTA_KISAENG1`. The texts of
+/// "Capture the Flag" send players to Event So-Ok or Santa So-Ok.
+const SO_OK: [u32; 2] = [3861, 3656];
+
+/// The running registration for "Capture the Flag".
+struct Capture {
+    end: NaiveDateTime,
+    /// Minutes left at the last notice.
+    told: u8,
+}
 
 /// The running registration of the battle arena.
 struct Registration {
@@ -55,8 +70,9 @@ pub(crate) struct Arena {
     matches: Vec<Match>,
     last_match: u64,
     battle: Option<Registration>,
-    /// The next registration takes parties.
-    parties_next: bool,
+    /// Which of the configured teams register next.
+    turn: usize,
+    capture: Option<Capture>,
     /// The open kind of the survival arena and when it closes.
     survival: Option<(u8, NaiveDateTime)>,
     /// Maps whose regions this server does not load.
@@ -66,22 +82,38 @@ pub(crate) struct Arena {
 #[derive(Default)]
 struct Missing {
     battle: [bool; 3],
+    flag: [bool; 3],
     survival: [bool; 3],
+    capture: bool,
+}
+
+impl Missing {
+    fn battle(&self, game: Game, size: usize) -> bool {
+        if game.has_flag() { self.flag[size] } else { self.battle[size] }
+    }
 }
 
 /// `configs/cluster/region_bind_assoc.toml` can leave regions out.
 fn find_missing_maps(mut arena: ResMut<Arena>, navmesh: Res<Navmesh>) {
     arena.missing = Missing {
         battle: [0, 1, 2].map(|size| !maps::BATTLE[size].is_loaded(&navmesh)),
+        flag: [0, 1, 2].map(|size| !maps::FLAG[size].is_loaded(&navmesh)),
         survival: [0, 1, 2].map(|size| !maps::SURVIVAL[size].is_loaded(&navmesh)),
+        capture: !maps::CAVE.is_loaded(&navmesh),
     };
-    let Missing { battle, survival } = &arena.missing;
-    if battle.contains(&true) || survival.contains(&true) {
-        tracing::warn!(?battle, ?survival, "Some arena maps are not loaded and stay closed");
+    let Missing { battle, flag, survival, capture } = &arena.missing;
+    if [battle, flag, survival].into_iter().flatten().chain([capture]).any(|missing| *missing) {
+        tracing::warn!(?battle, ?flag, ?survival, capture, "Some arena maps are not loaded and stay closed");
     }
 }
 
 impl Arena {
+    /// The rules that the battle arena offers. Both register at the same time.
+    fn rules(&self) -> u16 {
+        let open = |rule: &Rule| (0..3).any(|size| !self.missing.battle(Game::Battle(ArenaType::Random, *rule), size));
+        Rule::ALL.iter().filter(|rule| open(rule)).map(|rule| rule.mask()).sum()
+    }
+
     /// Players on the waiting list of this survival match.
     fn waiting_for(&self, kind: u8, matching: u8) -> u8 {
         let units = self.units.iter().filter(|unit| unit.game.wire() == Some((kind, matching)));
@@ -96,18 +128,24 @@ impl Arena {
 }
 
 pub(super) fn install(app: &mut App) {
-    let running = |settings: Res<GameConfig>| settings.systems.battle_arena || settings.systems.survival_arena;
+    let running = |settings: Res<GameConfig>| {
+        let systems = &settings.systems;
+        systems.battle_arena || systems.survival_arena || systems.capture_the_flag
+    };
     app.init_resource::<Arena>()
         .init_resource::<records::Results>()
         .add_message::<PlayerInputEvent<BattleArenaRequest>>()
         .add_message::<PlayerInputEvent<SurvivalRequest>>()
+        .add_message::<PlayerInputEvent<FlagRegistration>>()
+        .add_message::<FlagClick>()
         .add_message::<PlayerInputEvent<RankingRequest>>()
         .add_systems(
             Update,
             (
                 (
-                    desk::open_and_close, desk::recheck_parties, desk::battle, desk::survival, desk::rankings,
-                    world::run, records::start, records::settle,
+                    desk::open_and_close, desk::recheck_parties, desk::battle, desk::survival, desk::capture,
+                    desk::rankings, world::run, records::start, records::settle, field::furnish, field::bar_doors,
+                    field::mark_carriers, field::dismiss_guards,
                 )
                     .chain()
                     .run_if(running),
@@ -133,12 +171,24 @@ pub(crate) fn rescue(position: Position, player: &Player, navmesh: &Navmesh) -> 
 /// The parts of an NPC menu that depend on the kind of NPC.
 #[derive(SystemParam)]
 pub(crate) struct Menus<'w, 's> {
+    clicks: Option<ResMut<'w, Messages<FlagClick>>>,
+    objects: Query<'w, 's, (), With<FlagObject>>,
     arena: Option<Res<'w, Arena>>,
     settings: Res<'w, GameConfig>,
     entities: Query<'w, 's, &'static GameEntity>,
 }
 
 impl Menus<'_, '_> {
+    /// Whether this is an object of a match about a flag. It has no menu. The
+    /// match hears of the click.
+    pub(crate) fn takes_click(&mut self, player: Entity, object: Entity) -> bool {
+        let ours = self.objects.contains(object);
+        if let (true, Some(clicks)) = (ours, &mut self.clicks) {
+            clicks.write(FlagClick { player, object });
+        }
+        ours
+    }
+
     pub(crate) fn menu(&self, player: Entity, npc: Entity, mask: u64) -> StandardNpcTargetMenu {
         let mut menu = StandardNpcTargetMenu::new(mask);
         let systems = &self.settings.systems;
@@ -149,9 +199,12 @@ impl Menus<'_, '_> {
                 let kind = registration.map_or(ArenaType::Random, |registration| registration.kind);
                 menu.option_mask |= 1 << NPC_MENU_BIT_BATTLE_ARENA;
                 menu.battle_arena = match game {
-                    Some(Game::Battle(kind)) => menu_word(kind, true),
-                    _ => menu_word(kind, false),
+                    Some(Game::Battle(kind, rule)) => menu_word(kind, rule.mask(), true),
+                    _ => menu_word(kind, self.arena.as_ref().map_or(0, |arena| arena.rules()), false),
                 };
+            },
+            Ok(npc) if SO_OK.contains(&npc) && systems.capture_the_flag => {
+                menu.flag_war = if game == Some(Game::Capture) { MENU_CANCEL } else { MENU_REGISTER };
             },
             Ok(SURVIVAL_MANAGER) => {
                 let open = self.arena.as_ref().and_then(|arena| arena.survival).filter(|_| systems.survival_arena);

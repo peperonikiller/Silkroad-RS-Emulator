@@ -30,11 +30,18 @@ pub struct CharacterPersistenceResource(CharacterPersistence);
 pub struct UserPersistenceResource(UserPersistence);
 
 #[derive(Resource, Deref)]
-pub struct Navmesh(#[deref] GlobalNavmesh, Vec<Door>);
+pub struct Navmesh(#[deref] GlobalNavmesh, [Vec<Door>; 2]);
+
+/// Who closes gates. Each owner replaces only its own.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Gates {
+    Fortress,
+    FlagGame,
+}
 
 impl From<GlobalNavmesh> for Navmesh {
     fn from(mesh: GlobalNavmesh) -> Self {
-        Self(mesh, Vec::new())
+        Self(mesh, [Vec::new(), Vec::new()])
     }
 }
 
@@ -144,9 +151,13 @@ fn directions() -> impl Iterator<Item = f32> {
 }
 
 impl Navmesh {
-    /// Replaces all closed gates.
-    pub(crate) fn close(&mut self, doors: Vec<Door>) {
-        self.1 = doors;
+    /// Replaces all closed gates of this owner.
+    pub(crate) fn close(&mut self, owner: Gates, doors: Vec<Door>) {
+        self.1[owner as usize] = doors;
+    }
+
+    fn doors(&self) -> impl Iterator<Item = &Door> {
+        self.1.iter().flatten()
     }
 
     /// The floor of a dungeon next to this height.
@@ -198,7 +209,7 @@ impl Navmesh {
 
     /// Where a short step over the field takes a player on the client.
     pub fn player_stride(&self, from: GlobalPosition, to: GlobalLocation) -> silkroad_navmesh::stride::Stride {
-        if self.1.iter().any(|door| door.stops(&from.into(), to)) {
+        if self.doors().any(|door| door.stops(&from.into(), to)) {
             return silkroad_navmesh::stride::Stride::Blocked;
         }
         let local = from.to_local();
@@ -276,7 +287,7 @@ impl Navmesh {
         let spot = from.into();
         let Spot { location: from, y } = spot;
         let length = from.0.distance(to.0);
-        if !length.is_finite() || length > 3840.0 || self.1.iter().any(|door| door.stops(&spot, to)) {
+        if !length.is_finite() || length > 3840.0 || self.doors().any(|door| door.stops(&spot, to)) {
             return None;
         }
         let segments = (length / 8.0).ceil().max(1.0) as u32;
@@ -489,7 +500,7 @@ fn enters_unknown_region(from: GlobalLocation, to: GlobalLocation, known: impl F
 #[cfg(test)]
 impl Navmesh {
     pub(crate) fn doors_for_test(&self) -> usize {
-        self.1.len()
+        self.doors().count()
     }
 
     /// One region of flat, open ground at height 0.
