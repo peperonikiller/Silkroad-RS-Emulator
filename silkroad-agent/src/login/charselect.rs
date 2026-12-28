@@ -467,6 +467,7 @@ pub(crate) fn handle_character_join_received(
             berserk_level,
             BodyState::None,
             0,
+            crate::game::arena::TeamMarks::default(),
             &inventory,
             &position,
             &agent,
@@ -702,6 +703,7 @@ pub(crate) fn send_spawn(
     berserk_level: BerserkLevel,
     body_state: BodyState,
     pvp_team: u8,
+    teams: crate::game::arena::TeamMarks,
     inventory: &PlayerInventory,
     position: &Position,
     agent: &Agent,
@@ -808,6 +810,7 @@ pub(crate) fn send_spawn(
         spawn.specialty_bag = career.specialty_bag(user.job, character_data.skills.iter().copied());
     }
     spawn.unknown_18 = guide_flags;
+    (spawn.unknown_8fa, spawn.unknown_17) = (teams.battle, teams.capture);
     spawn.unknown_21 |= event_flags;
     // DD88B6 sets the same 32-bit identifier checked by the party panel.
     spawn.unknown_20 = crate::game::party::world_layer(&position);
@@ -976,6 +979,7 @@ mod tests {
             BerserkLevel(3),
             BodyState::None,
             0xff,
+            crate::game::arena::TeamMarks::default(),
             &crate::game::spend_item::bag(&[]),
             &Position::new(place, silkroad_game_base::Heading(0.0)),
             // Returning with a running buff keeps the movement bonus only.

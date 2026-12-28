@@ -1,8 +1,9 @@
 //! Opening times, registration and ranking requests.
 use super::matches::Match;
-use super::teams::{self, Game, Unit};
+use super::teams::{self, Game, Rule, Unit};
 use super::world::{call_off, Guests, Obstacle};
-use super::{records, Arena, Registration, BATTLE_MANAGER, CONTESTS_OPEN, SURVIVAL_MANAGER};
+use super::{records, Arena, Capture, Registration, BATTLE_MANAGER, CONTESTS_OPEN, SO_OK, SURVIVAL_MANAGER};
+use crate::chat::guild::{Directory, Queue};
 use crate::comp::exp::Leveled;
 use crate::comp::net::Client;
 use crate::comp::npc::NPC;
@@ -21,8 +22,9 @@ use bevy::prelude::*;
 use chrono::{Duration as Span, NaiveDateTime};
 use silkroad_game_base::SpawningState;
 use silkroad_protocol::battle_arena::{
-    ArenaType, BattleArenaEvent, BattleArenaNotice, BattleArenaRequest, REGISTER_SCORE, RULE_SCORE,
+    ArenaType, BattleArenaEvent, BattleArenaNotice, BattleArenaRequest,
 };
+use silkroad_protocol::capture_flag::{FlagEvent, FlagNotice, FlagRegistration};
 use silkroad_protocol::survival_arena::{
     codes, CancelResult, JoinResult, RankingRequest, SurvivalEvent, SurvivalReply, SurvivalRequest, PARTY, SOLO,
 };
@@ -35,6 +37,9 @@ pub(super) fn survival_turn(now: NaiveDateTime, end: NaiveDateTime) -> (u8, Naiv
     (if hours % 2 == 0 { PARTY } else { SOLO }, end - Span::hours(hours))
 }
 
+/// "Up to 16 members", a text of the client.
+const GUILD_LIMIT: usize = 16;
+
 /// Everybody who can see the messages of the arenas.
 type Audience<'w, 's> = Query<'w, 's, (&'static Client, &'static Player, &'static Leveled)>;
 
@@ -42,6 +47,32 @@ fn announce(audience: &Audience, level: u8, send: impl Fn(&Client)) {
     for (client, player, reached) in audience {
         if player.character.state == SpawningState::Finished && reached.current_level() >= level {
             send(client);
+        }
+    }
+}
+
+/// Registration for "Capture the Flag" lasts as long as a window of its schedule.
+fn open_and_close_capture(arena: &mut Arena, settings: &GameConfig, local: NaiveDateTime, audience: &Audience) {
+    let config = &settings.capture_the_flag;
+    let wanted = CONTESTS_OPEN && settings.systems.capture_the_flag && !arena.missing.capture;
+    let Some(end) = config.schedule.current(local).filter(|_| wanted).map(|opening| opening.end) else {
+        // `matchmaking` forms the teams once this is gone.
+        arena.capture = None;
+        return;
+    };
+    let current = arena.capture.get_or_insert(Capture { end, told: u8::MAX });
+    current.end = end;
+    let left = (end - local).num_seconds();
+    for (minutes, event) in
+        [(10, FlagEvent::TenMinutesLeft), (5, FlagEvent::FiveMinutesLeft), (1, FlagEvent::OneMinuteLeft)]
+    {
+        if current.told <= minutes || left > i64::from(minutes) * 60 {
+            continue;
+        }
+        current.told = minutes;
+        // Not when the server starts in the middle of a window.
+        if left > (i64::from(minutes) - 1) * 60 {
+            announce(audience, config.min_level, |client| client.send(event.clone()));
         }
     }
 }
@@ -54,6 +85,7 @@ pub(super) fn open_and_close(
     let now = time.elapsed();
     let local = clock.map_or_else(|| schedule::now(), |clock| clock.0);
     let open = config.open_until(local).filter(|_| CONTESTS_OPEN);
+    open_and_close_capture(&mut arena, &settings, local, &audience);
 
     let survival = open.filter(|_| settings.systems.survival_arena).map(|end| survival_turn(local, end));
     if survival.map(|(kind, _)| kind) != arena.survival.map(|(kind, _)| kind) {
@@ -76,13 +108,20 @@ pub(super) fn open_and_close(
     if !settings.systems.battle_arena {
         return;
     }
-    let rules = RULE_SCORE;
+    let rules = arena.rules();
     let Some(registration) = &mut arena.battle else {
         let length = Duration::from_secs(config.registration_minutes * 60);
         let fits = open.is_some_and(|end| local + Span::minutes(config.registration_minutes as i64) <= end);
-        if fits && !arena.matches.iter().any(|m| m.game.wire().is_none()) {
-            let kind = if arena.parties_next { ArenaType::Party } else { ArenaType::Random };
-            arena.parties_next = !arena.parties_next;
+        if fits && rules != 0 && !arena.matches.iter().any(|m| m.game.is_battle()) {
+            let turns: Vec<_> = config.teams.iter().map(|teams| teams.kind()).collect();
+            // Without outfits nobody can come for a job.
+            let possible = |kind: &ArenaType| *kind != ArenaType::Job || settings.systems.jobs;
+            let Some(index) = (0..turns.len()).map(|step| (arena.turn + step) % turns.len()).find(|&i| possible(&turns[i]))
+            else {
+                return;
+            };
+            let kind = turns[index];
+            arena.turn = index + 1;
             arena.battle = Some(Registration { kind, until: now + length, told: config.registration_minutes });
             let event = BattleArenaEvent::RegistrationOpen { kind, rules };
             announce(&audience, config.min_level, |client| client.send(event.clone()));
@@ -123,6 +162,9 @@ pub(super) struct Desk<'w, 's> {
     clients: Query<'w, 's, &'static Client>,
     positions: Query<'w, 's, &'static Position>,
     npcs: Query<'w, 's, (&'static GameEntity, &'static Position), With<NPC>>,
+    guilds: Option<Res<'w, Directory>>,
+    ranks: Option<Res<'w, Queue>>,
+    people: Query<'w, 's, (Entity, &'static Player)>,
 }
 
 /// Why a registration was refused.
@@ -131,25 +173,53 @@ enum Refusal {
     Far,
     NoParty,
     NotLeader,
+    NoGuild,
+    NotMaster,
     Size,
     Member(Obstacle),
 }
 
 impl Desk<'_, '_> {
-    fn at_manager(&self, player: Entity, manager: u32) -> bool {
+    fn at_manager(&self, player: Entity, managers: &[u32]) -> bool {
         self.positions.get(player).is_ok_and(|here| {
             self.npcs.iter().any(|(npc, there)| {
-                npc.ref_id == manager && here.gap_to(there) < MAX_TARGET_DISTANCE
+                managers.contains(&npc.ref_id) && here.gap_to(there) < MAX_TARGET_DISTANCE
             })
         })
     }
 
+    /// The guild and the members that its master has chosen (74D3), the master
+    /// first. An ID that is not online in the guild is left out.
+    fn guild_team(&self, master: Entity, game: Game, chosen: &[u32]) -> Result<(u32, Vec<Entity>), Refusal> {
+        let guilds = self.guilds.as_ref().ok_or(Refusal::NoGuild)?;
+        let guild = guilds.0.get(&master).ok_or(Refusal::NoGuild)?.0;
+        if !self.ranks.as_ref().is_some_and(|ranks| ranks.is_master(master)) {
+            return Err(Refusal::NotMaster);
+        }
+        let mut members = vec![master];
+        members.extend(self.people.iter().filter_map(|(entity, player)| {
+            let mate = entity != master && guilds.0.get(&entity).is_some_and(|own| own.0 == guild);
+            (mate && chosen.contains(&player.character.id)).then_some(entity)
+        }));
+        let sizes = (0..3).filter(|&size| !self.arena.missing.battle(game, size)).map(|size| game.map(size).team_size);
+        let most = sizes.max().unwrap_or(0).min(GUILD_LIMIT);
+        if members.len() < self.settings.arena.guild_size || members.len() > most {
+            return Err(Refusal::Size);
+        }
+        Ok((guild, members))
+    }
+
     /// Everybody who enters together, or why nobody may.
-    fn unit(&self, player: Entity, game: Game, manager: u32) -> Result<Unit, Refusal> {
-        if !self.at_manager(player, manager) {
+    fn unit(&self, player: Entity, game: Game, managers: &[u32], chosen: &[u32]) -> Result<Unit, Refusal> {
+        if !self.at_manager(player, managers) {
             return Err(Refusal::Far);
         }
-        let members = if game.needs_party() {
+        let mut guild = None;
+        let members = if let Game::Battle(ArenaType::Guild, _) = game {
+            let (id, members) = self.guild_team(player, game, chosen)?;
+            guild = Some(id);
+            members
+        } else if game.needs_party() {
             let (_, members, _) = self.parties.formed(player).ok_or(Refusal::NoParty)?;
             if members[0] != player {
                 return Err(Refusal::NotLeader);
@@ -163,21 +233,21 @@ impl Desk<'_, '_> {
         } else {
             vec![player]
         };
-        let mut levels = 0;
+        let (mut levels, mut side) = (0, None);
         for &member in &members {
             if self.arena.game_of(member).is_some() {
                 return Err(Refusal::Member(Obstacle::Situation));
             }
-            let level = self.guests.check(member, self.settings.arena.min_level).map_err(Refusal::Member)?;
-            levels += u32::from(level);
+            let guest = self.guests.check(member, game, &self.settings).map_err(Refusal::Member)?;
+            levels += u32::from(guest.level);
+            side = guest.side;
         }
-        Ok(Unit { game, members, levels, since: self.time.elapsed() })
+        Ok(Unit { game, members, levels, since: self.time.elapsed(), side, guild })
     }
 
     /// Any member may take the whole registration back. A match that has been
     /// called, but not entered, goes on without this player.
-    fn cancel(&mut self, player: Entity, survival: bool) -> Option<(Game, Vec<Entity>)> {
-        let ours = |game: Game| game.wire().is_some() == survival;
+    fn cancel(&mut self, player: Entity, ours: impl Fn(Game) -> bool) -> Option<(Game, Vec<Entity>)> {
         if let Some(index) =
             self.arena.units.iter().position(|unit| ours(unit.game) && unit.members.contains(&player))
         {
@@ -186,7 +256,7 @@ impl Desk<'_, '_> {
         }
         let called = |m: &&mut Match| ours(m.game) && m.is_called() && m.member(player).is_some();
         let found = self.arena.matches.iter_mut().find(called)?;
-        found.drop_out(player, &mut Vec::new());
+        found.drop_out(player, self.time.elapsed(), &mut Vec::new());
         Some((found.game, vec![player]))
     }
 
@@ -202,11 +272,11 @@ pub(super) fn battle(mut requests: MessageReader<PlayerInputEvent<BattleArenaReq
     for request in requests.read() {
         let player = request.player;
         let notice = |notice| BattleArenaEvent::Notice(notice);
-        let (kind, rule) = match request.input {
-            BattleArenaRequest::Register { kind, rule, .. } => (kind, rule),
+        let (kind, rule, chosen) = match &request.input {
+            BattleArenaRequest::Register { kind, rule, members } => (*kind, Rule::of(*rule), members),
             BattleArenaRequest::Cancel => {
-                match desk.cancel(player, false) {
-                    Some((Game::Battle(kind), members)) => {
+                match desk.cancel(player, Game::is_battle) {
+                    Some((Game::Battle(kind, _), members)) => {
                         let action = BattleArenaNotice::CANCELLED;
                         desk.tell(&members, |c| c.send(notice(BattleArenaNotice::Registration { action, kind })));
                     },
@@ -219,19 +289,22 @@ pub(super) fn battle(mut requests: MessageReader<PlayerInputEvent<BattleArenaReq
             desk.tell(&[player], |c| c.send(notice(BattleArenaNotice::Closed)));
             continue;
         };
-        let answer = if let Some(Game::Battle(kind)) = desk.arena.game_of(player) {
+        let offered = rule.filter(|rule| kind == open as u8 && desk.arena.rules() & rule.mask() != 0);
+        let answer = if let Some(Game::Battle(kind, _)) = desk.arena.game_of(player) {
             Err(BattleArenaNotice::AlreadyRegistered { kind })
-        } else if kind != open as u8 || rule != REGISTER_SCORE {
-            Err(BattleArenaNotice::Closed)
-        } else {
-            desk.unit(player, Game::Battle(open), BATTLE_MANAGER).map_err(|refusal| match refusal {
+        } else if let Some(rule) = offered {
+            desk.unit(player, Game::Battle(open, rule), &[BATTLE_MANAGER], chosen).map_err(|refusal| match refusal {
                 Refusal::Far => BattleArenaNotice::Situation,
                 Refusal::NoParty | Refusal::NotLeader => BattleArenaNotice::Party,
+                Refusal::NoGuild => BattleArenaNotice::NoGuild,
+                Refusal::NotMaster | Refusal::Member(Obstacle::NoOutfit) => BattleArenaNotice::Conditions,
                 Refusal::Size => BattleArenaNotice::TooFewPlayers { kind: open },
                 Refusal::Member(Obstacle::Level) => BattleArenaNotice::Level,
                 Refusal::Member(Obstacle::JobOutfit) => BattleArenaNotice::JobOutfit,
                 Refusal::Member(_) => BattleArenaNotice::Situation,
             })
+        } else {
+            Err(BattleArenaNotice::Closed)
         };
         match answer {
             Ok(unit) => {
@@ -245,6 +318,31 @@ pub(super) fn battle(mut requests: MessageReader<PlayerInputEvent<BattleArenaReq
     }
 }
 
+/// "Capture the Flag". The same request registers and takes it back.
+pub(super) fn capture(mut requests: MessageReader<PlayerInputEvent<FlagRegistration>>, mut desk: Desk) {
+    if !desk.settings.systems.capture_the_flag {
+        return requests.clear();
+    }
+    for request in requests.read() {
+        let player = request.player;
+        let text = if desk.cancel(player, |game| game == Game::Capture).is_some() {
+            FlagNotice::Registration
+        } else if desk.arena.capture.is_none() {
+            FlagNotice::Closed
+        } else {
+            match desk.unit(player, Game::Capture, &SO_OK, &[]) {
+                Ok(unit) => {
+                    desk.arena.units.push(unit);
+                    FlagNotice::Registration
+                },
+                Err(Refusal::Member(Obstacle::Level)) => FlagNotice::Level,
+                Err(_) => FlagNotice::Situation,
+            }
+        };
+        desk.tell(&[player], |c| c.send(FlagEvent::Notice(text.clone())));
+    }
+}
+
 fn survival_error(refusal: Refusal) -> u16 {
     match refusal {
         Refusal::NoParty => codes::NO_PARTY,
@@ -255,7 +353,10 @@ fn survival_error(refusal: Refusal) -> u16 {
         Refusal::Member(Obstacle::JobOutfit) => codes::JOB_OUTFIT,
         Refusal::Member(Obstacle::Riding) => codes::RIDING,
         Refusal::Member(Obstacle::Trading) => codes::TRADING,
-        Refusal::Far | Refusal::Member(Obstacle::Situation) => codes::SITUATION,
+        Refusal::Far
+        | Refusal::NoGuild
+        | Refusal::NotMaster
+        | Refusal::Member(Obstacle::Situation | Obstacle::NoOutfit) => codes::SITUATION,
     }
 }
 
@@ -267,7 +368,7 @@ pub(super) fn survival(mut requests: MessageReader<PlayerInputEvent<SurvivalRequ
         let player = request.player;
         let SurvivalRequest { action, kind, matching } = request.input;
         match action {
-            SurvivalRequest::CANCEL => match desk.cancel(player, true) {
+            SurvivalRequest::CANCEL => match desk.cancel(player, |game| game.wire().is_some()) {
                 Some((game, members)) => {
                     let (kind, matching) = game.wire().unwrap_or((kind, matching));
                     let reply = SurvivalReply::Cancel(CancelResult::Success { kind, matching });
@@ -282,7 +383,7 @@ pub(super) fn survival(mut requests: MessageReader<PlayerInputEvent<SurvivalRequ
                 let loaded = desk.arena.missing.survival.get(usize::from(matching)) == Some(&false);
                 let open = loaded && desk.arena.survival.is_some_and(|(open, _)| open == kind);
                 let result = match Game::survival(kind, matching) {
-                    Some(game) if open => desk.unit(player, game, SURVIVAL_MANAGER).map_err(survival_error),
+                    Some(game) if open => desk.unit(player, game, &[SURVIVAL_MANAGER], &[]).map_err(survival_error),
                     _ => Err(codes::NOT_OPEN),
                 };
                 match result {
@@ -334,7 +435,18 @@ pub(super) fn rankings(
 
 /// A party registration belongs to the leader who made it. Whoever has left
 /// that party since is not taken along and has no say in it.
-pub(super) fn recheck_parties(mut arena: ResMut<Arena>, parties: Res<Parties>, clients: Query<&Client>) {
+/// The same holds for a guild and its master.
+pub(super) fn recheck_parties(
+    mut arena: ResMut<Arena>, parties: Res<Parties>, guilds: Option<Res<Directory>>, clients: Query<&Client>,
+) {
+    let of = |player: &Entity| guilds.as_ref().and_then(|guilds| guilds.0.get(player)).map(|guild| guild.0);
+    for unit in arena.units.iter_mut().filter(|unit| unit.guild.is_some()) {
+        let guild = unit.guild;
+        let left = |player: &Entity| of(player) != guild;
+        let gone: Vec<Entity> = unit.members.iter().copied().filter(left).collect();
+        unit.members.retain(|player| !left(player));
+        gone.into_iter().for_each(|player| call_off(&clients, player, unit.game));
+    }
     for unit in arena.units.iter_mut().filter(|unit| unit.game.needs_party()) {
         let party = parties.members(unit.members[0]).unwrap_or_default();
         let (stay, gone) = std::mem::take(&mut unit.members).into_iter().partition(|player| party.contains(player));
@@ -353,9 +465,19 @@ pub(super) fn matchmaking(arena: &mut Arena, settings: &GameConfig, now: Duratio
     }
     arena.units.retain(|unit| !unit.members.is_empty());
     let mut lineups = Vec::new();
-    if arena.battle.is_none() && arena.units.iter().any(|unit| unit.game.wire().is_none()) {
-        let free = [0, 1, 2].map(|size| !arena.missing.battle[size] && !arena.matches.iter().any(|m| m.game.wire().is_none() && m.size == size));
-        lineups = teams::battles(&arena.units, free);
+    if arena.battle.is_none() {
+        for rule in Rule::ALL {
+            let any = Game::Battle(ArenaType::Random, rule);
+            let busy = |size| arena.matches.iter().any(|m| m.game.same_map(m.size, any, size));
+            let free = [0, 1, 2].map(|size| !arena.missing.battle(any, size) && !busy(size));
+            lineups.extend(teams::battles(&arena.units, rule, free));
+        }
+    }
+    if arena.capture.is_none() && !arena.matches.iter().any(|m| m.game == Game::Capture) {
+        let players = arena.units.iter().filter(|unit| unit.game == Game::Capture).count();
+        if players >= settings.capture_the_flag.min_players {
+            lineups.extend(teams::capture(&arena.units));
+        }
     }
     if let Some((kind, _)) = arena.survival {
         let patience = Duration::from_secs(settings.arena.fill_seconds);
@@ -370,23 +492,35 @@ pub(super) fn matchmaking(arena: &mut Arena, settings: &GameConfig, now: Duratio
     for lineup in lineups {
         let index = lineup.teams[0][0];
         let game = arena.units[index].game;
-        let minutes = if game.wire().is_none() { settings.arena.battle_minutes } else { settings.arena.round_minutes };
+        let minutes = match game {
+            Game::Battle(..) => settings.arena.battle_minutes,
+            Game::Capture => settings.capture_the_flag.match_minutes,
+            Game::Party(_) | Game::Solo(_) => settings.arena.round_minutes,
+        };
+        let playing: Vec<_> = lineup.teams.iter().flatten().map(|&unit| &arena.units[unit]).collect();
+        let level = playing.iter().map(|unit| unit.levels).sum::<u32>()
+            / playing.iter().map(|unit| unit.members.len() as u32).sum::<u32>().max(1);
         taken.extend(lineup.teams.iter().flatten().copied());
         let members = lineup.teams.map(|units| {
             units.iter().flat_map(|&unit| &arena.units[unit].members).filter_map(|&p| guests.member(p)).collect()
         });
         arena.last_match += 1;
         let fight = Duration::from_secs(minutes.max(1) * 60);
-        arena.matches.push(Match::new(arena.last_match, game, lineup.size, members, fight, now, acts));
+        arena.matches.push(Match::new(arena.last_match, game, lineup.size, members, fight, now, acts).at_level(level));
     }
     let mut index = 0;
-    let open = arena.battle.is_some();
+    let (open, event_open) = (arena.battle.is_some(), arena.capture.is_some());
     arena.units.retain(|unit| {
         index += 1;
         if taken.contains(&(index - 1)) {
             return false;
         }
-        if let (Game::Battle(kind), false) = (unit.game, open) {
+        if unit.game == Game::Capture && !event_open {
+            let text = FlagEvent::Notice(FlagNotice::TooFewPlayers);
+            acts.extend(unit.members.iter().map(|&player| Act::Capture(player, text.clone())));
+            return false;
+        }
+        if let (Game::Battle(kind, _), false) = (unit.game, open) {
             let text = BattleArenaEvent::Notice(BattleArenaNotice::TooFewPlayers { kind });
             acts.extend(unit.members.iter().map(|&player| Act::Battle(player, text.clone())));
             return false;

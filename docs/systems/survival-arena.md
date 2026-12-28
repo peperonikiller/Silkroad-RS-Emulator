@@ -62,6 +62,7 @@ The sizes and the number of winners are texts of the client. The places come fro
 - Party: best of three rounds of at most 5 minutes. A round ends when one side has nobody left. When the time runs out, the side with more survivors wins it. Equal numbers give the round to nobody. All return to their start between rounds, alive.
 - Solo: one round. It ends when only the winners are left. If the time runs out first, the survivors draw.
 - Nobody comes back during a round. A return scroll does not work for the dead, so they wait until the end and see the fight.
+- In a party match the spawn carries the team, see [battle arena](battle-arena.md#messages). In a solo match it does not, and it is not verified that the client lets everybody attack each other there without the attack key.
 - Party members who meet in a solo match are opponents. Area effects still spare them.
 - Leaving is a loss and is counted.
 - Every game counts in the ranking of its kind. The order is wins, then draws, then fewer losses. The window gets the best 50 characters of the realm and the own place.

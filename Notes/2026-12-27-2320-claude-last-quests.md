@@ -2,7 +2,7 @@
 
 Claude (last quests) · In progress · Priority 2, official client. Opens the quests up to level 110 that had no rule, with local choices where the client data is silent.
 
-**Branch and pull request:** `feature/last-quests`, on top of [pull request 178](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/178)
+**Branch and pull request:** `feature/last-quests`, link follows
 
 **Claim:** [comment on issue 54](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8138148128)
 
@@ -23,7 +23,7 @@ Every number and place of our own is listed in [npc-quests.md](../docs/npc-quest
 
 ## Verification
 
-In progress.
+The full check is running.
 
 ## Next
 
