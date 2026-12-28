@@ -2,7 +2,7 @@
 
 Switch: `fortress-war` under `[game.systems]`, on by default. While it is off, the requests on this page are ignored without a reply, the fortress gates do not appear, nobody pays taxes and there is no war.
 
-Built: the list of fortresses and owners, the gates, returning to the own fortress, the taxes with the manager inside, and the war for the Bandit fortress: applications, the clock, structures, conquest and the new owner, with kills and battle ranks, camps, barricades and repair kits, and what the owner prepares between two wars: the battle aide, upgrades and repairs of structures, and guards. It needs the migrations `20261229000026_fortress.sql`, `20261229000028_owner_rules.sql`, `20261231030000_fortress_war.sql` and `20261231230500_fortress_defences.sql`. It has not been tested with the official client yet.
+Built: the list of fortresses and owners, the gates, returning to the own fortress, the taxes with the manager inside, and the war for the Bandit fortress: applications, the clock, structures, conquest and the new owner, with kills and battle ranks, camps, barricades and repair kits, and what the owner prepares between two wars: the battle aide, upgrades and repairs of structures, guards, the smith and the blessing. Upgraded towers attack, and flags, summoning tablets and the vibration bomb work in the war. It needs the migrations `20261229000026_fortress.sql`, `20261229000028_owner_rules.sql`, `20261231030000_fortress_war.sql`, `20261231230500_fortress_defences.sql` and `20261231238000_fortress_production.sql`. It has not been tested with the official client yet.
 
 ## What works
 
@@ -12,23 +12,25 @@ Built: the list of fortresses and owners, the gates, returning to the own fortre
 | `385F` kinds 0 to 9, `0A` to `11`, `1A`, `33`, `34` | Built. The list is sent once after login |
 | `705E` kinds 0, 1 and 2 | Built: tax window, tax rate, levy |
 | `705E` kinds `19` and `1A` | Built: introduction |
-| `705E` kinds 3 and 4, `385F` kind `12` | Built for the battle aide. Smith and trainer are refused with `2839` |
+| `705E` kinds 3 and 4, `385F` kind `12` | Built for the battle aide and the smith. The trainer is refused with `2839`, see [Not built](#not-built) |
+| `705E` kinds `0D` to `10` | Built: goods of the smith |
+| `705E` kind `1C` | Built: blessing |
 | `705E` kinds `0B`, `0C` and `18` | Built: upgrade, repair and waiting times at the battle aide |
 | `705E` kinds `16` and `17` | Always refused, in a war with `2818` |
 | `705E` kind 5 | Built: schedule |
 | `705E` kinds 6, 7 and 8 | Built: window of the official, apply, cancel |
 | `705E` kind `15` | Built: gate pulley |
 | `705E` kind `1B` | Built: history of spent guild points |
-| `705E` kinds `1C`, `1D`, `1E` | Refused with a text, because the manager's menu offers them: blessing, cave |
-| `704C` with a camp, a barricade, a repair kit or a guard scroll | Built, see below |
-| `705E` kinds `0A`, `0D` to `14`, `1F`, `20` | Unhandled. Their menu entries are not set, so the client cannot send them |
+| `705E` kinds `1D`, `1E` | Refused with a text, because the manager's menu offers them: cave |
+| `704C` with a camp, a barricade, a repair kit, a guard scroll, a flag, a tablet or a vibration bomb | Built, see below |
+| `705E` kinds `0A`, `11` to `14`, `1F`, `20` | Unhandled. Their menu entries are not set, so the client cannot send them |
 | Every other push | Not sent |
 
-Not built: towers that shoot, flags, tablets, siege vehicles, smith, trainer and their production, blessing, the cave, and any reward besides the fortress and its taxes. What is known about them is under [Not built](#not-built).
+Not built: siege vehicles, summoning scrolls, climbing towers, the trainer, the cave, and any reward besides the fortress and its taxes. What is known about them is under [Not built](#not-built).
 
 ## The war
 
-`[game.fortress]` in the configuration has `schedule` (Sunday 20:00 to 22:00 without it), `fortresses` (only `bandit` without it) and `application-ends-minutes` (30). The other three fortresses have the same data in the server, but nobody tried them, and the gates of Constantinople do not stop anybody on the server.
+`[game.fortress]` in the configuration has `schedule` (Sunday 20:00 to 22:00 without it), `fortresses` (only `bandit` without it) and `application-ends-minutes` (30). The other three fortresses are off by default. A test goes through a war for each of them, and another one checks their gates, pulleys, arrival points and people on the shipped map. Nobody played there.
 
 ### Applying
 
@@ -111,7 +113,29 @@ The structures and the guards stand only in a war, as the owner decided. Until t
 - Guild and alliance changes in other systems are noticed within ten seconds.
 - A new rate reaches an open shop. `385F` kind 7 stores the rate for the open shop of that fortress (`00DE828B`) and draws its page again (`00D307A0`). An open window for the amount or the confirmation was not seen to change. It can show the old price until it is opened again, and the server takes the new one.
 
+## What the last part added
+
+**Towers.** A guard tower of the second to fourth form attacks. The skill of its character row says how: every 5 seconds it takes 5, 8 or 11 percent of the health (`pdm2`) from the nearest people within 250 units, 18 or 24 of them, and brings its state: shock, burn, frostbite or poison. From the third form on (freezing: the fourth) a second one comes with it: decay, weaken, freezing or combustion. It hits whoever fights in this war and does not defend, never in a town. It stops when it falls, while the heart changes hands, and with the war. The client has no picture for these skills. So everybody around sees the health and the states of the victims, but no shot.
+
+**Smith.** The guild master employs the smith like the aide. In peace everybody of the owning guild can look at the goods. The master and the production administrator (role 8) start, stop and collect. `silkroad-agent/data/fortress-goods-1696.tsv` has the goods of each fortress from `siegefortressitemforge.txt`: gold, guild points, minutes and the size of a stack. One kind of goods is made at a time, one stack at most. Price and time count for each piece, and an administrator pays and waits 15 percent less, as the client calculates (`00B0B2C0`). Gold and points are taken in one transaction with the order. Stopping gives nothing back, as the text says. Collecting takes the goods out of the database in the transaction that puts them into the bag, so they come once. A full bag takes nothing. A restart changes nothing, and a new owner finds neither goods nor smith.
+
+**Blessing.** The master pays gold and guild points at the manager for one of the rows of `refsiegeblessbuff.txt`. Members of the guild and its allies who are online, alive and not in an arena get the skill 32093 to 32098. Whoever comes later goes without.
+
+**Flags.** A flag stands for 5 minutes, has 17,000 HP and can be destroyed by the other sides. Everybody of the side of its guild within 200 or 250 units, up to 24 people, has the effect of its skill: more damage, less damage taken, or 5 percent HP and MP every 5 seconds.
+
+**Tablets.** The commander calls a fortress monster of the own level. It fights for the side of its guild, gives no experience and no loot, and leaves with the war. For the client six of the ten kinds are `CICGuard` (1.2.4.3) and four are ordinary monsters (1.2.1.1: Tai-Sui, Senior General, Mujigi and Battle Golem), so the server uses the spawn layout that fits. Mujigi of level 140 (22162) is the one row of its kind with 1.2.4.3.
+
+**Vibration bomb.** Thrown at a foe up to 150 units away. It hits up to eight foes within 20 units of the target, knocks each back with 50 percent and stuns for 3 seconds. It takes no health.
+
 ## Local choices
+
+- That the price of goods counts for each piece is inferred. The client counts the time that way.
+- Each blessing of a fortress can be bought again after an hour. The hour is the reuse time of the skill and the client has the text `284A`, but what it counts for is not known. A restart forgets it.
+- A blessing cannot be bought in a war, like everything else at the manager.
+- A summoned monster stays 10 minutes. The text only says "temporarily". Its level is that of the commander, because the tablet names level 1 and the files have a row for each level.
+- A flag and a monster stand where the person stands, at most 125 units away as column 94 of the item says with room for the way. A bomb flies 175 units.
+- All flags share one reuse time of 5 minutes, and all tablets one of 20 minutes, by the groups in column 125.
+- When a guild changes its side, its flags and monsters go. After a restart in the war they are gone too, and the time until the next one is forgotten.
 
 - The aide is employed once and not for a time. No text or file names a time.
 - The battle administrator may pay for upgrades and guards with their own gold. The guild points come from the guild.
@@ -138,12 +162,12 @@ The structures and the guards stand only in a war, as the owner decided. Until t
 - A guild in a guild war, and one that comes after the last place is taken, get the general text `2839`. A full fortress says `1C1C`. The client has no text of its own for these.
 - The pulley moves the gate that is nearest to it. No table joins them.
 - Attackers can swing at towers and the heart from 67 units farther away than at monsters, because the client stops at their foot. That value is estimated from the size of the models.
-- The distance to a gate is measured to the nearest point of its model, so it can be hit at its wings. For Constantinople, where the model is not known, it is measured to the centre.
+- The distance to a gate is measured to the nearest point of its model, so it can be hit at its wings. 
 - The health of a structure reaches the client like that of a monster: in the spawn, in the answer to a click and as damage in `B070`. Neither gets a `3057` with its health.
 - An hour is the limit for a clock that is set back.
 - The war ends no look. A cape, an arena and a job outfit do, but no text of the client names the fortress war.
 - On the server only gates and barricades stop players. The client also stops at the heart, at towers and at camps.
-- The place and size of closed gates come from the walking mesh of their models. For Jangan the mesh of a similar gate is used, and Constantinople has none.
+- The place and size of closed gates come from the walking mesh of their models.
 - The rate goes from 0 to 20 percent. The slider of the client also allows negative rates. Those would pay customers with gold that nobody gave, so they are refused with `2815`.
 - The introduction has at most 100 characters. The limit of the client is not known.
 - Returning has a cooldown of five minutes.
@@ -278,7 +302,7 @@ A click on one is answered like a click on a transport: object and HP. Refused a
 
 ### Guards
 
-A guard (type 1.2.4) in `3015` and `3019` has the bytes of every character and behind them u32 guild and ansi guild name, in front of the spawn event of `3015`. The shared crate has tests with the exact bytes. A click on one is answered like a click on a structure. The client class `CICGuard` is no monster, so the additional u32 of monsters is missing.
+A guard, a flag or a tablet monster (type 1.2.4, all `CICGuard` by the class table at `00D357E9`) in `3015` and `3019` has the bytes of every character and behind them u32 guild and ansi guild name, in front of the spawn event of `3015`. The shared crate has tests with the exact bytes. A click on one is answered like a click on a structure. The client class `CICGuard` is no monster, so the additional u32 of monsters is missing.
 
 `siegefortressguard.txt` allows the Chinese guards at Jangan and the Bandit fortress, the Persian ones at Hotan and the European ones at Constantinople. `silkroad-agent/data/fortress-upgrades-1696.tsv` is what the server uses for the structures: reference, health, level, gold and points for the next form, minutes of waiting and the next forms.
 
@@ -290,7 +314,12 @@ The part behind the item word, and the parameters of the item in `itemdata.txt`.
 | --- | --- | --- | --- |
 | Camp, barricade | 3.3.3.8 | u32 fortress, u32 structure | `00888955` |
 | Repair kit | 3.3.1.10 | u32 object | `00888B06` |
-| Guard scroll | 3.3.3.7 | u32 fortress, u16 region, f32 x, y, z | `008884A7` |
+| Guard scroll, flag | 3.3.3.7, 3.3.3.9 | u32 fortress, u16 region, f32 x, y, z | `008884A7` |
+| Tablet | 3.3.3.6 | u32 fortress, u16 region, f32 x, y, z | `008887B7` |
+| Vibration bomb | 3.3.6.2 | u32 object | `00888AAE` |
+| Summoning scroll | 3.3.3.11 | Nothing | `00888A7A` |
+
+The table of sub-types is at `00888FF0` with the addresses at `00888FDC`.
 
 The client marks the free places by itself. It takes them from its own files (`009139F3`, `00913960`), so the server sends no empty places. Column 119 names the structure or the skill, 120 is 1 for inside only, 122 is 1 for only in a war and 2 for never in one, 124 is the reuse time in milliseconds and 126 the roles (1 commander, 2 deputy, 4 battle, 8 production, 16 training, 32 engineer; `00C83DFA` to `00C843BA`).
 
@@ -298,9 +327,12 @@ Refusals in `B04C`: `18E0` wrong place, `18E1` only inside, `18E2` only in the w
 
 ## Not built
 
-- What higher towers do. They have more health here but do not shoot. From the second level on the client lets players climb them, which is missing too.
-- Smith and trainer. They only produce goods (`705E 0D` to `14`), and that is not built.
-- A fifth level. `siegestructupgradedata.txt` names it, but the character data does not have it.
+- Siege vehicles. `ITEM_COS_P_FORTRESS_CATAPULT` and `_BATTERING` (33749, 33750) call the vehicles 33738 and 33739 for the engineer (role 32). The files say what they do: the catapult hits only guard towers from 400 units (skill 32903), the ram only gates from 40 (skill 32904). Missing is how the client drives one: which request boards it as the second and third person, and which one lets it attack. Neither was read. The recipes 133 and 134 make these scrolls, so they still have no use.
+- Summoning scrolls (24762 to 24765). They work only outside a war, and the text says "Summoned monster will decreace attack range of target". Nothing says whom the monster attacks in peace. With experience and loot of a unique each, at a price of guild points, this is a decision about the economy. The smith makes them, but using one is refused.
+- The trainer. The client offers the goods of type 3.3.3.2 there (`0090BA50`), and the shipped table has none. Then the client leaves the trainer out of the employment window (`00D22290` to `00D22314`). So nobody can reach the requests `11` to `14` with these files.
+- Climbing an upgraded tower. The client lets players do it from the second form on.
+- Contribution scrolls (33209 to 33213) and the skills of the hearts (25042 to 25045) and of the command post (20526).
+- A fifth level of the structures. `siegestructupgradedata.txt` names it, but the character data does not have it.
 
 ## Test with the official client
 
@@ -314,9 +346,11 @@ Before anything else, click an ordinary teleporter in a town. `B045` for telepor
 6. As a stranger, buy a potion in Jangan. Compare the gold with the price in the window. Buy ten at once and compare again. Sell something and buy it back.
 7. As a member, buy the same potion. It must cost the plain price.
 8. As the master, open the tax window, take a part of the income and log in again. Gold and income must fit.
-9. Try the smith, the trainer, blessing and cave. Each must show a text and close normally.
-10. Click a gate pulley in the Bandit fortress. Without a war it must say that this is not possible. At another fortress a window without a function must open and close normally.
-11. Talk to other NPCs. Their menus must look as before. For the specialty traders `B045` is one byte longer now.
+9. Try the trainer and the cave. Each must show a text and close normally.
+10. Employ the smith and open his window. Order one kind of goods, look at the time that is left, log in again and look again. Collect a part when it is finished, then the rest. Fill the bag and try to collect.
+11. Buy a blessing at the manager with an ally next to you and a stranger. Only the ally and you have the icon. Buy the same one again: a text.
+12. Click a gate pulley in the Bandit fortress. Without a war it must say that this is not possible. At another fortress a window without a function must open and close normally.
+13. Talk to other NPCs. Their menus must look as before. For the specialty traders `B045` is one byte longer now.
 
 ### The war
 
@@ -367,3 +401,11 @@ application-ends-minutes = 5
 8. As a defender, attack a guard: refused. As an attacker, kill one. No experience and no items.
 9. Restart the agent in the war. The killed guard stays away, and the other one is back.
 10. Damage a gate and let the war end without a conquest. The guards are gone. The aide must show the damage, and a repair must take as much gold as health is missing.
+
+### Towers, flags, tablets and the bomb
+
+1. Upgrade a tower before the war. In the war stand within 250 units of it as an attacker, a defender and an ally. Only the attacker loses health every five seconds and shows the state, for both clients. Destroy the tower: it stops.
+2. As the master, use a flag of healing in the war. **Watch both clients when it appears.** It must stand at your place with the name of the guild. Your side gets the icon and health, the others do not. Walk away: the icon goes. Let a foe destroy it.
+3. Use a tablet that calls Hang-A, and one that calls Tai-Sui. **Watch this moment closely, because the client reads the two in different ways.** Both must attack only the other sides.
+4. Throw a vibration bomb at a group of foes. Up to eight are stunned, and some are knocked back. Look whether the client shows a throw.
+5. Try each of them in peace and as a normal member. Each is refused with a text, and nothing is used up. The bomb needs no rank.
