@@ -23,10 +23,11 @@ Built: the list of fortresses and owners, the gates, returning to the own fortre
 | `705E` kind `1B` | Built: history of spent guild points |
 | `705E` kinds `1D`, `1E`, `1F`, `20` | Built: [Cave of Discipline](#cave-of-discipline) |
 | `704C` with a camp, a barricade, a repair kit, a guard scroll, a flag, a tablet or a vibration bomb | Built, see below |
+| `704C` with a scroll for a siege vehicle, `70CB`, `70C6` and `70C5` for the vehicle | Built, see [Siege vehicles](#siege-vehicles) |
 | `705E` kinds `0A`, `11` to `14` | Unhandled. Their menu entries are not set, so the client cannot send them |
 | Every other push | Not sent |
 
-Not built: siege vehicles, summoning scrolls, climbing towers, the trainer, and any reward besides the fortress and its taxes. What is known about them is under [Not built](#not-built).
+Not built: summoning scrolls, climbing towers, the trainer, and any reward besides the fortress and its taxes. What is known about them is under [Not built](#not-built).
 
 ## The war
 
@@ -318,6 +319,7 @@ The part behind the item word, and the parameters of the item in `itemdata.txt`.
 | Tablet | 3.3.3.6 | u32 fortress, u16 region, f32 x, y, z | `008887B7` |
 | Vibration bomb | 3.3.6.2 | u32 object | `00888AAE` |
 | Summoning scroll | 3.3.3.11 | Nothing | `00888A7A` |
+| Siege vehicle | 3.3.3.2, the type of riding scrolls | Nothing | `00885220` |
 
 The table of sub-types is at `00888FF0` with the addresses at `00888FDC`.
 
@@ -344,9 +346,51 @@ Local choices, because the client has only the numbers and texts:
 | Each member pays at the first visit. The client asks "0 asks for the cost" for each character, so the fee is **inferred** to be personal | | `fortress/cave.rs` |
 | No cave during a war | | `fortress/cave.rs` |
 
+## Siege vehicles
+
+Switch: `siege-vehicles` under `[game.systems]`, on by default. It has no effect without `fortress-war`. While it is off, the scrolls are refused and stay in the bag. No migration.
+
+An engineer of the attackers uses a scroll in the war and sits on the vehicle at once. The recipes 133 and 134 make the scrolls (production scrolls 82559 and 82560, 500,000 gold each at the officials).
+
+| | Catapult | Battering ram |
+| --- | --- | --- |
+| Scroll, column 119 | 33749, `COS_T_FORTRESS_CATAPULT` | 33750, `COS_T_FORTRESS_BATTERING_RAM` |
+| Character, type | 33738, 1.2.3.11 | 33739, 1.2.3.10 |
+| Health, running speed | 506,494 and 50 | 886,365 and 40 |
+| Skill, range, pause | 32903, 400, 6 seconds | 32904, 40, 3 seconds |
+| Damage in the skill | 6777 to 7812, 92 percent | 11295 to 13020, 109 percent |
+| Hits | Only guard towers | Only gates |
+
+| Packet | Use | Client address |
+| --- | --- | --- |
+| `704C` | Slot and item word, nothing behind | `00885220` |
+| `30C8` | The window of the vehicle, as for a horse | `00754ED0` |
+| `3015`, `3019` | The vehicle, as a horse: nothing behind the bytes of every character | `009D27D0`, `009D1E90`, `009D17B0` |
+| `70CB`, `B0CB` | Get on and off | `00AC7440`, `00D47EC0` |
+| `70C6` | Send the vehicle away | `00AC7440` |
+| `70C5` with order 1 | Drive | |
+| `70C5` with order 2 and u32 target | Attack. The client sends it for a click on a structure while the player sits on a vehicle with a skill | `00880030` |
+| `B070` | The shot, with the vehicle as the attacker | |
+| `B0C5` with order 2 | Refusal: `3006` wrong target, `3007` too far, `303F` own structure, `3041` not in the war | |
+
+The server checks in this order: alive and not busy (`181E`), no monster form (`18C3`), no job uniform (`18E9`), no other mount (`185C`), inside a fortress (`18E1`), war (`18E2`), guild takes part (`18F2`), attackers (`18E3`), role 32 (`18E6`), level 75 (`1810`). Only then it takes the scroll.
+
+After an order to attack the vehicle drives into range once, stands and shoots until the target falls, the driver gives another order or the driver cannot act. Its damage counts for the driver and for their guild, like a blow of their own. The vehicle disappears for everybody when the driver gets off, dies, travels, signs out, loses the role, or when the fortress falls to their side or the war ends.
+
+**Nobody can hit a vehicle.** The client does not allow it: a click on a character with a rider goes to the rider (`0087F8D0`, `009DC690`), and `009D1500` refuses the types 10 and 11 as targets. So enemies attack the driver. The health in the window never changes.
+
+Local choices:
+
+| Choice | Value |
+| --- | --- |
+| Damage | The numbers of the skill, without the defence of the structure |
+| Getting off | Ends the vehicle, like a horse. The scroll is used up |
+| Out of range | It drives there in a straight line and gives up after 2 seconds of standing (`3007`) |
+| Spare range | 20, plus the size of the structure |
+| Passengers | None. The role text allows three engineers for a guild. No layout for a second person on a vehicle was found |
+
 ## Not built
 
-- Siege vehicles. `ITEM_COS_P_FORTRESS_CATAPULT` and `_BATTERING` (33749, 33750) call the vehicles 33738 and 33739 for the engineer (role 32). The files say what they do: the catapult hits only guard towers from 400 units (skill 32903), the ram only gates from 40 (skill 32904). Missing is how the client drives one: which request boards it as the second and third person, and which one lets it attack. Neither was read. The recipes 133 and 134 make these scrolls, so they still have no use.
 - Summoning scrolls (24762 to 24765). They work only outside a war, and the text says "Summoned monster will decreace attack range of target". Nothing says whom the monster attacks in peace. With experience and loot of a unique each, at a price of guild points, this is a decision about the economy. The smith makes them, but using one is refused.
 - The trainer. The client offers the goods of type 3.3.3.2 there (`0090BA50`), and the shipped table has none. Then the client leaves the trainer out of the employment window (`00D22290` to `00D22314`). So nobody can reach the requests `11` to `14` with these files.
 - Climbing an upgraded tower. The client lets players do it from the second form on.
@@ -429,3 +473,9 @@ application-ends-minutes = 5
 3. Use a tablet that calls Hang-A, and one that calls Tai-Sui. **Watch this moment closely, because the client reads the two in different ways.** Both must attack only the other sides.
 4. Throw a vibration bomb at a group of foes. Up to eight are stunned, and some are knocked back. Look whether the client shows a throw.
 5. Try each of them in peace and as a normal member. Each is refused with a text, and nothing is used up. The bomb needs no rank.
+
+### Vehicles
+
+1. Make a siege vehicle: give a member of an attacking guild the role of the engineer and scroll 33749 or 33750. During the war, use the scroll near a gate or a tower. The player should sit on the vehicle, and a second player should see both.
+2. Drive by clicking on the ground. Click on a gate with the ram and on a tower with the catapult. The vehicle should drive into range and strike by itself, and the health of the structure should fall for both players. The ram must refuse a tower with a text.
+3. Get off. The vehicle should disappear for both players. Repeat with a death, a logout and the end of the war.

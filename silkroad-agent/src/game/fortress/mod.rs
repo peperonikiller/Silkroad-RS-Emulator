@@ -55,6 +55,8 @@ pub(crate) mod field;
 pub(crate) mod guards;
 mod production;
 pub(crate) mod ranks;
+#[cfg(feature = "riding-horses")]
+pub(crate) mod siege;
 pub(crate) mod sites;
 mod store;
 pub(crate) mod structures;
@@ -78,6 +80,8 @@ const REFRESH: Duration = Duration::from_secs(10);
 
 pub(super) fn install(app: &mut App) {
     let enabled = |settings: Res<GameConfig>| settings.systems.fortress_war;
+    #[cfg(feature = "riding-horses")]
+    install_siege(app);
     app.init_resource::<Fortresses>()
         .init_resource::<Work>()
         .init_resource::<war::Wars>()
@@ -131,6 +135,24 @@ pub(super) fn install(app: &mut App) {
                 .run_if(enabled),
         )
         .add_systems(PostUpdate, greet.after(super::join::load_finished).run_if(enabled));
+}
+
+#[cfg(feature = "riding-horses")]
+fn install_siege(app: &mut App) {
+    let enabled = |settings: Res<GameConfig>| settings.systems.fortress_war && settings.systems.siege_vehicles;
+    app.init_resource::<crate::game::mounts::Rides>()
+        .init_resource::<siege::Crews>()
+        .add_message::<PlayerInputEvent<silkroad_protocol::mounts::CompanionRequest>>()
+        .add_message::<PlayerInputEvent<silkroad_protocol::movement::PlayerMovementRequest>>()
+        .add_systems(
+            Update,
+            (siege::board, siege::bombard)
+                .chain()
+                .after(guards::leave)
+                .after(war::run)
+                .after(super::inventory::handle_item_use_input)
+                .run_if(enabled),
+        );
 }
 
 /// The client offers the menu through the fortress that the player is in, so

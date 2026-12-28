@@ -159,7 +159,9 @@ pub(crate) fn handle_damage(
             continue;
         }
         let structure = fighters.structure(damage_event.target.0).is_some();
-        if structure && (indirect || secondary || !super::disguise::is_plain_blow(damage_event.attack.skill)) {
+        let engine = matches!(damage_event.attack.origin, DamageOrigin::Engine(_));
+        let plain = !indirect && !secondary && super::disguise::is_plain_blow(damage_event.attack.skill);
+        if structure != engine && (engine || !plain) {
             continue;
         }
         // Last line of defence for area effects, pulses and summons.
@@ -429,7 +431,7 @@ pub(crate) fn handle_damage(
             } else {
                 // Only the displayed attacker changes. Threat, loot and XP stay with the owner.
                 let attacker = match damage_event.attack.origin {
-                    DamageOrigin::Companion(uid) => uid,
+                    DamageOrigin::Companion(uid) | DamageOrigin::Engine(uid) => uid,
                     _ => attacker_entity.unique_id,
                 };
                 let packet = PerformActionUpdate::success(

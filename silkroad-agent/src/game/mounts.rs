@@ -79,13 +79,15 @@ enum Steed {
     Transport,
     /// A fellow pet with a saddle.
     Fellow,
+    /// A catapult or a battering ram. See `fortress::siege`.
+    Engine,
 }
 
 impl Steed {
     /// It belongs to the companions and already has a spawn, window and world
     /// ID. Never allocate, despawn or recycle it through the horse subsystem.
     fn borrowed(self) -> bool {
-        self != Self::Horse
+        matches!(self, Self::Transport | Self::Fellow)
     }
 }
 
@@ -137,6 +139,27 @@ impl Rides {
     pub(crate) fn mount_rider_for_test(&mut self, owner: Entity, rider: GameEntity) {
         let horse = Horse { object: rider, hp: 1, speeds: Agent::default() };
         self.0.insert(owner, Ride { rider, horse, ending: false, viewers: HashSet::default(), steed: Steed::Horse });
+    }
+
+    /// Puts a player on a siege vehicle, which behaves like a horse for everybody.
+    pub(crate) fn board_engine(&mut self, owner: Entity, rider: GameEntity, object: GameEntity, hp: u32, speeds: Agent) {
+        let horse = Horse { object, hp, speeds };
+        self.0.insert(owner, Ride { steed: Steed::Engine, rider, horse, ending: false, viewers: HashSet::new() });
+    }
+
+    /// The siege vehicle under this player.
+    pub(crate) fn engine(&self, owner: Entity) -> Option<GameEntity> {
+        self.0.get(&owner).filter(|ride| ride.steed == Steed::Engine && !ride.ending).map(|ride| ride.horse.object)
+    }
+
+    pub(crate) fn drivers(&self) -> Vec<Entity> {
+        self.0.keys().copied().filter(|&owner| self.engine(owner).is_some()).collect()
+    }
+
+    pub(crate) fn abandon_engine(&mut self, owner: Entity) {
+        if let Some(ride) = self.0.get_mut(&owner).filter(|ride| ride.steed == Steed::Engine) {
+            ride.ending = true;
+        }
     }
 
     /// The existing unlink system tells rider and observers before the walking leg.
@@ -223,7 +246,7 @@ impl Rides {
     }
 }
 
-fn halt(player: Entity, pos: &Position) -> PlayerInputEvent<PlayerMovementRequest> {
+pub(crate) fn halt(player: Entity, pos: &Position) -> PlayerInputEvent<PlayerMovementRequest> {
     PlayerInputEvent::new(player, PlayerMovementRequest { kind: MovementTarget::direction(0, pos.rotation().into()) })
 }
 

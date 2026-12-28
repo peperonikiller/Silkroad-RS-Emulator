@@ -49,7 +49,7 @@ Recipes 29 to 32 and 137 to 139 make Shining Stones and take job equipment apart
 
 ### Fortress recipes
 
-Four scrolls from the shops teach recipes 133 to 136, two siege scrolls and two flags. Column 13 is a cooldown: 3 hours or 1 hour. The time at which a recipe can be used again is stored in the transaction of the craft. So neither a second request nor a new login shortens it, and a series ends after one craft. `3535` then names the recipe again with the seconds left, which starts the countdown of the client (`00EF0890`). The flags work in the [fortress war](fortress-war.md). The siege vehicles are not built there, so their scrolls have no use yet.
+Four scrolls from the shops teach recipes 133 to 136, two siege scrolls and two flags. Column 13 is a cooldown: 3 hours or 1 hour. The time at which a recipe can be used again is stored in the transaction of the craft. So neither a second request nor a new login shortens it, and a series ends after one craft. `3535` then names the recipe again with the seconds left, which starts the countdown of the client (`00EF0890`). The flags and the siege vehicles work in the [fortress war](fortress-war.md).
 
 ### Where materials come from
 

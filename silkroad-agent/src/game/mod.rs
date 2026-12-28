@@ -83,6 +83,7 @@ pub(crate) mod loot;
 pub(crate) mod magic_pop;
 pub(crate) mod macro_settings;
 pub(crate) mod mastery;
+pub(crate) mod mercenaries;
 mod movement;
 #[cfg(feature = "riding-horses")]
 pub(crate) mod mounts;
@@ -173,6 +174,7 @@ impl Plugin for GamePlugin {
         avatar_options::install(app);
         arena::install(app);
         fortress::install(app);
+        mercenaries::install(app);
         caves::install(app);
         egypt_temple::install(app);
         stall::install(app);

@@ -1424,3 +1424,7 @@ mod towers;
 
 #[path = "field_tests.rs"]
 mod field;
+
+#[cfg(feature = "riding-horses")]
+#[path = "siege_tests.rs"]
+mod siege;
