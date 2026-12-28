@@ -27,7 +27,7 @@ A guild master gives members one of the roles that the client calls fortress pos
 ## Rules
 
 - Only the guild master can give or take a role, also from a member who is offline. The transaction checks rank, membership, the present role and the number of holders.
-- The master has no role (`4C58`). Whoever becomes master loses theirs, whether by a transfer, a vote or a deleted character. A trigger in the database does this.
+- The master has no stored role (`4C58`), but every client gets role 1, the commander, for them. The client looks only at the role of the own row in the roster when it offers the items of the war, the orders at the manager and the upgrades (`00C81A90`, `00B0E4D3`, `00D1DB84`), and its text about the deputy calls the commander the guild master. While the switch is off, the master gets no role either, so the client locks these things. Whoever becomes master loses theirs, whether by a transfer, a vote or a deleted character. A trigger in the database does this.
 - A member with a role must lose it before getting another one (`4C5A`). Taking away a role that nobody has gives `4C5C`, a full role `4C59`.
 - Battle, production and training managers need an owned fortress (`4C5B`). The server looks in `local_fortress`, see [fortress-war.md](fortress-war.md).
 - Leaving the guild removes the role with the membership.
@@ -43,4 +43,4 @@ A guild master gives members one of the roles that the client calls fortress pos
 1. Make a member commander. All members must see it at once and after a new login. Try a second commander.
 2. Give the same member another role, then take the first one away and try again.
 3. Try to make somebody battle manager. The client must say that the guild owns no fortress. Do it again with a guild that owns one. It must work.
-4. Give the leadership to the commander. The new master must have no role.
+4. Give the leadership to the commander. The new master must be shown as commander, the old one without a role.
