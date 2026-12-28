@@ -237,7 +237,8 @@ async fn run(pool: &PgPool, server: u16, owner: u32, op: &Op) -> Result<Outcome,
 struct Session {
     entity: Entity,
     name: String,
-    friends: HashSet<u32>,
+    /// With the names that this client shows.
+    friends: HashMap<u32, String>,
     ready: bool,
 }
 struct Invitation {
@@ -282,7 +283,7 @@ impl Directory {
     }
     fn presence(&self, players: &Players, who: u32, offline: bool) {
         for (&id, session) in &self.sessions {
-            if session.friends.contains(&who) {
+            if session.friends.contains_key(&who) {
                 if let Some(c) = self.client(players, id) {
                     c.send(FriendUpdate::Presence {
                         character: who,
@@ -291,6 +292,11 @@ impl Directory {
                 }
             }
         }
+    }
+    /// Who still shows an older name of this character.
+    fn outdated(&self, who: u32, name: &str) -> Vec<u32> {
+        let old = |session: &Session| session.ready && session.friends.get(&who).is_some_and(|known| known != name);
+        self.sessions.iter().filter(|(_, session)| old(session)).map(|(id, _)| *id).collect()
     }
     fn refuse(&self, players: &Players, invite: &Invitation, kind: u8) {
         // DC5060 closes prompt 0x27 for a canceled invitation on the receiving side.
@@ -323,7 +329,7 @@ impl Directory {
         let me = &self.sessions[&id];
         let target = self.sessions.iter().find(|(_, s)| s.name.eq_ignore_ascii_case(name.trim()));
         let Some((&to, other)) = target.filter(|(to, _)| **to != id) else { return Err(refusal::NOT_HERE) };
-        if me.friends.contains(&to) {
+        if me.friends.contains_key(&to) {
             return Err(refusal::ALREADY_FRIENDS);
         }
         if me.friends.len() >= MAX_FRIENDS {
@@ -428,8 +434,12 @@ impl Directory {
                     f.offline = !self.sessions.contains_key(&f.char_id);
                 }
                 let s = self.sessions.get_mut(&owner).unwrap();
-                s.friends = roster.friends.iter().map(|f| f.char_id).collect();
-                s.ready = true;
+                s.friends = roster.friends.iter().map(|f| (f.char_id, f.name.clone())).collect();
+                if std::mem::replace(&mut s.ready, true) {
+                    // Somebody has a new name. The client empties only its friends (0070E620) and
+                    // adds the groups to those it has.
+                    roster.groups.clear();
+                }
                 client.send(roster);
             },
             (Op::Link(to), Outcome::Added(entries)) => {
@@ -446,7 +456,7 @@ impl Directory {
                     } else {
                         &entries[0]
                     };
-                    if s.friends.insert(f.char_id) {
+                    if s.friends.insert(f.char_id, f.name.clone()).is_none() {
                         c.send(FriendUpdate::Added {
                             character: f.char_id,
                             name: f.name.clone(),
@@ -466,7 +476,7 @@ impl Directory {
                     c.send(DeleteFriendReply::Success { character: *other });
                 }
                 for (id, character) in [(owner, *other), (*other, owner)] {
-                    if self.sessions.get_mut(&id).is_some_and(|s| s.friends.remove(&character)) {
+                    if self.sessions.get_mut(&id).is_some_and(|s| s.friends.remove(&character).is_some()) {
                         if let Some(c) = self.client(players, id) {
                             c.send(FriendUpdate::Removed { character });
                         }
@@ -593,11 +603,14 @@ pub(super) fn update(
             Session {
                 entity,
                 name: p.character.name.clone(),
-                friends: HashSet::new(),
+                friends: HashMap::new(),
                 ready: false,
             },
         );
         state.presence(&players, id, false);
+        for viewer in state.outdated(id, &p.character.name) {
+            state.queue(&players, viewer, Op::Load);
+        }
         state.queue(&players, id, Op::Load);
     }
     for e in commands.read() {
@@ -639,6 +652,36 @@ mod tests {
         assert!(!i.matches(2, &a));
     }
 
+    #[test]
+    fn friends_hear_a_new_name_when_its_owner_is_back() {
+        use crate::chat::fixture::{join, received};
+        use bevy::ecs::system::RunSystemOnce;
+        let mut app = App::new();
+        let (one, peer) = join(&mut app, 1, "P1");
+        let mut state = Directory::default();
+        let roster = |name: &str| {
+            let friend = FriendListEntry::new(2, name.into(), 1907, 7, true);
+            Outcome::Roster(FriendListInfo::new(vec![FriendListGroup::not_assigned()], vec![friend]))
+        };
+        let load = move || Job { owner: 1, session: one, op: Op::Load };
+        let session = Session { entity: one, name: "P1".into(), friends: HashMap::new(), ready: false };
+        state.sessions.insert(1, session);
+        app.world_mut()
+            .run_system_once(move |players: Players| {
+                state.complete(&players, load(), roster("Old"));
+                assert!(state.outdated(2, "Old").is_empty() && state.outdated(3, "New").is_empty());
+                assert_eq!(state.outdated(2, "New"), [1]);
+                state.complete(&players, load(), roster("New"));
+                assert!(state.outdated(2, "New").is_empty());
+            })
+            .unwrap();
+        let lists: Vec<_> = received::<FriendListInfo>(&peer)
+            .into_iter()
+            .map(|list| (list.groups.len(), list.friends[0].name.clone(), list.friends[0].group_id))
+            .collect();
+        assert_eq!(lists, [(1, "Old".into(), 7), (0, "New".into(), 7)]);
+    }
+
     type Said = Vec<(u16, Option<u8>)>;
 
     /// The failures that this client was told, with the kind of a refusal.
@@ -660,7 +703,7 @@ mod tests {
         let people: Vec<_> = (1..=4).map(|id| join(&mut app, id, &format!("P{id}"))).collect();
         let mut state = Directory::default();
         for (id, (entity, _)) in (1..).zip(&people) {
-            let session = Session { entity: *entity, name: format!("P{id}"), friends: HashSet::new(), ready: true };
+            let session = Session { entity: *entity, name: format!("P{id}"), friends: HashMap::new(), ready: true };
             state.sessions.insert(id, session);
         }
         let start = Duration::from_secs(1);
@@ -672,9 +715,9 @@ mod tests {
             .run_system_once(move |players: Players| {
                 ask(&mut state, &players, 1, "Nobody");
                 ask(&mut state, &players, 1, "p1");
-                state.sessions.get_mut(&1).unwrap().friends.insert(2);
+                state.sessions.get_mut(&1).unwrap().friends.insert(2, "P2".into());
                 ask(&mut state, &players, 1, "P2");
-                state.sessions.get_mut(&3).unwrap().friends = (100..150).collect();
+                state.sessions.get_mut(&3).unwrap().friends = (100..150).map(|id| (id, String::new())).collect();
                 ask(&mut state, &players, 1, "P3");
                 ask(&mut state, &players, 3, "P1");
                 assert!(state.requests.is_empty());

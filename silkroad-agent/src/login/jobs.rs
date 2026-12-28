@@ -381,7 +381,9 @@ mod tests {
              CREATE TABLE character_create_test.users(id int PRIMARY KEY);
              INSERT INTO character_create_test.users VALUES (1),(2),(3);
              CREATE TABLE character_create_test.characters(LIKE public.characters INCLUDING DEFAULTS);
-             CREATE TABLE character_create_test.character_items(LIKE public.character_items INCLUDING DEFAULTS);",
+             CREATE TABLE character_create_test.character_items(LIKE public.character_items INCLUDING DEFAULTS);
+             CREATE TABLE character_create_test.character_jobs(server_id int, alias text);
+             INSERT INTO character_create_test.character_jobs VALUES (1,'Shade'),(2,'Abroad');",
         )
         .execute(&db)
         .await?;
@@ -428,6 +430,9 @@ mod tests {
             .execute(&db)
             .await?;
         assert!(characters.create(character(1, "Expired")).await.is_ok());
+        assert!(!characters.is_name_available(1, "sHADE").await.unwrap());
+        assert!(characters.is_name_available(1, "Abroad").await.unwrap());
+        assert!(matches!(characters.create(character(2, "shade")).await, Err(CharacterWriteError::NameTaken)));
         sqlx::raw_sql("DROP SCHEMA character_create_test CASCADE").execute(&db).await?;
         Ok(())
     }
