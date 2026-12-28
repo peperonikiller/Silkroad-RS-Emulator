@@ -119,7 +119,7 @@ fn progress_and_gold_are_stored_together_or_not_at_all() -> Result<(), sqlx::Err
         let schema = include_str!("../../../migrations/20261227000014_crafting.sql");
         sqlx::raw_sql(&schema.replace("CREATE TABLE", "CREATE TEMP TABLE")).execute(&pool).await?;
         sqlx::raw_sql(include_str!("../../../migrations/20261231230000_recipe_cooldowns.sql")).execute(&pool).await?;
-        let schema = include_str!("../../../migrations/20261231231000_stall_decorations.sql");
+        let schema = include_str!("../../../migrations/20261231231500_stall_decorations.sql");
         sqlx::raw_sql(&schema.replace("CREATE TABLE", "CREATE TEMP TABLE")).execute(&pool).await?;
         let bag = PlayerInventory::for_test(20);
         let mut gold = 1000;

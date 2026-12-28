@@ -76,7 +76,7 @@ Stall chat uses chat type 9. The server passes it to the owner and to the visito
 
 The u32 in `30B8` and in the spawn is an item ID. The client loads the model of that item in place of the plain stall (`00D9C465`, `00A13BE8`). 0 is the plain stall. There are eight such items of type 3/3/3/4: 3847 to 3850 and 35482 to 35485. Their text says that the stall shows the decoration permanently after its use.
 
-- The player uses one from the bag with `704C`. The item and the entry in `character_stall_decorations` are one transaction (migration `20261231231000_stall_decorations.sql`).
+- The player uses one from the bag with `704C`. The item and the entry in `character_stall_decorations` are one transaction (migration `20261231231500_stall_decorations.sql`).
 - A new decoration replaces the old one. The one that is shown already is refused and stays.
 - The bag is locked while the stall stands, so a stall never changes its look while it is open.
 

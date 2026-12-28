@@ -29,6 +29,6 @@ Official client: not tested. Rust client: not tested.
 
 ## Next
 
-- Apply the migrations `20261231230000_recipe_cooldowns.sql` and `20261231231000_stall_decorations.sql`, then restart. The agent does not start without them.
+- Apply the migrations `20261231230000_recipe_cooldowns.sql` and `20261231231500_stall_decorations.sql`, then restart. The agent does not start without them.
 - Play the test lists on the pages above with the official client.
 - Owner: which boxes open, the chance of an avatar part in the Moonlight Box, the gold for gemstones (`758A`), and when the better job recipes 140 to 147 are allowed.
