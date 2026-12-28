@@ -216,7 +216,7 @@ impl BadStatusState {
 
     /// Chance of another state: a disease raises it by its percentage.
     pub fn catching(&self, chance: f32) -> f32 {
-        chance * (1.0 + self.amount(BadStatusType::Disease) / 100.0)
+        chance * (100.0 + self.amount(BadStatusType::Disease)) / 100.0
     }
 
     /// Part of a heal that arrives in a panic.
