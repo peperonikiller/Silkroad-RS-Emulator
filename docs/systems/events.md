@@ -14,7 +14,7 @@ This page lists the event systems. Each has its own page with the messages, rule
 | [Battlefield of Infinity](battlefield-of-infinity.md) | `battlefield-of-infinity` | Closed. The game data does not say which monsters come, when, or what they reward | The fights under `[game.dungeons]` |
 | [Dungeon copies and party calls](dungeon-calls.md) | `dungeon-calls` | Works, but the only dungeon behind it is the Battlefield of Infinity | The same |
 | [Dungeon of Vicious Shadows](vicious-shadows.md) | `vicious-shadows` | On | The way to a ticket |
-| [Weekend gifts of So-Ok](../npc-quests.md#weekend-gifts-of-event-so-ok) | `weekend-gifts` | Three scrolls in the hours 11, 15, 19 and 23 on Friday, Saturday and Sunday | Nothing. `[game.events.weekend-gifts]` changes days and hours |
+| [Weekend gifts of So-Ok](../npc-quests.md#weekend-gifts-of-event-so-ok) | `weekend-gifts` | Three scrolls in the hours 11, 15, 19 and 23 on Friday, Saturday and Sunday, once per account, hour and day | Nothing. `[game.events.weekend-gifts]` changes days and hours |
 | Christmas socks, below | none | Not built. The owner has not decided yet | See below |
 
 The switch `events` has no effect.

@@ -942,7 +942,7 @@ pub(crate) fn handle_item_use_input(
             &Leveled,
             &mut Player,
             (Has<ReturnPointSave>,Option<&PendingReturnScroll>,Option<&super::companions::PetKeeper>,
-                Option<&super::free_pvp::FreePvp>, Has<super::arena::Contestant>, Has<super::jobs::Career>,
+                Option<&super::free_pvp::FreePvp>, Has<super::arena::Contestant>, Option<&super::jobs::Career>,
                 Option<&super::macro_settings::MacroSession>, Option<&AccountChest>),
             &mut PlayerInventory,
             (&mut Health, &mut Mana, &mut ActiveStatusEffects, Option<&crate::comp::player::StatPoints>,
@@ -1075,6 +1075,32 @@ pub(crate) fn handle_item_use_input(
         let riding = rides.mounted(event.player);
         #[cfg(not(feature = "riding-horses"))]
         let riding = false;
+        if reference.common.ref_id == 40581 {
+            // Precious Artifact. Use the same atomic debit and career update as match rewards.
+            let use_artifact = || {
+                let career = career?;
+                if !settings.systems.jobs || health.is_dead() || pending.is_some() || status.is_action_blocked()
+                    || player.character.state != silkroad_game_base::SpawningState::Finished
+                    || !reference.common.service || !event.input.is_for(reference.common.type_id) || !extra.is_empty()
+                { return None; }
+                let (slot, _) = usable_slot(&inventory, &event.input, level.current_level()).ok()?;
+                let xp = rand::random_range(1_000u64..=100_000);
+                let gain = super::jobs::for_quest(career, xp, level.current_level())?;
+                let mut draft = checkout::Draft::new(&inventory, *gold);
+                draft.inventory.take_from_slot(slot, 1).ok()?;
+                draft.progress = Some(checkout::Progress::Styria(super::jobs::Gain { before: gain.before, after: gain.after }));
+                let remaining_amount = draft.inventory.get_item_at(slot).map_or(0, Item::stack_size);
+                let reply = ItemUseResponse::Success { slot: raw_slot, remaining_amount, type_id: event.input.type_id };
+                Some((draft, checkout::Receipt::Artifact(reply)))
+            };
+            if let Some((draft, receipt)) = use_artifact() {
+                store.submit(event.player, &player, &mut inventory, draft, receipt, client);
+            } else {
+                client.send(ItemUseResponse::Failure { error_code: INVALID_ITEM });
+            }
+            continue;
+        }
+        let career = career.is_some();
         let den = reference.common.ref_id == 2128;
         if den && (!returns || !settings.systems.jobs || !career || position.copy_number() != 0
             || position.location().region().is_dungeon()

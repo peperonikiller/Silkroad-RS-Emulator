@@ -21,7 +21,7 @@ pub(crate) struct EventsConfig {
     pub(crate) weekend_gifts: WeekendGiftsConfig,
 }
 
-/// When Event So-Ok gives three of these scrolls, once a day to each character. The defaults are
+/// When Event So-Ok gives three of these scrolls, once a day to each account. The defaults are
 /// the days and hours in the client's texts of the quests 420 to 423.
 #[derive(Deserialize, Clone, Debug)]
 #[serde(rename_all = "kebab-case", default, deny_unknown_fields)]

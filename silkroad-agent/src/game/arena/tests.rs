@@ -77,6 +77,7 @@ impl World {
             .add_message::<crate::event::SpawnMonster>()
             .add_message::<PlayerInputEvent<FlagRegistration>>()
             .add_message::<EntityDeath>()
+            .add_message::<crate::event::DamageReceiveEvent>()
             .add_message::<crate::game::titles::Achieved>()
             .add_message::<ClientDisconnectedEvent>()
             .add_message::<PlayerInputEvent<BattleArenaRequest>>()
@@ -679,9 +680,9 @@ fn a_battle_about_the_flag_is_won_at_the_own_pole() {
     assert!(notices(&two).contains(&BattleArenaNotice::FlagPlaced { team: 0, name: "p1".into() }));
     assert_eq!(world.looks(), [26783, 26786, 26787]);
     world.step(600);
-    let won = BattleArenaEvent::Finished {
-        kind: ArenaType::Random, result: silkroad_protocol::battle_arena::BattleResult::Win, coins: 0, skill_exp: 0,
-    };
+    let won = BattleArenaEvent::Finished(silkroad_protocol::battle_arena::ArenaPayout::Random {
+        result: silkroad_protocol::battle_arena::BattleResult::Win, coins: 0, skill_exp: 0,
+    });
     assert!(battle_events(&one).contains(&won) && !battle_events(&two).contains(&won));
     world.step(10);
     assert!(world.looks().is_empty() && world.loading(a) && world.loading(b));
@@ -917,4 +918,90 @@ fn whoever_leaves_the_event_early_takes_no_timer_along() {
     assert!(flag_notices(&one).contains(&FlagNotice::Won));
     world.step(60);
     assert!(world.loading(a));
+}
+
+#[test]
+fn styria_requires_ten_per_side_and_a_solo_job_registration() {
+    for thieves in [9, 10] {
+        let mut world = World::new("12:30:00");
+        {
+            let mut config = world.app.world_mut().resource_mut::<GameConfig>();
+            config.systems.jobs = true;
+            config.arena.styria = crate::game::events::schedule::Schedule::daily("12:30", "13:30");
+        }
+        world.step(0);
+        let players: Vec<_> = (0..10 + thieves).map(|_| world.player()).collect();
+        let a = players[0].0;
+        world.register_for(a, 5, 4, vec![]);
+        assert_eq!(notices(&players[0].1), [BattleArenaNotice::Level]);
+        world.app.world_mut().entity_mut(a).insert(Leveled::new(70, 70));
+        world.register_for(a, 5, 4, vec![]);
+        assert_eq!(notices(&players[0].1), [BattleArenaNotice::Conditions]);
+        world.app.insert_resource(Parties::for_test(&[a, players[1].0], 0));
+        world.register_for(a, 5, 4, vec![]);
+        assert_eq!(notices(&players[0].1), [BattleArenaNotice::Party]);
+        world.app.insert_resource(Parties::default());
+        for (i, (player, _)) in players.iter().enumerate() {
+            let outfit = if i < 10 { 3 } else { 2 };
+            let bag = crate::game::spend_item::bag(&[(8, crate::game::jobs::tests::outfit(outfit))]);
+            world
+                .app
+                .world_mut()
+                .entity_mut(*player)
+                .insert((bag, Leveled::new(70, 70)));
+            world.register_for(*player, 5, 4, vec![]);
+        }
+        assert_eq!(world.app.world().resource::<Arena>().units.len(), 10 + thieves);
+        world.app.insert_resource(Clock(at("13:30:00")));
+        world.step(3599);
+        assert_eq!(world.matches(), 0);
+        world.step(1);
+        assert_eq!(world.matches(), usize::from(thieves == 10));
+        if thieves == 10 {
+            world.step(10);
+            assert!(players.iter().all(|(e, _)| world.loading(*e)));
+            for (i, (e, _)) in players.iter().enumerate() {
+                world.arrive(*e, if i < 10 { 32242 } else { 31985 });
+            }
+            world.step(60);
+            assert!(world.opposed(a, players[10].0));
+            world.step(1);
+            let chest = world.objects().into_iter().find(|o| o.1 == 40460).unwrap().0;
+            let pos = *world.app.world().get::<Position>(chest).unwrap();
+            world.app.world_mut().entity_mut(a).insert(pos);
+            world.app.world_mut().write_message(FlagClick {
+                player: a,
+                object: chest,
+            });
+            world.step(0);
+            world.step(5);
+            assert_eq!(
+                world.app.world().resource::<Arena>().matches[0]
+                    .member(a)
+                    .unwrap()
+                    .score,
+                200
+            );
+            world.die(players[10].0, a);
+            assert_eq!(
+                world.app.world().resource::<Arena>().matches[0]
+                    .member(a)
+                    .unwrap()
+                    .score,
+                220
+            );
+            world.step(1194);
+            for (i, (p, _)) in players.iter().enumerate() {
+                let prize = world.app.world().get::<styria::Prize>(*p).unwrap();
+                assert_eq!(
+                    prize.outcome,
+                    if i < 10 {
+                        matches::Outcome::Win
+                    } else {
+                        matches::Outcome::Loss
+                    }
+                );
+            }
+        }
+    }
 }

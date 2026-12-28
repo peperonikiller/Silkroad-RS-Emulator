@@ -20,7 +20,7 @@ There is no `B4D3`. Every answer is a `34D2`.
 
 First menu word: bits 0 to 3 are the type, `0020` is the score rule, `0040` the flag rule, `8000` shows "cancel". The menu can offer one type at a time. The second word is a bit mask of the Muhan battle entries: `01` to `08` solo and `10` to `80` party, each for the levels 75, 85, 95 and 105. These battles do not exist here, so it is always 0.
 
-Types: 0 random, 1 party, 2 guild, 3 job, 4 ghost, 5 job war. Rule number 1 in the request is score, 2 is the flag. Both rule bits can be set together, then the window lists both (`00E3FA20`).
+Types: 0 random, 1 party, 2 guild, 3 job, 4 ghost, 5 [Styria Clash](styria.md) with request rule 4 and mask `0200`. Rule number 1 in the request is score, 2 is the flag. Both rule bits can be set together, then the window lists both (`00E3FA20`).
 
 Two bytes tell the client who its opponents are. They are the last fields of the team marks in the own spawn `3013` and in the spawn of other players: first the battle arena, then [Capture the Flag](capture-the-flag.md). 0 is red, 1 is blue, `FF` is none, which is also the value of a new character object. While the own byte is not `FF`, the client lets the player attack exactly those with another value (`00A0D860`) and colours the names by it (`009E20B0`). The server sent `FF` for the player and 0 for everybody else before, so the client did not know the teams. Now both have the team from the teleport into the arena until the way home. A party in the survival arena gets it as well.
 
@@ -31,7 +31,8 @@ Two bytes tell the client who its opponents are. They are the last fields of the
 | `04` | u8 type, u8 team | Entered the arena |
 | `05` | u8 type | The match is left. Removes the score, the list, the result and the timer (`0086A020`, `006DAC60`). Without it they stay on screen in town. Sent on the way home and to whoever arrives elsewhere early |
 | `08` | u32 total, u32 elapsed, in ms | The match starts |
-| `09` | u8 type, u8 result (1 win, 2 loss, 3 draw), u8 coins, u32 skill EXP | Result window |
+| `09` | u8 type, u8 result (1 win, 2 loss, 3 draw), u8 coins, u32 skill EXP | Result window for types 0–3 |
+| `09` | type 5, u8 result, u32 Job EXP, u8 stones, u8 sealed magic runes, u8 sealed reinforcement runes | Styria Clash result |
 | `0D`, `0E` | u8 type, u16 rules | 5 minutes, 1 minute left |
 | `FF 00` | u8 action (1 registered, 2 cancelled), u8 type | Registration |
 | `FF 02` | u8 type | Already registered |
@@ -57,7 +58,7 @@ Two bytes tell the client who its opponents are. They are the last fields of the
 | `FF F0` | u32 total, u32 elapsed, u8 type, u8 team | Timer and windows after a loading screen |
 | `FF F1` | u8 type | Moving in 10 seconds |
 
-Read, but not sent: `01`, `02`, `06`, `07`, `0A` to `0C`, `0F`, `FF 87` (safe zone), `FF 88` (scores of the flags), and the job war and ghost texts of `FF`.
+Read, but not sent: `01`, `02`, `06`, `07`, `0A` to `0C`, `0F`, `FF 87` (safe zone), `FF 88` (scores of the flags), and the ghost texts of `FF`.
 
 ## Rules
 
@@ -99,7 +100,7 @@ After a finished match one entry is drawn from a list. It uses the reward lists 
 | Win | 10,000 gold (30%), 20 HP potions (25%), 20 MP potions (25%), 2 return scrolls (20%) |
 | Draw or loss | 3,000 gold (40%), 10 HP potions (30%), 10 MP potions (30%) |
 
-The potions and scrolls are `ITEM_ETC_HP_POTION_03`, `ITEM_ETC_MP_POTION_03` and `ITEM_ETC_SCROLL_RETURN_02`. Items go to the item chest and gold to the purse. A list can only name gold and stackable items, so no equipment. An account gets five rewards a day, all its characters and both arenas together, counted in `account_event_claims` under the name `arena`. The database counts in the transaction of the reward, so two characters that finish at the same moment cannot get one too many. The limits of the other events stay per character. Leaving early brings nothing.
+The potions and scrolls are `ITEM_ETC_HP_POTION_03`, `ITEM_ETC_MP_POTION_03` and `ITEM_ETC_SCROLL_RETURN_02`. Items go to the item chest and gold to the purse. A list can only name gold and stackable items, so no equipment. An account gets five rewards a day, all its characters and both arenas together, counted in `account_event_claims` under the name `arena`. The database counts in the transaction of the reward, so two characters that finish at the same moment cannot get one too many. The [weekend gifts](../npc-quests.md#weekend-gifts-of-event-so-ok) count per account too. The limits of the other events stay per character. Leaving early brings nothing.
 
 Record, reward and count are stored in one transaction. If the database is away for a moment, the server tries again up to five times. It does not repeat a commit whose answer was lost, because that could pay twice. If gold was part of it, the player has to sign in again and then sees the stored purse. While another purchase or trade uses the purse, the reward waits for it.
 
@@ -134,7 +135,7 @@ The start places are the `GATE_ARENA_SCORE_*` and `GATE_ARENA_FLAG_*` rows of th
 ## Not built
 
 - Monsters in the arena (1, 3, 8 and 60 points). Their places are not in the data.
-- Ghost and job war.
+- Ghost.
 - A ranking of the battle arena. No window of the client asks for one. Only the [survival arena](survival-arena.md) has rankings.
 - The coin shop, menu entry `58`.
 - Copies of a map for several matches.

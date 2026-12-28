@@ -31,6 +31,8 @@ mod tests;
 pub(in crate::game) use tests::merchant_test_pool;
 
 pub(in crate::game) enum Receipt {
+    Artifact(ItemUseResponse),
+    Styria(Option<silkroad_protocol::battle_arena::ArenaPayout>),
     Alchemy {
         reply: Box<crate::game::alchemy::Reply>,
         reveal_at: Duration,
@@ -95,6 +97,8 @@ impl Receipt {
             Self::Crafting(reply) => reply.send(client),
             Self::ItemExchange(reply) => client.send(reply),
             Self::EquipmentExchange(reply) => client.send(reply),
+            Self::Artifact(reply) => client.send(reply),
+            Self::Styria(reply) => { if let Some(event) = reply { client.send(silkroad_protocol::battle_arena::BattleArenaEvent::Finished(event)); } },
             Self::Event(reply) => reply.send(client),
             Self::Avatar(reply) => reply.send(client),
             Self::Scroll(reply) => reply.send(client),
@@ -152,6 +156,8 @@ impl Receipt {
             Self::EquipmentExchange(_) => {
                 client.send(crate::game::item_exchange::equipment::refusal(InventoryOperationError::Busy))
             },
+            Self::Artifact(_) => client.send(ItemUseResponse::Failure { error_code: INVALID_ITEM }),
+            Self::Styria(_) => {},
             Self::Event(reply) => reply.reject(client),
             Self::Bundles(deal) => deal.say(client, 'E'),
             Self::Box(reply) => reply.reject(client),
@@ -820,7 +826,15 @@ pub(crate) fn finish(
                 if let Receipt::Scroll(crate::game::boosters::Reply::Rise { experience, .. }) = receipt {
                     cmd.entity(entity).try_insert(crate::game::boosters::Risen(experience));
                 }
+                if matches!(&receipt, Receipt::Styria(Some(silkroad_protocol::battle_arena::ArenaPayout::Styria {
+                    result: silkroad_protocol::battle_arena::BattleResult::Win, ..
+                }))) {
+                    cmd.write_message(crate::game::titles::Achieved { player: entity, deed: crate::game::titles::catalog::Deed::StyriaWin });
+                }
                 if let Some(progress) = draft.progress {
+                    if let (Progress::Styria(gain), Some(client)) = (&progress, client) {
+                        client.send(silkroad_protocol::jobs::JobProgress::new(gain.after.0, gain.after.1));
+                    }
                     progress.apply(&mut parts, player.as_deref_mut());
                 }
                 if draft.before != draft.gold.amount() {

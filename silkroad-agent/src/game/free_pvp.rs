@@ -117,6 +117,7 @@ fn may_raid(attacker: Option<Fighter>, target: Entity, cart: &Cart, contests: [O
 pub(crate) struct Fighters<'w, 's> {
     players: Query<'w, 's, (Option<&'static FreePvp>, Option<&'static Position>, Has<Contestant>), With<Player>>,
     contests: Query<'w, 's, &'static Contests, With<Player>>,
+    origins: Query<'w, 's, &'static crate::comp::monster::SpawnedBy>,
     monsters: Query<'w, 's, (), With<Monster>>,
     caravans: Query<'w, 's, (&'static super::jobs::caravans::Convoy, &'static Position)>,
     carts: Query<'w, 's, &'static Cart>,
@@ -158,6 +159,10 @@ impl Fighters<'_, '_> {
     /// Also asked for damage that a link moves: nobody aims at the carrier, so
     /// hiding must not free the carrier from it.
     pub(crate) fn rule_allows(&self, source: Entity, target: Entity) -> bool {
+        if !super::arena::permits(self.origins.get(target).ok(), self.contests.get(source).ok())
+            || !super::arena::permits(self.origins.get(source).ok(), self.contests.get(target).ok()) {
+            return false;
+        }
         if let Ok((convoy,pos))=self.caravans.get(target) {
             return self.get(source).is_some_and(|a| !a.in_town && !a.contestant)
                 && convoy.raidable(pos, self.contests.get(source).ok());
@@ -213,7 +218,7 @@ impl Fighters<'_, '_> {
 }
 
 /// For the action handler, which already borrows every position mutably.
-pub(crate) type Kinds<'w, 's> = Query<'w, 's, (Has<Player>, Has<Monster>, Option<&'static FreePvp>, Option<&'static Contests>, Option<&'static Cart>, Has<Contestant>, Option<&'static Structure>, Option<&'static Guard>, Option<&'static super::jobs::caravans::Convoy>)>;
+pub(crate) type Kinds<'w, 's> = Query<'w, 's, (Has<Player>, Has<Monster>, Option<&'static FreePvp>, Option<&'static Contests>, Option<&'static Cart>, Has<Contestant>, Option<&'static Structure>, Option<&'static Guard>, Option<&'static crate::comp::monster::SpawnedBy>, Option<&'static super::jobs::caravans::Convoy>)>;
 
 /// `None` if this is no structure. Otherwise whether this player may hit it.
 pub(crate) fn may_besiege(
@@ -233,6 +238,10 @@ pub(crate) fn may_attack(source: Entity, target: Entity, kinds: &Kinds, position
     };
     let copy = |entity| positions.get(entity).ok().map(Position::copy_number);
     if copy(source) != copy(target) {
+        return false;
+    }
+    if !super::arena::permits(kinds.get(target).ok().and_then(|k| k.8), get(source).and_then(|k| k.2))
+        || !super::arena::permits(kinds.get(source).ok().and_then(|k| k.8), get(target).and_then(|k| k.2)) {
         return false;
     }
     if let Ok((..,Some(convoy)))=kinds.get(target){
