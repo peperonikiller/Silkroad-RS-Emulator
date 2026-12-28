@@ -1,6 +1,6 @@
 # What the fortress war still lacks
 
-Agent · In progress · The owner asked for the rest of the fortress war. Towers that attack, production at the smith, flags and siege items, the blessing, and a check of the three fortresses that are switched off.
+Agent · Handoff · The owner asked for the rest of the fortress war. Towers that attack, production at the smith, flags and siege items, the blessing, and a check of the three fortresses that are switched off.
 
 **Branch and pull request:** `feature/fortress-second-half`
 
@@ -23,7 +23,7 @@ What is missing, with the reasons, and the local choices are in `docs/systems/fo
 
 ## Checks
 
-RESULT
+The full local check passed on `85aaa22c`: 1689 default tests, 331 tests with client data or database, 12 play scenarios and the mall test. Not run: two winter event tests (need a newer Media.pk2), one GM test (needs a prepared character) and 7 portal test files (npm packages missing).
 
 ## For the next person
 
