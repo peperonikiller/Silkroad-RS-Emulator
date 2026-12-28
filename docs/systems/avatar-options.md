@@ -49,6 +49,7 @@ The amounts are game data. The meaning comes from the client's own names for the
 | `DARA`, "Damage Absorption" | 5% added to the absorption, against players and monsters |
 | `MDIA` and its `_2` to `_4`, "Ignore Monster Defense" | 1% each, added to what a spirit skill gives. Only against monsters |
 | `LUCK` and its `_2` to `_4` | One point each for reinforcement, see [alchemy](../alchemy.md) |
+| `HPRG`, "HP Recovery" and `MPRG`, "MP Recovery" | 25% more passive recovery of HP or MP, see [passive recovery](natural-recovery.md#the-avatar-options) |
 | `MATTR_STR_AVATAR`, `MATTR_INT_AVATAR` on kind 4 | Their stored amount |
 
 ## Local choices
@@ -59,7 +60,6 @@ The amounts are game data. The meaning comes from the client's own names for the
 
 ## Not built
 
-- HP and MP recovery (`HPRG`, `MPRG`) can be granted but do nothing. This server has no natural recovery that they could raise.
 - Attachments of kind 4 (`avatar_extra`). Their options come from a gacha machine.
 - Removing an option. The client window has no such action.
 
@@ -74,3 +74,4 @@ The amounts are game data. The meaning comes from the client's own names for the
 3. Try the same option again, and add options until the item is full. Check the texts.
 4. Put a weapon into the window. The client or the server should refuse it.
 5. Log out and return. The options must be the same.
+6. For HP and MP recovery follow the check in [passive recovery](natural-recovery.md#official-client-check).

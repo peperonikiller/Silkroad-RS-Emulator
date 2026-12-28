@@ -17,6 +17,8 @@ fn catalog() -> Catalog {
         (377, APE, "weapon"),
         (17, "MATTR_RESIST_FROSTBITE", "accessory"),
         (293, "MATTR_REGENHPMP", "mail"),
+        (255, "MATTR_AVATAR_HPRG", "avatar_mail"),
+        (256, "MATTR_AVATAR_MPRG", "avatar_helm"),
     ] {
         let mut row = vec!["0".to_string(); 31];
         row[0] = "1".to_owned();
@@ -216,6 +218,22 @@ fn one_recovery_option_raises_hp_and_mp_and_several_add_up() {
     assert_eq!((blue.hp_recovery_pct, blue.mp_recovery_pct), (10, 10));
     // STR +1 is all that touches the maximums.
     assert_eq!(blue.limits(Stats::default(), 1), (210, 200));
+}
+
+#[test]
+fn avatar_recovery_options_raise_one_of_the_two_and_add_to_the_armour() {
+    let table = catalog();
+    let mut blue = BlueBonuses::default();
+    blue.add_with(&table, &[pack(255, 5)]);
+    assert_eq!((blue.hp_recovery_pct, blue.mp_recovery_pct), (5, 0));
+    blue.add_with(&table, &[pack(256, 3)]);
+    assert_eq!((blue.hp_recovery_pct, blue.mp_recovery_pct), (5, 3));
+    blue.add_with(&table, &[pack(255, 5), pack(293, 4)]);
+    assert_eq!((blue.hp_recovery_pct, blue.mp_recovery_pct), (14, 7));
+    // Above the highest value of the row (6), or none at all: no effect.
+    blue.add_with(&table, &[pack(255, 7), pack(256, 65_540), pack(256, 0)]);
+    assert_eq!((blue.hp_recovery_pct, blue.mp_recovery_pct), (14, 7));
+    assert_eq!(blue.limits(Stats::default(), 1), (200, 200));
 }
 
 #[test]
