@@ -6,7 +6,7 @@ use super::hwan::BerserkLevel;
 use super::inventory::current_unix_ms;
 use super::revival::{Restore, RevivalEffect};
 use crate::comp::status::ActiveStatusEffects;
-use crate::comp::{exp::Leveled, gold::GoldPouch, inventory::PlayerInventory, net::Client, player::Player, GameEntity, Health};
+use crate::comp::{exp::Leveled, gold::GoldPouch, inventory::PlayerInventory, net::Client, player::Player, Health};
 use crate::ext::DbPool;
 use crate::input::PlayerInputEvent;
 use crate::persistence::ProgressionWrites;
@@ -249,7 +249,7 @@ fn icons(boosts: &[Boost], now: i64, client: &Client) {
 pub(in crate::game) enum Reply {
     Boost { used: ItemUseResponse, boosts: Vec<Boost> },
     Rise { used: ItemUseResponse, experience: u8 },
-    Refill { package: u32, source: u32 },
+    Refill { package: u32 },
 }
 
 impl Reply {
@@ -260,9 +260,9 @@ impl Reply {
                 icons(&boosts, current_unix_ms(), client);
             },
             Self::Rise { used, .. } => client.send(used),
-            Self::Refill { package, source } => {
+            Self::Refill { package } => {
                 client.send(UseLentItemResponse::Success { package, item: REFILL });
-                client.send(CharacterPointsUpdate::Berserk { amount: 5, source });
+                client.send(CharacterPointsUpdate::Berserk { amount: 5, source: 0 });
             },
         }
     }
@@ -430,7 +430,6 @@ fn use_refill(
     mut requests: MessageReader<PlayerInputEvent<UseLentItem>>,
     mut players: Query<(
         &Client,
-        &GameEntity,
         &Player,
         &mut PlayerInventory,
         &GoldPouch,
@@ -442,7 +441,7 @@ fn use_refill(
     mut store: Store,
 ) {
     for event in requests.read() {
-        let Ok((client, id, player, mut bag, gold, health, status, boosters, occupied)) = players.get_mut(event.player)
+        let Ok((client, player, mut bag, gold, health, status, boosters, occupied)) = players.get_mut(event.player)
         else {
             continue;
         };
@@ -455,7 +454,7 @@ fn use_refill(
             Ok(progress) => {
                 let mut draft = Draft::new(&bag, *gold);
                 draft.progress = Some(progress);
-                let reply = Reply::Refill { package: event.input.package, source: id.unique_id };
+                let reply = Reply::Refill { package: event.input.package };
                 store.submit(event.player, player, &mut bag, draft, Receipt::Scroll(reply), client);
             },
             Err(error_code) => client.send(UseLentItemResponse::Failure { error_code }),

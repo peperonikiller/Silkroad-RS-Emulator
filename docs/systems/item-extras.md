@@ -33,7 +33,7 @@ The error texts are in `00CDDF20`: `7801` not learned, `7802` invalid level, `78
 
 ## Berserk refills
 
-Use an eligible 3/3/1/8 potion from the bag with `704C`. The agent checks the actual item, level, cooldown and player state. It consumes one dose and fills an incomplete gauge to five in one transaction. Only after commit does the owner receive `B04C` with the remaining stack and `304E` with five points. Activation still uses the ordinary Berserk action.
+Use an eligible 3/3/1/8 potion from the bag with `704C`. The agent checks the actual item, level, cooldown and player state. It consumes one dose and fills an incomplete gauge to five in one transaction. Only after commit does the owner receive `B04C` with the remaining stack and `304E` with five points and source 0. With a source the client keeps the points at that object until it dies (`00DDAC30`, `009E1400`), so the gauge stayed dark while the player's own ID was sent. Activation still uses the ordinary Berserk action.
 
 The 1.696 definitions covered here are 23274, 23441, 24336, 24778, 32897, 40377, 40378 and 41617. This excludes the quest and mall items of the same subtype. Energy of Life (3/3/13/14) is a separate item. The GNGWC and E080723 tooltips describe a full refill and exclude active Berserk.
 

@@ -1463,6 +1463,9 @@ pub enum CharacterPointsUpdate {
     SP { amount: u32, display: bool },
     #[silkroad(value = 3)]
     StatPoints(u16),
+    /// With a source the client keeps the new points at that object, and they fly
+    /// to the player when it dies (00DDAC30, 009E1400, 009D8020). With 0 the
+    /// gauge changes at once.
     #[silkroad(value = 4)]
     Berserk { amount: u8, source: u32 },
     /// "[%d]of AP points gained." (00DDB3B2)
