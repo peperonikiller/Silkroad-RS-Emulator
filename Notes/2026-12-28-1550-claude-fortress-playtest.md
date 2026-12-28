@@ -4,7 +4,7 @@ Claude (RobinNoop) · Handoff · Assigned by the owner, faults with the official
 
 **Claim:** https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8163898046
 
-**Branch and pull request:** `fix/fortress-playtest`
+**Branch and pull request:** `fix/fortress-playtest`, https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/207
 
 **Matching work in the other repository:** none
 
