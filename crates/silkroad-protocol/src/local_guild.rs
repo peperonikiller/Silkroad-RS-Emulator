@@ -94,11 +94,11 @@ pub enum Creation {
         character_level: u8,
         contribution: u32,
         permissions: u32,
-        model: u32,
-        online: u32,
-        donation: u32,
+        war_contribution: u32,
+        war_kills: u32,
+        war_deaths: u32,
         nickname: String,
-        remaining: u32,
+        model: u32,
         siege: u8,
         region: u16,
         last_seen: u32,
@@ -134,6 +134,7 @@ pub struct GuildRoster {
     #[silkroad(size = 1)]
     pub votes: Vec<crate::guild_events::OpenVote>,
 }
+/// Reader 00712190, stored by 00707D10. A founded guild (B0F0) has the same row.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, ByteSize)]
 pub struct GuildRow {
     pub id: u32,
@@ -142,11 +143,13 @@ pub struct GuildRow {
     pub level: u8,
     pub contribution: u32,
     pub permissions: u32,
-    pub model: u32,
-    pub online: u32,
-    pub donation: u32,
+    /// The three values of the war page (00EAEC8A). A kill adds to them (00EACBF0).
+    pub war_contribution: u32,
+    pub war_kills: u32,
+    pub war_deaths: u32,
     pub nickname: String,
-    pub remaining: u32,
+    /// The character, for the picture of the race (00EB9967).
+    pub model: u32,
     pub siege: u8,
     pub region: u16,
     /// The last logout, see [`packed_date`]. Shown while the member is offline.

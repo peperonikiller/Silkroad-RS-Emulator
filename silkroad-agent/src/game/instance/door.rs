@@ -438,6 +438,11 @@ impl Door<'_, '_> {
         }
         let uid = self.ids.request_id()?;
         self.commands.spawn(NpcBundle::in_copy(uid, object.ref_id, npc.raw_heading, mask, *agent, place.inside(here)));
+        for &(stone, place) in &fight.morph_stones {
+            let uid = self.ids.request_id()?;
+            let place = Position::new(place, entrance.rotation()).inside(here);
+            self.commands.spawn(NpcBundle::in_copy(uid, stone, 0, 1 << menu::TRANSFORM, Agent::default(), place));
+        }
         let now = self.time.elapsed();
         self.instances.last_number = number.get();
         self.instances.copies.insert(number.get(), MapCopy {
@@ -446,6 +451,7 @@ impl Door<'_, '_> {
             entered: BTreeSet::new(),
             anchor: entrance.inside(here),
             stage: Stage::Waiting,
+            news: super::fight::News::new(now),
             closes_at: now + fight.lifetime,
             warned: fight.lifetime.as_secs() / 60,
             empty_since: None,
@@ -471,7 +477,7 @@ impl Door<'_, '_> {
             party: Some(party),
             entered: BTreeSet::new(),
             anchor,
-            stage: Stage::Waiting,
+            stage: Stage::Waiting, news: Default::default(),
             closes_at,
             warned: tomb.lifetime.as_secs() / 60,
             empty_since: None,
@@ -504,7 +510,7 @@ impl Door<'_, '_> {
             party: Some(party),
             entered: BTreeSet::new(),
             anchor,
-            stage: Stage::Waiting,
+            stage: Stage::Waiting, news: Default::default(),
             closes_at,
             warned: ground.lifetime.as_secs() / 60,
             empty_since: None,
@@ -532,7 +538,7 @@ impl Door<'_, '_> {
             party: None,
             entered: BTreeSet::new(),
             anchor,
-            stage: Stage::Waiting,
+            stage: Stage::Waiting, news: Default::default(),
             closes_at: self.time.elapsed() + ground.lifetime,
             warned: ground.lifetime.as_secs() / 60,
             empty_since: None,
@@ -581,13 +587,12 @@ impl Door<'_, '_> {
         Some(number.get())
     }
 
-    /// A copy of the Test Arena for this player alone. Nobody counts these entries.
-    pub(super) fn enter_trial(&mut self, player: Entity, arena: &'static Arena) -> Result<(), Refusal> {
+    /// Whether this player may enter the Test Arena now, and its ground.
+    pub(super) fn trial_ground(&self, player: Entity, arena: &Arena) -> Result<std::sync::Arc<trial::Ground>, Refusal> {
         if let Some(refusal) = self.unfit(player, arena) {
             return Err(refusal);
         }
-        let now = self.now();
-        let instances = &mut *self.instances;
+        let instances = &self.instances;
         if instances.admissions.iter().any(|admission| admission.player == player) {
             return Err(Refusal::Busy);
         }
@@ -596,6 +601,14 @@ impl Door<'_, '_> {
         if instances.copies.values().filter(|copy| copy.arena == arena).count() >= trial::MAX_COPIES {
             return Err(Refusal::Full);
         }
+        Ok(ground)
+    }
+
+    /// A copy of the Test Arena for this player alone. Nobody counts these entries.
+    pub(super) fn enter_trial(&mut self, player: Entity, arena: &'static Arena) -> Result<(), Refusal> {
+        let ground = self.trial_ground(player, arena)?;
+        let now = self.now();
+        let instances = &mut *self.instances;
         let number = instances.last_number.checked_add(1).and_then(NonZeroU32::new).ok_or(Refusal::Closed)?;
         let character = self.players.get(player).map_err(|_| Refusal::Busy)?.player.character.id;
         let arrival = ground.arrival;
@@ -610,7 +623,7 @@ impl Door<'_, '_> {
             party: None,
             entered: BTreeSet::from([character]),
             anchor: arrival.inside(Copied::new(number, arrival.position())),
-            stage: Stage::Waiting,
+            stage: Stage::Waiting, news: Default::default(),
             // `trial::run` ends it long before.
             closes_at: now + Duration::from_secs(60 * 60),
             warned: 0,

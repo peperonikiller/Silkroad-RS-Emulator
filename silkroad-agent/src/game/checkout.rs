@@ -4,6 +4,7 @@ use super::*;
 use crate::game::companions::{storage as pet_storage, PetKeeper, PetSale};
 use crate::chat::guild_extras::{spend, Bill, Spent};
 use crate::event::ClientDisconnectedEvent;
+use crate::game::announcements;
 use crate::game::chest::Vault;
 use crate::game::exchange::storage::refused;
 use crate::game::guild_storage::{self, GuildStorage};
@@ -53,7 +54,6 @@ pub(in crate::game) enum Receipt {
     Supply(Vec<ItemDurabilityUpdate>),
     Berserk {
         used: ItemUseResponse,
-        source: u32,
         family: u32,
         cooldown: Duration,
     },
@@ -74,6 +74,8 @@ pub(in crate::game) enum Receipt {
     /// The commerce manager says how it went.
     Bundles(crate::game::jobs::tickets::Deal),
     Box(crate::game::item_boxes::Reply),
+    /// A treasure box that stands in the tomb.
+    Treasure(crate::game::treasure_boxes::Found),
     Decoration(ItemUseResponse),
     /// The entry into the Dungeon of Vicious Shadows. Its answer comes from there.
     Ticket(crate::game::instance::TicketReply),
@@ -105,6 +107,7 @@ impl Receipt {
             Self::Hole(reply) => reply.send(client),
             Self::Bundles(deal) => deal.say(client, 'C'),
             Self::Box(reply) => reply.send(client),
+            Self::Treasure(found) => found.send(client),
             Self::Decoration(used) => client.send(used),
             Self::Ticket(_) => {},
             Self::Expansion { used, update, .. } => {
@@ -117,9 +120,9 @@ impl Receipt {
                 client.send(used);
                 client.send(update);
             },
-            Self::Berserk { used, source, .. } => {
+            Self::Berserk { used, .. } => {
                 client.send(used);
-                client.send(silkroad_protocol::world::CharacterPointsUpdate::Berserk { amount: 5, source });
+                client.send(silkroad_protocol::world::CharacterPointsUpdate::berserk(5));
             },
             Self::Trade(reply) => client.send(InventoryOperationResult::Success(reply)),
             Self::Restore(reply) => {
@@ -161,6 +164,7 @@ impl Receipt {
             Self::Event(reply) => reply.reject(client),
             Self::Bundles(deal) => deal.say(client, 'E'),
             Self::Box(reply) => reply.reject(client),
+            Self::Treasure(_) => crate::game::treasure_boxes::close(client),
             Self::Decoration(_) => client.send(ItemUseResponse::Failure { error_code: 0x181e }),
             Self::Avatar(reply) => reply.reject(client),
             Self::Scroll(reply) => reply.reject(client),
@@ -226,7 +230,6 @@ impl Draft {
         request: &ItemUseRequest,
         level: u8,
         from: u8,
-        source: u32,
         reuse: (u32, u32),
     ) -> Result<(Self, Receipt), u16> {
         let (slot, item) = usable_slot(inventory, request, level)?;
@@ -250,7 +253,6 @@ impl Draft {
                 remaining_amount,
                 type_id: request.type_id,
             },
-            source,
             family: reuse.0,
             cooldown: Duration::from_millis(reuse.1.into()),
         };
@@ -823,8 +825,14 @@ pub(crate) fn finish(
                 if matches!(&receipt, Receipt::Alchemy { reply, .. } if matches!(**reply, crate::game::alchemy::Reply::Dismantle)) {
                     cmd.entity(entity).try_insert(crate::game::quest::Dismantled);
                 }
+                if let Receipt::Treasure(found) = receipt {
+                    cmd.entity(entity).try_insert(found);
+                }
                 if let Receipt::Scroll(crate::game::boosters::Reply::Rise { experience, .. }) = receipt {
                     cmd.entity(entity).try_insert(crate::game::boosters::Risen(experience));
+                }
+                if let Some(news) = player.as_ref().and_then(|player| announcements::of_receipt(&receipt, &player.character.name)) {
+                    cmd.write_message(news);
                 }
                 if matches!(&receipt, Receipt::Styria(Some(silkroad_protocol::battle_arena::ArenaPayout::Styria {
                     result: silkroad_protocol::battle_arena::BattleResult::Win, ..
@@ -851,7 +859,7 @@ pub(crate) fn finish(
                     // the machine's close lock. Send the committed roll while
                     // the client still has the card. Gori's exchange stays last.
                     let after_inventory = match receipt {
-                        Receipt::MagicPop(reply @ crate::game::magic_pop::Reply::Play(_)) => {
+                        Receipt::MagicPop(reply @ crate::game::magic_pop::Reply::Play { .. }) => {
                             reply.send(client, true);
                             None
                         }

@@ -2,10 +2,11 @@
 //! Test Arena, bells, traps, crystals and the pill. The numbers of the speeches, the items and the
 //! monsters are those of the client. See docs/systems/test-arena.md for the local choices.
 use super::*;
-use crate::agent::state::Dead;
+use crate::agent::state::{Dead, Moving};
 use crate::comp::monster::SpawnedBy;
 use crate::event::{DamageHitInstance, DamageOrigin, DamageReceiveEvent, SkillDefinition, SpawnMonster};
 use crate::ext::ActionIdCounter;
+use crate::game::gathering::{Gathered, Gathering, Pace};
 use crate::game::ground::{Plant, Sprung};
 use crate::game::hwan::BerserkLevel;
 use crate::game::instance::{EnterTrial, FoeFell, TrialSurvived};
@@ -85,7 +86,7 @@ struct Fight {
 }
 
 pub(super) struct Feat {
-    quest: u32,
+    pub(super) quest: u32,
     pub(super) kit: Option<Kit>,
     entry: Option<Entry>,
     supply: Option<Supply>,
@@ -113,10 +114,12 @@ const ESSENCES: u16 = 20;
 /// How near the tree monster has to be, and the time before the bell wakes another ghost.
 pub(super) const REACH: f32 = 200.;
 const BELL_PAUSE: Duration = Duration::from_secs(60);
-/// The reuse times of 23334, of 23339 and 23454, and of the crystals in itemdata.
+/// The reuse times of 23334, of 23339 and 23454, of the crystals, and of the essences and pickaxes
+/// in itemdata.
 const SPIRIT_TRAP_PAUSE: Duration = Duration::from_secs(60);
 const ERADICATION_PAUSE: Duration = Duration::from_secs(10);
 const CRYSTAL_PAUSE: Duration = Duration::from_secs(10);
+const TOOL_PAUSE: Duration = Duration::from_secs(5);
 /// Local choice, against a double click.
 const LURE_PAUSE: Duration = Duration::from_secs(5);
 /// A ghost that nobody fights goes back to sleep.
@@ -373,8 +376,14 @@ impl Usage {
             Self::Eradicate { .. } => ERADICATION_PAUSE,
             Self::Refine { .. } | Self::Plant { .. } => Duration::ZERO,
             Self::Lure { .. } => LURE_PAUSE,
-            Self::Dig { .. } | Self::Gather { .. } | Self::Mine { .. } => CRYSTAL_PAUSE,
+            Self::Dig { .. } => CRYSTAL_PAUSE,
+            Self::Gather { .. } | Self::Mine { .. } => TOOL_PAUSE,
         }
+    }
+
+    /// Takes a while and can fail in the words of the quest. See `gathering.rs`.
+    pub(super) fn gathers(&self) -> bool {
+        matches!(self, Self::Dig { .. } | Self::Gather { .. } | Self::Mine { .. })
     }
 }
 
@@ -571,7 +580,8 @@ pub(super) const CANNOT_BE_USED: u16 = 0x183E;
 
 pub(crate) fn use_item(
     mut requests: MessageReader<PlayerInputEvent<ItemUseRequest>>,
-    mut players: Query<(QuestPlayer, &mut QuestSession, &mut PlayerInventory), Without<Recovery>>,
+    (mut gathered, pace, mut commands): (MessageReader<Gathered>, Option<Res<Pace>>, Commands),
+    mut players: Query<(QuestPlayer, &mut QuestSession, &mut PlayerInventory, (Has<Gathering>, Has<Moving>)), Without<Recovery>>,
     monsters: Query<(&GameEntity, &Position, &Health), With<Monster>>,
     ghosts: Query<&SpawnedBy, (With<Monster>, Without<Dead>)>,
     left: Query<&Drop>,
@@ -583,8 +593,11 @@ pub(crate) fn use_item(
     mut spawns: MessageWriter<SpawnMonster>,
 ) {
     let now = time.elapsed();
-    for event in requests.read() {
-        let Ok((player, mut session, mut bag)) = players.get_mut(event.player) else { continue };
+    let mut begun = Vec::new();
+    // Whatever was gathered goes through all of the checks once more.
+    let done = gathered.read().map(|Gathered(event)| (event, true));
+    for (event, done) in done.chain(requests.read().map(|event| (event, false))) {
+        let Ok((player, mut session, mut bag, (gathering, moving))) = players.get_mut(event.player) else { continue };
         let Some((slot, item)) = used_item(&bag, event.input.slot) else { continue };
         let id = item.reference.ref_id();
         let character = player.player.character.id;
@@ -600,7 +613,7 @@ pub(crate) fn use_item(
             continue;
         };
         if player.player.character.state != SpawningState::Finished || player.health.is_dead() || bag.busy()
-            || session.busy() || pauses.contains_key(&(character, id))
+            || session.busy() || gathering || begun.contains(&event.player) || (!done && pauses.contains_key(&(character, id)))
         {
             fail(BUSY);
             continue;
@@ -658,6 +671,19 @@ pub(crate) fn use_item(
             });
             continue;
         }
+        if let Some(pace) = pace.as_deref().filter(|_| usage.gathers() && !done) {
+            // It takes somebody who stands still.
+            if moving {
+                fail(BUSY);
+                continue;
+            }
+            // Nothing is used up before the bar is full.
+            pauses.insert((character, id), now + usage.pause());
+            player.client.send(answer(item.stack_size()));
+            begun.push(event.player);
+            commands.entity(event.player).try_insert(pace.begin(rule.id(), event.input.clone(), &player, now));
+            continue;
+        }
         if matches!(usage, Usage::Lure { .. }) {
             // `instance/vault.rs` looks at the party and says why it cannot begin.
             pauses.insert((character, id), now + usage.pause());
@@ -713,8 +739,11 @@ pub(crate) fn use_item(
             fail(BUSY);
             continue;
         };
-        pauses.insert((character, id), now + usage.pause());
-        session.pending.push_back(QuestWrite { follow, used: Some(answer(left)), ..write });
+        if !done {
+            pauses.insert((character, id), now + usage.pause());
+        }
+        // The client has had its answer when the bar began.
+        session.pending.push_back(QuestWrite { follow, used: (!done).then(|| answer(left)), ..write });
     }
 }
 

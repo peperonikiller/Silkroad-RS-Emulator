@@ -25,6 +25,15 @@ pub struct FellowStats {
     pub max_health: u32,
 }
 
+/// "[%d]skill point(s) gained." (00DD6AE0). The stored skill points in the window of a fellow pet
+/// become 0. The message only shows this, the points of the master have a message of their own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Packet, Serialize, Deserialize, ByteSize)]
+#[packet(opcode = 0x3426)]
+pub struct FellowPointsReturned {
+    pub pet: u32,
+    pub points: u32,
+}
+
 /// Switch the automatic use of a skill (sender 00E56D40).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Packet, Serialize, Deserialize, ByteSize)]
 #[packet(opcode = 0x7421)]
@@ -141,6 +150,7 @@ pub fn register_agent_packets(
         .register_incoming::<FellowGrowthRequest>()
         .register_incoming::<FellowRepairRequest>()
         .register_outgoing::<FellowStats>()
+        .register_outgoing::<FellowPointsReturned>()
         .register_outgoing::<FellowSkillSwitched>()
         .register_outgoing::<FellowSkillRemoved>()
         .register_outgoing::<FellowGrowthResponse>()

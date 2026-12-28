@@ -85,9 +85,10 @@ A Rust client needs the shared crates of this revision. An older one misreads th
 
 ## Not built or unknown
 
-- How long a copy really lasts, how many monsters a nest has, and the waiting time before coming back. The client has a text for such a time (`1C32`), but no number was found. The server lets players back at once.
+- How long a copy really lasts and how many monsters a nest has.
+- No waiting time before coming back is evidenced. The text `1C32` (`UIIT_MGS_ERR_GOD_LIMIT_TIME`, `00CD8711`) belongs to the settings of the [Forgotten World](forgotten-world.md). The groups `GROUP_PHARAOH_*` allow coming back and count two entries, and have no key for a time. So the server lets players back at once.
 - The premium tickets for more entries. The settings name them, but not what they cost or how they are used.
-- An announcement when a god dies. The texts for it were not found.
+- The groups of the tomb do not have the key `CONTROL_NOTIFY_SPAWN_UNIQUE_MONSTER_MSG`, which 42 others turn on. What it changes is unknown. The gods have rarity 8, so the server announces them like every unique, when they appear and when they fall, and only to the players in the copy (`game/unique.rs`).
 - The shrines of Selkis, Neith, Anubis, Isis, Haroeris and Seth belong to the [Egypt temple](egypt-temple.md), not to the tomb.
 
 ## Quests

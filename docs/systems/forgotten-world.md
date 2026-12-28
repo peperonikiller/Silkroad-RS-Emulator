@@ -70,8 +70,8 @@ talisman-rate = 1.0
 
 ## Left out
 
-- The doors inside the maps. The data has no places for them.
-- The end of a hole after 24 hours.
+- The doors inside the maps. The data has no places for them, and no door belongs to these maps: the only characters with `DOOR` in their code are 24143 and 24144 of the flag war.
+- The end of a hole after 24 hours. The data of the hole items (33214 to 33235) gives difficulty, levels, players and the 30 minutes until the next one, but no such time. The client texts were searched for it too, without a result. An empty copy closes after 5 minutes, so nothing stays open for a day.
 - The notices of the places inside the maps. Their texts were not found in the client program.
 
 ## Talismans and the collection book

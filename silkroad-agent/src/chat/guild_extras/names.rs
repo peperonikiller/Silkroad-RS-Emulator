@@ -99,7 +99,7 @@ pub(super) fn refresh(
     plates.shown.retain(|entity, _| {
         let member = directory.0.contains_key(entity);
         if !member {
-            changed.push((*entity, None));
+            changed.push((*entity, None, false));
         }
         member
     });
@@ -114,7 +114,11 @@ pub(super) fn refresh(
         let alliance = sheet.and_then(|sheet| sheet.alliance.as_ref());
         let crests = (sheet.map_or(0, |sheet| sheet.crest), alliance.map_or(0, |alliance| alliance.emblem));
         let alliance = alliance.map_or(0, |alliance| alliance.id);
-        let same = plates.shown.get(&entity).is_some_and(|plate| {
+        let before = plates.shown.get(&entity);
+        let ended = before.is_some_and(|plate| {
+            !plate.title.is_empty() && title.is_empty() || plate.role != 0 && role == 0
+        });
+        let same = before.is_some_and(|plate| {
             plate.guild == *guild
                 && plate.name == *name
                 && plate.title == title
@@ -125,7 +129,7 @@ pub(super) fn refresh(
         if !same {
             let plate = Plate { guild: *guild, name: name.clone(), title: title.into(), alliance, crests, role };
             plates.shown.insert(entity, plate.clone());
-            changed.push((entity, Some(plate)));
+            changed.push((entity, Some(plate), ended));
         }
     }
     // Native clients get their own nickname and role in the guild roster.
@@ -149,7 +153,7 @@ pub(super) fn refresh(
             plates.sent_to_owner.remove(&entity);
         }
     }
-    for (entity, plate) in changed {
+    for (entity, plate, ended) in changed {
         // A job outfit hides the guild. Without it the character appears anew.
         if sides.dressed(entity) {
             continue;
@@ -162,7 +166,9 @@ pub(super) fn refresh(
                 && !view.added_entities.iter().any(|other| other.0 == entity);
             // The roster names the own guild, but nothing in it takes the name
             // from above a character that left. 3100 finds the own one too.
-            let own_loss = viewer == entity && plate.is_none() && !queue.is_local(entity);
+            // The roster also skips an empty title and role 0 (00DC7CB0), so a
+            // title that ended stays until 30FF writes both.
+            let own_loss = viewer == entity && (plate.is_none() || ended) && !queue.is_local(entity);
             if !own_loss && (viewer == entity || !shown) {
                 continue;
             }

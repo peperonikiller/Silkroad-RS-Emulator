@@ -350,7 +350,12 @@ async fn names_and_permits_change_together() -> Result<(), sqlx::Error> {
          CREATE TEMP TABLE character_jobs(character_id int primary key,server_id int,alias text) ON COMMIT DROP;
          INSERT INTO character_jobs VALUES(2,1,'Shade');
          CREATE TEMP TABLE local_guild_member(guild_id int,character_id int,grade int) ON COMMIT DROP;
-         INSERT INTO local_guild_member VALUES(1,1,3),(1,2,1);",
+         INSERT INTO local_guild_member VALUES(1,1,3),(1,2,1);
+         CREATE TEMP TABLE local_fortress(server_id int,fortress_id smallint,guild_id int) ON COMMIT DROP;
+         CREATE TEMP TABLE local_fortress_war(server_id int,fortress_id smallint) ON COMMIT DROP;
+         CREATE TEMP TABLE local_fortress_applicant(server_id int,fortress_id smallint,guild_id int) ON COMMIT DROP;
+         INSERT INTO local_fortress VALUES(1,6,1),(1,3,2);
+         INSERT INTO local_fortress_applicant VALUES(1,3,1);",
     )
     .execute(&mut *tx)
     .await?;
@@ -391,7 +396,12 @@ async fn names_and_permits_change_together() -> Result<(), sqlx::Error> {
     assert_eq!(spenders, ["Elsewhere", "Taken", "Old"]);
 
     assert_eq!(refusal(&mut tx, Kind::Guild, 2, "").await?, Some(reason::NOT_MASTER));
-    assert_eq!(refusal(&mut tx, Kind::Guild, 1, "").await?, None);
+    assert_eq!(refusal(&mut tx, Kind::Guild, 1, "").await?, Some(reason::HOLDS_FORTRESS));
+    sqlx::query("UPDATE local_fortress SET guild_id=NULL WHERE guild_id=1").execute(&mut *tx).await?;
+    assert_eq!(refusal(&mut tx, Kind::Guild, 1, "").await?, None, "an application alone does not count");
+    sqlx::query("INSERT INTO local_fortress_war VALUES(1,3)").execute(&mut *tx).await?;
+    assert_eq!(refusal(&mut tx, Kind::Guild, 1, "").await?, Some(reason::GUILD_AT_WAR));
+    sqlx::query("DELETE FROM local_fortress_war").execute(&mut *tx).await?;
     assert_eq!(refusal(&mut tx, Kind::Guild, 1, "second").await?, Some(reason::GUILD_NAME_UNAVAILABLE));
     let live = bag(&[(20, ticket(1, Kind::Guild.permits()[0], 1))]);
     let permit = Kind::Guild.permit(&live).unwrap();

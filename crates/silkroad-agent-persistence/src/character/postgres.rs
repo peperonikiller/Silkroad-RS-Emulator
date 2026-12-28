@@ -126,15 +126,17 @@ pub(super) async fn is_name_available(
     server_id: u16,
     name: &str,
 ) -> Result<bool, CharacterWriteError> {
-    let result = sqlx::query!(
-        "SELECT COUNT(*) as \"count!\" FROM characters WHERE LOWER(charname) = LOWER($1) and server_id = $2",
-        name,
-        i32::from(server_id),
+    // Nobody may take the job alias of another character either.
+    let used: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM characters WHERE LOWER(charname) = LOWER($1) AND server_id = $2)
+             OR EXISTS(SELECT 1 FROM character_jobs WHERE LOWER(alias) = LOWER($1) AND server_id = $2)",
     )
+    .bind(name)
+    .bind(i32::from(server_id))
     .fetch_one(executor)
     .await?;
 
-    Ok(result.count == 0)
+    Ok(!used)
 }
 
 /// Checks the character limit and the name inside the creating transaction.

@@ -158,11 +158,72 @@ pub struct QuestNotice {
     pub text_key: String,
 }
 
+/// A quest item starts to gather something: a bar with the name of the quest runs for this time.
+/// Reader 00DE61B0. The client looks the quest up and stops the program over an unknown one.
+#[derive(Serialize, ByteSize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Packet)]
+#[packet(opcode = 0x30DA)]
+pub struct GatheringStarted {
+    pub quest: u32,
+    pub seconds: u8,
+}
+
+/// The cancel button of that bar (00D3CE20). It does not close the bar.
+#[derive(Serialize, ByteSize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Packet)]
+#[packet(opcode = 0x70DB)]
+pub struct CancelGathering {
+    pub quest: u32,
+}
+
+/// Reader 00DE6090.
+#[derive(Serialize, ByteSize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Packet)]
+#[packet(opcode = 0xB0DB)]
+pub enum GatheringStopped {
+    /// Closes the bar and says that nothing was found. The client stops the program if no bar runs
+    /// any more, so this must not be sent when it can have run out.
+    #[silkroad(value = 1)]
+    Stopped { quest: u32 },
+    /// Leaves the bar alone.
+    #[silkroad(value = 2)]
+    Refused { code: u16 },
+}
+
+/// Plays `script/q_script/<name>.txt` of Media.pk2 (00DD9D50, 00DDD2F0). A name without a file does
+/// nothing. The client reads the number and does not use it.
+#[derive(Serialize, ByteSize, Deserialize, Clone, Debug, PartialEq, Eq, Packet)]
+#[packet(opcode = 0x3CA2)]
+pub struct PlayScene {
+    pub name: String,
+    pub unused: u32,
+}
+
+/// From the client: Escape during a scene (009A4CE0). From the server: the scene is over (00DFC860).
+#[derive(Serialize, ByteSize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Packet)]
+#[packet(opcode = 0x3567)]
+pub struct EndScene;
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use bytes::BytesMut;
     use skrillax_serde::SerdeContext;
+
+    #[test]
+    fn gathering_and_scenes_have_the_layouts_of_the_client() {
+        fn bytes<T: Serialize + ByteSize>(packet: T) -> Vec<u8> {
+            let mut bytes = BytesMut::new();
+            packet.write_to(&mut bytes, &SerdeContext::default()).unwrap();
+            bytes.to_vec()
+        }
+        assert_eq!(bytes(GatheringStarted { quest: 0x0165, seconds: 3 }), [0x65, 1, 0, 0, 3]);
+        assert_eq!(bytes(GatheringStopped::Stopped { quest: 0x0165 }), [1, 0x65, 1, 0, 0]);
+        assert_eq!(bytes(GatheringStopped::Refused { code: 0x181E }), [2, 0x1E, 0x18]);
+        assert_eq!(bytes(PlayScene { name: "AB".into(), unused: 0 }), [2, 0, b'A', b'B', 0, 0, 0, 0]);
+        assert_eq!(bytes(EndScene), [0u8; 0]);
+        let ctx = SerdeContext::default();
+        let request = CancelGathering::read_from(&mut &[0x65u8, 1, 0, 0][..], &ctx).unwrap();
+        assert_eq!(request, CancelGathering { quest: 0x0165 });
+        assert!(CancelGathering::read_from(&mut &[0x65u8, 1, 0][..], &ctx).is_err());
+    }
 
     #[test]
     fn v1696_quest_confirmation_and_reward_shapes() {

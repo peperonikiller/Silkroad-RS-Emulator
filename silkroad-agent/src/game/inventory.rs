@@ -40,6 +40,7 @@ use silkroad_definitions::type_id::{
     ObjectSummon, ObjectType,
 };
 use silkroad_game_base::{Inventory, Item, ItemTypeData, MainInventorySlot};
+use silkroad_protocol::announcements::MedicineSeen;
 use silkroad_protocol::character::{MacroStatus, MACRO_HUNT, MACRO_POTION, MACRO_SKILL};
 use silkroad_protocol::inventory::{
     BuybackRequest, BuybackResponse, InventoryOperation, InventoryOperationError, InventoryOperationRequest, InventoryOperationResponseData,
@@ -1053,6 +1054,9 @@ pub(crate) fn handle_item_use_input(
         if settings.systems.balloon_event && super::events::claims_item_use(&inventory, &event.input) {
             continue;
         }
+        if settings.systems.titles && super::titles::crest::claims_item_use(&inventory, &event.input) {
+            continue;
+        }
         if super::boosters::claims_item_use(&inventory, &event.input) || super::quest::claims_item_use(&inventory, &event.input) {
             continue;
         }
@@ -1200,7 +1204,7 @@ pub(crate) fn handle_item_use_input(
             }
             match checkout::Draft::berserk_refill(
                 &inventory, *gold, &event.input, level.current_level(), player.character.berserk_points,
-                game_entity.unique_id, (family, ms),
+                (family, ms),
             ) {
                 Ok((draft, receipt)) => store.submit(event.player, &player, &mut inventory, draft, receipt, client),
                 Err(error_code) => client.send(ItemUseResponse::Failure { error_code }),
@@ -1515,6 +1519,8 @@ pub(crate) fn handle_item_use_input(
                 for state in ending.into_iter().flatten() {
                     status.bad_status.cure(state);
                 }
+                let seen = MedicineSeen { entity: game_entity.unique_id, item: item.reference.common.ref_id };
+                collector.send_update(Update::others_update(event.player, seen));
             },
             ItemUseEffect::MacroTicket => {
                 client.send(MacroStatus::Update(MACRO_POTION | MACRO_SKILL | MACRO_HUNT));
@@ -1992,7 +1998,7 @@ mod item_use_tests {
         let mut inventory = PlayerInventory::for_test(49);
         let request = use_request(slot, [0x31, 12, 1, 8]);
         let plan = |inv: &PlayerInventory, level, points| {
-            checkout::Draft::berserk_refill(inv, GoldPouch::new(0), &request, level, points, 77, (1, 1000))
+            checkout::Draft::berserk_refill(inv, GoldPouch::new(0), &request, level, points, (1, 1000))
         };
         for amount in [0, 21, 1] {
             item.type_data = ItemTypeData::Consumable { amount };

@@ -38,6 +38,10 @@ pub struct View {
     pub grounded: i64,
     pub fell: i64,
     pub closed: bool,
+    /// Every packet in full, for a phase that reads the answers.
+    pub log: Vec<(u16, Vec<u8>)>,
+    pub times: Vec<Instant>,
+    pub logging: bool,
 }
 
 impl View {
@@ -172,6 +176,10 @@ impl Peer {
         reader.on_after_read(move |frame, _| {
             let mut view = frames.lock().unwrap();
             *view.seen.entry(frame.opcode()).or_default() += 1;
+            if view.logging {
+                view.log.push((frame.opcode(), frame.data().to_vec()));
+                view.times.push(Instant::now());
+            }
             match (frame.opcode(), &frame.data()[..]) {
                 (0xB034, [1, 7, ..]) => {
                     view.grounded += 1;
@@ -229,6 +237,7 @@ impl Peer {
 
     pub async fn redeem(world: &World, player: usize, token: u32, reset: bool, until: Until) -> Result<Self, Failure> {
         let mut peer = Self::connect(world.agent, reset).await?;
+        peer.view.lock().unwrap().logging = world.logging;
         if until == Until::Handshake {
             return Ok(peer);
         }

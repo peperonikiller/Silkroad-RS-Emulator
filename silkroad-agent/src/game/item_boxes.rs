@@ -118,6 +118,10 @@ impl Reply {
         client.send(OpenBoxReply::Success { kind: self.kind, item: (self.kind != MOONLIGHT).then_some(self.item) });
     }
 
+    pub(in crate::game) fn news(&self, player: &str) -> Option<super::announcements::News> {
+        super::announcements::unpacked(self.kind, self.item, player)
+    }
+
     pub(in crate::game) fn reject(self, client: &Client) {
         client.send(OpenBoxReply::Failure { kind: self.kind, error: BUSY });
     }

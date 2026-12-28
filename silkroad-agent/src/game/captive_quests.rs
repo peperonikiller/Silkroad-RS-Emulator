@@ -7,6 +7,8 @@ use crate::agent::component::{Agent, MovementState};
 use crate::agent::goal::{AgentGoal, GoalTracker};
 use crate::agent::state::AgentStateQueue;
 use crate::ext::EntityIdPool;
+use crate::sync::{SynchronizationCollector, Update as Sync};
+use silkroad_protocol::announcements::MonsterCaptured;
 use silkroad_protocol::inventory::ItemUseRequest;
 use std::collections::HashMap;
 
@@ -163,6 +165,7 @@ pub(crate) fn subdue(
     // By character, so that a new login does not end them.
     mut pauses: Local<HashMap<(u32, u32), Duration>>,
     mut writes: QuestWrites,
+    collector: Res<SynchronizationCollector>,
     mut commands: Commands,
 ) {
     let now = time.elapsed();
@@ -234,7 +237,10 @@ pub(crate) fn subdue(
         session.pending.push_back(QuestWrite { follow: Some(follow), used: Some(used), ..write });
         if matches!(follow, Follow::Capture(_)) {
             // It is gone at once, so that nobody else can take or kill the same one.
-            if let Ok((.., mut health)) = monsters.get_mut(target) {
+            if let Ok((body, _, mut health)) = monsters.get_mut(target) {
+                // Before the end of the monster, because the client looks for it.
+                let captured = MonsterCaptured { trap: 0, monster: body.unique_id };
+                collector.send_update(Sync::others_update(target, captured));
                 let rest = health.current_health;
                 health.reduce(rest);
             }

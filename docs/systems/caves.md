@@ -96,7 +96,7 @@ A field region keeps its short coordinates. All of these bytes are unchanged. A 
 - **Scrolls.** Return scrolls and guild recall work from inside. Reverse scrolls can save a point in an open cave and lead to one. The client's own table has four such places (Donwhang cave, tomb levels 2 to 4). A scroll into a cave needs the level of its gates. The client has a text for exactly that rule.
 - **Vehicles.** Horses and transports cannot be called in a dungeon (`1879`). Nobody rides in.
 - **Entering the game.** A place in a dungeon counts only if the dungeon loads, a gate leads to it and a floor lies within 50 units. Otherwise the player starts in the return town.
-- **Bosses of the tomb.** The eight generals (14825 to 14832, rarity 8) stand on levels 1 to 3. Each returns 30 to 60 minutes after its death, from the spawn data. The timer does not depend on players nearby, and the first one also waits that long after a start of the server. The same list has Apis (32751) in the field, 3 to 6 hours. They are not announced: the client could show it for any monster, and nothing says that the original does.
+- **Bosses of the tomb.** The eight generals (14825 to 14832, rarity 8) stand on levels 1 to 3. Each returns 30 to 60 minutes after its death, from the spawn data. The timer does not depend on players nearby, and the first one also waits that long after a start of the server. The same list has Apis (32751) in the field, 3 to 6 hours. They are announced like the other uniques, when they appear and when they fall (`has_timer` in `game/unique.rs`). That the original does so is inferred.
 - **Quests.** 1206 to 1235 have their targets in the Donwhang cave and are now offered. See [NPC quests](../npc-quests.md).
 
 ## Local choices
@@ -114,7 +114,7 @@ A field region keeps its short coordinates. All of these bytes are unchanged. A 
 - What opens the gate from level 4 to level 5 of the tomb. The client has the texts "Gate of Sarin Tribe has opened" and "closed", but the condition is not in its files. Levels 5 and 6 stay closed until then.
 - How many players of each job union are in the temple. The server does not count them.
 - The 59 quests of the tomb.
-- The treasure boxes on level 2 of the tomb stand there but do nothing.
+- Real contents for the [treasure boxes](treasure-boxes.md) on level 2 of the tomb.
 - Pets walk straight to their owner and can cross a corner of a wall.
 - Wall edges with flag 32 in the files. They are treated as open.
 

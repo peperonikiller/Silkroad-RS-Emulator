@@ -107,6 +107,7 @@ pub(crate) enum SelfUpdate {
     BuffAdded(BuffAdded),
     SingleBuffRemoved(SingleBuffRemoved),
     LookChanged(silkroad_protocol::world::LookChanged),
+    FormTaken(silkroad_protocol::dungeon::FormTaken),
     FreePvpReply(FreePvpReply),
     CountdownStart(CountdownStart),
     CountdownCancel(CountdownCancel),
@@ -136,6 +137,7 @@ impl Into<DynamicPacket> for SelfUpdate {
             SelfUpdate::BuffAdded(p) => p.into(),
             SelfUpdate::SingleBuffRemoved(p) => p.into(),
             SelfUpdate::LookChanged(p) => p.into(),
+            SelfUpdate::FormTaken(p) => p.into(),
             SelfUpdate::FreePvpReply(p) => p.into(),
             SelfUpdate::CountdownStart(p) => p.into(),
             SelfUpdate::CountdownCancel(p) => p.into(),
@@ -145,6 +147,8 @@ impl Into<DynamicPacket> for SelfUpdate {
 
 #[derive(From, Clone, Debug)]
 pub(crate) enum OtherUpdate {
+    MedicineSeen(silkroad_protocol::announcements::MedicineSeen),
+    MonsterCaptured(silkroad_protocol::announcements::MonsterCaptured),
     EntityBarsUpdate(EntityBarsUpdate),
     CharacterEquipmentUpdate(CharacterEquipmentUpdate),
     CharacterEquipmentRemove(CharacterEquipmentRemove),
@@ -168,6 +172,8 @@ pub(crate) enum OtherUpdate {
 impl Into<DynamicPacket> for OtherUpdate {
     fn into(self) -> DynamicPacket {
         match self {
+            OtherUpdate::MedicineSeen(p) => p.into(),
+            OtherUpdate::MonsterCaptured(p) => p.into(),
             OtherUpdate::EntityBarsUpdate(p) => p.into(),
             OtherUpdate::CharacterEquipmentUpdate(p) => p.into(),
             OtherUpdate::CharacterEquipmentRemove(p) => p.into(),

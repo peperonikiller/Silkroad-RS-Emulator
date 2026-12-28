@@ -1463,6 +1463,9 @@ pub enum CharacterPointsUpdate {
     SP { amount: u32, display: bool },
     #[silkroad(value = 3)]
     StatPoints(u16),
+    /// With a source the client keeps the new points at that object, and they fly
+    /// to the player when it dies (00DDAC30, 009E1400, 009D8020). With 0 the
+    /// gauge changes at once.
     #[silkroad(value = 4)]
     Berserk { amount: u8, source: u32 },
     /// "[%d]of AP points gained." (00DDB3B2)
@@ -1477,6 +1480,20 @@ pub struct BerserkRequest(pub u8);
 impl CharacterPointsUpdate {
     pub fn sp(amount: u32) -> CharacterPointsUpdate {
         Self::SP { amount, display: false }
+    }
+
+    /// Shows the gauge of the player at once.
+    pub fn berserk(amount: u8) -> CharacterPointsUpdate {
+        Self::Berserk { amount, source: 0 }
+    }
+}
+
+#[test]
+fn a_gauge_without_a_kill_has_no_source() {
+    for amount in [0, 5] {
+        let mut bytes = bytes::BytesMut::new();
+        CharacterPointsUpdate::berserk(amount).write_to(&mut bytes, &SerdeContext::default()).unwrap();
+        assert_eq!(&bytes[..], &[4, amount, 0, 0, 0, 0]);
     }
 }
 
@@ -1743,6 +1760,11 @@ impl WorldPacketRegistryExt for PacketRegistryBuilder {
             .register::<crate::quest::QuestMapMarker>()
             .register::<crate::quest::RemoveQuestMarker>()
             .register::<crate::quest::QuestNotice>()
+            .register::<crate::quest::GatheringStarted>()
+            .register::<crate::quest::CancelGathering>()
+            .register::<crate::quest::GatheringStopped>()
+            .register::<crate::quest::PlayScene>()
+            .register::<crate::quest::EndScene>()
             // One encoder for each opcode: the server sends `BuffAdded`, and a
             // client reads the older type.
             .register_outgoing::<BuffAdded>()
@@ -1824,6 +1846,8 @@ mod tests {
         crate::spawn::tests::ensure_test_ref_ids();
         let monster = LookChanged { entity: 5, look: Look { model: 1933, person: None } };
         assert_eq!(written(&monster), [5, 0, 0, 0, 0x8d, 7, 0, 0]);
+        let form = crate::dungeon::FormTaken { entity: 5, look: monster.look.clone(), skills: vec![1, 0x0203] };
+        assert_eq!(written(&form), [5, 0, 0, 0, 0x8d, 7, 0, 0, 2, 1, 0, 0, 0, 3, 2, 0, 0]);
         let body = CopiedBody { scale: 34, items: vec![1, 0x0203] };
         let person = LookChanged { entity: 5, look: Look { model: 14717, person: Some(body) } };
         let bytes = written(&person);

@@ -28,6 +28,20 @@ mod tests {
         .unwrap();
         assert_eq!(&buf[..17], &[17, 0, 0, 0, 1, 0, 65, 1, 20, 0, 0, 0, 0, 3, 0, 0, 0]);
     }
+    /// 00712190 and 00707D10. The war page (00EAEC8A) shows the first war value
+    /// and a kill (00EACBF0) adds to all three. The model picks the race (00EB9967).
+    #[test]
+    fn member_rows_carry_the_war_values_before_the_nickname_and_the_model_after_it() {
+        let ctx = SerdeContext::default();
+        let mut buf = bytes::BytesMut::new();
+        let row = GuildRow { id: 17, name: "A".into(), nickname: "Bo".into(), model: 1907, siege: 2, ..Default::default() };
+        row.write_to(&mut buf, &ctx).unwrap();
+        let mut expected = vec![17, 0, 0, 0, 1, 0, b'A', 0, 0];
+        expected.extend([0; 8 + 12]);
+        expected.extend([2, 0, b'B', b'o', 0x73, 7, 0, 0, 2]);
+        expected.extend([0; 2 + 4 + 4 + 1]);
+        assert_eq!(&buf[..], &expected[..]);
+    }
     #[test]
     fn native_prompts_and_removal_have_distinct_discriminators() {
         use silkroad_protocol::party::PartyInvitation;

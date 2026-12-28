@@ -56,10 +56,35 @@ fn town() -> Position {
 }
 
 /// Two waves of one monster, ten minutes in all.
+/// An open battlefield without visitors. Returns its number.
+pub(super) fn open_battlefield(app: &mut App, arena: &'static Arena) -> u32 {
+    let mut instances = app.world_mut().resource_mut::<Instances>();
+    let entrance = data::entrance();
+    let fight = Arc::new(short_fight());
+    instances.last_number += 1;
+    let number = instances.last_number;
+    instances.copies.insert(number, MapCopy {
+        arena,
+        party: None,
+        entered: Default::default(),
+        anchor: entrance.inside(crate::comp::pos::Copied::new(number.try_into().unwrap(), entrance.position())),
+        stage: Stage::Waiting,
+        news: Default::default(),
+        closes_at: fight.lifetime,
+        warned: 0,
+        empty_since: None,
+        fight: Some(fight),
+        trial: None,
+        vault: None, scene: None,
+        shadows: None,
+    });
+    number
+}
+
 fn short_fight() -> Fight {
     let place = data::entrance().location();
     let wave = || Wave { time: Duration::from_secs(60), monsters: vec![(1, place)] };
-    Fight { lifetime: Duration::from_secs(600), waves: vec![wave(), wave()] }
+    Fight { lifetime: Duration::from_secs(600), waves: vec![wave(), wave()], morph_stones: vec![] }
 }
 
 impl Game {
@@ -563,12 +588,82 @@ fn waves_follow_each_other_and_the_battle_starts_once() {
     game.step(1);
     let copy = game.copy(leader);
     assert_eq!(game.app.world().resource::<Instances>().copies[&copy].stage, Stage::Over);
-    // Five minutes to leave, then everybody is sent home.
-    game.step(299);
+    // The text gives three minutes, then everybody is sent home.
+    game.step(178);
     assert!(!game.arrive(leader));
     game.step(2);
     assert!(game.arrive(leader) && game.arrive(member));
     assert_eq!((game.copy(leader), game.region(member), game.open_copies()), (0, 25000, 0));
+}
+
+fn news(peer: &DetachedPeer) -> Vec<BattlefieldNews> {
+    sent::<BattlefieldNotice>(peer).into_iter().map(|notice| notice.news).collect()
+}
+
+fn entries_read(game: &mut Game, copy: u32, left: &[(u32, u8)]) {
+    let mut instances = game.app.world_mut().resource_mut::<Instances>();
+    instances.copies.get_mut(&copy).unwrap().news.answer_for_test(left.iter().copied().collect());
+    game.app.update();
+}
+
+#[test]
+fn everybody_inside_hears_of_each_wave_and_of_the_victory_once() {
+    let mut game = Game::new();
+    let [(leader, pl), (member, pm), (late, pt), (_other, po)] = [1, 2, 3, 4].map(|id| game.join(id, 75));
+    game.party(&[leader, member, late]);
+    let copy = game.enter(leader, PARTY);
+    game.app.update();
+    entries_read(&mut game, copy, &[(1, 1)]);
+    assert_eq!(news(&pl), [BattlefieldNews::EntriesLeft { entries: 1 }]);
+    game.enter(member, PARTY);
+    game.app.update();
+    entries_read(&mut game, copy, &[(2, 0)]);
+    assert_eq!(news(&pm), [BattlefieldNews::EntriesLeft { entries: 0 }]);
+    game.send(leader, BattlefieldRequest::Begin);
+    let first = game.monsters();
+    let start = [BattlefieldNews::Began, BattlefieldNews::Wave { number: 1 }];
+    assert_eq!((news(&pl), news(&pm)), (start.to_vec(), start.to_vec()));
+    // Whoever arrives in the middle hears of the wave that runs, not of the start.
+    game.enter(late, PARTY);
+    game.app.update();
+    assert_eq!(news(&pt), [BattlefieldNews::Wave { number: 1 }]);
+    game.step(10);
+    assert!(news(&pl).is_empty());
+    game.app.world_mut().despawn(first[0]);
+    game.step(1);
+    let second = game.monsters();
+    // One of them is on a loading screen when the battle is won.
+    game.change(member, |player| player.get_mut::<Player>().unwrap().character.state = SpawningState::Loading);
+    game.step(10);
+    game.app.world_mut().despawn(second[0]);
+    game.step(1);
+    let won = BattlefieldNews::Ended(BattlefieldEnd::Won);
+    assert_eq!(news(&pl), [BattlefieldNews::Wave { number: 2 }, won]);
+    assert_eq!(news(&pm), [BattlefieldNews::Wave { number: 2 }]);
+    game.change(member, |player| player.get_mut::<Player>().unwrap().character.state = SpawningState::Finished);
+    game.step(1);
+    assert_eq!((news(&pm), news(&pl), news(&po)), (vec![won], vec![], vec![]));
+    let warned = sent::<GameNotification>(&pl).into_iter().any(|notice| matches!(notice, GameNotification::DungeonCloses { .. }));
+    assert!(!warned, "the victory names the time");
+}
+
+#[test]
+fn a_battle_that_nobody_begins_ends_after_five_minutes() {
+    let mut game = Game::new();
+    let (a, peer) = game.join(1, 75);
+    let copy = game.enter(a, SOLO);
+    game.step(299);
+    // No database answers here, and then there is no text about the entries.
+    assert!(news(&peer).is_empty() && !game.arrive(a));
+    game.step(1);
+    assert_eq!(news(&peer), [BattlefieldNews::Ended(BattlefieldEnd::NeverBegan)]);
+    game.send(a, BattlefieldRequest::Begin);
+    assert_eq!(sent::<BattlefieldReply>(&peer), [BattlefieldReply::failure(1, codes::battlefield::ALREADY_STARTED)]);
+    assert!(game.monsters().is_empty());
+    game.step(9);
+    assert!(!game.arrive(a) && game.copy(a) == copy);
+    game.step(1);
+    assert!(game.arrive(a) && game.copy(a) == 0 && news(&peer).is_empty());
 }
 
 #[test]
@@ -774,7 +869,7 @@ fn the_client_data_agrees_and_a_fight_can_be_filled_in() {
     }
     let config = |code: &str, x| {
         let monsters = vec![data::GroupConfig { code: code.into(), count: 3, x, z: 1000. }];
-        let fight = data::FightConfig { minutes: 60, waves: vec![data::WaveConfig { seconds: 60, monsters }] };
+        let fight = data::FightConfig { minutes: 60, waves: vec![data::WaveConfig { seconds: 60, monsters }], morph_stones: vec![] };
         DungeonConfig { battlefields: [("solo-75".to_owned(), fight)].into(), ..Default::default() }
     };
     let open = fights(&config("MOB_MUHAN_AM_CRAB", 800.), &navmesh);

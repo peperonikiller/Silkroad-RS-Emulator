@@ -269,6 +269,7 @@ fn open(door: &mut Door, journals: &Query<&QuestJournal>, player: Entity, arena:
         fight: None,
         trial: None,
         vault: None,
+        news: Default::default(),
         scene: Some(Run { player, ground, entered: now, phase: Phase::Arriving, host: None, companion: None }),
         shadows: None,
         party: None,
