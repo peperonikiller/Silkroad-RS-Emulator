@@ -9,7 +9,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { isIP } from "node:net";
 import { accounts, email, field, InputError, requireThat } from "./accounts.mjs";
-import { botting, outdoorTile } from "./botting.mjs";
+import {readFile as readTile} from "node:fs/promises";
+import { botting, outdoorTile, liveMap, dungeonTile, checkChat } from "./botting.mjs";
 import { world } from "./world.mjs";
 import { brevo, protect } from "./mail.mjs";
 
@@ -91,11 +92,24 @@ export async function site({agent,settings,root,dir,observe,reply,jsonBody,mailA
             if(path==="portrait")return portrait(query.get("id"));
             if(path==="me")return {user:u?{...u,publisher:await game.read("publisher",u,query)}:null,mail:mail.enabled,local:!secure};
             if(path==="mall"||path==="silk")return mall.view(u,path==="silk");
+            if(path==="bot-maps"){
+                requireThat(u,"Please sign in.",401);
+                const [code,result]=await agent.call("bot-maps",{});
+                requireThat(code===200,"Map directory unavailable.",503);
+                return result;
+            }
             if(path==="bot-map"){
                 requireThat(u,"Please sign in.",401);
                 limit("tiles:"+u.id,180);
                 const region=Number(query.get("region"));
-                const {status}=await botting(pool,settings.server,u,{id:Number(query.get("id"))});
+                const status=await liveMap(pool,settings.server,u,Number(query.get("id")));
+                if(query.has("map")){
+                    const file=dungeonTile(query);
+                    requireThat(file,"Tile unavailable.",404);
+                    const png=await readTile(new URL("./dungeon-tiles/"+file,import.meta.url)).catch(()=>null);
+                    requireThat(png,"Tile unavailable.",404);
+                    return png;
+                }
                 requireThat(outdoorTile(status,region),"Tile unavailable.",404);
                 if(!tiles.has(region)){
                     if(tiles.size>=96)tiles.delete(tiles.keys().next().value);
@@ -140,6 +154,16 @@ export async function site({agent,settings,root,dir,observe,reply,jsonBody,mailA
         }
         const b=await jsonBody(req,20000);
         requireThat(b && typeof b==="object" && !Array.isArray(b));
+        if(path==="bot-chat"){
+            requireThat(u,"Sign in first.",401);
+            limit("chat:"+u.id,80);
+            const send=checkChat(b);
+            if(send)requireThat(u.verified||!mail.enabled||u.admin,"Confirm your email first.",403);
+            await liveMap(pool,settings.server,u,b.id,b.session);
+            const [code,result]=await agent.call("bot-chat",{owner:u.id,character:b.id,session:b.session,send});
+            requireThat(code===200,code===409?"Session or scroll count changed. Check chat before retrying.":"Chat unavailable.",code);
+            return result;
+        }
         if(path==="botting"){
             requireThat(u,"Sign in first.",401);
             requireThat(b.op==="stop"||u.verified||!mail.enabled||u.admin,"Confirm your email first.",403);

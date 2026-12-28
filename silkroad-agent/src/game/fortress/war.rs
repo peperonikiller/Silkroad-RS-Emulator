@@ -108,6 +108,7 @@ enum Sweep {
     Conquest,
     /// Everybody but the holder and its allies goes to the town.
     End,
+    Abandoned,
 }
 
 struct Front {
@@ -539,7 +540,7 @@ pub(super) fn run(
             match stored {
                 Some(snapshot) => {
                     fortresses.adopt(snapshot);
-                    wars.sweeps = wars.fronts.keys().map(|id| (*id, Sweep::End)).collect();
+                    wars.sweeps = wars.fronts.keys().map(|id| (*id, Sweep::Abandoned)).collect();
                     wars.fronts.clear();
                     if ended && next_war(settings, &fortresses, now).is_some() {
                         told.push((None, FortressNews::ApplicationBegins));
@@ -671,6 +672,7 @@ pub(super) fn told_inside(people: &Query<(&Client, &Visitor)>, fortress: u32, ne
 /// On everybody inside a fortress.
 #[derive(Component, Clone, PartialEq, Debug)]
 pub(super) struct Visitor {
+    participant: Option<u32>,
     pub(super) fortress: u32,
     /// The guilds that defend and the round, as this client knows them.
     known: Option<(Vec<u32>, u32)>,
@@ -745,6 +747,15 @@ pub(super) fn people(
             }
             continue;
         };
+        // During settlement the combat sides have already cleared. Only count a
+        // guild member who fought here through the end and still holds the fortress.
+        let participant = visitor.filter(|v| v.fortress == fortress).and_then(|v| v.participant);
+        if wars.sweeps.get(&fortress) == Some(&Sweep::End) && participant == guild && holds(fortress, false) {
+            commands.write_message(crate::game::titles::Achieved {
+                player: entity,
+                deed: crate::game::titles::catalog::Deed::FortressWin,
+            });
+        }
         let rages = wars.rages(fortress);
         let plain = !bag.is_some_and(|bag| side_of(bag).is_some());
         let side = guild.filter(|_| rages && plain).and_then(|guild| fortresses.side(fortress, guild));
@@ -754,6 +765,11 @@ pub(super) fn people(
         }
         let locked = wars.front(fortress).and_then(|front| front.locked).is_some_and(|end| now < end);
         let mut next = Visitor {
+            participant: if rages {
+                guild.filter(|_| side.is_some())
+            } else {
+                participant.filter(|_| wars.settling(fortress))
+            },
             fortress,
             known: None,
             // A clock that went back must not keep anybody here.
@@ -762,7 +778,7 @@ pub(super) fn people(
         let mut way = match wars.sweeps.get(&fortress) {
             Some(Sweep::Begin) if !holds(fortress, false) => Some(Evicted::Town),
             Some(Sweep::Conquest) if side != Some(DEFENDERS) => Some(Evicted::Field),
-            Some(Sweep::End) if !holds(fortress, true) => Some(Evicted::Town),
+            Some(Sweep::End | Sweep::Abandoned) if !holds(fortress, true) => Some(Evicted::Town),
             _ => None,
         };
         if side.is_some_and(|side| side != DEFENDERS) && locked {

@@ -413,7 +413,9 @@ fn equal_damage_goes_to_the_guild_that_was_first() {
 
 #[test]
 fn the_end_stores_the_owner_once() {
+    use crate::game::titles::{catalog::Deed, Achieved};
     let (mut app, _runtime) = battle();
+    app.add_message::<Achieved>();
     begin(&mut app, known(Some(Some(held_by(9)))));
     let (own, _a) = person(&mut app, 1, Some(7), 17487);
     let (holder, seen) = person(&mut app, 2, Some(9), 17487);
@@ -432,6 +434,9 @@ fn the_end_stores_the_owner_once() {
         let time = at("22:00:10");
         app.world_mut().resource_mut::<Wars>().clock = Some(time);
     }
+    let victories = app.world_mut().resource_mut::<Messages<Achieved>>()
+        .drain().map(|event| (event.player, event.deed)).collect::<Vec<_>>();
+    assert_eq!(victories, [(holder, Deed::FortressWin)]);
     assert_eq!(news(&seen), [FortressNews::ApplicationBegins]);
     assert_eq!([own, holder].map(|one| way(&app, one)), [Some(Evicted::Town), None]);
     assert!(accepts(&app));

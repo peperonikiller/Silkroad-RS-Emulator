@@ -309,7 +309,7 @@ pub(super) fn doors(structures: Query<&Structure>, mut navmesh: ResMut<Navmesh>,
     now.sort_unstable_by_key(|gate| gate.id);
     let ids: Vec<_> = now.iter().map(|gate| gate.id).collect();
     if *closed != ids {
-        navmesh.close(now.iter().filter_map(|gate| gate.door.clone()).collect());
+        navmesh.close(crate::ext::Gates::Fortress, now.iter().filter_map(|gate| gate.door.clone()).collect());
         *closed = ids;
     }
 }

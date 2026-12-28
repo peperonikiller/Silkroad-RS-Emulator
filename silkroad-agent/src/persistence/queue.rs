@@ -295,6 +295,7 @@ impl ProgressionWrites {
         character: u32,
         pouch: &mut GoldPouch,
         after: u64,
+        monster_gold: bool,
     ) -> bool {
         let (Ok(old), Ok(new)) = (i64::try_from(pouch.amount()), i64::try_from(after)) else {
             return false;
@@ -321,7 +322,11 @@ impl ProgressionWrites {
                 Ok::<_, sqlx::Error>(())
             }
         });
-        *pouch = GoldPouch::new(after);
+        if monster_gold {
+            pouch.payment(after);
+        } else {
+            pouch.transfer(after);
+        }
         true
     }
 

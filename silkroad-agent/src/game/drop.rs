@@ -9,6 +9,10 @@ use rand::RngExt;
 use silkroad_data::DataEntry;
 use silkroad_game_base::{GlobalLocation, GlobalPosition, Heading, Item, Vector2Ext};
 
+// Remember the source even after ownership protection expires.
+#[derive(Component)]
+pub(crate) struct MonsterGold;
+
 #[derive(Message)]
 pub(crate) struct SpawnDrop {
     pub item: Item,
@@ -77,7 +81,7 @@ pub(crate) fn create_drops(
         let drop_id = id_gen.request_id().expect("Should be able to generate an id");
         let rotation = rand::rng().random_range(0..360) as f32;
 
-        cmd.spawn(DropBundle {
+        let mut dropped = cmd.spawn(DropBundle {
             drop: Drop {
                 owner: spawn.owner,
                 owner_character: spawn.owner.and_then(|owner| players.get(owner.0).ok()).map(|p| p.character.id),
@@ -94,6 +98,9 @@ pub(crate) fn create_drops(
             },
             despawn: spawn.item.reference.common.despawn_time.into(),
         });
+        if spawn.owner.is_some() && matches!(spawn.item.type_data, silkroad_game_base::ItemTypeData::Gold { .. }) {
+            dropped.insert(MonsterGold);
+        }
     }
 }
 

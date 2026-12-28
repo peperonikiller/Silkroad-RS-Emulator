@@ -18,8 +18,10 @@ use std::io::ErrorKind;
 
 const DUNGEON_INFO_FILE: &str = "dungeon/dungeoninfo.txt";
 const CELL: f32 = 80.0;
-const WALL_FROM_SOURCE: u8 = 1;
-const WALL_FROM_DESTINATION: u8 = 2;
+/// An inner line stops who comes from its first triangle with bit 2 and from its second one with
+/// bit 1 (`010D2040`, see `stride`). So the camps of the event cave let people out and nobody in.
+const WALL_FROM_SOURCE: u8 = 2;
+const WALL_FROM_DESTINATION: u8 = 1;
 const DOORWAY: u8 = 8;
 /// Doorways of two rooms lie up to this far apart. The gap gets a floor. Local choice, it matches
 /// every doorway in the Qin-Shi Tomb, the Flame Mountain and the Egyptian temple.
