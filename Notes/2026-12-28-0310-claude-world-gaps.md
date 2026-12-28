@@ -1,6 +1,6 @@
 # Gaps of the 1.696 client in the world
 
-Claude (RobinNoop) · In progress · Assigned by the owner. Find and build what the official client still expects from the world: gathering, scenes and treasure boxes.
+Claude (RobinNoop) · Handoff · Assigned by the owner. Find and build what the official client still expects from the world: gathering, scenes and treasure boxes.
 
 **Claim:** https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8143828538
 
@@ -27,7 +27,7 @@ Claude (RobinNoop) · In progress · Assigned by the owner. Find and build what 
 
 ## Verification
 
-- Tests cover success, refusal, duplicates, a lost connection and a second player for all three. The result of the full check is in the pull request.
+- Tests cover success, refusal, duplicates, a lost connection and a second player. For the scenes of the story also Escape and death. The result of the full check of pull request 194 is there. The full check of the story scenes passed on 55bc3a7f.
 - Official client: not tried. Rust client: not tried, it does not know these messages yet.
 
 ## Next
