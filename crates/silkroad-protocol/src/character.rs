@@ -425,7 +425,7 @@ impl CharacterJoinResponse {
     }
 }
 
-#[derive(Clone, Copy, Deserialize, Serialize, ByteSize, Packet, Debug)]
+#[derive(Clone, Copy, Deserialize, Serialize, ByteSize, Packet, Debug, PartialEq, Eq)]
 #[packet(opcode = 0x303D)]
 pub struct CharacterStatsMessage {
     pub phys_attack_min: u32,
