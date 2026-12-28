@@ -77,7 +77,7 @@ impl Curse {
             && super::attack::check_hands(self.skill, bag).is_ok()
             && self.link_refusal(actors).is_none()
             && debuff_reach(self.skill, bag.weapon().map(|item| item.reference),
-                actors.get(caster).map_or(0.0, |row| super::training::reach(Some(row.7), self.skill)), from, to) == Reach::Ready
+                actors.get(caster).ok().map(|row| row.7), from, to) == Reach::Ready
     }
 
     fn link_refusal(&self, actors: &Actors) -> Option<PerformActionError> {
@@ -205,8 +205,8 @@ enum Reach { Ready, Approach, Forbidden }
 
 // Debuffs reach as far as an attack with the same weapon and also stop at town
 // borders. Distance alone makes the player walk closer, as an attack does.
-fn debuff_reach(skill: &RefSkillData, weapon: Option<&RefItemData>, more: f32, from: &Position, to: &Position) -> Reach {
-    let range = AttackSkill::get_range_for_attack(skill, weapon) + more + 20.0;
+fn debuff_reach(skill: &RefSkillData, weapon: Option<&RefItemData>, caster: Option<&ActiveStatusEffects>, from: &Position, to: &Position) -> Reach {
+    let range = super::training::curse_reach(caster, skill, weapon) + 20.0;
     if is_town(from.location().region()) || is_town(to.location().region()) {
         Reach::Forbidden
     } else if from.distance_to(to) <= range * range {
@@ -280,15 +280,15 @@ fn debuffs_reach_as_far_as_attacks_and_not_into_town() {
     let mut skill = super::status::tests::dummy_skill(SkillType::Action, vec![]);
     skill.range = 100;
     let at = |x: f32| Position::new(GlobalPosition(cgmath::Vector3::new(10_000. + x, 0., 10_000.)), Heading(0.));
-    assert_eq!(debuff_reach(&skill, None, 0., &at(0.), &at(120.)), Reach::Ready);
-    assert_eq!(debuff_reach(&skill, None, 0., &at(0.), &at(121.)), Reach::Approach);
-    assert_eq!(debuff_reach(&skill, None, 0., &at(0.), &at(900.)), Reach::Approach);
+    assert_eq!(debuff_reach(&skill, None, None, &at(0.), &at(120.)), Reach::Ready);
+    assert_eq!(debuff_reach(&skill, None, None, &at(0.), &at(121.)), Reach::Approach);
+    assert_eq!(debuff_reach(&skill, None, None, &at(0.), &at(900.)), Reach::Approach);
     // Jangan, from data/town-regions-1696.tsv.
     let town = LocalPosition(silkroad_definitions::Region::new(25000), cgmath::Vector3::new(500., 0., 500.));
     let town = Position::new(town.to_global(), Heading(0.));
     assert!(is_town(town.location().region()));
-    assert_eq!(debuff_reach(&skill, None, 0., &town, &town), Reach::Forbidden);
-    assert_eq!(debuff_reach(&skill, None, 0., &at(0.), &town), Reach::Forbidden);
+    assert_eq!(debuff_reach(&skill, None, None, &town, &town), Reach::Forbidden);
+    assert_eq!(debuff_reach(&skill, None, None, &at(0.), &town), Reach::Forbidden);
 }
 
 #[test]
@@ -665,8 +665,12 @@ pub(crate) fn handle_action(
                             client.reject_action(PerformActionError::InvalidTarget);
                             continue;
                         };
-                        let more = actors.get(event.player).map_or(0.0, |row| super::training::reach(Some(row.7), skill));
-                        match debuff_reach(skill, weapon, more, from, to) {
+                        let own = actors.get(event.player).ok().map(|row| row.7);
+                        if own.is_some_and(|own| own.bad_status.fears(uid)) {
+                            client.reject_action(PerformActionError::InvalidTarget);
+                            continue;
+                        }
+                        match debuff_reach(skill, weapon, own, from, to) {
                             Reach::Ready => {},
                             Reach::Approach => approach = Some(main),
                             Reach::Forbidden => {

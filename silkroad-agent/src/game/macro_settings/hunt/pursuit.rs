@@ -65,6 +65,13 @@ impl Run {
         if self.trip.is_some() || !self.last.is_some_and(|(e, _)| e == target) {
             return None;
         }
+        if !super::dungeon::same_map(&self.center, from)
+            || !super::dungeon::visible(Some(nav), from, at)
+        {
+            self.pursuit.active = None;
+            self.last = None;
+            return Some(Approach::Skip);
+        }
         let center = self.center.location();
         let radius2 = (plan.radius as f32 * 10.).powi(2);
         let allowed = |p: GlobalLocation| p.0.distance2(center.0) <= radius2 && !is_town(p.region());
@@ -153,7 +160,13 @@ impl Chase {
         }
         self.leg = None;
         let next = if pos.region().is_dungeon() {
-            let Some(point) = nav.next_waypoint(pos, at.position(), allowed) else {
+            if budget.is_zero() {
+                return Approach::Planning;
+            }
+            let start = std::time::Instant::now();
+            let next = nav.next_waypoint(pos, at.position(), allowed);
+            *budget = budget.saturating_sub(start.elapsed());
+            let Some(point) = next else {
                 return Approach::Skip;
             };
             let Some(y) = nav.walk(pos, point, allowed) else {
@@ -173,7 +186,12 @@ impl Chase {
         if next.to_location().0 == self.aim.0 {
             let stop = here.point_in_line_with_range(self.aim, (range - 5.).max(5.));
             if stop.0.distance2(here.0) >= 1. {
-                if let Some(y) = nav.raider_walk(pos, stop, allowed) {
+                let floor = if pos.region().is_dungeon() {
+                    nav.walk(pos, stop, allowed)
+                } else {
+                    nav.raider_walk(pos, stop, allowed)
+                };
+                if let Some(y) = floor {
                     leg = stop.with_y(y);
                 }
             }

@@ -259,14 +259,14 @@ pub(crate) fn handle_damage(
                 landed += 1;
                 total_applied = total_applied.saturating_add(u64::from(amount));
                 // Receiving damage breaks Sleep immediately (SR_GameServer.exe BadStatus rule)
-                target_status.bad_status.on_damage_received();
+                target_status.bad_status.on_damage_received(magical);
                 health.reduce(amount);
             }
 
             hit_parts.push(hit_result(hit, amount, health.is_dead(), target_player.is_some()));
         }
 
-        if push && !any_knockdown && !indirect && attacker_is_player && target_player.is_none() && !health.is_dead() {
+        if push && !super::statues::trap(target.ref_id) && !any_knockdown && !indirect && attacker_is_player && target_player.is_none() && !health.is_dead() {
             use silkroad_data::skilldata::SkillParam;
             let distance = damage_event.attack.skill.params.iter().find_map(|p| match p {
                 SkillParam::Knockback { distance, .. } => Some(*distance),

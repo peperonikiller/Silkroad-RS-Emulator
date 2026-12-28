@@ -41,7 +41,7 @@ pub(crate) fn extract_skill_debuffs(skill: &RefSkillData) -> Vec<(BadStatusType,
                 out.push((BadStatusType::Frostbite, chance, strength(unknown.into()), 8_000, 0));
             },
             SkillParam::EffectLightning { unknown, unknown_2, .. } => {
-                out.push((BadStatusType::ElectricShock, unknown_2.max(15), strength(unknown.into()), 8_000, 0));
+                out.push((BadStatusType::ElectricShock, unknown_2, strength(unknown.into()), 8_000, 0));
             },
             SkillParam::Burn { max, chance, min } => {
                 // As in poison: strength, chance, damage. The strength is no damage.
@@ -130,7 +130,12 @@ fn curse_amount(skill: &RefSkillData, kind: BadStatusType) -> u32 {
         (SkillParam::DecreasePhysicalDefense { value, .. }, BadStatusType::Decay)
         | (SkillParam::DecreaseMagicalDefense { value, .. }, BadStatusType::Weaken) => Some((*value).into()),
         (SkillParam::Impotent { unknown, .. }, BadStatusType::Impotent)
-        | (SkillParam::Division { unknown, .. }, BadStatusType::Division) => Some((*unknown).into()),
+        | (SkillParam::Division { unknown, .. }, BadStatusType::Division)
+        | (SkillParam::Darkness { unknown, .. }, BadStatusType::Darkness)
+        | (SkillParam::Disease { unknown, .. }, BadStatusType::Disease)
+        | (SkillParam::BleedDebuff { unknown, .. }, BadStatusType::Bleed)
+        | (SkillParam::Panic { max: unknown, .. }, BadStatusType::Panic) => Some((*unknown).into()),
+        (SkillParam::ShortSight { distance, .. }, BadStatusType::ShortSight) => Some((*distance).into()),
         _ => None,
     }).unwrap_or(0)
 }
@@ -153,6 +158,7 @@ pub(crate) fn roll_states(
     let mut changed = false;
     for (kind, chance, level, duration_ms, dot_damage) in states {
         let chance = target_status.resisted_chance(kind, level, chance);
+        let level = target_status.weakened(kind, level);
         let duration_ms = target_status.equipment.duration(kind, duration_ms);
         if duration_ms > 0 && chance > 0 && rng.random_range(0u8..100) < chance.min(100) {
             if target_status
@@ -180,6 +186,8 @@ pub(crate) fn roll_and_apply_debuffs(
 
     if let Some(imbue) = attacker_imbue {
         for &(kind, chance, level, duration_ms, dot_damage) in &imbue.imbue_states {
+            let chance = target_status.resisted_chance(kind, level, chance);
+            let level = target_status.weakened(kind, level);
             let duration_ms = target_status.equipment.duration(kind, duration_ms);
             if duration_ms > 0 && chance > 0 && rng.random_range(0u8..100) < chance.min(100) {
                 if target_status
@@ -230,8 +238,23 @@ pub(crate) fn build_skill_buff(skill: &RefSkillData, token: u32, max_hp: u32, ma
                 mods.mag_atk_pct += f32::from(mag);
             },
             SkillParam::IncreaseAttackPower { physical, magical } => {
-                mods.phy_atk_pct += f32::from(physical);
-                mods.mag_atk_pct += f32::from(magical);
+                mods.phy_atk_flat += f32::from(physical);
+                mods.mag_atk_flat += f32::from(magical);
+            },
+            // "Reduce %d%% Phy. def. pwr. of shield, Increase %d Phy. atk. pwr."
+            SkillParam::Extension { ref tag, ref values } if tag == "spda" => {
+                if let [percent, points] = values[..] {
+                    mods.shield_def_loss_pct = mods.shield_def_loss_pct.max(percent.min(100) as f32);
+                    mods.phy_atk_flat += points as f32;
+                }
+            },
+            SkillParam::Extension { ref tag, ref values } if tag == "reat" => {
+                if let [mask, points] = values[..] {
+                    mods.state_reduction = Some((mask, points));
+                }
+            },
+            SkillParam::ReduceNegativeEffects { kind, amount, .. } => {
+                mods.state_reduction = Some((kind.into(), amount.into()));
             },
             SkillParam::IncreaseCrit { amount, .. } => {
                 mods.crit_flat += f32::from(amount);
@@ -841,6 +864,75 @@ pub(crate) mod tests {
         status.passives.push(build_skill_buff(&full, 0, 100, 100));
         let stun = dummy_skill(SkillType::Action, vec![SkillParam::Stun { duration: 5_000, chance: 100, level: 3 }]);
         assert!(!roll_and_apply_debuffs(&stun, None, 1, &mut status) && status.bad_status.is_empty());
+    }
+
+    /// "Increase %d Phy./Mag. atk. pwr." and "Reduce %d%% Phy. def. pwr. of shield".
+    #[test]
+    fn attack_power_is_points_and_a_stance_costs_the_shield() {
+        let of = |param| build_skill_buff(&dummy_skill(SkillType::Action, vec![param]), 1, 100, 100).mods;
+        let power = of(SkillParam::IncreaseAttackPower { physical: 265, magical: 363 });
+        assert_eq!([power.phy_atk_flat, power.mag_atk_flat, power.phy_atk_pct, power.mag_atk_pct], [265., 363., 0., 0.]);
+        let stance = of(SkillParam::Extension { tag: "spda".into(), values: vec![110, 176] });
+        assert_eq!([stance.shield_def_loss_pct, stance.phy_atk_flat, stance.phy_def_pct], [100., 176., 0.]);
+    }
+
+    #[test]
+    fn a_disease_opens_the_door_for_other_states_of_skills_and_imbues() {
+        let ill = dummy_skill(SkillType::Action, vec![SkillParam::Disease { duration: 20_000, chance: 100, level: 3, unknown: 20 }]);
+        let mut status = ActiveStatusEffects::default();
+        assert!(roll_and_apply_debuffs(&ill, None, 1, &mut status));
+        assert_eq!(status.resisted_chance(BadStatusType::Stun, 1, 50), 60);
+        assert_eq!(status.resisted_chance(BadStatusType::Stun, 1, 90), 100, "never more than certain");
+        assert_eq!(status.resisted_chance(BadStatusType::Stun, 1, 0), 0);
+        // An imbue meets the resistances too.
+        let imbue = build_skill_buff(&dummy_skill(SkillType::Imbue, vec![
+            SkillParam::Attack { kind: 2, phys: 0, min: 1, max: 1, mag: 100 },
+            SkillParam::Burn { max: 90, chance: 100, min: 5 },
+        ]), 1, 1, 1);
+        let guard = dummy_skill(SkillType::Action, vec![
+            SkillParam::Real { buff_interference: BadStatusType::Burn.bit(), chance: 100, level: 90 },
+        ]);
+        status.passives.push(build_skill_buff(&guard, 0, 100, 100));
+        roll_and_apply_debuffs(&dummy_skill(SkillType::Action, vec![]), Some(&imbue), 1, &mut status);
+        assert!(!status.bad_status.has(BadStatusType::Burn));
+    }
+
+    /// Fire Shield (`bgra`) and three passives (`reat`): the state comes, but a weaker cure ends it.
+    #[test]
+    fn a_state_arrives_weaker_behind_a_shield_of_fire() {
+        let burn = dummy_skill(SkillType::Action, vec![SkillParam::Burn { max: 100, chance: 100, min: 5 }]);
+        let shield = dummy_skill(SkillType::Action, vec![SkillParam::ReduceNegativeEffects { kind: 63, amount: 78, empty: 0 }]);
+        let passive = dummy_skill(SkillType::Passive, vec![SkillParam::Extension { tag: "reat".into(), values: vec![28, 200] }]);
+        let mut status = ActiveStatusEffects::default();
+        let level = |status: &mut ActiveStatusEffects| {
+            roll_and_apply_debuffs(&burn, None, 1, status);
+            status.bad_status.active().next().unwrap()
+        };
+        assert_eq!(level(&mut status), (BadStatusType::Burn, 100));
+        status.add_or_replace_buff(build_skill_buff(&shield, 1, 100, 100));
+        assert_eq!(level(&mut status), (BadStatusType::Burn, 22));
+        status.passives.push(build_skill_buff(&passive, 0, 100, 100));
+        assert_eq!(level(&mut status), (BadStatusType::Burn, 1));
+        assert_eq!(status.weakened(BadStatusType::Stun, 9), 9, "not in the mask");
+    }
+
+    #[test]
+    #[ignore = "requires the local 1.696 Media pack"]
+    fn packed_states_of_players_carry_their_numbers() {
+        use BadStatusType::*;
+        let mut seen = std::collections::BTreeMap::new();
+        for skill in crate::world::packed_test_skills().iter().filter(|s| s.id.starts_with("SKILL_CH_") || s.id.starts_with("SKILL_EU_")) {
+            for (kind, ..) in extract_skill_debuffs(skill) {
+                if matches!(kind, Darkness | Disease | Bleed | Panic | ShortSight) {
+                    let amount = curse_amount(skill, kind);
+                    let range = seen.entry(kind).or_insert((amount, amount));
+                    *range = (range.0.min(amount), range.1.max(amount));
+                }
+            }
+        }
+        println!("{seen:?}");
+        assert_eq!((seen[&Darkness], seen[&Disease], seen[&Panic]), ((30, 30), (20, 20), (50, 50)));
+        assert!(seen[&Bleed].0 >= 10 && seen[&Bleed].1 <= 20 && seen[&ShortSight].0 >= 50 && seen[&ShortSight].1 <= 65);
     }
 
     /// Client 007453F0 shows cspd as state 17 and csmd as state 18.

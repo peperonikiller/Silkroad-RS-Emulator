@@ -33,6 +33,10 @@ pub(crate) fn do_spawn_mobs(
         let character_def = characters
             .find_id(event.ref_id)
             .expect("Should have character definition for monster spawn.");
+        let rat = is_rusty_rat(event.ref_id, &character_def.common.id);
+        if rat && !matches!(event.spawner, Some(SpawnedBy::Test(_))) {
+            continue;
+        }
         let unique_id = id_pool.request_id().unwrap();
         let near = event.beside.map(|near| near.position());
         let height = match near {
@@ -86,9 +90,53 @@ pub(crate) fn do_spawn_mobs(
             // The shipment's visibility and lifetime govern pursuit, not a fixed clock.
             spawning.insert(super::companions::ambush::Raider { owner, cart });
         }
+        if rat {
+            spawning.insert(RatCombo::default());
+        }
         spawning.insert(MonsterAiBundle { stroll, goal });
         if effective_rarity.kind() == EntityRarityType::Unique {
             spawning.insert(UniqueSummonState::default());
         }
+    }
+}
+
+pub(crate) fn is_rusty_rat(id: u32, code: &str) -> bool {
+    id == 60001 && code == "MOB_RUSTY_RAT"
+}
+
+/// Each GM test rat cycles hook, overhead and lunge independently.
+/// Pursuit and cancelled windups must not advance the combo.
+#[derive(Component, Default)]
+pub(crate) struct RatCombo(usize);
+
+impl RatCombo {
+    const IDS: [u32; 3] = [60101, 60102, 60103];
+
+    pub(crate) fn next(&self) -> u32 {
+        Self::IDS[self.0]
+    }
+
+    pub(crate) fn executed(&mut self, id: u32) {
+        if id == self.next() {
+            self.0 = (self.0 + 1) % Self::IDS.len();
+        }
+    }
+}
+
+#[test]
+fn rusty_rat_is_a_separate_unrewarded_gm_test_with_a_per_actor_combo() {
+    assert!(is_rusty_rat(60001, "MOB_RUSTY_RAT"));
+    assert!(!is_rusty_rat(1933, "MOB_RUSTY_RAT"));
+    assert!(!is_rusty_rat(60001, "MOB_CH_MANGNYANG"));
+    assert!(!SpawnedBy::pays(Some(&SpawnedBy::Test(Entity::PLACEHOLDER))));
+    assert!(SpawnedBy::pays(Some(&SpawnedBy::Player(Entity::PLACEHOLDER))));
+    let mut rat = RatCombo::default();
+    let other = RatCombo::default();
+    for id in [60101, 60102, 60103, 60101] {
+        assert_eq!(rat.next(), id);
+        rat.executed(160);
+        assert_eq!(rat.next(), id);
+        rat.executed(id);
+        assert_eq!(other.next(), 60101);
     }
 }

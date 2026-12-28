@@ -25,6 +25,8 @@ pub struct Monster {
 pub enum SpawnedBy {
     Spawner(Entity),
     Player(Entity),
+    /// GM test summon. Preserve ownership for removal without awarding loot or XP.
+    Test(Entity),
     Monster(Entity),
     Ambush { owner: Entity, cart: Entity, target: Entity },
     /// Woken by the item of a quest, by character ID. It only counts for the quest and is worth
@@ -40,7 +42,7 @@ pub enum SpawnedBy {
 impl SpawnedBy {
     /// Whether the death of this monster gives experience, loot and berserk points.
     pub(crate) fn pays(origin: Option<&Self>) -> bool {
-        !matches!(origin, Some(Self::Quest(_) | Self::Winter(..) | Self::KeyGuard { .. }))
+        !matches!(origin, Some(Self::Quest(_) | Self::Winter(..) | Self::KeyGuard { .. } | Self::Test(_)))
     }
 }
 

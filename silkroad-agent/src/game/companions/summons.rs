@@ -219,8 +219,8 @@ fn job_transport_skills_match_media_and_preserve_scroll_cargo() {
             keeper.put(called);
         } else {
             let keeper = game.keeper(owner);
-            assert_eq!(keeper.get(CALLED).unwrap().bag.get(3).unwrap().stack_size(), 12);
-            assert!(!keeper.has_bugle_cart());
+            assert!(keeper.get(CALLED).unwrap().bag.get(3).is_none());
+            assert!(keeper.has_bugle_cart());
         }
         assert!(
             sent(&peer)
@@ -264,9 +264,12 @@ fn job_transport_skills_match_media_and_preserve_scroll_cargo() {
             game.app.world_mut().get_mut::<GoalTracker>(owner).unwrap().reset();
         }
         game.send(owner, PetReleaseRequest { pet: uid });
+        if skill == 33047 {
+            game.answer(crate::persistence::WriteOutcome::Stored);
+        }
         let keeper = game.app.world().get::<PetKeeper>(owner).unwrap();
         assert!(!keeper.leads_transport());
-        assert_eq!(keeper.get(CALLED).unwrap().bag.get(3).unwrap().stack_size(), 12);
+        assert!(keeper.get(CALLED).is_none());
         assert_eq!(keeper.get(CART).unwrap().bag.get(0).unwrap().stack_size(), 40);
         assert!(
             sent(&other)
