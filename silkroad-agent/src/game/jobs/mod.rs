@@ -269,7 +269,10 @@ impl Career {
         if scene.riding {
             return Err(Error::Busy);
         }
-        let Some(incoming) = incoming else { return Ok(()) };
+        let Some(incoming) = incoming else {
+            // The text forbids only taking it off.
+            return if scene.fought { Err(Error::OutfitAfterFight) } else { Ok(()) };
+        };
         if worn.is_some() {
             return Err(Error::OutfitWorn);
         }
@@ -297,6 +300,7 @@ struct Scene {
     party: bool,
     riding: bool,
     transport: bool,
+    fought: bool,
     now: Duration,
 }
 
@@ -312,6 +316,7 @@ pub(crate) struct Wardrobe<'w, 's> {
     rooms: Query<'w, 's, (), With<super::guild_storage::GuildStorage>>,
     settings: Res<'w, crate::config::GameConfig>,
     time: Res<'w, Time<Real>>,
+    fights: super::logout::Fights<'w>,
 }
 
 impl Career {
@@ -364,7 +369,8 @@ impl Wardrobe<'_, '_> {
         #[cfg(not(feature = "riding-horses"))]
         let riding = false;
         let transport = self.keepers.get(entity).is_ok_and(super::companions::PetKeeper::leads_transport);
-        let scene = Scene { town, party: self.parties.members(entity).is_some(), riding, transport, now: self.time.elapsed() };
+        let fought = self.fights.recent(entity);
+        let scene = Scene { town, party: self.parties.members(entity).is_some(), riding, transport, fought, now: self.time.elapsed() };
         career.may_dress(player.user.job, bag, source, target, scene)?;
         Ok(())
     }

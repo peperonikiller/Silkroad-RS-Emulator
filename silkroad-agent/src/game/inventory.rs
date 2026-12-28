@@ -78,6 +78,8 @@ type ShopContext<'a> = (&'a Health, Option<&'a Target>, Option<&'a OpenShop>);
 pub(super) const INVALID_ITEM: u16 = 0x1803;
 /// "The item cannot be used at the moment." (00CDE38C)
 const NOT_NOW: u16 = 0x187A;
+/// "Unable to summon during fortress war." (UIIT_MSG_FORT_SCROLL_FAIL, 00CDF51E)
+const NOT_IN_A_WAR: u16 = 0x18EE;
 const LEVEL_TOO_LOW: u16 = 0x1810;
 const MAX_SHOP_INTERACTION_DISTANCE_SQ: f32 = 500.0 * 500.0;
 
@@ -926,7 +928,11 @@ pub(in crate::game) fn ready_item_reuse(
 }
 
 pub(crate) fn handle_item_use_input(
-    instances: Option<Res<super::instance::Instances>>,
+    (instances, wars, fights): (
+        Option<Res<super::instance::Instances>>,
+        Option<Res<super::fortress::war::Wars>>,
+        super::logout::Fights,
+    ),
     companions: Option<Res<super::companions::Companions>>,
     #[cfg(feature = "riding-horses")] mut rides: ResMut<super::mounts::Rides>,
     mut cmd: Commands,
@@ -1272,6 +1278,8 @@ pub(crate) fn handle_item_use_input(
                 Err(super::disguise::ITEM_REFUSED)
             } else if position.copy_number() != 0 || position.location().region().is_dungeon() {
                 Err(super::companions::NO_VEHICLE_IN_DUNGEON)
+            } else if fights.recent(event.player) {
+                Err(super::companions::SUMMON_AFTER_FIGHT)
             } else {
                 inventory.slot_from_raw(raw_slot).map_err(|_| INVALID_ITEM).and_then(|slot|
                     rides.summon(event.player, *game_entity, &mut inventory, slot, level.current_level(),
@@ -1298,9 +1306,16 @@ pub(crate) fn handle_item_use_input(
             client.send(ItemUseResponse::Failure { error_code });
             continue;
         }
-        if reference.code().contains("SUMMON_FLOWER") && super::flowers::forbidden(position.location().region()) {
-            client.send(ItemUseResponse::Failure { error_code: NOT_NOW });
-            continue;
+        if reference.code().contains("SUMMON_FLOWER") {
+            let error_code = if wars.as_ref().is_some_and(|wars| wars.rages_at(&position)) {
+                Some(NOT_IN_A_WAR)
+            } else {
+                super::flowers::forbidden(position.location().region()).then_some(NOT_NOW)
+            };
+            if let Some(error_code) = error_code {
+                client.send(ItemUseResponse::Failure { error_code });
+                continue;
+            }
         }
         let side = career.then(|| super::jobs::side_of(&inventory)).flatten();
         if super::disguise::essence_kind(reference) && super::disguise::fights(side, pvp, contestant) {

@@ -548,10 +548,12 @@ pub(crate) fn handle_action(
                 let eligible = learned && self_cast && !hp.is_dead() && !status.is_action_blocked()
                     && skill.consumed_hp == 0 && skill.consumed_mp == 0
                     && skill.timings.preparation_time == 0 && skill.timings.cast_time == 0;
-                if !eligible || positions.get(event.player).ok().zip(weapons.get(event.player).ok())
-                    .and_then(|(pos, bag)| pets.p0().call(event.player, *actor, &player, pos, bag, skill)).is_none()
-                {
-                    client.reject_action(PerformActionError::InvalidTarget);
+                let called = positions.get(event.player).ok().zip(weapons.get(event.player).ok()).filter(|_| eligible)
+                    .map_or(Err(PerformActionError::InvalidTarget), |(pos, bag)| {
+                        pets.p0().call(event.player, *actor, &player, pos, bag, skill)
+                    });
+                if let Err(error) = called {
+                    client.reject_action(error);
                     continue;
                 }
                 player.timers.cast(skill.group, skill.timings.cooldown, skill.timings.next_delay, time.elapsed());

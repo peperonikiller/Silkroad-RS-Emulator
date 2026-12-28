@@ -282,7 +282,7 @@ fn plan(worker: &WorkerItem, options: u64, npc: Option<u32>, request: &JobReques
             if check_new_name(alias).is_err() {
                 return Err(JobError::AliasNotAllowed);
             }
-            Ok(Write::Alias(alias.clone()))
+            Ok(Write::Alias(alias.to_string()))
         },
         JobRequest::Leave { .. } => {
             if dressed {

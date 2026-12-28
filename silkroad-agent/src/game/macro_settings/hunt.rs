@@ -773,6 +773,8 @@ pub(crate) fn tick(
             if plan.berserk
                 && p.character.berserk_points >= 5
                 && !status.is_berserk()
+                // The refusal has a text, which would come again and again.
+                && !crate::game::disguise::is_disguised(status)
                 && run.retry.get(&u32::MAX).is_none_or(|t| *t <= now)
             {
                 rage.write(PlayerInputEvent::new(entity, BerserkRequest(1)));

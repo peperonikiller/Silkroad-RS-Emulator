@@ -47,7 +47,7 @@ pub(super) fn helps(skill: &RefSkillData) -> bool {
 }
 
 /// "Cannot be used in the fortress war, Secret Tomb, Temple of Destruction, and
-/// in towns" (text of the scrolls). There are no fortress wars yet.
+/// in towns" (text of the scrolls). `Wars::rages_at` answers for the war.
 pub(super) fn forbidden(region: Region) -> bool {
     crate::world::monster_data::is_town(region) || matches!(region.id(), 0x800A..=0x8010 | 0x801B | 0x801C)
 }

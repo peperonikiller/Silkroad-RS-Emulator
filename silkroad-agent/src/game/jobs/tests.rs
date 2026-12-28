@@ -32,7 +32,7 @@ fn slot(raw: u8) -> MainInventorySlot {
     PlayerInventory::for_test(60).slot_from_raw(raw).unwrap()
 }
 
-const SCENE: Scene = Scene { town: true, party: false, riding: false, transport: false, now: Duration::from_secs(5000) };
+const SCENE: Scene = Scene { town: true, party: false, riding: false, transport: false, fought: false, now: Duration::from_secs(5000) };
 
 pub(super) fn career(alias: Option<&str>) -> Career {
     Career { alias: alias.map(Into::into), ..Career::default() }
@@ -61,6 +61,13 @@ fn an_outfit_needs_its_job_an_alias_and_a_quiet_town() {
     assert!(matches!(known.may_dress(1, &dressed, slot(17), slot(8), SCENE), Err(Error::OutfitWorn)));
     assert!(matches!(known.may_dress(1, &dressed, slot(8), slot(17), SCENE), Err(Error::OutfitWorn)));
     assert!(recent.may_dress(1, &dressed, slot(8), slot(30), SCENE).is_ok(), "taking it off needs no pause");
+    let fought = Scene { fought: true, ..SCENE };
+    assert!(matches!(known.may_dress(1, &dressed, slot(8), slot(30), fought), Err(Error::OutfitAfterFight)));
+    let cape = main_bag(&[(8, outfit(3)), (17, outfit(5))]);
+    assert!(matches!(known.may_dress(1, &cape, slot(17), slot(8), fought), Err(Error::OutfitAfterFight)), "a cape takes it off too");
+    assert!(known.may_dress(1, &dressed, slot(17), slot(30), fought).is_ok(), "bag moves are free");
+    // The text forbids only taking it off.
+    assert!(wear(&known, 1, 17, fought).is_none());
     let field = Scene { town: false, ..SCENE };
     assert!(matches!(known.may_dress(1, &dressed, slot(8), slot(30), field), Err(Error::OutfitOnlyInTown)));
 }
@@ -275,7 +282,7 @@ fn refused_requests_change_nothing_and_name_the_reason() {
     };
     expect(&mut game, alias("New"), JobError::InvalidOperation);
     game.app.world_mut().entity_mut(player).insert(career(None));
-    for name in ["", "a b", "Al@", "TwelveLetters", "Имя"] {
+    for name in ["", "a b", "Al@", "TwelveLetters", "Имя", "Al\u{FFFD}"] {
         expect(&mut game, alias(name), JobError::AliasNotAllowed);
     }
     expect(&mut game, JobRequest::Leave { npc: 9 }, JobError::InvalidTarget);
@@ -574,6 +581,37 @@ fn no_outfit_is_put_on_at_the_open_guild_storage() {
     assert!(wear(&mut game));
     game.app.world_mut().entity_mut(player).insert(GuildStorage::for_test(9, AccountChest::default()));
     assert!(!wear(&mut game));
+}
+
+#[test]
+fn twenty_seconds_after_a_fight_only_the_fighter_keeps_the_outfit_on() {
+    use crate::game::logout::Combats;
+    use bevy::ecs::system::RunSystemOnce;
+    let mut game = Game::new();
+    let [(fighter, _a), (other, _b)] = [1, 2].map(|id| game.join(id, &[(8, outfit(3))]));
+    game.app.init_resource::<crate::game::party::Parties>().init_resource::<Time<Real>>()
+        .init_resource::<Time>().init_resource::<Combats>();
+    #[cfg(feature = "riding-horses")]
+    game.app.init_resource::<crate::game::mounts::Rides>();
+    let undress = |game: &mut Game, player: Entity| {
+        let check = move |mut wardrobe: Wardrobe, players: Query<(&Player, &PlayerInventory)>| {
+            let (owner, bag) = players.get(player).unwrap();
+            wardrobe.check(player, owner, bag, true, slot(8), slot(30)).err()
+        };
+        game.app.world_mut().run_system_once(check).unwrap()
+    };
+    let wait = |game: &mut Game, ms| game.app.world_mut().resource_mut::<Time>().advance_by(Duration::from_millis(ms));
+    wait(&mut game, 5_000);
+    let now = game.app.world().resource::<Time>().elapsed();
+    game.app.world_mut().resource_mut::<Combats>().strike_for_test(fighter, now);
+    // The move is checked again after the countdown, so both answers are the same.
+    for _ in 0..2 {
+        assert!(matches!(undress(&mut game, fighter), Some(Error::OutfitAfterFight)));
+        assert!(undress(&mut game, other).is_none());
+        wait(&mut game, 9_999);
+    }
+    wait(&mut game, 2);
+    assert!(undress(&mut game, fighter).is_none());
 }
 
 #[test]

@@ -1189,6 +1189,12 @@ impl WeatherUpdate {
     }
 }
 
+/// What a bonus notice of 300C is about. The client also knows 1 gold, 2 items, 4 job
+/// experience, 5 party experience and 6 giants. It shows nothing for another number.
+pub mod bonus {
+    pub const EXPERIENCE: u8 = 3;
+}
+
 #[derive(Clone, Serialize, ByteSize, Deserialize, Packet, Debug)]
 #[packet(opcode = 0x300C)]
 #[silkroad(size = 2)]
@@ -1201,6 +1207,12 @@ pub enum GameNotification {
     /// Seth and 2 Selkis with Neith.
     #[silkroad(value = 0xc17)]
     ShrineOpensIn { shrines: u8, minutes: u8 },
+    /// "Experience point increase event has begun." for `bonus::EXPERIENCE` (00DA0198)
+    #[silkroad(value = 0xc0e)]
+    BonusStarted { kind: u8 },
+    /// "Experience point increase event has ended." (00DA04A8)
+    #[silkroad(value = 0xc0f)]
+    BonusEnded { kind: u8 },
     /// "%s is able to enter [%s]." (00DA0E7C)
     #[silkroad(value = 0xc18)]
     ShrineOpen {
@@ -1477,6 +1489,20 @@ pub enum CharacterPointsUpdate {
 #[packet(opcode = 0x70A7)]
 pub struct BerserkRequest(pub u8);
 
+/// Why the berserk mode does not start (00DD4BE0). The client stops on a success, which it
+/// sees in the body state instead. It has a text for one code only (group 19 at 00CD88DF).
+#[derive(Serialize, ByteSize, Deserialize, Copy, Clone, Packet, Debug, PartialEq, Eq)]
+#[packet(opcode = 0xB0A7)]
+pub enum BerserkResponse {
+    #[silkroad(value = 2)]
+    Failure { code: u16 },
+}
+
+impl BerserkResponse {
+    /// "Berserk gage cannot be used under the transformation state." (00CDAFE9)
+    pub const TRANSFORMED: Self = Self::Failure { code: 5 };
+}
+
 impl CharacterPointsUpdate {
     pub fn sp(amount: u32) -> CharacterPointsUpdate {
         Self::SP { amount, display: false }
@@ -1486,6 +1512,19 @@ impl CharacterPointsUpdate {
     pub fn berserk(amount: u8) -> CharacterPointsUpdate {
         Self::Berserk { amount, source: 0 }
     }
+}
+
+#[test]
+fn bonus_notices_and_the_berserk_refusal_match_the_client() {
+    fn wire(packet: impl Serialize) -> Vec<u8> {
+        let mut bytes = bytes::BytesMut::new();
+        packet.write_to(&mut bytes, &SerdeContext::default()).unwrap();
+        bytes.to_vec()
+    }
+    let kind = bonus::EXPERIENCE;
+    assert_eq!(wire(GameNotification::BonusStarted { kind }), [0x0E, 0x0C, 3]);
+    assert_eq!(wire(GameNotification::BonusEnded { kind }), [0x0F, 0x0C, 3]);
+    assert_eq!(wire(BerserkResponse::TRANSFORMED), [2, 5, 0]);
 }
 
 #[test]
@@ -1810,6 +1849,7 @@ impl WorldPacketRegistryExt for PacketRegistryBuilder {
             .register::<BerserkLevelUpdate>()
             .register::<CharacterPointsUpdate>()
             .register::<BerserkRequest>()
+            .register::<BerserkResponse>()
             .register::<WeatherUpdate>()
             .register::<GameNotification>()
             .register::<CharacterFinished>()

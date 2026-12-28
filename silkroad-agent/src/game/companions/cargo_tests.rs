@@ -191,6 +191,10 @@ fn only_a_hunter_or_thief_leads_a_transport_and_only_one() {
     game.app.world_mut().entity_mut(owner).insert(career);
 
     assert!(!game.keeper(owner).has_cargo());
+    game.last_blow(owner);
+    game.lead(owner);
+    assert!(game.cart(owner).is_none() && matches!(sent(&peer)[..], [Sent::Used(false)]), "right after a fight");
+    game.wait(20_000);
     game.lead(owner);
     let uid = game.cart(owner).unwrap();
     assert!(game.keeper(owner).leads_transport() && game.keeper(owner).has_cargo());

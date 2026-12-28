@@ -12,6 +12,7 @@ use bevy::{ecs::system::SystemParam, prelude::*};
 use silkroad_data::skilldata::{RefSkillData, SkillParam};
 use silkroad_definitions::TypeId;
 use silkroad_game_base::SpawningState;
+use silkroad_protocol::combat::PerformActionError;
 
 // A real scroll always has a nonzero pet id. This slot is owner-local,
 // shared by both job skills. Only recovered goods survive dismissal.
@@ -49,6 +50,7 @@ pub(in crate::game) struct Summons<'w, 's> {
     ids: ResMut<'w, EntityIdPool>,
     settings: Res<'w, GameConfig>,
     exchanges: Res<'w, Exchanges>,
+    fights: crate::game::logout::Fights<'w>,
 }
 
 impl Summons<'_, '_> {
@@ -66,7 +68,22 @@ impl Summons<'_, '_> {
         pos: &Position,
         bag: &PlayerInventory,
         skill: &RefSkillData,
-    ) -> Option<()> {
+    ) -> Result<(), PerformActionError> {
+        let fought = self.fights.recent(entity);
+        self.lead(entity, actor, player, pos, bag, skill, fought).unwrap_or(Err(PerformActionError::InvalidTarget))
+    }
+
+    /// `None` for every reason without a text of its own.
+    fn lead(
+        &mut self,
+        entity: Entity,
+        actor: GameEntity,
+        player: &Player,
+        pos: &Position,
+        bag: &PlayerInventory,
+        skill: &RefSkillData,
+        fought: bool,
+    ) -> Option<Result<(), PerformActionError>> {
         let (career, mut keeper) = self.owners.get_mut(entity).ok()?;
         let side = side_of(bag)?;
         if !self.settings.systems.jobs
@@ -88,6 +105,9 @@ impl Summons<'_, '_> {
             return None;
         }
         let id = model_id(skill, career.level())?;
+        if fought {
+            return Some(Err(PerformActionError::InBattle));
+        }
         let model = WorldData::characters().find_id(id)?;
         if !model.common.service || model.common.type_id != TypeId(1, 2, 3, 2) {
             return None;
@@ -114,7 +134,7 @@ impl Summons<'_, '_> {
             model = id,
             "job transport called"
         );
-        Some(())
+        Some(Ok(()))
     }
 }
 
@@ -205,6 +225,19 @@ fn job_transport_skills_match_media_and_preserve_scroll_cargo() {
     dress_for_test(game.app.world_mut(), owner, 3);
     game.send(owner, cast(33048));
     assert!(!game.app.world().get::<PetKeeper>(owner).unwrap().leads_transport());
+    let refusals = |peer: &skrillax_server::DetachedPeer| {
+        std::iter::from_fn(|| peer.sent()).filter_map(|packet| packet.into_packet().ok())
+            .filter_map(|update| match update {
+                silkroad_protocol::combat::PerformActionUpdate::Failure(error, 0x30) => Some(error),
+                _ => None,
+            }).collect::<Vec<_>>()
+    };
+    refusals(&peer);
+    game.last_blow(owner);
+    game.send(owner, cast(33047));
+    assert_eq!(refusals(&peer), [PerformActionError::InBattle]);
+    assert!(!game.app.world().get::<PetKeeper>(owner).unwrap().leads_transport());
+    game.wait(20_000);
     for (skill, model) in [(33047, 35755), (33054, 35752)] {
         game.send(owner, cast(skill));
         let pets = game.app.world().resource::<Companions>();

@@ -6,6 +6,7 @@ use crate::comp::net::Client;
 use crate::config::GameConfig;
 use crate::event::{ClientDisconnectedEvent, DamageReceiveEvent};
 use crate::input::PlayerInputEvent;
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use silkroad_protocol::auth::{CancelLogoutResponse, LogoutFinished, LogoutMode, LogoutResponse, LogoutResult};
 use std::collections::HashMap;
@@ -17,8 +18,9 @@ const JOB_LOGOUT_SECS: u8 = 60;
 const IN_COMBAT: u16 = 0x0801;
 /// A local choice. The client does not say how long after a blow a combat lasts.
 const COMBAT: Duration = Duration::from_secs(10);
-/// UIIT_MSG_COS_CAN_NOT_RIDE_BATTLE. Independent of the logout lock.
-const BOARDING: Duration = Duration::from_secs(20);
+/// The texts for boarding, summoning and taking off a job outfit name these 20 seconds
+/// (E40B, 1878, 1848). Independent of the logout lock.
+const AFTER_FIGHT: Duration = Duration::from_secs(20);
 
 pub(crate) enum ExitCommand {
     Begin(LogoutMode),
@@ -44,13 +46,31 @@ impl Logout {
 pub(crate) struct Combats(HashMap<Entity, Duration>);
 
 impl Combats {
-    #[cfg(feature = "riding-horses")]
-    pub(super) fn boarding_blocked(&self, player: Entity, now: Duration) -> bool {
-        self.0.get(&player).is_some_and(|blow| now.saturating_sub(*blow) < BOARDING)
+    pub(super) fn just_fought(&self, player: Entity, now: Duration) -> bool {
+        self.0.get(&player).is_some_and(|blow| now.saturating_sub(*blow) < AFTER_FIGHT)
+    }
+
+    #[cfg(test)]
+    pub(super) fn strike_for_test(&mut self, player: Entity, now: Duration) {
+        self.0.insert(player, now);
     }
 
     fn fighting(&self, player: Entity, now: Duration) -> bool {
         self.0.get(&player).is_some_and(|blow| now.saturating_sub(*blow) < COMBAT)
+    }
+}
+
+/// Whether somebody fought a moment ago. Some tests have no fights.
+#[derive(SystemParam)]
+pub(crate) struct Fights<'w> {
+    combats: Option<Res<'w, Combats>>,
+    time: Option<Res<'w, Time>>,
+}
+
+impl Fights<'_> {
+    /// For 20 seconds after the last blow, given or taken.
+    pub(super) fn recent(&self, player: Entity) -> bool {
+        self.combats.as_ref().zip(self.time.as_ref()).is_some_and(|(combats, time)| combats.just_fought(player, time.elapsed()))
     }
 }
 
@@ -61,7 +81,7 @@ pub(crate) fn note_combat(
     mut combats: ResMut<Combats>,
 ) {
     let now = time.elapsed();
-    combats.0.retain(|_, blow| now.saturating_sub(*blow) < COMBAT.max(BOARDING));
+    combats.0.retain(|_, blow| now.saturating_sub(*blow) < COMBAT.max(AFTER_FIGHT));
     for blow in blows.read().filter(|blow| fighters.allowed(blow.source.0, blow.target.0)) {
         for fighter in [blow.source.0, blow.target.0] {
             if fighters.is_player(fighter) {
@@ -225,8 +245,8 @@ mod tests {
             {
                 let now = app.world().resource::<Time>().elapsed();
                 let combats = app.world().resource::<Combats>();
-                assert!(combats.boarding_blocked(player, now));
-                assert!(!combats.boarding_blocked(other, now));
+                assert!(combats.just_fought(player, now));
+                assert!(!combats.just_fought(other, now));
             }
             assert_eq!(leave(&mut app, player, &peer), Ok(5));
             app.world_mut().entity_mut(player).remove::<Logout>();

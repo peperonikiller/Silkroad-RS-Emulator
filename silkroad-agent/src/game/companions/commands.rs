@@ -1,6 +1,7 @@
 //! Requests of the owner. A change of the main bag and the pet bag is one
 //! transaction: both stay locked and unchanged until it is stored.
 
+use crate::game::logout::Fights;
 use super::health::Care;
 use super::pet::{may_be_carried, transfer, Kind, Pet, PetKeeper};
 use super::store::{self, Payment, PetWrite};
@@ -578,6 +579,7 @@ pub(super) fn use_items(
     mut store: Store,
     settings: Res<GameConfig>,
     time: Res<Time>,
+    fights: Fights,
 ) {
     let now = time.elapsed();
     for event in requests.read() {
@@ -599,7 +601,7 @@ pub(super) fn use_items(
             continue;
         }
         let shown = |uid| companions.shown_active(event.player, uid);
-        let result = plan_use(&owner, &event.input, (extras, now), |kind| companions.active(event.player, kind).is_some(), shown);
+        let result = plan_use(&owner, &event.input, (extras, fights.recent(event.player), now), |kind| companions.active(event.player, kind).is_some(), shown);
         match result {
             Err(error_code) => {
                 tracing::info!(slot = event.input.slot, kind = ?event.input.type_id, extra = event.input.extra.len(),
@@ -639,7 +641,7 @@ enum Use {
 fn plan_use<'a>(
     owner: &OwnerItem,
     request: &ItemUseRequest,
-    (extras, now): (bool, Duration),
+    (extras, fought, now): (bool, bool, Duration),
     summoned: impl Fn(Kind) -> bool,
     shown: impl Fn(u32) -> Option<&'a Active>,
 ) -> Result<Use, u16> {
@@ -731,6 +733,9 @@ fn plan_use<'a>(
         return Err(INVALID_ITEM);
     }
     let kind = check_scroll(owner, &item, summoned)?;
+    if fought {
+        return Err(SUMMON_AFTER_FIGHT);
+    }
     if let Some(pet) = keeper.of_scroll(&item).map_err(|()| INVALID_ITEM)? {
         if pet.is_dead() {
             return Err(PET_IS_DEAD);

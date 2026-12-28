@@ -294,6 +294,9 @@ pub enum PerformActionError {
     Untargetable,
     #[silkroad(value = 0x13)]
     InsufficientHP,
+    /// "This skill cannot be used in battle." (00CDDAB3, code 0x3028)
+    #[silkroad(value = 0x28)]
+    InBattle,
     /// "Can only be used within music play area" (client 00CDD5A0, code 0x3032).
     #[silkroad(value = 0x32)]
     NoMusic,
