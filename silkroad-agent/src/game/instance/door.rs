@@ -234,7 +234,7 @@ impl Door<'_, '_> {
     }
 
     /// The state of the player alone, without party and entries.
-    fn unfit(&self, player: Entity, arena: &Arena) -> Option<Refusal> {
+    pub(super) fn unfit(&self, player: Entity, arena: &Arena) -> Option<Refusal> {
         let Ok(row) = self.players.get(player) else { return Some(Refusal::Busy) };
         #[cfg(feature = "riding-horses")]
         let riding = self.rides.mounted(player);
@@ -259,7 +259,8 @@ impl Door<'_, '_> {
             Some(Refusal::Riding)
         } else if side_of(row.bag).is_some() {
             Some(if arena.shadows { Refusal::OutfitForbidden } else { Refusal::JobOutfit })
-        } else if arena.tomb.is_none() && arena.trial.is_none() && !arena.shadows && !crate::world::monster_data::is_town(row.position.location().region()) {
+        } else if arena.tomb.is_none() && arena.trial.is_none() && arena.vault.is_none() && !arena.shadows
+            && !crate::world::monster_data::is_town(row.position.location().region()) {
             Some(Refusal::NotInTown)
         } else if !arena.admits(row.level) {
             Some(Refusal::Level)
@@ -450,6 +451,7 @@ impl Door<'_, '_> {
             empty_since: None,
             fight: Some(fight),
             trial: None,
+            vault: None,
             shadows: None,
         });
         Some(number.get())
@@ -474,6 +476,7 @@ impl Door<'_, '_> {
             empty_since: None,
             fight: None,
             trial: None,
+            vault: None,
             shadows: None,
         });
         // "Party master chooses %s difficulty."
@@ -505,6 +508,7 @@ impl Door<'_, '_> {
             empty_since: None,
             fight: None,
             trial: None,
+            vault: None,
             shadows: None,
         });
         Some(number.get())
@@ -550,6 +554,7 @@ impl Door<'_, '_> {
             arena,
             fight: None,
             trial: Some(trial::Run::new(player, ground, now)),
+            vault: None,
             shadows: None,
             party: None,
             entered: BTreeSet::from([character]),
@@ -566,7 +571,7 @@ impl Door<'_, '_> {
 
     /// Through the same steps as a scroll, so any later teleport leaves the copy. Without `risen` a
     /// dead player stays dead.
-    fn teleport(
+    pub(super) fn teleport(
         &mut self, player: Entity, risen: bool, to: impl FnOnce(&Position) -> Position, before: impl FnOnce(&Client),
     ) {
         let (timeout, now) = (self.settings.client_timeout, self.time.elapsed());
@@ -694,6 +699,12 @@ pub(super) fn settle(mut door: Door) {
             Origin::Gate | Origin::Hole { .. } => row.client.send(GateTravelResult::Failure { code }),
             Origin::Call { .. } => row.client.send(CallAnswerReply::Failure { code }),
         }
+    }
+}
+
+impl Admission {
+    pub(super) fn player(&self) -> Entity {
+        self.player
     }
 }
 
