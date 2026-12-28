@@ -364,6 +364,7 @@ pub(crate) fn pickup(
                 continue;
             }
 
+            let mut finder = Some(entity);
             let received = if let Some(party) = drop.shared_party.filter(|&party| parties.active_loot_party(party)) {
                 if parties.loot_party(entity) != Some(party) {
                     client.send(InventoryOperationResult::Failure(InventoryOperationError::CannotBePicked));
@@ -385,11 +386,17 @@ pub(crate) fn pickup(
                         (player.character.state == SpawningState::Finished).then_some((client, object.unique_id))
                     });
                 }
+                finder = recipient;
                 recipient.is_some()
             } else {
                 receive_pickup(client, &mut inventory, drop.item)
             };
             if received {
+                let news = finder.and_then(|finder| players.get(finder).ok())
+                    .and_then(|(player, ..)| crate::game::announcements::found(&drop, &player.character.name, position));
+                if let Some(news) = news {
+                    cmd.write_message(news);
+                }
                 drop.claimed = true;
                 cmd.entity(pickup.parameter.target).despawn();
             } else {

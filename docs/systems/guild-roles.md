@@ -2,7 +2,7 @@
 
 Switch: `guild-roles` under `[game.systems]`, on by default. It needs the switch `guild-extras`. While it is off, the request is ignored without a reply and all roles are hidden. Migration `20261229000014_guild_roles.sql`.
 
-A guild master gives members one of the roles that the client calls fortress positions. All members see them in the guild window. Not tested with the official client or against a database yet.
+A guild master gives members one of the roles that the client calls fortress positions. All members see them in the guild window. Checked by the [social phase](../stress-test.md) of the stress test. Not tested with the official client yet.
 
 ## Messages
 

@@ -37,6 +37,7 @@ use bevy::prelude::*;
 use exp::LevelUpEvent;
 
 mod action;
+pub(crate) mod announcements;
 pub(crate) mod companions;
 pub(crate) mod cures;
 pub(crate) mod jobs;
@@ -163,6 +164,7 @@ impl Plugin for GamePlugin {
         item_boxes::install(app);
         gathering::install(app);
         treasure_boxes::install(app);
+        announcements::install(app);
         item_exchange::install(app);
         boosters::install(app);
         events::install(app);

@@ -5,6 +5,7 @@ pub(super) mod battle;
 mod change;
 pub(super) mod gear;
 pub(crate) mod growth;
+mod rivals;
 mod skills;
 pub(super) mod store;
 pub(super) mod supplies;
@@ -34,7 +35,7 @@ use silkroad_definitions::type_id::TypeId;
 use silkroad_game_base::{Inventory, MainInventorySlot};
 use silkroad_protocol::companions::{CompanionChange, CompanionUpdate, PetScrollUpdate};
 use silkroad_protocol::fellow::{
-    EvolutionResult, FellowGrowthRequest, FellowGrowthResponse, FellowRepairRequest, FellowRepairResponse,
+    EvolutionResult, FellowPointsReturned, FellowGrowthRequest, FellowGrowthResponse, FellowRepairRequest, FellowRepairResponse,
     FellowSkillRemoval, FellowSkillSwitch, FellowStats, TransferResult,
 };
 use silkroad_protocol::inventory::{
@@ -192,7 +193,8 @@ impl Active {
 
 pub(super) fn install(app: &mut App) {
     let enabled = |settings: Res<GameConfig>| settings.systems.companions && settings.systems.fellow_pets;
-    app.add_message::<PlayerInputEvent<FellowSkillSwitch>>()
+    app.init_resource::<rivals::Rivals>()
+        .add_message::<PlayerInputEvent<FellowSkillSwitch>>()
         .add_message::<PlayerInputEvent<FellowSkillRemoval>>()
         .add_message::<PlayerInputEvent<FellowGrowthRequest>>()
         .add_message::<PlayerInputEvent<FellowRepairRequest>>()
@@ -206,7 +208,7 @@ pub(super) fn install(app: &mut App) {
         )
         .add_systems(
             Update,
-            battle::fight.after(world::advance).before(crate::game::damage::handle_damage).run_if(enabled),
+            (rivals::survey, battle::fight).chain().after(world::advance).before(crate::game::damage::handle_damage).run_if(enabled),
         )
         .add_systems(Update, growth::grow.after(crate::game::damage::handle_damage).run_if(enabled));
 }
@@ -365,11 +367,9 @@ impl Act {
                 if let Some(points) = &mut owner.points {
                     points.gain(*gained);
                 }
-                // No message lowers the points in the window, so open it again.
-                if let Some(active) = active {
-                    active.lost = true;
-                }
                 if let Some(vehicle) = shown {
+                    // The window of the pet goes to zero with it (00743600).
+                    client.send(FellowPointsReturned { pet: vehicle, points: *gained });
                     client.send(CompanionResponse::Success { operation: COMPANION_SKILL, vehicle, item: None });
                 }
             },

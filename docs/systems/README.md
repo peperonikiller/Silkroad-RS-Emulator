@@ -13,7 +13,7 @@ Trading between players (`player-exchange`) and riding horses (`riding-horses`) 
 | Pets and trade | [Companions](companions.md), [fellow pets](fellow-pets.md), [jobs](jobs.md) |
 | Items | [Cures](cures.md), [item extras](item-extras.md), [energy of life](energy-of-life.md), [item exchange](item-exchange.md), [boxes](item-boxes.md), [avatar clothes](avatars.md), [avatar options](avatar-options.md), [crafting](crafting.md), [item links](item-links.md), [experience and resurrection scrolls](boosters.md), [flowers](flowers.md), [gathering with a quest item](gathering.md) |
 | Movement | [Walls outdoors](walls-outdoors.md) |
-| World | [Weather](weather.md) |
+| World | [Weather](weather.md), [news of the server](announcements.md) |
 | Health | [Natural recovery](natural-recovery.md), [experience loss on death](death.md) |
 | Shops between players | [Stalls and the stall network](stalls.md), [consignment](consignment.md) |
 | Guilds | [Guild extras](guild-extras.md), [guild wars](guild-wars.md), [guild roles](guild-roles.md), [guild crests](guild-crests.md), [fortress war](fortress-war.md), [mercenaries](mercenaries.md) |
@@ -21,7 +21,7 @@ Trading between players (`player-exchange`) and riding horses (`riding-horses`) 
 | Fights between players | [Free PvP](free-pvp.md), [battle arena](battle-arena.md), [survival arena](survival-arena.md), [capture the flag](capture-the-flag.md), [stealth and detection](stealth.md), [trace mark and transformations](transformations.md) |
 | Dungeons | [Caves and dungeons](caves.md), [closed places](closed-places.md), [Dungeon calls](dungeon-calls.md), [Battlefield of Infinity](battlefield-of-infinity.md), [Pharaoh's Tomb](pharaoh-tomb.md), [Forgotten World](forgotten-world.md), [Vicious Shadows](vicious-shadows.md), [Test Arena and berserk level](test-arena.md), [Treasure boxes](treasure-boxes.md), [Fights of a party for a quest](quest-fights.md), [the end of the White Viper story](white-viper.md), [Egypt temple](egypt-temple.md) |
 | Events | [Overview](events.md) |
-| Single requests | [Request identification](request-identification.md) |
+| Single requests | [Request identification](request-identification.md), [messages that the server does not send](../official-message-review.md) |
 | Item effects | [Set effects](set-effects.md), [Devil's Spirit and its scrolls](../devil-spirit.md) |
 
 ## How sure a layout is

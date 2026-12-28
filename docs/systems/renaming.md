@@ -32,7 +32,8 @@ Kinds: 1 character, 2 guild, 4 job alias. The menu entries are bits 34, 35 and 3
 | 8410, 8416 | In a party, in party matching or selling by consignment |
 | 8411 | No new guild name while the job outfit is worn |
 | 8412 | Only the guild master |
-| 8413 | Not during a guild war |
+| 8413 | Not during a guild war or a fortress war |
+| 8414 | Not while the guild holds a fortress |
 
 ## Rules
 
@@ -44,7 +45,8 @@ Kinds: 1 character, 2 guild, 4 job alias. The menu entries are bits 34, 35 and 3
 - **Alias.** The character needs a job and an alias. The new alias follows the rules for a first alias and must differ from every other alias and character name on the server. A new character name must differ from every alias in the same way.
 - After a new alias the player stays in the game. The server sends the success and then `B533` with action 2, which sets the alias in the client (00DC89C0). Others see it when the outfit is put on.
 - If the result of the transaction is unknown, the bag stays locked and the player is disconnected.
-- A guild at war keeps its name (`8413`).
+- A guild at war keeps its name (`8413`). The same is true while it fights in a fortress war. An application for a later war does not matter. The owner of a fortress gets `8414` (00DB845F). Both are checked again in the transaction.
+- A new character cannot take a name that somebody uses as an alias.
 
 ## Where names are used
 
@@ -53,6 +55,7 @@ Kinds: 1 character, 2 guild, 4 job alias. The menu entries are bits 34, 35 and 3
 - The list of spent guild points stores the name of the spender. It is changed in the same transaction.
 - Friends, guild members, block lists, academies, votes and consignment listings are stored by character ID and need no change. Alliances are stored by guild ID.
 - Guild members who are online get the guild list again with the new name of the guild or of the member. With `guild-extras` on, the allied guilds get it too, and players nearby see the new guild name at once (`30FF`). During a vote for a new master the list waits until the vote ends.
+- Friends and academy members who are online see the new name when its owner logs in again. The friend list is sent again without its groups: the client empties only its friends (`0070E620`) and keeps the groups (`00707C80`). The academy gets the change `3C80` kind 5.
 
 ## Local choices
 
@@ -66,11 +69,8 @@ Kinds: 1 character, 2 guild, 4 job alias. The menu entries are bits 34, 35 and 3
 
 ## Known gaps
 
-- Friends who are online see the old name until their next login.
-- Academy members who are online see the old name until the academy list is sent again.
 - With `guild-extras` off, players nearby see the old guild name until the member leaves their view.
-- A new character is not checked against aliases. It can take a name that somebody uses as an alias.
-- The error for fortresses, because the server has none yet.
+- A character and an alias with the same name that are created in the same moment can both pass. Their checks do not wait for each other.
 
 ## Test with the official client
 

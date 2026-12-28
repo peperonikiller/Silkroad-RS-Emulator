@@ -20,6 +20,10 @@ fn note(mut events: MessageReader<DamageReceiveEvent>, mut hits: ResMut<Hits>) {
 
 fn field() -> World_ {
     load();
+    field_with_loaded_data()
+}
+
+fn field_with_loaded_data() -> World_ {
     let mut world = world();
     world.app.insert_resource(Navmesh::flat_for_test(at(0.).location().region()))
         .init_resource::<Hits>()
@@ -448,4 +452,134 @@ fn packed_stones_hide_their_wearer_and_marks_give_them_away() {
     world.app.world_mut().write_message(super::super::MarkAround { caster: seeker.entity, skill: mark });
     world.run(100);
     assert!(viewers.iter().all(|&viewer| world.sees(viewer, wearer.entity)), "{}", mark.id);
+}
+
+/// Learn every rank through the server's level cap, including the prerequisites
+/// in earlier books. Use the same skill requests as a connected character.
+#[test]
+#[ignore = "set SILKROAD_MEDIA_PK2 to an official local archive"]
+fn packed_recovery_ranks_and_effects() {
+    use crate::comp::{mastery::MasteryKnowledge, player::CharacterRace};
+    use silkroad_game_base::Race;
+    use silkroad_protocol::skill::{LearnSkill, LearnSkillResponse};
+
+    let mut game = field();
+    let student = game.join(1, 0.);
+    game.app.add_message::<PlayerInputEvent<LearnSkill>>()
+        .add_systems(Update, crate::game::mastery::learn_skill);
+    game.app.world_mut().entity_mut(student.entity).insert((
+        CharacterRace::from(Race::Chinese), Leveled::new(110, 110),
+        MasteryKnowledge::new(&[(276, 110)]), SP::new(10_000_000), SkillBook::new(&[]),
+    ));
+    let mut ranks: Vec<_> = WorldData::skills().iter().filter(|s|
+        s.mastery.map(|m| m.get()) == Some(276) && s.mastery_level.is_none_or(|x| x.get() <= 110)
+    ).collect();
+    ranks.sort_by_key(|s| (s.mastery_level, s.group, s.level));
+    let mut books = std::collections::BTreeMap::new();
+    let mut failed = Vec::new();
+    let mut cost = 0;
+    for s in &ranks {
+        game.app.world_mut().write_message(PlayerInputEvent::new(student.entity, LearnSkill(s.ref_id)));
+        game.step(20);
+        let ok = std::iter::from_fn(|| student.peer.sent()).any(|p| matches!(
+            p.into_packet::<LearnSkillResponse>(), Ok(LearnSkillResponse::Success(id)) if id == s.ref_id
+        ));
+        if !ok {
+            failed.push(format!("learn {}", s.id));
+        } else {
+            cost += s.sp;
+            books.insert(s.group, *s);
+        }
+    }
+    assert_eq!(game.app.world().get::<SP>(student.entity).unwrap().current(), 10_000_000 - cost);
+    assert!(!books.is_empty(), "missing Recovery mastery in the skill catalog");
+    let saved = game.app.world().get::<SkillBook>(student.entity).unwrap();
+    assert_eq!(saved.entries().count(), books.len());
+    assert!(books.values().all(|s| saved.knows_rank(s.group, s.level)));
+    println!("Recovery {} ranks, {} books, {} SP", ranks.len(), books.len(), cost);
+    for s in books.into_values() {
+        let ok = recovery_effect(s);
+        println!("Recovery {} {} {} {}", s.group, s.level, s.id, ok);
+        if !ok { failed.push(format!("cast {}", s.id)); }
+    }
+    assert!(failed.is_empty(), "{failed:?}");
+}
+
+fn recovery_effect(s: &'static RefSkillData) -> bool {
+    if matches!(s.type_, SkillType::Passive) {
+        return build_skill_buff(s, 1, 1000, 1000).bonus_mp > 0;
+    }
+    let mut game = field_with_loaded_data();
+    let (caster, friend) = (game.strong(1, 0.), game.strong(2, 20.));
+    let (a, b) = (caster.entity, friend.entity);
+    let hostile = s.target.contains(TargetOption::ENEMY_PLAYER);
+    let revive = s.id.contains("RESURRECTION") || s.id.contains("REBIRTH");
+    if !hostile { game.party(&[&caster, &friend]); }
+    game.app.world_mut().entity_mut(a).insert(Leveled::new(110, 110));
+    game.app.world_mut().entity_mut(b).insert(Leveled::new(10, 10));
+    game.run(40);
+    game.hurt(a, 500_000);
+    game.hurt(b, if revive { 1_000_000 } else { 500_000 });
+    game.app.world_mut().get_mut::<Mana>(b).unwrap().current_mana = 100;
+    if revive { game.app.world_mut().entity_mut(b).insert(Dead); }
+    if s.id.contains("CURE") {
+        game.status(b).bad_status.apply(BadStatusType::Poison, 60_000, 0, 1, 4);
+    }
+    let target = s.requires_target.then_some(b);
+    if hostile {
+        if let Some((state, ..)) = crate::game::status::extract_skill_debuffs(s).first().copied() {
+            for _ in 0..40 {
+                game.cast(&caster, s, target);
+                if game.status(b).bad_status.has(state) { return true; }
+            }
+            return false;
+        }
+    }
+    game.cast(&caster, s, target);
+    if revive {
+        use crate::game::{prompts, recovery};
+        use silkroad_protocol::party::InvitationAnswer;
+        use silkroad_protocol::world::WorldReset;
+        // The longest preparation and cast take the full 3500 ms of cast().
+        // Allow the release and subsequent synchronization frames to run.
+        game.run(1000);
+        let now = game.app.world().resource::<Time>().elapsed();
+        if !game.app.world().resource::<revival::Offers>().has_prompt(b, now)
+            || game.hp(b) != 0 || !heard(&friend).iter().any(|line| line.contains("Resurrection"))
+        {
+            return false;
+        }
+        game.app.add_message::<PlayerInputEvent<RebirthRequest>>()
+            .add_message::<prompts::Reply>()
+            .add_systems(Update, recovery::begin_recovery);
+        game.app.world_mut().write_message(prompts::Reply {
+            player: b, owner: prompts::Owner::Revival, input: InvitationAnswer::Accept { answer: 1 },
+        });
+        game.step(20);
+        let Some(cast) = revival::Cast::new(s, 2, 110) else { return false };
+        let revival::Restore(flat, percent, ..) = cast.restore.vitals;
+        let max = game.app.world().get::<Health>(b).unwrap().max_health;
+        let hp = revival::Restore::points(flat, percent, max);
+        println!("Revival {} group={} restored HP {hp}/{max}", s.group, cast.group);
+        return hp > 0 && cast.group == s.id.contains("REBIRTH_GROUP")
+            && game.app.world().get::<recovery::Recovery>(b).is_some_and(|r| r.revives_for_test())
+            && !game.app.world().resource::<revival::Offers>().has_prompt(b, now)
+            && std::iter::from_fn(|| friend.peer.sent()).any(|p| p.as_packet::<WorldReset>().is_some());
+    }
+    if s.id.contains("CURE") { return !game.status(b).bad_status.has(BadStatusType::Poison); }
+    if s.id.contains("CYCLE") { game.run(5000); }
+    if s.id.contains("MANA_CYCLE") { return game.app.world().get::<Mana>(b).unwrap().current_mana > 100; }
+    if s.id.contains("SELFHEAL") { return game.hp(a) > 500_000 && game.hp(b) == 500_000; }
+    if s.id.contains("HEAL") || s.id.contains("RECOVERY_QUICK") { return game.hp(b) > 500_000; }
+    let mods = game.status(b).aggregate_modifiers();
+    match s.group {
+        307 => mods.parry_rate_flat < 0.,
+        308 => mods.hit_rate_flat < 0.,
+        302 | 303 | 342 | 802 => game.status(a).aggregate_modifiers().quiet_level > 0 || mods.quiet_level > 0,
+        1041 => game.status(b).weakened(BadStatusType::Poison, 100) < 100
+            && game.status(b).weakened(BadStatusType::Stun, 100) == 100,
+        1046 | 1047 => mods.phy_def_flat > 0. && mods.mag_def_flat == 0.,
+        1048 | 1049 => mods.mag_def_flat > 0. && mods.phy_def_flat == 0.,
+        _ => false,
+    }
 }

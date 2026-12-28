@@ -240,6 +240,8 @@ pub(crate) struct SystemsConfig {
     pub(crate) item_extras: bool,
     /// Only the boxes that `[game.boxes]` names can be opened.
     pub(crate) item_boxes: bool,
+    /// Rare finds, boxes, Magic POP wins and alchemy, told to everybody.
+    pub(crate) announcements: bool,
     pub(crate) free_pvp: bool,
     pub(crate) stalls: bool,
     pub(crate) consignment: bool,
@@ -301,6 +303,7 @@ impl SystemsConfig {
             jobs: on,
             item_extras: on,
             item_boxes: on,
+            announcements: on,
             free_pvp: on,
             stalls: on,
             consignment: on,
@@ -610,7 +613,7 @@ mod tests {
                 (277, Some(0)),
                 (277, Some(1)),
                 (277, Some(2)),
-                (267, None),
+                (276, None), // Recovery
             ]
         );
         assert_eq!(

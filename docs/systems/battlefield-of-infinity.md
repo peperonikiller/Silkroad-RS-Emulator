@@ -10,8 +10,11 @@ Switch: `battlefield-of-infinity` under `[game.systems]`, on by default. All eig
 | `B05A` | server | 1; or 2, u16 code (texts 0D) | read | known before |
 | `7588` | client | u8 1 begin; or u8 3, u32 NPC return to town | read. No sender of 2 was found | `00D2EC4F`, `00866CB9` |
 | `B588` | server | u8 kind, u8 1; or u8 kind, u8 2, u16 code (texts 27) | read | `00E0A760` |
+| `3592` | server | u8 not used, u8 kind (hexadecimal), then: `40` nothing "Battle began."; `41` u8 wave "STAGE 1" with a sound; `42` u8 end; `43` and `44` nothing; `45` nothing "You cannot modify party information here."; `46` u8 entries left today | read | `00E0A7D0` |
 
-Menu bits in `B045` (hexadecimal): `34` adds entry `51` "Battlefield of Infinity" to the manager in the town (NPC 26790), `35` adds entry `53` "Begin battle" to the manager inside.
+The end is 1 "Mission Completed" with the town in 3 minutes, 2 "Mission Failed" because the Guardian Stone fell, with the town in 10 seconds, or 3 when nobody began the battle within 5 minutes. `43` removes the skill bar of a transformation, which the server does with `320E`. `44` plays the sound and the effect of a repair on the treasure box (type 1/2/7) that the client keeps at `+5E8` when one appears (`00D3640C`). The server sends neither of them.
+
+Menu bits in `B045` (hexadecimal): `34` adds entry `51` "Battlefield of Infinity" to the manager in the town (NPC 26790), `35` adds entry `53` "Begin battle" to the manager inside, `36` adds the question of a Morph Stone.
 
 ## What the game data says
 
@@ -20,19 +23,19 @@ Menu bits in `B045` (hexadecimal): `34` adds entry `51` "Battlefield of Infinity
 | `solo-75`, `solo-85`, `solo-95`, `solo-105` | 228, 229, 232, 233 | 40419, 40420, 40423, 40424 | 71-80, 81-90, 91-100, 101-110 | 1 |
 | `party-75`, `party-85`, `party-95`, `party-105` | 230, 231, 234, 235 | 40421, 40422, 40425, 40426 | the same four | 1 to 8 |
 
-All use region 27091 with the entrance at 800, 800, 950. The level is the highest one the character ever reached. At most 200 copies of each. 2 entries a day. A party needs shared experience and items, and its leader enters first. Nobody enters the same copy twice. 5 minutes remain after the end.
+All use region 27091 with the entrance at 800, 800, 950. The level is the highest one the character ever reached. At most 200 copies of each. 2 entries a day. A party needs shared experience and items, and its leader enters first. Nobody enters the same copy twice.
 
 ## What is missing
 
-The data has 89 monsters made for these battlefields, `MOB_MUHAN_AM_CRAB_CLON` (39629) to `MOB_MUHAN_SD_BLOODKHEPRI` (39717). It does not contain:
+The data has 101 monsters made for these battlefields, `MOB_MUHAN_AM_CRAB_CLON` (39629, level 21) to `MOB_MUHAN_NIGHTMARE_SERPENT` (39729, level 120). It does not contain:
 
 - which monsters come, how many, where and when
 - the time limit
 - the place of the Guardian Stone and what happens when it falls
-- the effect of the Morph Stones (NPC 40427 to 40442)
+- the places of the Morph Stones (NPC 40427 to 40442). What they do is in the data, see below
 - the rewards. Only the setting `REF_STRUCT_GUARD_REWARD_EXP_RATIO` is there (3 for `party-105`), without what it multiplies
 
-Nothing of this is guessed. The Guardian Stone, the Morph Stones and rewards are not built. Monsters give their normal experience and drops.
+Nothing of this is guessed. The Guardian Stone and rewards are not built. The server never sends the end 2. Monsters give their normal experience and drops.
 
 ## Fill in a fight
 
@@ -46,17 +49,59 @@ waves = [
 
 The region must be loaded: `MUHAN = 1` in `configs/cluster/region_bind_assoc.toml`, which is now in the shipped file. `x` and `z` are places in region 27091. A wave starts when nothing of the wave before lives, or when its seconds are over. The battle is won when the last wave is dead. A fight with an unknown monster code, a unique monster or a place where nothing can stand stays closed, and the log says why. A misspelled key stops the start.
 
+## Proposal for the fights
+
+This is a proposal for the owner. The server does not use it, and every battlefield stays closed until its fight is in the configuration. Only the monsters and their levels come from the data: each band of ten levels has exactly ten of them, one for each level. That suggests ten waves, but no file says so. Numbers and times are invented.
+
+Each wave has 120 seconds, and a fight 60 minutes. Put `MOB_MUHAN_` in front of the name.
+
+| Wave | `-75` | `-85` | `-95` | `-105` | Monsters solo | Monsters party |
+| ---: | --- | --- | --- | --- | ---: | ---: |
+| 1 | `TK_BONESOLDIER_CLON` | `TQ_TOMBSOLDIER_CLON2` | `TQ_SNAKESLAVE_CLON2` | `SD_WENEG` | 6 | 15 |
+| 2 | `RM_ROCKY_CLON` | `RM_ANTELOPE_CLON` | `TQ_SNAKEWOMAN_CLON2` | `SD_KEISAS` | 6 | 15 |
+| 3 | `RM_FEATHERMASK` | `TQ_QINSHITOMBSTONE_CLON` | `TQ_SNAKESLAVE_CLON` | `SD_SAND_HYENA` | 6 | 15 |
+| 4 | `TK_BONEHUNTER_CLON` | `TQ_TOMBARCHER_CLON2` | `TQ_SNAKEDEMON_CLON2` | `SD_RERET` | 6 | 15 |
+| 5 | `RM_GOAT_CLON` | `RM_WINGTRIBESPEAR_CLON` | `TQ_SNAKESLAVE` | `SD_MUMMY_RAGE` | 8 | 20 |
+| 6 | `TK_BONEHUNTER` | `TQ_TOMBSTONEGHOST_CLON2` | `TQ_SNAKEDEMON_CLON` | `SD_TELBASTA` | 8 | 20 |
+| 7 | `TK_BONEMAGE_CLON` | `RM_WINGTRIBESPEAR` | `TQ_SNAKEMAN_CLON2` | `SD_EVILBUG` | 8 | 20 |
+| 8 | `RM_WINGTRIBE_CLON` | `TQ_ROYALSOLDIER_CLON2` | `TQ_SNAKEMAN_CLON` | `SD_BLOODKHEPRI` | 8 | 20 |
+| 9 | `TK_BONEGENERAL_CLON` | `TQ_ROYALSOLDIER_CLON` | `TQ_SNAKEMAN` | `SD_AKERU` | 10 | 25 |
+| 10 | `RM_WINGTRIBE` | `TQ_TOMBBUGGHOST_CLON2` | `TQ_MANGNYANG` | `SD_SOPEDU` | 10 | 25 |
+| All HP of a solo fight | 0.8 million | 1.3 million | 2.1 million | 3.0 million | 76 | 190 |
+
+The names have ten more monsters for levels 111 to 120, above the level cap of 110. Rewards stay the normal experience and drops of the monsters. Before it is switched on, somebody must look at the places in the client.
+
+## Morph Stones
+
+A fight may name places for the two stones of its battlefield. Without them there are none.
+
+```toml
+[game.dungeons.battlefields.solo-75]
+morph-stones = [
+    { code = "NPC_MUHAN_CHANGE_SOLO_75_A", x = 780.0, z = 1000.0 },
+    { code = "NPC_MUHAN_CHANGE_SOLO_75_B", x = 820.0, z = 1000.0 },
+]
+```
+
+A yes to the question of a stone turns the player into its monster for 15 minutes. The skill bar then holds the two attacks of this form, and nothing else can be cast. [Transformations](transformations.md) has the messages and rules.
+
 ## Rules
 
 - The entry goes only through the manager in the town. The ordinary travel list never leads to these places, because it would put a player into the empty map of the open world.
 - Without a party one player enters. A player in a party cannot enter a battlefield for one.
 - Only the leader begins, once. If the leader is not in the copy, any member inside may begin, because nobody enters twice.
+- Whoever arrives before the battle reads how many entries are left today. Whoever arrives later sees the number of the current wave.
+- If nobody begins within 5 minutes of the opening of the copy, the battlefield ends and everybody is back in the town after 10 seconds.
+- Everybody inside sees "Battle began." and the number of each wave. After the last wave 3 minutes remain, as the text says.
+- Nobody leaves the party inside, and nobody is put out of it. The client has a text for it. A lost connection still ends the membership.
 - All rules of [dungeon calls](dungeon-calls.md) for entering and leaving apply.
 
 ## Local choices
 
 - The day of the entry limit is the UTC day. The limit counts for each battlefield on its own.
 - 60 minutes if the fight names no time. At most 180 minutes, 50 waves and 100 monsters in a wave.
+- The 5 minutes to begin count from the opening of the copy, not for each member. After they are over 10 seconds remain. The text only says "shortly".
+- When the 60 minutes are over during a battle, everybody goes home with the usual warnings before. No text for a defeat by time was found.
 - With `dungeon-calls` off, the manager inside offers no exit. A return scroll, a logout or the end of the time leaves the copy.
 
 ## Battle Nostrum
@@ -70,7 +115,6 @@ With a configured test fight, try two doses from town and from inside the battle
 ## Unknown
 
 - Which menu entry opens the return box that sends kind 3. The exit of entry 3E does the same.
-- Whether the server should announce a wave. No message for it was found.
 
 ## Migration
 
@@ -80,7 +124,8 @@ With a configured test fight, try two doses from town and from inside the battle
 
 1. Start without a fight. The menu of the arena manager looks as before.
 2. Fill in `solo-75` with two small waves and restart. The menu has "Battlefield of Infinity". Choose the first battlefield at level 75.
-3. Inside, talk to the manager and begin the battle. The first wave appears. Begin again. It is refused with a text.
-4. Kill the first wave. The second one comes after a few seconds. Kill it. After 5 minutes the player is back in the town.
+3. Inside, the text about the entries that are left appears. Talk to the manager and begin the battle. "Battle began." and "STAGE 1" appear, and then the first wave. Begin again. It is refused with a text.
+4. Kill the first wave. "STAGE 2" comes after a few seconds. Kill it. "Mission Completed" appears, and after 3 minutes the player is back in the town.
 5. Enter a second and a third time on the same day. The third time is refused.
-6. Try at level 70 and with a cape. Both are refused.
+6. Enter and do not begin. After 5 minutes a text appears and the player is back in the town.
+7. Try at level 70 and with a cape. Both are refused.

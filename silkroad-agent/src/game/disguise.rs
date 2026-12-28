@@ -8,7 +8,7 @@ use super::{arena::Contestant, free_pvp::FreePvp, jobs::Dress, recovery::Recover
 use crate::{
     agent::state::Dead,
     comp::{
-        exp::Leveled, inventory::PlayerInventory, monster::Monster, net::Client, player::Player,
+        exp::Leveled, inventory::PlayerInventory, monster::Monster, net::Client, player::Player, pos::Position,
         status::{ActiveSkillBuff, ActiveStatusEffects, Origin}, visibility::Visibility,
         EntityReference, GameEntity,
     },
@@ -25,6 +25,7 @@ use silkroad_definitions::{
 };
 use silkroad_game_base::{Item, ItemTypeData, SpawningState};
 use silkroad_protocol::{
+    dungeon::{FormEnded, FormTaken},
     combat::PerformActionError as Error,
     world::{CopiedBody, JobType, Look, LookChanged},
 };
@@ -42,6 +43,8 @@ pub(super) const ITEM_REFUSED: u16 = 0x18C3;
 fn change(skill: &RefSkillData) -> Option<(u32, u32)> {
     match toggles::values(skill, "msch") {
         Some(&[kind, level]) => Some((kind, level)),
+        // The forms of a Morph Stone name no level.
+        Some(&[DUNGEON]) => Some((DUNGEON, 0)),
         _ => None,
     }
 }
@@ -86,7 +89,7 @@ pub(super) fn is_disguised(status: &ActiveStatusEffects) -> bool {
 
 /// Why the state of the caster forbids this skill.
 pub(super) fn skill_refusal(status: &ActiveStatusEffects, skill: &RefSkillData) -> Option<Error> {
-    if is_monster(status) {
+    if forbids(status, skill) {
         Some(Error::Transformed)
     } else if status.is_berserk() && change(skill).is_some_and(|(kind, _)| matches!(kind, COPY | ILLUSION)) {
         Some(Error::Berserk)
@@ -136,6 +139,13 @@ pub(crate) fn monster_for_test() -> ActiveStatusEffects {
     let skill: &'static _ = Box::leak(Box::new(super::status::tests::dummy_skill(SkillType::Action, vec![
         SkillParam::Duration(60_000), SkillParam::Extension { tag: "msch".into(), values: vec![MONSTER, 60] },
     ])));
+    let mut buff = build_skill_buff(skill, 9, 0, 0);
+    buff.origin.skill = Some(skill);
+    ActiveStatusEffects { buffs: vec![buff], ..default() }
+}
+
+#[cfg(test)]
+pub(crate) fn form_for_test(skill: &'static RefSkillData) -> ActiveStatusEffects {
     let mut buff = build_skill_buff(skill, 9, 0, 0);
     buff.origin.skill = Some(skill);
     ActiveStatusEffects { buffs: vec![buff], ..default() }
@@ -352,7 +362,69 @@ fn essence_of(reference: &'static RefItemData, monster: u32) -> Item {
 
 /// Drops a skill that was already under way when its player used an essence.
 pub(crate) fn forbids(status: &ActiveStatusEffects, skill: &RefSkillData) -> bool {
-    is_monster(status) && !is_plain_blow(skill)
+    is_monster(status) && !is_plain_blow(skill) && !form_grants(status, skill)
+}
+
+/// The two attacks of a Morph Stone. The buff `SKILL_MUHAN_A_75_BUFF01` goes with
+/// `SKILL_MUHAN_SOLO_A_75_ATTACK01` and `02`.
+fn form_skills(buff: &RefSkillData) -> Option<[&'static RefSkillData; 2]> {
+    let mut parts = buff.id.strip_prefix("SKILL_MUHAN_")?.strip_suffix("_BUFF01")?.split('_');
+    let family = match parts.next()? {
+        "A" => "SOLO_A",
+        "B" => "SOLO_B",
+        "C" => "PARTY_A",
+        "D" => "PARTY_B",
+        _ => return None,
+    };
+    let level = parts.next()?;
+    let find = |number: u8| WorldData::skills().find_code(&format!("SKILL_MUHAN_{family}_{level}_ATTACK0{number}"));
+    Some([find(1)?, find(2)?])
+}
+
+/// Whether the form of this player brings this skill along. Nobody learns it.
+pub(super) fn form_grants(status: &ActiveStatusEffects, skill: &RefSkillData) -> bool {
+    status.buffs.iter().filter(|buff| kind_of(buff) == Some(DUNGEON)).filter_map(|buff| form_skills(buff.origin.skill?))
+        .any(|skills| skills.iter().any(|own| own.ref_id == skill.ref_id))
+}
+
+/// This player has the skill bar of a form until this buff ends.
+#[derive(Component)]
+struct FormBar(u32);
+
+/// A Morph Stone. Everybody else sees the look, and the player gets the skills with it.
+pub(super) fn take_form(
+    (entity, uid): (Entity, u32),
+    (skill, model): (&'static RefSkillData, u32),
+    status: &mut ActiveStatusEffects,
+    ids: &ActionIdCounter,
+    collector: &SynchronizationCollector,
+    cmd: &mut Commands,
+) {
+    let Some(skills) = form_skills(skill) else { return };
+    let token = toggles::next_token(ids);
+    let mut buff = build_skill_buff(skill, token, 0, 0);
+    buff.origin = Origin { caster: uid, skill: Some(skill), ..default() };
+    super::action::apply_buff(entity, uid, status, buff, collector);
+    let look = Look { model, person: None };
+    collector.send_update(Sync::others_update(entity, LookChanged { entity: uid, look: look.clone() }));
+    // The first one is the ordinary blow and has no place in the bar.
+    let skills = std::iter::once(1).chain(skills.map(|skill| skill.ref_id)).collect();
+    collector.send_update(Sync::self_update(entity, FormTaken { entity: uid, look: look.clone(), skills }));
+    cmd.entity(entity).try_insert((Disguise { token, look }, FormBar(token)));
+}
+
+/// Whatever ended the form, the ordinary skill bar comes back once the client is in the world.
+fn restore_bar(
+    players: Query<(Entity, &Client, &Player, &FormBar, Option<&ActiveStatusEffects>), Without<Recovery>>,
+    mut cmd: Commands,
+) {
+    for (entity, client, player, bar, status) in &players {
+        let over = !status.is_some_and(|status| status.buffs.iter().any(|buff| buff.token == bar.0));
+        if over && player.character.state == SpawningState::Finished {
+            client.send(FormEnded);
+            cmd.entity(entity).try_remove::<FormBar>();
+        }
+    }
 }
 
 /// The ordinary blow of a weapon or of bare hands. The one of a weapon has the
@@ -365,20 +437,24 @@ pub(crate) fn is_plain_blow(skill: &RefSkillData) -> bool {
 /// and 2, and a skill those of 2 and 3. Death takes every buff away (`handle_damage`).
 fn finish(
     mut blows: MessageReader<DamageReceiveEvent>,
-    mut players: Query<(Entity, &mut ActiveStatusEffects, Has<Recovery>), With<Player>>,
+    mut players: Query<(Entity, &mut ActiveStatusEffects, Has<Recovery>, Option<&Position>), With<Player>>,
     models: Models,
     collector: Res<SynchronizationCollector>,
 ) {
     for blow in blows.read() {
         if blow.attack.origin == DamageOrigin::Direct && !is_plain_blow(blow.attack.skill) {
-            if let Ok((entity, mut status, _)) = players.get_mut(blow.source.0) {
+            if let Ok((entity, mut status, ..)) = players.get_mut(blow.source.0) {
                 if is_disguised(&status) {
                     used_a_skill(entity, &mut status, &collector);
                 }
             }
         }
     }
-    for (entity, mut status, travels) in &mut players {
+    for (entity, mut status, travels, place) in &mut players {
+        // The form of a Morph Stone stays on its battlefield.
+        if is(&status, &[DUNGEON]) && (travels || place.is_none_or(|place| place.copy_number() == 0)) {
+            end(entity, &mut status, &[DUNGEON], &collector);
+        }
         if is(&status, &[MONSTER, COPY]) && (travels || models.fights(entity)) {
             end(entity, &mut status, &[MONSTER, COPY], &collector);
         }
@@ -411,7 +487,7 @@ fn catch_up(
 
 pub(super) fn install(app: &mut App) {
     app.add_message::<Finished>()
-        .add_systems(Update, catch_up)
+        .add_systems(Update, (catch_up, restore_bar.after(finish)))
         .add_systems(Update, (finish, copy, collect).chain().after(super::damage::handle_damage).after(super::action::handle_action));
 }
 

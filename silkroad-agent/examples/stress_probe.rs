@@ -23,8 +23,12 @@ use tokio::time::{sleep, Instant};
 
 #[path = "stress_probe/fuzz.rs"]
 mod fuzz;
+#[path = "stress_probe/layout.rs"]
+mod layout;
 #[path = "stress_probe/peer.rs"]
 mod peer;
+#[path = "stress_probe/social.rs"]
+mod social;
 #[path = "../src/net/registry.rs"]
 mod registry;
 
@@ -52,8 +56,14 @@ pub struct World {
     /// Items of the game with their type fields and largest stack.
     items: Vec<(u32, [u8; 4], u16)>,
     keeper: (u32, Spot),
+    /// The guild manager in Jangan.
+    manager: (u32, Spot),
     gate: (u32, Spot),
     field: Spot,
+    /// The peers keep every packet.
+    pub logging: bool,
+    /// Answers that were read with the layout of the client.
+    checked: Mutex<BTreeMap<u16, u32>>,
     stop: AtomicBool,
     packets: AtomicU64,
     /// The fare from Jangan to Donwhang, and what the players paid in all.
@@ -228,7 +238,9 @@ async fn main() -> Result<(), Failure> {
     let seconds: u64 = setting("SR_STRESS_SECONDS", 60);
     let seed: u64 = setting("SR_STRESS_SEED", 1696);
     let phases: String = setting("SR_STRESS_PHASES", "crowd,lines,hostile,gateway".to_owned());
-    let world = Arc::new(prepare(players + 1).await?);
+    let mut world = prepare(players + 1).await?;
+    world.logging = phases == "social";
+    let world = Arc::new(world);
     println!("SEED {seed}, {players} players, {seconds} s, phases {phases}");
 
     let health = tokio::spawn(watch(world.clone()));
@@ -246,6 +258,7 @@ async fn main() -> Result<(), Failure> {
             "floods" => floods(&world, seed).await?,
             "delays" => delays(&world, seed).await?,
             "replay" => replay(&world).await?,
+            "social" => social::run(&world, players).await?,
             other => return Err(format!("unknown phase {other}").into()),
         }
         println!("PHASE {phase}: {:.0} s, {} packets", started.elapsed().as_secs_f32(),
@@ -333,6 +346,10 @@ async fn prepare(players: usize) -> Result<World, Failure> {
                 && characters.find_id(at.npc_id).is_some_and(|npc| npc.common.id.contains("WAREHOUSE"))
         })
         .ok_or("no storage keeper in Jangan")?;
+    let manager = positions
+        .iter()
+        .find(|at| at.npc_id == silkroad_protocol::local_guild::MANAGER)
+        .ok_or("no guild manager in Jangan")?;
     let jangan = gates.values().find(|gate| gate.ref_id == 1).ok_or("no Jangan gate")?;
     let gate = buildings.find_id(u32::from(jangan.npc_id.ok_or("no gate building")?.get())).ok_or("no gate building")?;
     println!("Storage keeper {} in {}, gate {} in {}", keeper.npc_id, keeper.region, gate.common.ref_id, gate.region.id());
@@ -390,8 +407,11 @@ async fn prepare(players: usize) -> Result<World, Failure> {
             })
             .collect(),
         keeper: (keeper.npc_id, Spot(keeper.region, keeper.x + 5.0, keeper.y, keeper.z + 5.0)),
+        manager: (manager.npc_id, Spot(manager.region, manager.x + 5.0, manager.y, manager.z + 5.0)),
         gate: (gate.common.ref_id, Spot(gate.region.id(), gate.x as f32 + 5.0, gate.y as f32, gate.z as f32 + 5.0)),
         field: Spot(25254, 805.0, 16.0, 333.0),
+        logging: false,
+        checked: Mutex::default(),
         stop: AtomicBool::new(false),
         packets: AtomicU64::new(0),
         fare,

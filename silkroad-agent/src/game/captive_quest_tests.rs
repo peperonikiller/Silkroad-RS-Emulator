@@ -5,6 +5,7 @@ use crate::agent::state::Dead;
 
 pub(super) fn register(app: &mut App) {
     app.init_resource::<crate::ext::EntityIdPool>()
+        .init_resource::<crate::sync::SynchronizationCollector>()
         .add_message::<Captured>()
         .add_systems(Update, (subdue, follow_captor, run_out).chain().after(send_away));
 }
@@ -32,6 +33,9 @@ impl Game {
             self.aim_at(wild);
             assert!(self.use_up(item), "{id}");
             self.answer(false);
+            let seen = self.app.world_mut().resource_mut::<crate::sync::SynchronizationCollector>().collect_updates();
+            let effects = seen.iter().filter(|update| format!("{update:?}").contains("MonsterCaptured")).count();
+            assert_eq!(effects, usize::from(self.state(id) == Some(QuestState::Ready)), "{id}: only a success has the effect");
             if self.state(id) == Some(QuestState::Ready) {
                 self.app.update();
                 assert_eq!(self.captives().len(), 1, "{id}");

@@ -1,9 +1,10 @@
-//! Titles that the client data ties to a condition the server can check.
+//! Titles that the client data ties to a condition the server can check, or to an item.
 use pk2_sync::sync::Pk2;
 use silkroad_data::FileError;
 use std::collections::{HashMap, HashSet};
 use std::io::Read;
 use std::sync::OnceLock;
+use std::time::Duration;
 
 static CATALOG: OnceLock<Catalog> = OnceLock::new();
 
@@ -42,9 +43,18 @@ pub(super) struct Achievement {
     pub conditions: Vec<Condition>,
 }
 
+/// A title that ends.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Timed {
+    pub id: u32,
+    pub lasts: Duration,
+}
+
 #[derive(Clone, Debug, Default)]
 pub(super) struct Catalog {
     pub achievements: Vec<Achievement>,
+    /// By the code that an item names.
+    pub timed: HashMap<String, Timed>,
 }
 
 /// Without the tables nobody gains a title. Everything else works.
@@ -124,7 +134,15 @@ impl Catalog {
         let levels: HashMap<u32, u8> = rows(levels)
             .filter_map(|r| Some((number(&r, 0)?, number(&r, 1)?)))
             .collect();
-        // Column 5 marks a title that ends. None of those has a condition.
+        // Column 5 marks a title that ends and column 6 has its minutes (28 days for the survival
+        // arena). None of those has a condition.
+        let timed = rows(titles)
+            .filter(|row| row.get(4) == Some(&"1"))
+            .filter_map(|row| {
+                let lasts = Duration::from_secs(60 * number::<u64>(&row, 5).filter(|&minutes| minutes > 0)?);
+                Some((row.get(1)?.to_string(), Timed { id: number(&row, 0)?, lasts }))
+            })
+            .collect();
         let titles: HashSet<u32> = rows(titles)
             .filter(|row| row.get(4) == Some(&"0"))
             .filter_map(|row| number(&row, 0))
@@ -175,6 +193,6 @@ impl Catalog {
                 })
             })
             .collect();
-        Self { achievements }
+        Self { achievements, timed }
     }
 }

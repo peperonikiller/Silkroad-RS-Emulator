@@ -40,6 +40,7 @@ use silkroad_definitions::type_id::{
     ObjectSummon, ObjectType,
 };
 use silkroad_game_base::{Inventory, Item, ItemTypeData, MainInventorySlot};
+use silkroad_protocol::announcements::MedicineSeen;
 use silkroad_protocol::character::{MacroStatus, MACRO_HUNT, MACRO_POTION, MACRO_SKILL};
 use silkroad_protocol::inventory::{
     BuybackRequest, BuybackResponse, InventoryOperation, InventoryOperationError, InventoryOperationRequest, InventoryOperationResponseData,
@@ -1058,6 +1059,9 @@ pub(crate) fn handle_item_use_input(
         if settings.systems.balloon_event && super::events::claims_item_use(&inventory, &event.input) {
             continue;
         }
+        if settings.systems.titles && super::titles::crest::claims_item_use(&inventory, &event.input) {
+            continue;
+        }
         if super::boosters::claims_item_use(&inventory, &event.input) || super::quest::claims_item_use(&inventory, &event.input) {
             continue;
         }
@@ -1520,6 +1524,8 @@ pub(crate) fn handle_item_use_input(
                 for state in ending.into_iter().flatten() {
                     status.bad_status.cure(state);
                 }
+                let seen = MedicineSeen { entity: game_entity.unique_id, item: item.reference.common.ref_id };
+                collector.send_update(Update::others_update(event.player, seen));
             },
             ItemUseEffect::MacroTicket => {
                 client.send(MacroStatus::Update(MACRO_POTION | MACRO_SKILL | MACRO_HUNT));
