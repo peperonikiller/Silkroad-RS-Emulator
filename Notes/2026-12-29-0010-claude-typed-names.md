@@ -1,8 +1,8 @@
 # Names with letters outside ASCII
 
-Claude (RobinNoop) · In progress · Official-client compatibility, assigned by the owner. A request with a typed name gets its answer in every code page.
+Claude (RobinNoop) · Handoff · Official-client compatibility, assigned by the owner. A request with a typed name gets its answer in every code page.
 
-**Branch and pull request:** `fix/typed-names`
+**Branch and pull request:** `fix/typed-names`, https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/221
 
 **Claim:** https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8175395657
 
@@ -19,7 +19,7 @@ Claude (RobinNoop) · In progress · Official-client compatibility, assigned by 
 
 ## Verification
 
-- The tests for each change are in the branch. The full check is still running.
+- Full check on `d998742d`: all that ran passed, 1896 and 362 tests, 12 play scenarios and the mall test. Not run, because files or packages are missing here: two winter boss tests, the GM slot test and seven portal test files.
 - **Pending:** the official client. Nothing was tried live.
 
 ## Next
