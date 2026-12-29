@@ -1009,6 +1009,134 @@ fn attacker(timings: [u32; 4]) -> (App, Entity, skrillax_server::DetachedPeer) {
     (app, player, peer)
 }
 
+// Flying Dragon at rank one, including the glaive's reach. Exercise the same
+// acknowledgement system that accepts a manual skill before it releases.
+fn drawing_at_monster(held: bool) -> (App, Entity, Entity, skrillax_server::DetachedPeer) {
+    let mut app = world();
+    app.add_systems(Update, (apply_goal, run_transitions, super::handle_state_reached_notification, action).chain())
+        .add_observer(super::system::cancel_draw)
+        .add_systems(PostUpdate, crate::sync::synchronize_updates);
+    let player = spawn(&mut app, 1, 0.);
+    let (connection, peer) = skrillax_server::Connection::detached();
+    app.world_mut().entity_mut(player).insert((
+        Player::for_test("glaive"), crate::comp::net::Client(connection),
+        crate::comp::visibility::Visibility::with_radius(500.),
+        crate::comp::inventory::PlayerInventory::for_test(20), crate::comp::Mana::with_max(1000),
+    ));
+    let mob = spawn(&mut app, 2, 182.);
+    app.world_mut().entity_mut(mob).insert(monster());
+    let reference = crate::comp::EntityReference(mob, *app.world().get::<GameEntity>(mob).unwrap());
+    app.world_mut().get_mut::<crate::comp::visibility::Visibility>(player).unwrap().entities_in_radius.insert(reference);
+    if held {
+        app.world_mut().get_mut::<Player>(player).unwrap().timers.swing(Duration::from_millis(845), Duration::ZERO);
+    }
+    let mut skill = plain_strike();
+    skill.ref_id = 67;
+    skill.mastery = std::num::NonZeroU16::new(258);
+    skill.range = 150 + 18;
+    skill.consumed_mp = 219;
+    skill.timings.cast_time = 835;
+    skill.timings.cooldown = 3000;
+    app.world_mut().get_mut::<GoalTracker>(player).unwrap()
+        .switch_goal_notified(AgentGoal::attacking_with(mob, Box::leak(Box::new(skill))));
+    step(&mut app, 10);
+    assert_eq!(app.world().get::<PerformingSkill>(player).unwrap().pending_release.is_some(), !held);
+    (app, player, mob, peer)
+}
+
+#[test]
+fn moving_monster_keeps_the_original_draw_and_takes_one_paid_hit() {
+    use silkroad_protocol::combat::{PerformActionResponse, PerformActionUpdate, SkillRelease};
+    let (mut app, player, mob, peer) = drawing_at_monster(false);
+    let first = app.world().get::<PerformingSkill>(player).unwrap().pending_release.unwrap();
+    app.world_mut().entity_mut(mob).insert(at(205.));
+    step(&mut app, 834);
+    assert_eq!(hits(&mut app), 0);
+    assert_eq!(app.world().get::<crate::comp::Mana>(player).unwrap().current_mana, 1000);
+    step(&mut app, 1);
+    let blows: Vec<_> = app.world_mut().resource_mut::<Messages<DamageReceiveEvent>>()
+        .drain().map(|hit| (hit.target.0, hit.attack.skill.ref_id, hit.attack.instance)).collect();
+    assert_eq!(blows, [(mob, 67, first)]);
+    assert_eq!(app.world().get::<crate::comp::Mana>(player).unwrap().current_mana, 781);
+    let goal = app.world().get::<GoalTracker>(player).unwrap();
+    assert_eq!(goal.attack_target(), Some(mob));
+    assert!(!goal.waiting_for_skill());
+    let mut acknowledgements = 0;
+    let mut draws = 0;
+    while let Some(packet) = peer.sent() {
+        assert!(!matches!(packet.as_packet(), Some(PerformActionUpdate::Failure(..))));
+        if let Some(reply) = packet.as_packet::<PerformActionResponse>() {
+            assert!(matches!(reply, PerformActionResponse::Do(_)));
+            acknowledgements += 1;
+        }
+        assert!(!matches!(packet.as_packet(), Some(SkillRelease::Failure { .. })));
+        if matches!(packet.as_packet(), Some(PerformActionUpdate::Success { .. })) {
+            draws += 1;
+        }
+    }
+    assert_eq!((acknowledgements, draws), (1, 1));
+}
+
+#[test]
+fn moving_monster_before_draw_requires_approach_first() {
+    let (mut app, player, mob, _peer) = drawing_at_monster(true);
+    app.world_mut().entity_mut(mob).insert(at(205.));
+    step(&mut app, 835);
+    step(&mut app, 10);
+    assert!(app.world().entity(player).contains::<Moving>());
+    assert_eq!(hits(&mut app), 0);
+    app.world_mut().entity_mut(player).insert(at(30.));
+    step(&mut app, 10);
+    let draw = app.world().get::<PerformingSkill>(player).unwrap();
+    assert_eq!(draw.parameter.skill.ref_id, 67);
+    assert!(draw.pending_release.is_some());
+    step(&mut app, 835);
+    assert_eq!(hits(&mut app), 1);
+}
+
+#[test]
+fn moving_monster_cannot_be_followed_into_town_or_another_instance() {
+    use crate::comp::pos::Copied;
+    use silkroad_protocol::combat::{PerformActionError, PerformActionUpdate};
+    let town = silkroad_game_base::LocalPosition(silkroad_definitions::Region::new(21850), Vector3::new(50., 0., 50.));
+    for destination in [
+        at(600.),
+        Position::new(town.to_global(), Heading(0.)),
+        at(182.).inside(Copied::new(std::num::NonZeroU32::new(1).unwrap(), at(0.).position())),
+    ] {
+        let (mut app, player, mob, peer) = drawing_at_monster(false);
+        app.world_mut().entity_mut(mob).insert(destination);
+        step(&mut app, 835);
+        assert_eq!(hits(&mut app), 0);
+        assert!(!app.world().get::<GoalTracker>(player).unwrap().has_goal());
+        assert!(std::iter::from_fn(|| peer.sent()).any(|p| matches!(p.as_packet(),
+            Some(PerformActionUpdate::Failure(PerformActionError::InvalidDistance, _)))));
+    }
+}
+
+#[test]
+fn moving_monster_does_not_cancel_a_new_target_or_revive_a_stopped_attack() {
+    for stopped in [false, true] {
+        let (mut app, player, mob, _peer) = drawing_at_monster(true);
+        let other = spawn(&mut app, 3, 20.);
+        app.world_mut().entity_mut(other).insert(monster());
+        let mut goal = app.world_mut().get_mut::<GoalTracker>(player).unwrap();
+        if stopped {
+            goal.reset();
+        } else {
+            goal.switch_goal_notified(AgentGoal::attacking_with(other, strike()));
+        }
+        app.world_mut().entity_mut(mob).insert(at(205.));
+        step(&mut app, 835);
+        assert_eq!(hits(&mut app), 0);
+        step(&mut app, 10);
+        let victims: Vec<_> = app.world_mut().resource_mut::<Messages<DamageReceiveEvent>>()
+            .drain().map(|hit| hit.target.0).collect();
+        assert_eq!(victims, if stopped { vec![] } else { vec![other] });
+        assert!(!app.world().entity(player).contains::<Moving>());
+    }
+}
+
 /// Preparation, cast, duration and cooldown of the normal attacks in the skill data of 1.696.
 const NORMAL_ATTACKS: [(&str, [u32; 4]); 11] = [
     ("sword and blade", [0, 0, 1200, 1200]),

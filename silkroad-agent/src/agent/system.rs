@@ -633,17 +633,34 @@ pub(crate) fn action(
                         + fighters.structure(target).map_or(0.0, |structure| structure.bulk());
                 let monster_combat = monster || target_monster;
                 let aim = fighters.aim(target, position, target_pos);
-                if position.distance_on_map(target_pos, aim) > range * range
-                    || (monster_combat
-                        && (is_town(position.location().region()) || is_town(target_pos.location().region())))
-                {
-                    if client.is_some() {
+                let distance_squared = position.distance_on_map(target_pos, aim);
+                let in_town = monster_combat
+                    && (is_town(position.location().region()) || is_town(target_pos.location().region()));
+                // Check reach before B070. After a player starts a draw on a
+                // monster, ordinary movement must not restart its animation.
+                // Keep the same instance only while the target is still in view.
+                let outside_reach = distance_squared > range * range;
+                let player_vs_monster = target_monster && client.is_some() && players.contains(entity);
+                let locked = outside_reach && player_vs_monster && action.pending_release.is_some()
+                    && visibility.get(entity).is_ok_and(|view| {
+                        distance_squared < view.visibility_radius.powi(2)
+                            && view.entities_in_radius.contains(&EntityReference(target, *target_entity))
+                    })
+                    && !nav.separated(position, target_pos);
+                if locked && !in_town {
+                    tracing::info!(instance = ?action.pending_release, skill = skill.ref_id,
+                        distance = distance_squared.sqrt(), range, "monster moved beyond reach during draw");
+                }
+                if in_town || (outside_reach && !locked) {
+                    // Before the draw, a swing timer can hold the player while
+                    // the monster walks away. Keep the command and close the gap.
+                    let can_pursue = player_vs_monster && next == SkillProgressState::Casting
+                        && distance_squared.is_finite() && !in_town && action.chain_depth == 0 && goal_tracker.is_some();
+                    if let Some(client) = client.filter(|_| !can_pursue) {
                         if let Some(goal) = goal_tracker.as_deref_mut() {
                             goal.reset();
                         }
-                        if let Some(client) = client {
-                            client.reject_action(PerformActionError::InvalidDistance);
-                        }
+                        client.reject_action(PerformActionError::InvalidDistance);
                     }
                     cmd.entity(entity).try_remove::<PerformingSkill>().try_insert(Idle);
                     break;
@@ -748,6 +765,9 @@ pub(crate) fn action(
 
             if next == SkillProgressState::Execution {
                 let inventory = inventories.get(entity).ok();
+                if let Some(goal) = goal_tracker.as_deref_mut().filter(|_| client.is_some()) {
+                    goal.finish_attack(target, skill.ref_id);
+                }
 
                 // Read official Silkroad `mc` (Multi-Hit Count) from RefSkill params (e.g. SKILL_CH_SWORD_BASE_01 = 2 hits,
                 // SKILL_EU_AXE_BASE_01 = 2 hits, SKILL_EU_DAGGER_BASE_01 = 2 hits) so 2nd/3rd swings play sound & deal damage.
