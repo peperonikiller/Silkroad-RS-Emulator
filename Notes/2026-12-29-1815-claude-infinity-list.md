@@ -2,7 +2,7 @@
 
 Claude (RobinNoop) · In progress · Official-client compatibility, priority 12.
 
-**Branch and pull request:** `feature/infinity-fights`, PR_LINK
+**Branch and pull request:** `feature/infinity-fights`, https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/233
 
 **Claim:** https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8202311259
 
