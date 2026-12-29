@@ -71,6 +71,26 @@ pub(crate) fn town_name(region: Region) -> Option<&'static str> {
         .copied()
 }
 
+/// The text of `refregion.txt`: one region per line, with its area in the fourth column.
+pub(crate) fn region_table(
+    media: &pk2_sync::sync::readonly::Pk2<impl std::io::Read + std::io::Seek>,
+) -> std::io::Result<String> {
+    use std::io::Read;
+    let mut raw = Vec::new();
+    media.open_file("/server_dep/silkroad/textdata/refregion.txt")?.read_to_end(&mut raw)?;
+    let wide: Vec<u16> = raw.chunks_exact(2).map(|pair| u16::from_le_bytes([pair[0], pair[1]])).collect();
+    Ok(String::from_utf16_lossy(&wide))
+}
+
+/// Every region of `refregion.txt` with the name of its area.
+pub(crate) fn region_areas(table: &str) -> impl Iterator<Item = (u16, &str)> {
+    table.trim_start_matches('\u{feff}').lines().filter_map(|line| {
+        let mut columns = line.split('\t').map(str::trim);
+        let region = columns.next()?.parse::<i16>().ok()? as u16;
+        Some((region, columns.nth(2)?))
+    })
+}
+
 pub(crate) fn is_town(region: Region) -> bool {
     static TOWNS: OnceLock<HashSet<u16>> = OnceLock::new();
     TOWNS

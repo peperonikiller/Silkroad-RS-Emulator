@@ -79,7 +79,7 @@ impl Plugin for WorldPlugin {
             .expect("Game settings should exist")
             .loot
             .clone();
-        let loot_tables = LootTables::load_and_compile(
+        let mut loot_tables = LootTables::load_and_compile(
             Path::new(&loot_config.directory),
             loot_config.rate,
             WorldData::items(),
@@ -87,6 +87,10 @@ impl Plugin for WorldPlugin {
             WorldData::gold(),
         )
         .unwrap_or_else(|error| panic!("Invalid loot configuration: {error}"));
+        let region_table = monster_data::region_table(&media_pk2).expect("Should be able to load the areas for the loot");
+        for area in loot_tables.bind_areas(monster_data::region_areas(&region_table)) {
+            tracing::warn!(area, "The loot configuration names an area that the client does not have");
+        }
 
         let starter_gear_config = app
             .world()

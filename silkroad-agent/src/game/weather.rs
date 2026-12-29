@@ -31,10 +31,7 @@ struct Climate {
 static CLIMATES: OnceLock<HashMap<u16, Climate>> = OnceLock::new();
 
 pub(crate) fn load(media: &Pk2<impl Read + Seek>) -> std::io::Result<()> {
-    let mut raw = Vec::new();
-    media.open_file("/server_dep/silkroad/textdata/refregion.txt")?.read_to_end(&mut raw)?;
-    let wide: Vec<u16> = raw.chunks_exact(2).map(|pair| u16::from_le_bytes([pair[0], pair[1]])).collect();
-    let _ = CLIMATES.set(climates(&String::from_utf16_lossy(&wide)));
+    let _ = CLIMATES.set(climates(&crate::world::monster_data::region_table(media)?));
     Ok(())
 }
 

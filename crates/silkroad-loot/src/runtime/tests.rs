@@ -119,11 +119,12 @@ fn roll(pool: CompiledPool, attempts: u32, chance: f64) -> CompiledProfile {
 }
 
 fn tables(plan: CompiledMonsterPlan, modifiers: CompiledModifiers, rate: f64) -> LootTables {
-    LootTables::new(HashMap::from([(100u32, plan)]), gold_items(), modifiers, rate)
+    LootTables::new(HashMap::from([(100u32, plan)]), gold_items(), modifiers, rate, Default::default())
 }
 
 fn normal_plan(profiles: Vec<CompiledProfile>) -> CompiledMonsterPlan {
     CompiledMonsterPlan {
+        unique: None,
         monster_level: 10,
         rewards: vec![],
         gold_range: Some((40, 60)),

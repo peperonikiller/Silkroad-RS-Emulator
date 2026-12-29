@@ -10,4 +10,4 @@ mod definition;
 mod runtime;
 
 pub use definition::{LootStartupError, LootValidationIssue};
-pub use runtime::{LootRandom, LootTables, SystemRandom};
+pub use runtime::{Kill, LootRandom, LootTables, SystemRandom};

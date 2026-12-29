@@ -1,6 +1,14 @@
 use super::LootRandom;
+use silkroad_data::common::RefOrigin;
 use silkroad_data::itemdata::RefItemData;
 use silkroad_definitions::rarity::EntityRarityType;
+
+/// Whose equipment drops where. Places without an entry drop both kinds.
+#[derive(Default)]
+pub(crate) struct AreaEquipment {
+    pub(crate) names: std::collections::HashMap<String, RefOrigin>,
+    pub(crate) regions: std::collections::HashMap<u16, RefOrigin>,
+}
 
 /// Pre-resolved execution plan for a single monster species.
 pub(crate) struct CompiledMonsterPlan {
@@ -12,6 +20,14 @@ pub(crate) struct CompiledMonsterPlan {
     /// Executed in order; either the base profile followed by an added
     /// profile, or a lone replacing profile.
     pub(crate) profiles: Vec<CompiledProfile>,
+    /// Only for Uniques, and only used when no other monster summoned them.
+    pub(crate) unique: Option<UniqueLoot>,
+}
+
+pub(crate) struct UniqueLoot {
+    /// The ordinary profiles without the pools that `drops` replaces.
+    pub(crate) profiles: Vec<CompiledProfile>,
+    pub(crate) drops: std::sync::Arc<CompiledProfile>,
 }
 
 #[derive(Clone)]
@@ -48,7 +64,9 @@ pub(crate) enum CompiledGenerator {
 
 impl CompiledMonsterPlan {
     pub(crate) fn reserved_drops(&self) -> usize {
-        self.rewards.iter().map(|r| usize::from(r.max) * r.profile.rolls.len()).sum()
+        let rewards: usize = self.rewards.iter().map(|r| usize::from(r.max) * r.profile.rolls.len()).sum();
+        let unique = self.unique.iter().flat_map(|unique| &unique.drops.rolls).map(|roll| roll.attempts as usize);
+        unique.fold(rewards, usize::saturating_add)
     }
 }
 
@@ -201,15 +219,29 @@ impl EquipmentCandidates {
         self.upgrade.sample(rng)
     }
 
-    pub(crate) fn select(&self, level: u8, rng: &mut impl LootRandom) -> Option<&'static RefItemData> {
-        let total = self.buckets(level).map(|(weight, _)| weight).sum();
+    /// `people` limits the choice to the equipment of one people. Equipment of both stays.
+    pub(crate) fn select(
+        &self,
+        level: u8,
+        people: Option<RefOrigin>,
+        rng: &mut impl LootRandom,
+    ) -> Option<&'static RefItemData> {
+        let fits = |item: &RefItemData| {
+            people.is_none_or(|people| item.common.country == people || item.common.country == RefOrigin::General)
+        };
+        let buckets: Vec<_> = self
+            .buckets(level)
+            .map(|(weight, items)| (weight, items, items.iter().filter(|item| fits(item)).count()))
+            .filter(|&(_, _, count)| count > 0)
+            .collect();
+        let total = buckets.iter().map(|(weight, ..)| weight).sum();
         if total == 0 {
             return None;
         }
         let mut ticket = rng.below(total);
-        for (weight, items) in self.buckets(level) {
+        for (weight, items, count) in buckets {
             if ticket < weight {
-                return Some(items[rng.below(items.len() as u64) as usize]);
+                return items.iter().filter(|item| fits(item)).nth(rng.below(count as u64) as usize).copied();
             }
             ticket -= weight;
         }

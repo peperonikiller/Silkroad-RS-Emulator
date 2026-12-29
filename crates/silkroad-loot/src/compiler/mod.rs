@@ -4,9 +4,10 @@ mod modifiers;
 mod plans;
 mod profiles;
 
-use crate::definition::{load_definitions, DefinitionSource, LootStartupError, LootValidationIssue, MergedDefinitions};
-use crate::runtime::{CompiledProfile, GoldItemReferences, LootTables};
+use crate::definition::{load_definitions, DefinitionSource, LootStartupError, LootValidationIssue, MergedDefinitions, OriginDef};
+use crate::runtime::{AreaEquipment, CompiledProfile, GoldItemReferences, LootTables};
 use silkroad_data::characterdata::RefCharacterData;
+use silkroad_data::common::RefOrigin;
 use silkroad_data::datamap::DataMap;
 use silkroad_data::gold::GoldMap;
 use silkroad_data::itemdata::RefItemData;
@@ -76,6 +77,8 @@ impl<'a> LootCompiler<'a> {
         self.validate_level_assignments(&mut issues);
         self.validate_monster_assignments(&profiles, &mut issues);
 
+        let areas = self.compile_areas(&mut issues);
+
         let plans = match (&default_profile, &gold_items) {
             (Some(default), Ok(_)) => self.build_plans(default, &profiles, &modifiers, &mut issues),
             _ => HashMap::new(),
@@ -87,10 +90,35 @@ impl<'a> LootCompiler<'a> {
                 gold_items.expect("checked above"),
                 modifiers,
                 self.rate,
+                areas,
             ))
         } else {
             Err(LootStartupError::Validation(issues))
         }
+    }
+
+    fn compile_areas(&self, issues: &mut Vec<LootValidationIssue>) -> AreaEquipment {
+        let mut areas = AreaEquipment::default();
+        for named in &self.definitions.area_equipment {
+            let origin = match named.value.origin {
+                OriginDef::Chinese => RefOrigin::Chinese,
+                OriginDef::European => RefOrigin::European,
+            };
+            let mut twice = |place: String| {
+                issues.push(Self::issue_at(named.source.clone(), "area equipment", Some(place), "listed twice".into()));
+            };
+            for area in &named.value.areas {
+                if areas.names.insert(area.clone(), origin).is_some() {
+                    twice(area.clone());
+                }
+            }
+            for &region in &named.value.regions {
+                if areas.regions.insert(region, origin).is_some() {
+                    twice(region.to_string());
+                }
+            }
+        }
+        areas
     }
 
     fn source_path(&self) -> std::path::PathBuf {

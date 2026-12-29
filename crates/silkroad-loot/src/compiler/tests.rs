@@ -1116,3 +1116,102 @@ fn assigned_rolls_validate_quantities_and_do_not_inherit_unique_multipliers() {
         assert!(compile_in(dir.path(), &catalog).is_err());
     }
 }
+
+#[test]
+fn unique_loot_has_fixed_counts_and_skips_summoned_uniques() {
+    use silkroad_definitions::rarity::{EntityRarity, EntityRarityType};
+    let file: crate::definition::LootFileV1 =
+        ron::from_str(include_str!("../../../../configs/loot/uniques.ron")).unwrap();
+    let rolls: Vec<_> = file.profiles[0].rolls.iter().map(|r| (r.pool.as_str(), r.attempts, r.chance)).collect();
+    assert_eq!(rolls, [("unique-equipment", 10, 1.0), ("elixirs-reinforce", 10, 1.0), ("gold", 15, 1.0)]);
+    let weights: Vec<_> = file.pools[0].entries.iter().map(|entry| entry.weight).collect();
+    assert_eq!(weights, [950, 50]);
+
+    let mut catalog = catalog();
+    let mut unique = catalog.monsters.find_code("MOB_TEST_YOUNG").unwrap().clone();
+    unique.rarity = EntityRarityType::Unique.into();
+    let other = catalog.monsters.find_code("MOB_TEST_OLD").unwrap().clone();
+    catalog.monsters = Box::leak(Box::new(silkroad_data::datamap::DataMap::new(vec![unique, other])));
+    let dir = tempfile::tempdir().unwrap();
+    let file = r#"(
+        version: 1, default_profile: Some("base"),
+        pools: [
+            (name:"gold",entries:[(weight:1,generator:Gold)]),
+            (name:"potion",entries:[(weight:1,generator:Item((code:"ITEM_ETC_HP_POTION_01",amount:Fixed(1))))]),
+        ],
+        profiles:[
+            (name:"base",rolls:[(pool:"gold",attempts:1,chance:1.0),(pool:"potion",attempts:1,chance:1.0)]),
+            (name:"unique",rolls:[(pool:"gold",attempts:15,chance:1.0)]),
+        ],
+        unique_loot:Some((profile:"unique",replaces:["gold"])),
+        rarity_modifiers:[(rarity:Unique,attempts_multiplier:3,chance_multiplier:1.0,
+            gold_amount_multiplier:10.0,stack_amount_multiplier:1.0,equipment_upgrade_bonus:Fixed(0))],
+    )"#;
+    write_definitions(dir.path(), file);
+    let tables = compile_in(dir.path(), &catalog).unwrap();
+    let count = |items: Vec<silkroad_game_base::Item>| {
+        let gold = items.iter().filter(|i| matches!(i.type_data, silkroad_game_base::ItemTypeData::Gold { .. })).count();
+        (gold, items.len() - gold)
+    };
+    let rng = &mut crate::SystemRandom;
+    let summoned = crate::Kill { summoned: true, region: None };
+    // The potion shows that the pools which are not replaced keep their multipliers.
+    for kind in [EntityRarityType::Unique, EntityRarityType::Unique2] {
+        let attempts = if kind == EntityRarityType::Unique { 3 } else { 1 };
+        assert_eq!(count(tables.generate(100, EntityRarity::new(true, kind), rng)), (15, attempts));
+        assert_eq!(count(tables.generate_for(100, EntityRarity::new(false, kind), summoned, rng)), (attempts, attempts));
+    }
+    // The spawned rarity and the kind of monster must both be Unique.
+    assert_eq!(count(tables.generate(100, EntityRarity::new(false, EntityRarityType::Normal), rng)), (1, 1));
+    assert_eq!(count(tables.generate(101, EntityRarity::new(false, EntityRarityType::Unique), rng)), (3, 3));
+
+    for (from, to) in [
+        ("profile:\"unique\"", "profile:\"missing\""),
+        ("replaces:[\"gold\"]", "replaces:[\"missing\"]"),
+        ("attempts:15", "attempts:128"),
+    ] {
+        write_definitions(dir.path(), &file.replace(from, to));
+        assert!(compile_in(dir.path(), &catalog).is_err(), "{to}");
+    }
+}
+
+#[test]
+fn listed_areas_only_drop_the_equipment_of_their_people() {
+    use silkroad_data::common::RefOrigin;
+    let mut catalog = catalog();
+    let sword = catalog.items.find_code("ITEM_CH_SWORD_01").unwrap();
+    let mut items: Vec<_> = [1, 2, 3, 21].map(|id| catalog.items.find_id(id).unwrap().clone()).into();
+    for (id, code, country) in [(20, "ITEM_CH_SWORD_01", RefOrigin::Chinese), (30, "ITEM_EU_SWORD_01", RefOrigin::European)] {
+        let mut item = sword.clone();
+        (item.common.ref_id, item.common.id, item.common.country) = (id, code.into(), country);
+        items.push(item);
+    }
+    catalog.items = Box::leak(Box::new(silkroad_data::datamap::DataMap::new(items)));
+    let dir = tempfile::tempdir().unwrap();
+    let file = r#"(
+        version: 1, default_profile: Some("base"),
+        pools:[(name:"gear",entries:[(weight:1,generator:Equipment((origins:[Chinese,European],
+            kinds:[Weapon],item_rarities:[General],upgrade:Fixed(0))))])],
+        profiles:[(name:"base",rolls:[(pool:"gear",attempts:1,chance:1.0)])],
+        area_equipment:[(origin:Chinese,areas:["CHINA"]),(origin:European,areas:["Eu","Typo"],regions:[9])],
+    )"#;
+    write_definitions(dir.path(), file);
+    let mut tables = compile_in(dir.path(), &catalog).unwrap();
+    // The cave 0x8001 belongs to the same area as the field around it.
+    let rows = [(1, "CHINA"), (0x8001, "CHINA"), (2, "Eu"), (3, "Oasis_Kingdom")];
+    assert_eq!(tables.bind_areas(rows), ["Typo"]);
+    let rarity = silkroad_definitions::rarity::EntityRarityType::Normal.into();
+    for (region, expected) in [
+        (Some(1), &[20][..]), (Some(2), &[30]), (Some(9), &[30]),
+        (Some(0x8001), &[20, 30]), (Some(3), &[20, 30]), (Some(4), &[20, 30]), (None, &[20, 30]),
+    ] {
+        let kill = crate::Kill { summoned: false, region };
+        let found: std::collections::BTreeSet<_> = (0..200)
+            .flat_map(|_| tables.generate_for(100, rarity, kill, &mut crate::SystemRandom))
+            .map(|item| item.reference.common.ref_id)
+            .collect();
+        assert_eq!(found.into_iter().collect::<Vec<_>>(), expected, "{region:?}");
+    }
+    write_definitions(dir.path(), &file.replace("\"Typo\"", "\"CHINA\""));
+    assert!(compile_in(dir.path(), &catalog).is_err());
+}

@@ -11,6 +11,10 @@ IDs even when only one signal is present. Egyptian definitions and existing upgr
 available. A verified accessory with a Roc, BeakYung or Medusa name tag gets a separate 10%
 roll for its boss, subject to the same degree ceiling. Neither tested pack has such a candidate.
 
+Since 28 December 2026 every Unique that was not summoned drops 10 pieces of equipment, 10 elixirs and
+15 gold bundles, at any level. Each piece has a 5% chance to be a Seal item. Summoned monsters keep
+their ordinary loot. See `configs/loot/uniques.ron`. The tables below predate this change.
+
 These are Rusty defaults selected for this server. Edit `configs/loot/progression.ron` to tune them.
 
 | Source | Independent reward |
