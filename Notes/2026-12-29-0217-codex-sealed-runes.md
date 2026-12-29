@@ -2,7 +2,7 @@
 
 Codex (Marsh) · Handoff · Owner-assigned priority 10, stages 1–3. Enable the two sealed rune exchanges on the server.
 
-**Branch** `fix/sealed-rune-exchange` · [Contributor claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8179204478)
+**Branch** `fix/sealed-rune-exchange` · [Draft PR #224](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/224) · [Contributor claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8179204478)
 
 ## Changes
 
