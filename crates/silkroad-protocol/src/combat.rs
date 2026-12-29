@@ -392,6 +392,53 @@ pub enum SkillRelease {
     Failure { error: u16, instance: u32 },
 }
 
+/// Damage without an attack that shows it, for example from a trap (reader 00DCE390). The client
+/// has five more kinds, which nothing here uses. Bit 80h of the flags also plays the death of the
+/// target, which has its own message here.
+#[derive(Serialize, ByteSize, Deserialize, Clone, Packet, Debug, PartialEq, Eq)]
+#[packet(opcode = 0xB0BC)]
+pub enum LooseDamage {
+    /// Only the number. The client reads the first field and never uses it.
+    #[silkroad(value = 1)]
+    Number { unused: u32, flags: u8, target: u32, hits: Vec<LooseHit> },
+    /// The number and SKILL_EU_WARLOCK_BLOODA_EXPLOSION_A.
+    #[silkroad(value = 4)]
+    BloodyTrap { flags: u8, target: u32, amount: u16 },
+}
+
+/// Three bytes, the low one first.
+#[derive(Serialize, ByteSize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct LooseHit {
+    low: u16,
+    high: u8,
+}
+
+impl LooseHit {
+    pub fn new(amount: u32) -> Self {
+        let amount = amount.min(0xFF_FFFF);
+        Self { low: amount as u16, high: (amount >> 16) as u8 }
+    }
+}
+
+impl LooseDamage {
+    pub fn number(target: u32, amount: u32) -> Self {
+        Self::Number { unused: 0, flags: 0, target, hits: vec![LooseHit::new(amount)] }
+    }
+
+    pub fn bloody_trap(target: u32, amount: u32) -> Self {
+        Self::BloodyTrap { flags: 0, target, amount: amount.min(u16::MAX.into()) as u16 }
+    }
+}
+
+#[test]
+fn loose_damage_has_the_fields_that_the_client_reads() {
+    use crate::codec_test::exact;
+    exact(0xB0BC, LooseDamage::number(0x0102, 0x01_E240), &[1, 0, 0, 0, 0, 0, 2, 1, 0, 0, 1, 0x40, 0xE2, 1]);
+    exact(0xB0BC, LooseDamage::bloody_trap(0x0102, 350), &[4, 0, 2, 1, 0, 0, 0x5E, 1]);
+    assert_eq!(LooseDamage::number(7, u32::MAX), LooseDamage::number(7, 0xFF_FFFF));
+    assert_eq!(LooseDamage::bloody_trap(7, 70_000), LooseDamage::bloody_trap(7, 65_535));
+}
+
 // 0xB074 byte 1 is the outstanding action count, not a skill error.
 // The official client resets its pending flag only when that count is below two.
 pub fn rejected_action(error: PerformActionError) -> (PerformActionUpdate, PerformActionResponse) {
@@ -461,6 +508,7 @@ impl CombatPacketRegistryExt for PacketRegistryBuilder {
             .register::<PerformActionResponse>()
             .register::<PerformActionUpdate>()
             .register::<SkillRelease>()
+            .register::<LooseDamage>()
             .register::<ReceiveExperience>()
     }
 }

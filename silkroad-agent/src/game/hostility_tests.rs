@@ -313,6 +313,49 @@ fn a_blood_trap_explodes_on_its_bearer_after_a_while() {
     assert_eq!(field.chases(bearer), Some(warlock.0), "the damage belongs to the warlock");
 }
 
+/// Every B0BC since the last call, as text.
+fn numbers(field: &mut Ground) -> Vec<String> {
+    let updates = field.0.world_mut().resource_mut::<SynchronizationCollector>().collect_updates();
+    updates.iter().map(|update| format!("{update:?}")).filter(|update| update.contains("LooseDamage")).collect()
+}
+
+#[test]
+fn damage_without_a_swing_shows_its_number() {
+    let mut field = Ground::new();
+    field.0.add_systems(Update, explode.before(handle_damage));
+    let warlock = field.player(1, 0.);
+    let mob = field.mob(11, 50.);
+    let mut strike = |field: &mut Ground, origin, amounts: &[u32]| {
+        let plain = skill(vec![]);
+        field.0.world_mut().write_message(DamageReceiveEvent {
+            primary: mob, source: warlock, target: mob, threat_pct: 100,
+            attack: SkillDefinition { origin, skill: plain, instance: 5, prepared: false },
+            hits: amounts.iter().map(|&amount| DamageHitInstance {
+                amount, is_crit: false, is_blocked: false, is_knockdown: false, is_knockback: false,
+            }).collect(),
+        });
+        field.0.update();
+        numbers(field)
+    };
+    let shown = strike(&mut field, DamageOrigin::Effect, &[40]);
+    assert_eq!(shown.len(), 1);
+    // The bearer and everybody who sees them.
+    let number = "Number { unused: 0, flags: 0, target: 11, hits: [LooseHit { low: 40, high: 0 }] }";
+    assert_eq!(shown[0].matches(number).count(), 2, "{}", shown[0]);
+    assert!(strike(&mut field, DamageOrigin::Effect, &[]).is_empty(), "a debuff has no number");
+    assert!(strike(&mut field, DamageOrigin::Effect, &[0]).is_empty());
+    assert!(strike(&mut field, DamageOrigin::Direct, &[40]).is_empty(), "a swing shows its own");
+
+    Trap::plant(skill(vec![ext("tb", &[84_545_280, 100, 9, 300])]), warlock, 0, &mut field.status(mob));
+    let mut shown = vec![];
+    for _ in 0..16 {
+        wait(&mut field, 1);
+        shown.extend(numbers(&mut field));
+    }
+    assert_eq!(shown.len(), 1);
+    assert_eq!(shown[0].matches("BloodyTrap { flags: 0, target: 11, amount: 300 }").count(), 2, "{}", shown[0]);
+}
+
 #[test]
 fn a_blood_trap_does_nothing_without_its_warlock_or_a_fight() {
     let mut field = Ground::new();

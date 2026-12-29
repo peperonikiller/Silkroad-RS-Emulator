@@ -15,7 +15,7 @@ use bevy::prelude::*;
 use derive_more::From;
 pub(crate) use reset::Reset;
 use silkroad_protocol::character::CharacterStatsMessage;
-use silkroad_protocol::combat::{PerformActionResponse, PerformActionUpdate, SkillRelease, ReceiveExperience};
+use silkroad_protocol::combat::{PerformActionResponse, LooseDamage, PerformActionUpdate, SkillRelease, ReceiveExperience};
 use silkroad_protocol::free_pvp::{CountdownCancel, CountdownStart, FreePvpReply};
 use silkroad_protocol::movement::{EntityMovementInterrupt, PlayerMovementResponse};
 use silkroad_protocol::skill::LevelUpMasteryResponse;
@@ -188,6 +188,7 @@ pub(crate) enum SelfUpdate {
     LevelUpMasteryResponse(LevelUpMasteryResponse),
     PerformActionUpdate(PerformActionUpdate),
     SkillRelease(SkillRelease),
+    LooseDamage(LooseDamage),
     PerformActionResponse(PerformActionResponse),
     ChangeSpeed(silkroad_protocol::movement::ChangeSpeed),
     BuffAdded(BuffAdded),
@@ -218,6 +219,7 @@ impl Into<DynamicPacket> for SelfUpdate {
             SelfUpdate::LevelUpMasteryResponse(p) => p.into(),
             SelfUpdate::PerformActionUpdate(p) => p.into(),
             SelfUpdate::SkillRelease(p) => p.into(),
+            SelfUpdate::LooseDamage(p) => p.into(),
             SelfUpdate::PerformActionResponse(p) => p.into(),
             SelfUpdate::ChangeSpeed(p) => p.into(),
             SelfUpdate::BuffAdded(p) => p.into(),
@@ -246,6 +248,7 @@ pub(crate) enum OtherUpdate {
     PlayerPickupAnimation(PlayerPickupAnimation),
     PerformActionUpdate(PerformActionUpdate),
     SkillRelease(SkillRelease),
+    LooseDamage(LooseDamage),
     ChangeSpeed(silkroad_protocol::movement::ChangeSpeed),
     BuffAdded(BuffAdded),
     SingleBuffRemoved(SingleBuffRemoved),
@@ -271,6 +274,7 @@ impl Into<DynamicPacket> for OtherUpdate {
             OtherUpdate::PlayerPickupAnimation(p) => p.into(),
             OtherUpdate::PerformActionUpdate(p) => p.into(),
             OtherUpdate::SkillRelease(p) => p.into(),
+            OtherUpdate::LooseDamage(p) => p.into(),
             OtherUpdate::ChangeSpeed(p) => p.into(),
             OtherUpdate::BuffAdded(p) => p.into(),
             OtherUpdate::SingleBuffRemoved(p) => p.into(),
