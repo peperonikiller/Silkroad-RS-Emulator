@@ -218,7 +218,22 @@ Local rules, as constants in `jobs/tickets.rs` and `jobs/runs.rs`:
 - Every bundle may need a slot of its own, and this is checked before the roll. With less space only as many tickets are used as surely fit.
 - Two bundles of the named grade bring one ticket. Those of the other job count too.
 
-The entries `2D` and `2E` for sealed runes are not built.
+## Storage keeper rune exchanges
+
+With jobs enabled, storage keepers offer two exchanges alongside storage and honor ranking. A commerce manager keeps the ticket options. A job outfit and a Hunter or Thief career are not required by this implementation.
+
+| 7046 option | Choice | Client dialogue keys | Output |
+| --- | --- | --- | --- |
+| `2D` | Exchange all Sealed Magic Runes | `SN_TALK_TRADE_MAGIC_STONE_A` through `_E` | `ITEM_TRADE_MAGICRUNE_{STR,INT,HP,MP}_{1,2,3}_{A..E}` |
+| `2E` | Exchange all Sealed Reinforcement Runes | `SN_TALK_TRADE_UPGRADE_STONE_A` through `_E` | `ITEM_TRADE_STRENTHRUNE_{A..E}` |
+
+The reinforcement greeting mentions Magic Runes in English. Its choice, success message and item tooltip identify reinforcement. The spelling `STRENTHRUNE` matches the item data. Both inventory-space messages mention tickets in the English pack.
+
+The first choice on the dialogue exchanges every matching seal in the bag, including MALL, PRE_MALL and EVENT versions. Item codes distinguish versions across releases. The local rule gives one rune per seal with no gold charge. The server rechecks the selected keeper, distance, player state, inventory lock and 60-second offer. Cancellation or an expired offer spends nothing. The result can reuse vacated slots and stack with existing runes. The entire batch must fit before checkout. Changes reach the player only after the transaction commits.
+
+**Placeholder rates until the correct server values are known.** Equal odds currently apply to the 60 magic results and separately to the five reinforcement results. The ticket grade weights do not apply. The client describes the grade but gives no weights. Historical item grants near seal removals are observations from a different version and cannot establish exact probabilities. Monster drop chances describe acquiring seals.
+
+To verify, carry both families in multiple stacks and record gold and unrelated items. Cancel once, confirm magic, and check that reinforcement seals remain untouched. Repeat magic without seals, then exchange reinforcement. Reconnect and compare the quantities, item codes and gold with the saved inventory. In a short bag, check that a rejected batch retains all seals.
 
 ## Not built
 

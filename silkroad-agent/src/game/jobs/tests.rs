@@ -90,13 +90,14 @@ fn a_rank_follows_the_tables_one_step_at_a_time() {
 }
 
 #[test]
-fn only_job_traders_get_a_job_menu() {
+fn job_menu_options_are_specific_to_the_npc() {
     for (code, mask) in [
         ("NPC_CH_COMMERCE1", 1 << 20 | 0x7_1000_0000_0000),
         ("NPC_AR_COMMERCE2", 1 << 19 | 0x7_1000_0000_0000),
         ("NPC_SD_M_AREA_HUNTER", 1 << 20),
         ("NPC_SD_T_AREA_THIEF", 1 << 19),
         ("NPC_TD_THIEF_BUY", 1 << 19),
+        ("NPC_EU_WAREHOUSE", (1 << 0x2d) | (1 << 0x2e)),
         ("NPC_CH_SMITH", 0),
     ] {
         assert_eq!(npc_options(code), mask, "{code}");

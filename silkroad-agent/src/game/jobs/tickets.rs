@@ -1,4 +1,4 @@
-//! "Exchange Tickets" of the commerce managers. Tickets become the bundles for
+//! Storage keepers exchange sealed runes. Commerce managers trade tickets for bundles of
 //! job equipment, and bundles of the three lower grades become tickets again.
 //! The menu entries and the texts are in the client. The amounts are not, so
 //! they are local. See docs/systems/jobs.md.
@@ -46,11 +46,19 @@ pub(in crate::game) enum Deal {
     Bundles,
     /// The grade that is taken back.
     Back(char),
+    Magic,
+    Reinforcement,
 }
 
 impl Deal {
-    const ALL: [(u8, Deal); 4] =
-        [(0x2c, Deal::Bundles), (0x30, Deal::Back('A')), (0x31, Deal::Back('B')), (0x32, Deal::Back('C'))];
+    const ALL: [(u8, Deal); 6] = [
+        (0x2c, Deal::Bundles),
+        (0x2d, Deal::Magic),
+        (0x2e, Deal::Reinforcement),
+        (0x30, Deal::Back('A')),
+        (0x31, Deal::Back('B')),
+        (0x32, Deal::Back('C')),
+    ];
 
     /// The number in 7046 is the menu bit (00D2B060).
     fn of(option: u8) -> Option<Deal> {
@@ -60,6 +68,8 @@ impl Deal {
     /// A is the offer, B the choice, C done, D no space and E nothing to exchange.
     fn text(self, line: char) -> String {
         match self {
+            Deal::Magic => format!("SN_TALK_TRADE_MAGIC_STONE_{line}"),
+            Deal::Reinforcement => format!("SN_TALK_TRADE_UPGRADE_STONE_{line}"),
             Deal::Bundles => format!("SN_TALK_TRADE_{line}"),
             Deal::Back('A') => format!("SN_TALK_TRADE_1_{line}"),
             Deal::Back('B') => format!("SN_TALK_TRADE_2_{line}"),
@@ -82,13 +92,15 @@ impl Deal {
     }
 }
 
-/// The commerce managers, but not the union presidents.
+/// Storage keepers and commerce managers offer distinct exchanges.
 pub(super) fn menu(code: &str) -> u64 {
-    if code.ends_with("_COMMERCE1") || code.ends_with("_COMMERCE2") {
-        Deal::ALL.iter().fold(0, |mask, entry| mask | 1 << entry.0)
-    } else {
-        0
+    let keeper = code.contains("_WAREHOUSE");
+    if !keeper && !code.ends_with("_COMMERCE1") && !code.ends_with("_COMMERCE2") {
+        return 0;
     }
+    Deal::ALL.iter()
+        .filter(|(_, deal)| matches!(deal, Deal::Magic | Deal::Reinforcement) == keeper)
+        .fold(0, |mask, entry| mask | 1 << entry.0)
 }
 
 /// An offer that waits for an answer.
@@ -162,7 +174,7 @@ fn choose(
         &GoldPouch,
         Option<&Target>,
         Occupied,
-        &Offer,
+        &mut Offer,
     )>,
     npcs: Query<(&Position, &NPC)>,
     items: Option<Res<Goods>>,
@@ -171,14 +183,20 @@ fn choose(
     mut cmd: Commands,
 ) {
     for event in requests.read() {
-        let Ok((client, player, position, health, mut bag, gold, target, occupied, offer)) =
+        let Ok((client, player, position, health, mut bag, gold, target, occupied, mut offer)) =
             players.get_mut(event.player)
         else {
             continue;
         };
+        // Commands remove the offer only after this system. Consume it now so
+        // a second answer in the same tick cannot undo a cancellation.
+        let expires = std::mem::take(&mut offer.expires);
+        if expires.is_zero() {
+            continue;
+        }
         let deal = offer.deal;
         cmd.entity(event.player).try_remove::<Offer>();
-        let here = visited(&npcs, target, position, deal) == Some(offer.npc) && time.elapsed() < offer.expires;
+        let here = visited(&npcs, target, position, deal) == Some(offer.npc) && time.elapsed() < expires;
         if !here || !free(player, health, occupied) || event.input.selection != FIRST_CHOICE || bag.busy() {
             client.send(UnTargetEntityResponse::new(true));
             continue;
@@ -204,14 +222,14 @@ fn exchange(
     job: JobType,
     rng: &mut impl Rng,
 ) -> Result<(), char> {
-    let side = match job {
-        JobType::Hunter => "HUNTER",
-        JobType::Thief => "THIEF",
-        JobType::None => return Err('E'),
-    };
     let wanted: Vec<String> = match deal {
+        Deal::Magic | Deal::Reinforcement => {
+            let family = if deal == Deal::Magic { "MAGICRUNE" } else { "STRENTHRUNE" };
+            ["MALL", "PRE_MALL", "EVENT"].map(|source| format!("ITEM_{source}_TRADE_{family}_SEAL")).to_vec()
+        },
         Deal::Bundles => TICKETS.map(String::from).to_vec(),
         // Also those of the other side, which are of no use to the player.
+        Deal::Back(_) if job == JobType::None => return Err('E'),
         Deal::Back(grade) => ["HUNTER", "THIEF"]
             .iter()
             .flat_map(|side| PARTS.map(|part| format!("ITEM_TRADE_{side}_{part}_{grade}")))
@@ -229,7 +247,23 @@ fn exchange(
     let held = stacks.iter().map(|stack| u32::from(stack.1)).sum::<u32>();
     let mut touched = Vec::new();
     let gains = match deal {
+        Deal::Magic | Deal::Reinforcement => {
+            // The native choice says "exchange all". Place the entire result
+            // on the draft, including newly freed slots, or discard it all.
+            let held = u16::try_from(held).map_err(|_| 'E')?;
+            spend(draft, &stacks, u32::from(held))?;
+            let mut rolls = std::collections::BTreeMap::new();
+            for _ in 0..held {
+                *rolls.entry(rune(deal, rng)).or_insert(0u16) += 1;
+            }
+            rolls.into_iter().collect()
+        },
         Deal::Bundles => {
+            let side = match job {
+                JobType::Hunter => "HUNTER",
+                JobType::Thief => "THIEF",
+                JobType::None => return Err('E'),
+            };
             // Every bundle can be another item, so each needs a slot. This is
             // checked before the roll: a full bag never says anything about it.
             let bag = &draft.inventory;
@@ -263,6 +297,18 @@ fn exchange(
         show_gain(draft, raw).ok_or('E')?;
     }
     Ok(())
+}
+
+/// Placeholder probabilities until verified server weights are available.
+/// Each distinct result in the item catalog currently has the same chance.
+fn rune(deal: Deal, rng: &mut impl Rng) -> String {
+    let grade = GRADES[rng.random_range(0..GRADES.len())].0;
+    if deal == Deal::Reinforcement {
+        return format!("ITEM_TRADE_STRENTHRUNE_{grade}");
+    }
+    let attr = ["STR", "INT", "HP", "MP"][rng.random_range(0..4)];
+    let tier = rng.random_range(1..=3);
+    format!("ITEM_TRADE_MAGICRUNE_{attr}_{tier}_{grade}")
 }
 
 fn grade(rng: &mut impl Rng) -> char {
@@ -300,7 +346,17 @@ mod tests {
             let bundles = sides.iter().flat_map(|side| {
                 PARTS.iter().flat_map(move |part| GRADES.map(|(grade, _)| format!("ITEM_TRADE_{side}_{part}_{grade}")))
             });
-            let codes = TICKETS.iter().map(|code| (*code).to_owned()).chain(bundles).chain(["ITEM_OTHER".to_owned()]);
+            let seals = ["MALL", "PRE_MALL", "EVENT"].into_iter().flat_map(|source| {
+                ["MAGICRUNE", "STRENTHRUNE"].map(|kind| format!("ITEM_{source}_TRADE_{kind}_SEAL"))
+            });
+            let runes = ('A'..='E').flat_map(|grade| {
+                let magic = ["STR", "INT", "HP", "MP"].into_iter().flat_map(move |attr| {
+                    (1..=3).map(move |tier| format!("ITEM_TRADE_MAGICRUNE_{attr}_{tier}_{grade}"))
+                });
+                magic.chain([format!("ITEM_TRADE_STRENTHRUNE_{grade}")])
+            });
+            let codes = TICKETS.iter().map(|code| (*code).to_owned())
+                .chain(bundles).chain(seals).chain(runes).chain(["ITEM_OTHER".to_owned()]);
             let list = codes.zip(1u32..).map(|(code, id)| {
                 let mut row = vec!["0".to_owned(); 160];
                 let TypeId(a, b, c, d) = TypeId(3, 3, 11, 12);
@@ -394,6 +450,60 @@ mod tests {
     }
 
     #[test]
+    fn exchange_all_only_spends_matching_seals_and_waits_for_commit() {
+        let before = bag(49, &[
+            (17, "ITEM_MALL_TRADE_MAGICRUNE_SEAL", 3),
+            (18, "ITEM_PRE_MALL_TRADE_MAGICRUNE_SEAL", 1),
+            (19, "ITEM_EVENT_TRADE_MAGICRUNE_SEAL", 2),
+            (20, "ITEM_MALL_TRADE_STRENTHRUNE_SEAL", 3),
+            (21, "ITEM_PRE_MALL_TRADE_STRENTHRUNE_SEAL", 1),
+            (22, "ITEM_EVENT_TRADE_STRENTHRUNE_SEAL", 2),
+            (23, TICKET, 4),
+        ]);
+        for (deal, kind, other) in [
+            (Deal::Magic, "MAGICRUNE", "STRENTHRUNE"),
+            (Deal::Reinforcement, "STRENTHRUNE", "MAGICRUNE"),
+        ] {
+            for job in [JobType::None, JobType::Hunter, JobType::Thief] {
+                let draft = tried(&before, deal, job).ok().unwrap();
+                let after = &draft.inventory;
+                assert_eq!(count(after, &format!("{kind}_SEAL")), 0);
+                assert_eq!(count(after, &format!("{other}_SEAL")), 6);
+                assert_eq!(count(after, &format!("ITEM_TRADE_{kind}_")), 6);
+                assert_eq!(count(after, "STATEMENT"), 4);
+                assert_eq!(count(&before, "_SEAL"), 12);
+                assert_eq!(tried(after, deal, job).err(), Some('E'));
+            }
+        }
+    }
+
+    #[test]
+    fn a_seal_frees_its_slot_and_a_failed_batch_leaves_the_bag_intact() {
+        use rand::SeedableRng;
+        let seal = "ITEM_MALL_TRADE_MAGICRUNE_SEAL";
+        let single = bag(18, &[(17, seal, 1)]);
+        let draft = tried(&single, Deal::Magic, JobType::None).ok().unwrap();
+        assert_eq!(count(&draft.inventory, "ITEM_TRADE_MAGICRUNE_"), 1);
+        assert_eq!(draft.debits.len(), 2);
+        let full = bag(18, &[(17, seal, 50)]);
+        let mut draft = Draft::new(&full, GoldPouch::new(0));
+        let mut rng = rand::rngs::StdRng::seed_from_u64(42);
+        assert_eq!(exchange(&mut draft, items(), Deal::Magic, JobType::None, &mut rng), Err('D'));
+        assert_eq!(count(&full, seal), 50);
+        assert_eq!(tried(&full, Deal::Reinforcement, JobType::Thief).err(), Some('E'));
+    }
+
+    #[test]
+    #[ignore = "requires SILKROAD_MEDIA_PK2"]
+    fn packed_rune_catalog_has_the_seals_and_graded_outputs() {
+        let catalog = crate::world::packed_test_items();
+        for item in items().iter().filter(|r| r.code().contains("RUNE")) {
+            let packed = output(catalog, item.code()).unwrap();
+            assert_eq!(packed.reference.max_stack_size, 50, "{}", item.code());
+        }
+    }
+
+    #[test]
     fn low_grades_are_more_frequent() {
         let mut seen = std::collections::HashMap::<char, u32>::new();
         for _ in 0..10_000 {
@@ -405,10 +515,16 @@ mod tests {
     #[test]
     fn each_entry_of_the_menu_has_its_own_texts() {
         let texts = Deal::ALL.map(|(_, deal)| deal.text('B'));
-        assert_eq!(texts, ["SN_TALK_TRADE_B", "SN_TALK_TRADE_1_B", "SN_TALK_TRADE_2_B", "SN_TALK_TRADE_3_B"]);
+        assert_eq!(texts, [
+            "SN_TALK_TRADE_B", "SN_TALK_TRADE_MAGIC_STONE_B", "SN_TALK_TRADE_UPGRADE_STONE_B",
+            "SN_TALK_TRADE_1_B", "SN_TALK_TRADE_2_B", "SN_TALK_TRADE_3_B",
+        ]);
         assert_eq!(menu("NPC_CH_COMMERCE1"), 0x7_1000_0000_0000);
         assert_eq!((menu("NPC_SD_M_AREA_HUNTER"), menu("NPC_CH_SMITH")), (0, 0));
-        assert_eq!(Deal::of(0x2d), None);
+        assert_eq!(menu("NPC_CH_WAREHOUSE_M"), (1 << 0x2d) | (1 << 0x2e));
+        assert_eq!(Deal::of(0x2d), Some(Deal::Magic));
+        assert_eq!(Deal::of(0x2e), Some(Deal::Reinforcement));
+        assert_eq!(Deal::of(0x2f), None);
     }
 
     /// The menu entry, the page and the choice, up to the transaction.
@@ -422,7 +538,7 @@ mod tests {
             Position::new(GlobalPosition(cgmath::Vector3::new(x, 0.0, 1000.0)), Heading::from(0u16))
         };
         // 0 is a good exchange. The others change one condition each.
-        for case in 0..6 {
+        for case in 0..8 {
             let runtime = std::sync::Arc::new(tokio::runtime::Runtime::new().unwrap());
             let pool = {
                 let _inside = runtime.enter();
@@ -470,6 +586,13 @@ mod tests {
                 4 => *app.world_mut().get_mut::<Health>(entity).unwrap() = Health::new(0),
                 5 => app.world_mut().get_mut::<PlayerInventory>(entity).unwrap().exchange_held = true,
                 _ => {},
+            }
+            if case == 6 {
+                // A replay in the same tick must not override a cancellation.
+                let cancel = QuestDialogueSelection { selection: FIRST_CHOICE + 1 };
+                app.world_mut().write_message(PlayerInputEvent::new(entity, cancel));
+            } else if case == 7 {
+                app.world_mut().resource_mut::<Time<Real>>().advance_by(Duration::from_secs(60));
             }
             for _ in 0..2 {
                 let answer = QuestDialogueSelection { selection: FIRST_CHOICE };
