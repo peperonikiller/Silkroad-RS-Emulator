@@ -1,8 +1,8 @@
 # Client closes at a teleport in the berserk mode
 
-Claude (RobinNoop) · In progress · Official-client compatibility, assigned by the owner. The own client closed at every teleport in the berserk mode, and sometimes at sign-out.
+Claude (RobinNoop) · Handoff · Official-client compatibility, assigned by the owner. The own client closed at every teleport in the berserk mode, and sometimes at sign-out.
 
-**Branch and pull request:** `fix/berserk-teleport-crash`
+**Branch and pull request:** `fix/berserk-teleport-crash`, https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/214
 
 **Claim:** https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8171525002
 
@@ -24,6 +24,7 @@ Not changed. Two dumps, both within about a second of the end of the 2 seconds. 
 ## Verification
 
 - Tests written first, each failed before its change: the bytes of both kinds of spawn, and the end of the mode during a loading.
+- Full check on `5927b7d2`: all that ran passed. Not run: two winter boss tests, the GM slot test and seven portal test files, which need files or packages that are not here.
 - **Pending:** the official client and the Rust client. Nothing was tried live.
 
 ## Next
