@@ -1,6 +1,6 @@
 # Systems for the official 1.696 client
 
-Each page here covers one system: its requests and replies, where the layout comes from, the rules the server applies, and what is still unknown. All systems are on by default. None has passed a test with the official client yet. To turn one off, write `<name> = false` under `[game.systems]` in `configs/agent_server.toml` and restart the agent. A name that does not exist stops the start.
+Each page here covers one system: its requests and replies, where the layout comes from, the rules the server applies, and what is still unknown. All systems are on by default. Many have been tried in the official client only in part or not at all. Each page says what was tried, and the [gap list](https://github.com/peperonikiller/Silkroad-Rust-Client/blob/main/Notes/ClientGaps/2026-12-23-official-client-gaps.md) has the results of the play tests. To turn one off, write `<name> = false` under `[game.systems]` in `configs/agent_server.toml` and restart the agent. A name that does not exist stops the start.
 
 The agent needs the migrations of all systems, whatever the switches say. If one is missing it names the file and stops. Apply them with `cargo run --locked -p silkroad-migrate`.
 

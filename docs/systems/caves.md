@@ -114,7 +114,6 @@ A field region keeps its short coordinates. All of these bytes are unchanged. A 
 
 - What opens the gate from level 4 to level 5 of the tomb. The client has the texts "Gate of Sarin Tribe has opened" and "closed", but the condition is not in its files. Levels 5 and 6 stay closed until then.
 - How many players of each job union are in the temple. The server does not count them.
-- The 59 quests of the tomb.
 - Real contents for the [treasure boxes](treasure-boxes.md) on level 2 of the tomb.
 - Wall edges with flag 32 in the files. They are treated as open.
 

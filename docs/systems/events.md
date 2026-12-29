@@ -1,6 +1,6 @@
 # Events
 
-This page lists the event systems. Each has its own page with the messages, rules, configuration and a test for the official client. The switches are under `[game.systems]` and on by default. None of these systems has passed a test with the official client yet.
+This page lists the event systems. Each has its own page with the messages, rules, configuration and a test for the official client. The switches are under `[game.systems]` and on by default. Each page says what was tried with the official client.
 
 | System | Switch | State without any configuration | What the owner enters first |
 | --- | --- | --- | --- |
@@ -8,7 +8,7 @@ This page lists the event systems. Each has its own page with the messages, rule
 | [Prize draw](prize-draw.md) | `prize-draw` | Closed, and the owner decides later whether it opens. Event So-Ok has no line for it | A schedule and at least one offer under `[game.events.prize-draw]` |
 | [Battle arena](battle-arena.md) | `battle-arena` | Open every day from 19:00 to 22:00, with potions and return scrolls as rewards | Nothing. `[game.arena]` changes times, sizes and rewards |
 | [Survival arena](survival-arena.md) | `survival-arena` | Open every day from 19:00 to 22:00, with potions and return scrolls as rewards | Nothing. `[game.arena]` changes times, sizes and rewards |
-| [Fortress war](fortress-war.md) | `fortress-war` | Gates, return and taxes work for a fortress with an owner. No fortress has one. The war is not built | Owners under `[game.fortress.owners]` |
+| [Fortress war](fortress-war.md) | `fortress-war` | Open for the Bandit fortress, every Sunday from 20:00 to 22:00. The other three fortresses are closed | Nothing. `[game.fortress]` changes the fortresses and the schedule |
 | [Capture the flag](capture-the-flag.md) | `capture-the-flag` | Registration for 10 minutes every two hours, from midnight on | Nothing. `[game.capture-the-flag]` changes times, sizes and rewards |
 | [Egypt temple](egypt-temple.md) | `egypt-temple` | Two periods a day for each group of shrines, at local times | Nothing. `[game.egypt-temple]` changes the times and can move Haroeris |
 | [Battlefield of Infinity](battlefield-of-infinity.md) | `battlefield-of-infinity` | Closed. The game data does not say which monsters come, when, or what they reward | The fights under `[game.dungeons]` |
@@ -27,8 +27,8 @@ The handler is `00D9E880` with the jump table `00DA2724`. These kinds announce s
 | --- | --- | --- | --- |
 | `0C07` | `00D9FBDA` | Guild badge event of 2005, Blue Dragon to Turtle | No such event |
 | `0C0E`, `0C0F` with 1, 2, 4, 5 or 6 | `00DA0198`, `00DA04A8` | Start and end of a period with more gold, more items, more job experience, more party experience or giants | These rates are fixed in the configuration |
-| `0C14`, `0C15` | `00D9E91F`, `00D9EAF2` | Minutes until Roc fights, rages and flies away | Roc (3877) never appears |
-| `0C16` | `00D9EC03` | Any text by its key, used with the `UIIT_MSG_QUEST_ROC_*` texts | The same |
+| `0C14`, `0C15` | `00D9E91F`, `00D9EAF2` | Minutes until Roc fights, rages and flies away | Here the Roc (3877) stands on the peak of Mount Roc like other uniques, see [quest places](../npc-quests.md). It has no such phases |
+| `0C16` | `00D9EC03` | Any text by its key, used with the `UIIT_MSG_QUEST_ROC_*` texts | The texts are about the same phases of the Roc |
 | `0C1C` | `00DA1D16` | Any text by its key, in the chat (1) or as a banner (2) | No text is known to belong to it |
 | `0C1D` | `00DA1E99` | End of investments and start and end of the consignment of a whole profession, per town | Here each consignment belongs to one character and has its own 30 minutes |
 | `0C1E` | `00DA261A` | Minutes until Death Bone flies away | Death Bone never appears |
