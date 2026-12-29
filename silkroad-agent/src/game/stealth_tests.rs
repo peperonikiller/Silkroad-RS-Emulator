@@ -261,7 +261,7 @@ fn told(peer: &DetachedPeer) -> Vec<String> {
             EntityBarsUpdate, silkroad_protocol::world::PersonalStatus, BuffAdded, SingleBuffRemoved, ChangeSpeed, PlayerMovementResponse,
             EntityMovementInterrupt, PerformActionUpdate, SkillRelease, PerformActionResponse, ChatUpdate,
             TargetEntityResponse, UnTargetEntityResponse, ItemUseResponse, CharacterPointsUpdate,
-            silkroad_protocol::chat::ChatMessageResponse, AppearanceUpdate);
+            silkroad_protocol::chat::ChatMessageResponse, silkroad_protocol::combat::LooseDamage, AppearanceUpdate);
         panic!("unknown packet {packet:?}")
     }).collect()
 }
@@ -1135,7 +1135,12 @@ mod ground {
         assert!(!world.lies(object));
         assert!(world.lost(enemy.entity) > 0 && world.lost(friend.entity) == 0 && world.lost(wizard.entity) == 0);
         assert!(world.status(enemy.entity).bad_status.has(silkroad_game_base::BadStatusType::Burn));
-        assert!(told(&wizard.peer).iter().any(|line| line.contains("Despawn")));
+        let seen = told(&wizard.peer);
+        assert!(seen.iter().any(|line| line.contains("Despawn")));
+        // Both see how much it took, once.
+        for lines in [seen, told(&enemy.peer)] {
+            assert_eq!(lines.iter().filter(|line| line.contains("Number {") && line.contains("target: 3")).count(), 1, "{lines:?}");
+        }
     }
 
     #[test]

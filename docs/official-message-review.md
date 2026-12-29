@@ -1,6 +1,6 @@
 # Messages that the server does not send
 
-The official 1.696 client has a handler for each message here, and on 27 December 2026 the server sent none of them. This page says for each one whether an existing part of the server should send it, so that nobody has to look again. It goes with the [review of the requests](official-request-review.md).
+The official 1.696 client has a handler for each message here, and on 27 December 2026 the server sent none of them. It sends `B0BC` since. This page says for each one whether an existing part of the server should send it, so that nobody has to look again. It goes with the [review of the requests](official-request-review.md).
 
 The layouts come from the handler at the given address in the client named in [systems/README.md](systems/README.md#reading-the-client). "Part" means that only the start of the handler was read. Such a message must not be sent before somebody has read the rest: a short message leaves the client with wrong data.
 
@@ -79,19 +79,19 @@ Nothing in the client says when the former server used these, and no part of thi
 | `3209`, `320A`, `320B`, `3530`, `3531`, `3532`, `3563`, `3596` | `00DFC6D0` to `00DF85B0` | Icons of further kinds beside the buffs |
 | `320C` | `00DEB610` | Remaining times of such icons |
 | `3486` | `00E028E0` | u32 minutes for a clock |
-| `3487` | `00E027C0` | Part. u32 minutes and a u32 for a clock |
+| `3487` | `00E027C0` | u32 minutes that have passed, u32 buff. An icon with a clock of 24 hours. The honor buffs of the academy use the ordinary messages |
 | `34BE` | `00DF5690` | u32 packed date |
 | `351E` | `00E05120` | u32, u8, u8 |
-| `3514`, `3548` | `00DCBE50`, `00DCBCB0` | Part. A window of the character list |
-| `354E` | `00DB88D0` | Part |
-| `3546`, `357F` | `00DD7950`, `00DD7E70` | Part. Pets |
-| `356B` | `00DE6D50` | Part |
+| `3514`, `3548` | `00DCBE50`, `00DCBCB0` | The window with the rewards of a quest. Both: u32 quest, u8 that is never used, text key. `3514` takes the amounts from the tables of the client. `3548` adds u8 count and rows of a u8 kind (1 gold, 2 EXP, 3 SP EXP, 4 SP: u32, 6 job EXP: u64). With more than one row it uses memory that it has freed, so it must not be sent. OK in this window is the only sender of `7515`. The server shows rewards in the dialogue instead. Whether `3514` should replace that is open |
+| `354E` | `00DB88D0` | u32 object, u8 0 or 1. A lasting effect on a trade animal: 1 is `SKILL_TRADE_OFFENSIVE`, 0 the shield of hunters (type 1.2.1.6) or thieves (1.2.1.7). Any other object stops the client. Fits the shield of the caravans, which today only a text announces |
+| `3546`, `357F` | `00DD7950`, `00DD7E70` | u32 fellow pet, u8 kind, u32 item. Turns the effect of an item on the pet on and off. The wrong item stops the client |
+| `356B` | `00DE6D50` | u32 object, u8. `SYSTEM_AGGRO_EFFECT` on a character, on with 1. Nothing says for which monsters |
 | `357D` | `00DFB790` | u32 object |
-| `3104` | `00DBC490` | Part |
-| `3123` | `00E04D50` | Part. A summary of a trade |
+| `3104` | `00DBC490` | u32 player, u32 guild, text name. A new guild name above a player. The player must be in view, or the client stops |
+| `3123` | `00E04D50` | The gauge of a limit on playing time (`UIIT_STT_FATIGUE_SYSTEM_*`). No such rule here |
 | `3153` | `00DC4C30` | See [companions](systems/companions.md) |
-| `3C55` | `00DEB850` | Part. u8 count and a list, see [academy](systems/academy.md) |
+| `3C55` | `00DEB850` | u8 count, names of servers. Storages of merged servers in the menu of an NPC. None here |
 | `B030` | `00DE4CC0` | u8, u16 |
-| `B0BC` | `00DCE390` | Part. u8 kind 1 to 7, effects of skills. The fields depend on the kind |
-| `B0F8` | `00DBCE30` | Part. Alliance |
-| `B423`, `B424` | `00DD9B60`, `00DD99F0` | Part. Fellow pet: u32 pet, then u8 and u16, or u8 and u32 |
+| `B0BC` | `00DCE390` | Built for kinds 1 and 4, see [skills](skill-parity.md#numbers-without-a-swing). Kinds 2, 3 and 7 are read, and nothing says when they were used |
+| `B0F8` | `00DBCE30` | 1 and the block of a whole guild as in `3101`, or 2 and u16 error. Puts the player into a guild. The server uses `3101` |
+| `B423`, `B424` | `00DD9B60`, `00DD99F0` | Skills of a fellow pet. `B423`: u32 pet, u8 1 to 3, with 2 a u16. `B424`: u32 pet and two lists of u8 count and pairs of u32. No request belongs to them |

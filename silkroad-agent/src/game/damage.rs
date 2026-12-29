@@ -16,7 +16,7 @@ use bevy::prelude::*;
 use silkroad_game_base::{apply_snow_shield, BadStatusType};
 use silkroad_protocol::combat::{
     ActionType, DamageContent, DamageKind, DamageValue, PerEntityDamage, PerformActionError, PerformActionResponse,
-    PerformActionUpdate, SkillRelease, SkillPartDamage,
+    LooseDamage, PerformActionUpdate, SkillRelease, SkillPartDamage,
 };
 use silkroad_protocol::world::{EntityBarUpdateSource, EntityBarUpdates, EntityBarsUpdate, SingleBuffRemoved};
 
@@ -389,8 +389,17 @@ pub(crate) fn handle_damage(
         }
 
         let part = PerEntityDamage { target: target.unique_id, damage:hit_parts };
-        if damage_event.attack.origin == DamageOrigin::Effect {
-            // HP sync carries periodic damage without replaying the summon or cast.
+        if matches!(damage_event.attack.origin, DamageOrigin::Effect | DamageOrigin::BloodyTrap) {
+            // No cast is replayed. The client only shows the number.
+            if total_applied > 0 && !structure {
+                let amount = total_applied.min(u32::MAX.into()) as u32;
+                let shown = if damage_event.attack.origin == DamageOrigin::BloodyTrap {
+                    LooseDamage::bloody_trap(target.unique_id, amount)
+                } else {
+                    LooseDamage::number(target.unique_id, amount)
+                };
+                collector.send_update(Update::update_all(damage_event.target.0, shown));
+            }
         } else if secondary {
             splash.push(part);
         } else {

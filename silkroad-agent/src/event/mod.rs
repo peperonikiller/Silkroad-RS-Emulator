@@ -24,7 +24,10 @@ pub(crate) struct UniqueKilledEvent {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum DamageOrigin {
     Direct,
+    /// Nobody swings. The client shows the number alone.
     Effect,
+    /// The Bloody Trap on its bearer. The client adds the explosion.
+    BloodyTrap,
     /// World ID of the pet that strikes for its owner. It is shown as the attacker.
     Companion(u32),
     /// World ID of a siege vehicle. Its shots hurt structures and nothing else.

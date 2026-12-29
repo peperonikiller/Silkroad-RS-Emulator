@@ -358,7 +358,7 @@ fn explode(
             primary: target,
             source: trap.source,
             target,
-            attack: SkillDefinition { origin: DamageOrigin::Effect, skill: trap.skill, instance: ids.next(), prepared: false },
+            attack: SkillDefinition { origin: DamageOrigin::BloodyTrap, skill: trap.skill, instance: ids.next(), prepared: false },
             hits: vec![DamageHitInstance { amount, is_crit: false, is_blocked: false, is_knockdown: false, is_knockback: false }],
             threat_pct: 100,
         });

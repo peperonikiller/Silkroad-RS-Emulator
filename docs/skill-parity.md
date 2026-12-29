@@ -219,7 +219,21 @@ Recovery Division (`eshp` with an interval) stays with its cleric. Every five se
 - `hide 4 1` hides it. The party of the wizard and whoever detects traps (`dtt` with bit 4) see it. Everybody else does not.
 - The poison field poisons up to five enemies in 10 or 12 metres every three seconds, with the chance in the data. Nothing in the data hides it. It lies for the 30 seconds in the data.
 - A character has one trap and one field. A new one replaces the old one, because the last numbers of `lnks` are 1 on every rank. Inferred.
-- Both hurt monsters, and players only where a free PvP fight allows it. Nothing happens in towns. The damage arrives as a change of HP without a number over the head, because no packet for a hit without an attacker is known.
+- Both hurt monsters, and players only where a free PvP fight allows it. Nothing happens in towns. The number over the head comes with `B0BC`, see below.
+
+### Numbers without a swing
+
+`B0BC` shows damage that no attack animation carries (`00DCE390`). The first byte is a kind:
+
+| Kind | Fields | What the client does |
+| --- | --- | --- |
+| 1 | u32 that is never used, u8 flags, u32 target, u8 count, 3 bytes for each hit | Shows each number |
+| 2 | u32 object, u32 skill | Plays the effect of the skill |
+| 3 | u32 object | Plays the end of its current skill |
+| 4 | u8 flags, u32 target, u16 damage | Shows the number and `SKILL_EU_WARLOCK_BLOODA_EXPLOSION_A` |
+| 7 | u32 object, two places (u16 region, three i32), u32 milliseconds | Moves the object and turns the camera |
+
+Bit `80` of the flags also plays the death. The server leaves it at 0, because a death has its own message. It sends kind 4 when a Bloody Trap goes off, and kind 1 for traps, areas, the hawk, returned damage and towers of a fortress. That the original used kind 1 for all of these is inferred. Burning, poison and bleeding still show no number: nothing says whether they did. Not seen in the game yet.
 
 ### Charge, Scorn and Temptation
 
