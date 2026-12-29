@@ -62,6 +62,10 @@ pub struct QuestRewardDisplay {
     pub exp: u64,
     pub sp_exp: u32,
     pub sp: u32,
+    /// Whether the row has anything else: job experience, honor, a condition or a choice of items.
+    pub has_more: bool,
+    /// The client changes the amounts with the level of the player (RefQuestRewardGrade.txt).
+    pub graded: bool,
 }
 
 impl QuestCatalog {
@@ -77,6 +81,7 @@ impl QuestCatalog {
         }
         catalog.read_contents(&read_text(pk2, "QuestContentsData.txt")?)?;
         catalog.read_rewards(&read_text(pk2, "RefQuestReward.txt")?)?;
+        catalog.read_grades(&read_text(pk2, "RefQuestRewardGrade.txt")?)?;
         Ok(catalog)
     }
 
@@ -170,7 +175,20 @@ impl QuestCatalog {
                 exp: number(SOURCE, line, fields[11])?,
                 sp_exp: number(SOURCE, line, fields[12])?,
                 sp: number(SOURCE, line, fields[13])?,
+                has_more: fields[5..10].iter().chain(&fields[14..]).any(|field| !matches!(*field, "" | "0" | "xxx")),
+                graded: false,
             });
+        }
+        Ok(())
+    }
+
+    fn read_grades(&mut self, text: &str) -> Result<(), FileError> {
+        const SOURCE: &str = "RefQuestRewardGrade.txt";
+        for (line, row) in text.lines().enumerate().filter(|(_, row)| !row.trim().is_empty()) {
+            let id = number(SOURCE, line + 1, row.split('\t').next().unwrap_or_default())?;
+            if let Some(reward) = self.by_id.get_mut(&id).and_then(|quest| quest.reward.as_mut()) {
+                reward.graded = true;
+            }
         }
         Ok(())
     }
