@@ -1,8 +1,8 @@
 # The reward window of the client at the end of a quest
 
-Claude (RobinNoop) · In progress · Official-client compatibility, priority 6, assigned by the owner.
+Claude (RobinNoop) · Handoff · Official-client compatibility, priority 6, assigned by the owner.
 
-**Branch and pull request:** `feature/quest-reward-window`
+**Branch and pull request:** `feature/quest-reward-window`, https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/228
 
 **Claim:** https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8189063033
 
@@ -18,7 +18,7 @@ Claude (RobinNoop) · In progress · Official-client compatibility, priority 6, 
 
 ## Verification
 
-- The tests for the change are in the branch. The full check has not run yet.
+- Full check on `205f3b45`: all that ran passed, 1,917 and 369 tests, 12 play scenarios and the mall test. Not run, because files or packages are missing here: two winter boss tests, the GM slot test and seven portal test files.
 - The recovery scenario `-MonsterSync` failed in that run, because the branch did not have the correction of #227 yet. After the merge of main at `ae7bcdd4` it passed, and so did the tests of #227.
 - **Official client, 29 December, local server:**
   - Quest 559 in Alexandria: the window showed 2,801,540 EXP, 14,043 gold and 250 SP. Closing it paid nothing. In the first build the button brought "The reward was not given due to an unknown error", because of the `704B`. With the fix a double click paid once: gold and SP were right, also after signing in again.
