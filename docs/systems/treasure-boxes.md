@@ -2,7 +2,7 @@
 
 Switch: `treasure-boxes` under `[game.systems]`, on by default. Four boxes stand on level 2 of the tomb. Without the switch they stand there and do nothing.
 
-Nothing here has been tried with the official client yet.
+Boxes 2 to 4 were opened with the official client on 28 December 2026. The pages for damage, monsters and the missing key came. "Confirm" on the last page did nothing then. The client had sent `30D4` with 1, and nobody answered. Now the window closes, see [30D4](../npc-1696.md). That still has to be tried in the client.
 
 ## What the client data says
 
@@ -56,4 +56,5 @@ The owner has to decide about real contents. An unknown item in the list costs n
 1. Go to level 2 of the tomb and talk to a box without a key. It says that a key is needed.
 2. Set `key-percent = 100` on a test server and kill a monster there. Pick the key up.
 3. Open the box of that key several times: potions, damage or two monsters. Each try costs one key.
-4. Fill the bag and try again. The box says so and the key stays.
+4. Click "Confirm" on the pages for damage, monsters and the missing key. The window must close at the first click.
+5. Fill the bag and try again. The box says so and the key stays.

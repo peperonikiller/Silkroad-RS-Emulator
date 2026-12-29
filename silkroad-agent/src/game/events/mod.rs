@@ -9,6 +9,7 @@ use crate::comp::pos::Position;
 use crate::comp::Health;
 use crate::config::GameConfig;
 use crate::game::inventory::checkout::{self, Draft};
+use crate::game::last_page;
 use crate::game::recovery::Recovery;
 use crate::game::target::{open_npc_shop, player_update_target, Target, MAX_TARGET_DISTANCE};
 use crate::input::PlayerInputEvent;
@@ -38,6 +39,7 @@ mod tests;
 
 pub(crate) use balloon::{claims_item_use, is_carnival_rubber};
 pub(crate) use doors::HoldsEvent;
+pub(in crate::game) use talk::Talk;
 
 pub(super) fn install(app: &mut App) {
     let balloon = |settings: Res<GameConfig>| settings.systems.balloon_event;
@@ -51,6 +53,8 @@ pub(super) fn install(app: &mut App) {
             seasonal::kills.after(seasonal::tick),
             seasonal::expire.after(seasonal::tick).after(checkout::finish),
         ))
+        // Before those who close their own pages, so that nobody gets two answers.
+        .add_systems(Update, last_page::dismiss.before(talk::choose).before(super::quest::select_dialogue))
         .init_resource::<balloon::Scores>()
         .add_message::<PlayerInputEvent<BalloonRequest>>()
         .add_message::<PlayerInputEvent<PrizeTableRequest>>()
