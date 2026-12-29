@@ -204,7 +204,7 @@ fn origin_matches(origin: &OriginDef, item: &RefItemData) -> bool {
 /// Whether the item can be represented as a runtime stackable/expendable drop.
 /// Gold, pet/COS, trade goods, avatars, and other unsupported kinds are
 /// rejected.
-fn is_supported_stackable(item: &RefItemData) -> bool {
+pub(super) fn is_supported_stackable(item: &RefItemData) -> bool {
     let Some(ObjectType::Item(ObjectItem::Consumable(consumable))) = ObjectType::from_type_id(&item.common.type_id)
     else {
         return false;

@@ -26,7 +26,17 @@ Coins become public after 30 seconds. Enhancement bands advance at monster level
 since the later transition stones in this pack are restricted from ground loot. No special mall
 stones are selected. No change to general damage credit, optional equipment stats or coin shops.
 
- The tests do not start events, change drop rates, spawn bosses in the world or issue items.
+## Additional encounter rewards
+
+`configs/loot/encounters.ron` adds 142 assignments across 29 groups from the level-130 reference. Each target lists the monster code, chance and inclusive copy range. A successful group rolls the listed relative weights independently for each copy. A minimum of zero can still yield nothing. The backup does not establish the original server's randomization algorithm or official odds.
+
+* Roc rolls three armour pieces from 72 entries. BeakYung rolls one or two from 252 rare 10D entries. Its weights are normalized, since they sum to more than 100%.
+* Forgotten World retains collection-book and Shipwreck card rolls. Ghost Sereness B1–B4 gains the Egyptian shield and weapon rolls.
+* Six named Jupiter bosses gain 12D materials alongside the existing 13D progression rolls. The specified Egyptian A and 12D equipment groups are direct exceptions on these bosses only.
+* Job Temple retains all listed Silver and top-tier Gold payouts. Selket and Neith also roll Copper. Anubis and Isis also roll Gold. All six have Iron and recipe rolls. Haroeris and Seth receive the Iron assignments of their reference drop proxies directly.
+* Fellow equipment and skills roll on listed targets only. No rewards from other encounters or new boss spawns are enabled here.
+
+The tests do not start events, change drop rates, spawn bosses in the world or issue items.
 
 ## How to reproduce
 
