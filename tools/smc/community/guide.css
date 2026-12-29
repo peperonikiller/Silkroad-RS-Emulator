@@ -1,0 +1,20 @@
+/* The game's embedded IE control cannot resolve the portal's CSS variables. */
+html, body { margin: 0; background: #100f0c; color: #faf1df; }
+body { font: 16px/24px "Segoe UI", Tahoma, Arial, sans-serif; }
+.wrap { max-width: 730px; margin: 0 auto; padding: 18px 24px 28px; word-wrap: break-word; }
+h1, h2, h3 { color: #ffd477; font-family: Georgia, "Times New Roman", serif; }
+h1 { margin: 0 0 4px; font-size: 26px; line-height: 32px; }
+.byline { color: #d9cbb4; font-size: 14px; margin: 0 0 14px; padding-bottom: 10px; border-bottom: 1px solid #645337; }
+h2 { margin: 20px 0 8px; font-size: 21px; line-height: 26px; }
+h3 { margin: 16px 0 6px; font-size: 18px; line-height: 24px; }
+p, ol, ul { margin: 0 0 12px; }
+ol, ul { padding-left: 26px; }
+li { margin-bottom: 6px; padding-left: 3px; }
+strong { color: #fff2c4; }
+a, a:visited { color: #ffda85; text-decoration: underline; }
+a:hover, a:focus { color: #fff; }
+table { width: 100%; border-collapse: collapse; }
+th, td { padding: 5px 8px; border: 1px solid #645337; text-align: left; }
+th { background: #312817; color: #ffda85; }
+img { max-width: 100%; height: auto; }
+pre { white-space: pre-wrap; }

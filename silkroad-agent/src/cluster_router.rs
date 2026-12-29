@@ -15,7 +15,6 @@ use serde::Deserialize;
 use silkroad_cluster_proto::config::{check_secret, TrafficFilterConfig};
 use silkroad_cluster_proto::transport::{client_handshake, read_frame, write_frame, ClusterTransportError};
 use silkroad_cluster_proto::{resolve_route, ClusterFrame, NodeKind, NodeMetrics, RouteEntry};
-use silkroad_protocol::chat::{ChatSource, ChatUpdate};
 use std::collections::{HashMap, VecDeque};
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -350,7 +349,7 @@ fn notices_are_bounded_single_lines() {
 /// Bevy system: updates live cluster metrics and broadcasts SMC Global Notices to online players.
 pub(crate) fn sync_cluster_metrics_and_notices(
     bridge: Res<AgentClusterBridge>,
-    players: Query<&Client, With<Player>>,
+    players: Query<(&Client, &Player)>,
     monsters: Query<(), With<Monster>>,
 ) {
     let player_count = players.iter().count() as u32;
@@ -366,10 +365,9 @@ pub(crate) fn sync_cluster_metrics_and_notices(
     }
     for msg in notices {
         info!(players = player_count, bytes = msg.len(), "3026 server notice broadcast");
-        let packet = ChatUpdate::new(ChatSource::Notice, msg);
-        for client in &players {
-            crate::chat::web::record(client, "Log", "", "", &packet.message);
-            client.send(packet.clone());
+        for (client, player) in &players {
+            crate::chat::web::record(client, "Log", "", "", &msg);
+            client.broadcast_notice(player, &msg);
         }
     }
 }

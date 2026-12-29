@@ -60,6 +60,53 @@ fn join(app: &mut App, uid: u32, x: f32) -> (Entity, DetachedPeer) {
 }
 
 #[test]
+fn a_loading_viewer_gets_one_current_monster_route_and_no_stale_motion() {
+    use crate::agent::component::MovementState;
+    use crate::agent::state::{MovementTarget, Moving};
+    use silkroad_protocol::movement::{EntityMovementInterrupt, MovementDestination, PlayerMovementResponse};
+    for (walking, left_view) in [(true, false), (false, false), (true, true)] {
+        let mut app = field();
+        let mob = body(&mut app, BEARER, 1000.);
+        app.world_mut().entity_mut(mob).insert((
+            Monster { target: None, rarity: EntityRarity::new(false, EntityRarityType::Normal) },
+            MovementState::default_monster(),
+        ));
+        let (viewer, peer) = join(&mut app, 5002, 1020.);
+        app.world_mut().get_mut::<Player>(viewer).unwrap().character.state = SpawningState::Loading;
+        app.update();
+        while peer.sent().is_some() {}
+        for x in [1010., 1040.] {
+            let packet = EntityMovementInterrupt { entity_id: BEARER, position: place(x).as_protocol() };
+            app.world().resource::<SynchronizationCollector>().send_update(Sync::others_update(mob, packet));
+            app.update();
+            assert!(peer.sent().is_none());
+        }
+        app.world_mut().entity_mut(mob).insert(place(if left_view { 1900. } else { 1085.5 }));
+        if walking {
+            app.world_mut().entity_mut(mob).insert(Moving::new(MovementTarget::Location(place(1210.).position())));
+        }
+        app.world_mut().get_mut::<Player>(viewer).unwrap().character.state = SpawningState::Finished;
+        app.update();
+        let mut updates = 0;
+        while let Some(p) = peer.sent() {
+            if let Some(step) = p.as_packet::<PlayerMovementResponse>() {
+                assert!(walking && matches!(step.destination, MovementDestination::Location { x: 1210, .. }));
+                assert_eq!(step.player_id, BEARER);
+                updates += 1;
+            }
+            if let Some(stop) = p.as_packet::<EntityMovementInterrupt>() {
+                assert!(!walking);
+                assert_eq!(stop.position.pos_x, 1085.5);
+                updates += 1;
+            }
+        }
+        assert_eq!(updates, if left_view { 0 } else { 1 });
+        app.update();
+        assert!(peer.sent().is_none());
+    }
+}
+
+#[test]
 fn observers_see_normal_attack_timing_on_a_speed_buffed_player() {
     check_observer_speed(None, 88.5);
     check_observer_speed(Some(Duration::from_secs(30)), 177.0);

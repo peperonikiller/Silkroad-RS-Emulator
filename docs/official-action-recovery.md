@@ -31,4 +31,6 @@ The official 1.696 B070 handler at 00DCF190 starts a skill. The result reader at
 
 The agent commits the validated endpoint and facing at cast time. B070 alone drives the visual travel for both the owner and nearby players. Sending a B023 correction for the same position skips the travel. Ending a previous walk must also avoid the usual B021 stop that places observers at the endpoint. A later genuine correction still takes priority.
 
+Use the height reached by the navigation trace for Ghost Walk and Warrior Charge. A second lookup at the original height can pick the ground underneath a staircase. In Hotan, try dashing from the east road onto the stairs near X 268, Y 53, then run west through X 252, Y 50 to the plaza without snapping back.
+
 To verify, cast both books while stationary and while running. Compare the trail and motion on the caster and another nearby client. Check a sector crossing, an obstacle and a repeated input during cooldown. No MP should be charged for rejected requests.

@@ -215,6 +215,7 @@ export async function site({agent,settings,root,dir,observe,reply,jsonBody,mailA
         return users.handle(path,b,u,req,res,secure);
     }
     const assets=new Map([["/","index.html"],["/community/banner.png","banner.png"],["/community/wordmark.png","wordmark.png"],["/community/crest.png","crest.png"],["/community/site.css","site.css"],["/community/languages.js","languages.js"],["/community/site.js","site.js"],["/community/world-ui.js","world-ui.js"],["/community/world.css","world.css"],["/community/botting.js","botting.js"],["/community/botting.css","botting.css"],["/community/caravan.js","caravan.js"],["/community/valley.svg","valley.svg"]]);
+    assets.set("/community/guide.css","guide.css");
     const stopPurge=schedulePurge(pool);
     for(const path of guideImages)assets.set(path,path.slice("/community/".length));
     const sample=()=>observe().then(game.sample).catch(()=>{});
@@ -251,8 +252,8 @@ export async function site({agent,settings,root,dir,observe,reply,jsonBody,mailA
                     const title=escape(topic.title);
                     reply(res,200,Buffer.from(`<!doctype html><html lang="en"><head><meta charset="utf-8">
                         <meta http-equiv="X-UA-Compatible" content="IE=edge"><title>${title}</title>
-                        <link rel="stylesheet" href="/community/site.css"></head><body>
-                        <div class="wrap"><h1>${title}</h1><p>RustyRoad &middot; ${escape(topic.author)}</p>
+                        <link rel="stylesheet" href="/community/guide.css"></head><body>
+                        <div class="wrap"><h1>${title}</h1><p class="byline">RustyRoad &middot; ${escape(topic.author)}</p>
                         ${markdown(topic.body)}</div></body></html>`),"text/html; charset=utf-8");
                 }else if(req.method==="GET" && path==="/community/mall-preview"){
                     // Send web previews to the catalog without forwarding any client query.

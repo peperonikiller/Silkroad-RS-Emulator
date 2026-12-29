@@ -301,6 +301,32 @@ fn packed_curses_on_a_player_land_at_the_release_or_not_at_all() {
 }
 
 #[test]
+#[ignore = "requires local Data.pk2"]
+fn hotan_dash_lands_on_stairs_and_can_walk_up_to_the_plaza() {
+    use silkroad_game_base::LocalLocation;
+    use silkroad_navmesh::stride::Stride;
+    let data = pk2_sync::sync::readonly::Pk2::open_readonly(
+        std::env::var_os("SILKROAD_DATA_PK2").unwrap(), crate::world::BLOWFISH_KEY,
+    ).unwrap();
+    let nav = Navmesh::from(silkroad_navmesh::builder::NavmeshBuilder::build_filtered(
+        &data, |r| r.id() == 0x5c88,
+    ).unwrap());
+    let point = |x, z| LocalLocation(0x5c88u16.into(), cgmath::Vector2::new(x, z)).to_global();
+    let start = point(1100., 480.);
+    let pos = Position::new(start.with_y(nav.walkable_height(start).unwrap()), Heading(0.));
+    let mut here = dash(&pos, point(761., 535.), &nav).unwrap();
+    assert!((here.0.y - 103.78).abs() < 1.);
+    for x in (300..761).rev() {
+        let next = point(x as f32, 480. + 55. * (x - 300) as f32 / 461.);
+        let Stride::Object(y) = nav.player_stride(here, next) else {
+            panic!("lost the stair surface at {x}");
+        };
+        here = next.with_y(y);
+    }
+    assert!((here.0.y - 244.).abs() < 1.);
+}
+
+#[test]
 #[ignore = "set SILKROAD_MEDIA_PK2 and SILKROAD_DATA_PK2 to local 1.696 archives"]
 fn ghost_walk_dash_reaches_caster_and_observer_without_a_position_snap() {
     use crate::agent::state::MovementTarget;

@@ -46,6 +46,9 @@ pub(crate) type UnseenScorn = Vec<(Entity, BuffAdded)>;
 pub(crate) fn synchronize_updates(
     mut update_collector: ResMut<SynchronizationCollector>,
     mut unseen_scorn: Local<UnseenScorn>,
+    mut missed_motion: Local<std::collections::HashSet<(Entity, EntityReference)>>,
+    monsters: Query<(&Position, &crate::agent::component::Agent, &MovementState, Option<&Moving>),
+        (With<crate::comp::monster::Monster>, Without<Dead>, Without<Recovery>)>,
     source_query: Query<(Option<&Client>, &Visibility, &GameEntity), Without<Recovery>>,
     others: Query<(&Client, &Player, &Visibility), Without<Recovery>>,
     sight: Sight,
@@ -99,6 +102,11 @@ pub(crate) fn synchronize_updates(
                         continue;
                     }
                     if motion && player.character.state != silkroad_game_base::SpawningState::Finished {
+                        // Never play motion during loading. Keep only the identity
+                        // so an old target or an earlier speed cannot be replayed.
+                        if monsters.contains(update.source) {
+                            missed_motion.insert((viewer, source));
+                        }
                         continue;
                     }
                     if matches!(&other_packet, OtherUpdate::BuffAdded(buff) if announced(view, buff)) {
@@ -112,6 +120,33 @@ pub(crate) fn synchronize_updates(
             }
         }
     }
+    missed_motion.retain(|&(viewer, source)| {
+        let Ok((client, player, view)) = others.get(viewer) else { return false };
+        if !view.entities_in_radius.contains(&source) || view.unannounced.contains(&source)
+            || !sight.can_see(viewer, source.0) {
+            return false;
+        }
+        let Ok((pos, agent, pace, moving)) = monsters.get(source.0) else { return false };
+        if player.character.state != silkroad_game_base::SpawningState::Finished {
+            return true;
+        }
+        let actor = source.1;
+        client.send(silkroad_protocol::movement::ChangeSpeed {
+            entity: actor.unique_id, walk_speed: agent.walking_speed, running_speed: agent.running_speed,
+        });
+        let mode = match **pace {
+            MovementSpeed::Walking => MovementTypeUpdate::Walking,
+            _ => MovementTypeUpdate::Running,
+        };
+        client.send(EntityUpdateState { unique_id: actor.unique_id, update: UpdatedState::Movement(mode) });
+        if let Some(MovementTarget::Location(end)) = moving.map(|m| m.parameter) {
+            client.send(create_movement_packet(&actor,
+                MovementUpdate::StartMove(pos.position().to_local(), end.to_local())));
+        } else {
+            client.send(EntityMovementInterrupt { entity_id: actor.unique_id, position: pos.as_protocol() });
+        }
+        false
+    });
     unseen_scorn.retain(|&(victim, buff)| {
         let Ok((Some(client), view, _)) = source_query.get(victim) else { return false };
         let seen = sees_scorner(victim, view, &buff);
@@ -285,10 +320,10 @@ pub(crate) fn collect_movement_transitions(
     #[cfg(feature = "riding-horses")] rides: Res<crate::game::mounts::Rides>,
     mut state_events: MessageReader<StateTransitionEvent>,
     collector: Res<SynchronizationCollector>,
-    query: Query<(&GameEntity, &Position)>,
+    query: Query<(&GameEntity, &Position, Has<crate::comp::monster::Monster>, Has<Moving>)>,
 ) {
     for event in state_events.read() {
-        let Ok((game_entity, pos)) = query.get(event.entity) else {
+        let Ok((game_entity, pos, monster, moving)) = query.get(event.entity) else {
             continue;
         };
         #[cfg(feature = "riding-horses")]
@@ -326,6 +361,9 @@ pub(crate) fn collect_movement_transitions(
                     },
                     MovementTarget::Direction(_) => false,
                 };
+                if monster && (moving || matches!(event.to, AgentState::Dead)) {
+                    continue;
+                }
                 if !reached_destination {
                     // Verified in sro_client.exe v1.696 (0x00DCC93C & 0x00DCCB26..0x00DCCB48):
                     // StopMove with hasSource=0 ONLY halts the local player and is ignored for monsters/other
@@ -346,6 +384,13 @@ pub(crate) fn collect_movement_transitions(
                         change_self: Some(self_stop.into()),
                         change_others: Some(others_stop.into()),
                     });
+                }
+                if monster {
+                    // Settle the observer's integer route at the precise server
+                    // position, including after an early stop or a short chase.
+                    collector.send_update(Update::others_update(event.entity, EntityMovementInterrupt {
+                        entity_id: game_entity.unique_id, position: pos.as_protocol(),
+                    }));
                 }
             }
         }
