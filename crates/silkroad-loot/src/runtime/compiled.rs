@@ -43,7 +43,13 @@ pub(crate) enum CompiledGenerator {
         amount: CompiledDistribution<u16>,
     },
     Equipment(EquipmentCandidates),
-    BossAccessory(&'static RefItemData),
+    AssignedEquipment(&'static RefItemData),
+}
+
+impl CompiledMonsterPlan {
+    pub(crate) fn reserved_drops(&self) -> usize {
+        self.rewards.iter().map(|r| usize::from(r.max) * r.profile.rolls.len()).sum()
+    }
 }
 
 pub(crate) struct ExtraReward {

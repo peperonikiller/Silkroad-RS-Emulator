@@ -363,3 +363,16 @@ fn the_other_slaves_know_nothing() {
     }
     game.turn_in(139, 5905);
 }
+
+#[test]
+fn the_client_hears_that_the_captive_walks() {
+    let mut game = hunting(298);
+    game.capture(298);
+    let captive = game.captives()[0].0;
+    let uid = game.app.world().get::<GameEntity>(captive).unwrap().unique_id;
+    let (connection, peer) = skrillax_server::Connection::detached();
+    game.app.world_mut().entity_mut(game.player).insert(Client(connection));
+    let shown = crate::sync::follower_steps(&mut game.app, game.player, &peer, uid);
+    assert!((1..20).contains(&shown.messages), "{} messages in three seconds", shown.messages);
+    assert!(shown.gap < 5., "{} units away from the shown way", shown.gap);
+}

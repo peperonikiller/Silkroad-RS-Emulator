@@ -812,6 +812,11 @@ pub(crate) struct QuestSession {
 }
 
 impl QuestSession {
+    /// Whether a page of a quest waits for an answer.
+    pub(super) fn in_conversation(&self) -> bool {
+        self.dialogue.is_some()
+    }
+
     pub(super) fn end_conversation(&mut self) {
         self.dialogue = None;
     }

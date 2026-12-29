@@ -26,9 +26,21 @@ pub(crate) struct LootFileV1 {
     #[serde(default)]
     pub(crate) extra_rewards: Vec<RewardDef>,
     #[serde(default)]
+    pub(crate) assigned_groups: Vec<AssignedGroup>,
+    #[serde(default)]
     pub(crate) rarity_modifiers: Vec<RarityModifierDef>,
     #[serde(default)]
     pub(crate) party_modifier: Option<PartyModifierDef>,
+}
+
+/// Exact monster assignments are separate from level profiles and world equipment selectors.
+#[derive(Deserialize, Debug)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct AssignedGroup {
+    pub(crate) name: String,
+    pub(crate) items: Vec<(String, u32)>,
+    /// Monster code, probability, inclusive minimum and maximum copies.
+    pub(crate) targets: Vec<(String, f64, u8, u8)>,
 }
 
 #[derive(Deserialize, Debug)]
@@ -222,6 +234,7 @@ pub(crate) struct MergedDefinitions {
     pub(crate) level_assignments: Vec<NamedDefinition<LevelAssignmentDef>>,
     pub(crate) monster_assignments: Vec<NamedDefinition<MonsterAssignmentDef>>,
     pub(crate) extra_rewards: Vec<NamedDefinition<RewardDef>>,
+    pub(crate) assigned_groups: Vec<NamedDefinition<AssignedGroup>>,
     pub(crate) rarity_modifiers: Vec<NamedDefinition<RarityModifierDef>>,
     pub(crate) party_modifier: Option<NamedDefinition<PartyModifierDef>>,
 }
@@ -402,6 +415,9 @@ fn merge_file(path: &Path, file: LootFileV1, merged: &mut MergedDefinitions, iss
 
     for (index, reward) in file.extra_rewards.into_iter().enumerate() {
         merged.extra_rewards.push(NamedDefinition::new(path, index, reward));
+    }
+    for (index, group) in file.assigned_groups.into_iter().enumerate() {
+        merged.assigned_groups.push(NamedDefinition::new(path, index, group));
     }
 
     for (index, modifier) in file.rarity_modifiers.into_iter().enumerate() {

@@ -12,6 +12,7 @@ use crate::comp::net::Client;
 use crate::comp::player::Player;
 use crate::comp::pos::Position;
 use crate::comp::status::ActiveStatusEffects;
+use crate::comp::visibility::Visibility;
 use crate::comp::{EntityReference, GameEntity, Health};
 use crate::config::GameConfig;
 use crate::event::{DamageHitInstance, DamageOrigin, DamageReceiveEvent, SkillDefinition};
@@ -330,7 +331,7 @@ fn lead(
                 goal.switch_goal(AgentGoal::follow(leader, behind));
                 let entity = commands.spawn((
                     body, *captor, model.speeds, AgentStateQueue::default(), MovementState::default_player(), goal,
-                    Mercenary { owner: EntityReference(leader, *object) },
+                    Visibility::of_a_body(), Mercenary { owner: EntityReference(leader, *object) },
                 ));
                 soldier.body = Some((entity.id(), body));
                 continue;

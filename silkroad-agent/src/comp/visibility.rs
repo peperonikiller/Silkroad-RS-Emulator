@@ -16,6 +16,12 @@ pub struct Visibility {
 }
 
 impl Visibility {
+    /// For everybody who moves. `synchronize_updates` sends nothing about somebody without a view
+    /// of their own, not even that they walk.
+    pub(crate) fn of_a_body() -> Self {
+        Self::with_radius(500.)
+    }
+
     pub fn with_radius(radius: f32) -> Self {
         Visibility {
             visibility_radius: radius,

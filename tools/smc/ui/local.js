@@ -332,6 +332,9 @@ function updateControls() {
         $("give").disabled = true;
         $("saveGold").disabled = true;
     }
+    if (player?.busy || !player?.pouch || player.pouch.blocked || player.pouch.boxes >= player.pouch.capacity) {
+        for (const id of ["boxAmount", "addBoxes", "fillPouch"]) $(id).disabled = true;
+    }
 }
 function confirmChange(title, detail, action) {
     const dialog = $("confirm");
@@ -362,6 +365,19 @@ function feedback(value, error = false) {
     $("playerStatus").className = error ? "error" : "live";
     text("playerStatus", value);
 }
+function showPouch(p) {
+    const bag = p.pouch;
+    const free = bag ? Math.max(0, bag.capacity - bag.boxes) : 0;
+    text("pouchCount", bag ? bag.boxes + " / " + bag.capacity : "Unavailable");
+    $("pouchMeter").hidden = !bag?.capacity;
+    $("pouchMeter").max = bag?.capacity || 1;
+    $("pouchMeter").value = bag?.boxes || 0;
+    text("pouchInfo", !bag ? "Pouch data unavailable. Search again after the game agent updates." :
+        bag.blocked || (bag.slots + " slots · Room for " + free + " more · " +
+            (p.busy ? "Saved count. Sign out and search again." : "Delivered to the trader pouch at next login.")));
+    $("boxAmount").max = String(free);
+    $("boxAmount").value = free && !bag.blocked ? "1" : "";
+}
 function selectCharacter(p) {
     player = p;
     item = null;
@@ -377,6 +393,7 @@ function selectCharacter(p) {
     $("newLevel").value = p.level;
     $("newSp").value = p.sp;
     wallet(p);
+    showPouch(p);
     $("itemSearch").reset();
     updateControls();
 }
@@ -476,13 +493,15 @@ async function changePlayer(action, detail) {
     const give = action.kind === "Give";
     const selected = player;
     const change = { id: player.id, revision: player.revision, request: crypto.randomUUID(), action };
-    if (!await confirmChange(player.name + " · #" + player.id, detail, give ? "Give item" : "Save changes")) return;
+    const specialty = action.kind === "Specialty";
+    if (!await confirmChange(player.name + " · #" + player.id, detail, specialty ? "Add boxes" : give ? "Give item" : "Save changes")) return;
     if (player !== selected || player.revision !== change.revision || changing) return;
     changing = true;
     updateControls();
     feedback("Saving…");
     try {
         const saved = await api("change", "POST", change);
+        if (player !== selected) return;
         Object.assign(player, saved);
         $("newLevel").value = saved.level;
         $("newSp").value = saved.sp;
@@ -490,14 +509,31 @@ async function changePlayer(action, detail) {
         for (const button of $("playerResults").children) {
             if (button.dataset.character === String(saved.id)) button.querySelector("span").textContent = describe(player);
         }
+        if (specialty) {
+            showPouch(player);
+            return feedback("Added " + action.quantity + " Specialty Goods Boxes to " + player.name + "’s trader pouch.");
+        }
         if (give) $("grant").hidden = true;
         feedback(give ? "Delivered to " + player.name + " in bag slot(s) " + saved.slots.join(", ") + "." : "Saved changes for " + player.name + ".");
     } catch (e) {
         feedback(e.message, true);
+        if (player !== selected) return;
         player.busy = true;
         text("presence", "Search again to refresh");
     } finally { changing = false; updateControls(); }
 }
+function reviewBoxes(fill) {
+    const bag = player?.pouch;
+    if (!bag || bag.blocked || player.busy || changing) return;
+    const free = bag.capacity - bag.boxes;
+    const quantity = fill ? free : $("boxAmount").valueAsNumber;
+    if (!Number.isInteger(quantity) || quantity < 1 || quantity > free) return feedback("Choose an amount that fits in the trader pouch.", true);
+    $("boxAmount").value = String(quantity);
+    changePlayer({ kind: "Specialty", quantity, capacity: bag.capacity },
+        "Add " + quantity + " Specialty Goods Boxes (#35024)?\nTrader pouch  " + bag.boxes + " → " + (bag.boxes + quantity) + " of " + bag.capacity);
+}
+$("fillPouch").onclick = () => reviewBoxes(true);
+$("specialty").onsubmit = e => { e.preventDefault(); reviewBoxes(false); };
 $("stats").onsubmit = e => {
     e.preventDefault();
     const level = Number($("newLevel").value);

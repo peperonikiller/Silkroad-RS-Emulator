@@ -99,7 +99,13 @@ header{background:#101821}
 .card{background:#151f29;border-color:#35424d}
 #communityBack{color:var(--gold);font-size:14px}
 #balance{color:#ffd598;font-variant-numeric:tabular-nums}
-#wallet,#itemSearch{border-top:1px solid #394451;padding-top:18px;margin-top:20px}
+#wallet,#itemSearch,#specialty{border-top:1px solid #394451;padding-top:18px;margin-top:20px}
+#specialty .search{margin-top:12px;flex-wrap:wrap}
+#specialty label{flex:1 1 120px}
+#specialty input{margin-top:5px}
+#pouchMeter{display:block;width:100%;height:10px;accent-color:var(--gold);margin:10px 0 6px}
+#pouchCount{color:var(--gold);font-variant-numeric:tabular-nums}
+#pouchInfo{font-size:14px}
 #wallet .search{align-items:end;margin-top:12px}
 #wallet label{flex:1;min-width:0}
 #wallet input,#wallet select,.filterRow select,.filterRow input{width:100%;margin-top:5px}

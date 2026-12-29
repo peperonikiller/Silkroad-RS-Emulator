@@ -76,11 +76,7 @@ impl LootTables {
             * party_modifier.map_or(1.0, |m| m.stack_amount_multiplier);
 
         // Reserve space even when a high global world rate saturates the cap.
-        let reserved: usize = plan
-            .rewards
-            .iter()
-            .map(|r| usize::from(r.max) * r.profile.rolls.len())
-            .sum();
+        let reserved = plan.reserved_drops();
         let world_limit = MAX_DROPS_PER_DEATH.saturating_sub(reserved);
         let mut items = Vec::new();
         'outer: for profile in &plan.profiles {
@@ -187,7 +183,7 @@ impl LootTables {
                     type_data: ItemTypeData::Consumable { amount },
                 });
             },
-            CompiledGenerator::BossAccessory(reference) => {
+            CompiledGenerator::AssignedEquipment(reference) => {
                 items.push(Item {
                     reference,
                     magic: [0; 11],

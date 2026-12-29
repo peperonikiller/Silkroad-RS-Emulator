@@ -1023,6 +1023,63 @@ fn acquisition_routing_keeps_sets_and_awakened_accessories_out_of_world_loot() {
 }
 
 #[test]
+fn named_group_is_scoped_and_validates_before_startup() {
+    use silkroad_definitions::rarity::{EntityRarity, EntityRarityType};
+    let catalog = catalog();
+    let dir = tempfile::tempdir().unwrap();
+    let file = r#"(
+        version: 1, default_profile: Some("base"),
+        pools:[(name:"gold",entries:[(weight:1,generator:Gold)])],
+        profiles:[(name:"base",rolls:[(pool:"gold",attempts:1,chance:1.0)])],
+        assigned_groups:[(name:"only-here",items:[("ITEM_CH_SWORD_01",10)],
+            targets:[("MOB_TEST_YOUNG",1.0,3,3)])],
+    )"#;
+    write_definitions(dir.path(), file);
+    let tables = compile_in(dir.path(), &catalog).unwrap();
+    let rarity = EntityRarity::new(true, EntityRarityType::Unique);
+    for (id, count) in [(100, 3), (101, 0)] {
+        let items = tables.generate(id, rarity, &mut crate::SystemRandom);
+        assert_eq!(items.iter().filter(|i| i.reference.common.ref_id == 20).count(), count);
+    }
+    for (from, to) in [
+        ("ITEM_CH_SWORD_01", "ITEM_ETC_NODROP"),
+        ("ITEM_CH_SWORD_01", "ITEM_ETC_INACTIVE"),
+        ("MOB_TEST_YOUNG", "NPC_TEST"),
+        ("1.0,3,3", "1.1,3,3"),
+        ("1.0,3,3", "1.0,3,2"),
+        ("1.0,3,3", "1.0,0,128"),
+        (",10)", ",0)"),
+    ] {
+        write_definitions(dir.path(), &file.replace(from, to));
+        assert!(compile_in(dir.path(), &catalog).is_err(), "{to}");
+    }
+}
+
+#[test]
+fn named_encounters_keep_the_world_and_existing_rewards_separate() {
+    let file: crate::definition::LootFileV1 = ron::from_str(include_str!("../../../../configs/loot/encounters.ron")).unwrap();
+    assert_eq!(file.assigned_groups.len(), 29);
+    assert_eq!(file.assigned_groups.iter().map(|g| g.targets.len()).sum::<usize>(), 142);
+    for group in file.assigned_groups {
+        for (item, _) in &group.items {
+            assert!(!item.starts_with("ITEM_TALISMAN_") && item != "ITEM_ETC_SD_TOKEN_03");
+            for (mob, _, _, _) in &group.targets {
+                if item.starts_with("ITEM_ROC_") {
+                    assert_eq!(mob, "MOB_RM_ROC");
+                } else if item.contains("_SET_") {
+                    assert!(mob.starts_with("MOB_JUPITER_") || mob.starts_with("MOB_GOD_GHOST_UNDINE_B"));
+                } else if item.starts_with("ITEM_CH_") || item.starts_with("ITEM_EU_") {
+                    assert!((item.contains("_10_") && mob == "MOB_TQ_WHITESNAKE")
+                        || (item.contains("_12_") && mob.starts_with("MOB_JUPITER_")));
+                } else if item == "ITEM_ETC_SD_TOKEN_04" {
+                    assert!(matches!(mob.as_str(), "MOB_SD_ANUBIS" | "MOB_SD_ISIS"));
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn assigned_rolls_validate_quantities_and_do_not_inherit_unique_multipliers() {
     use silkroad_definitions::rarity::{EntityRarity, EntityRarityType};
     let catalog = catalog();

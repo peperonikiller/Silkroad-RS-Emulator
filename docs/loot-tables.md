@@ -81,8 +81,10 @@ equal to the fractional remainder. This results in rates above `1.0` being actua
 A successful selection picks exactly one entry of the pool using its integer weight; weights do not need to sum to any
 fixed value.
 
-An internal safety limit bounds generation at **128 drops per death**. During compilation the worst-case output of every
-plan (attempts Ã— modifiers Ã— chances) is checked against this limit; configurations able to exceed it are rejected.
+Generation is limited to **128 drops per death**. Compilation checks base rolls and existing extra rewards
+against the limit. Named encounter groups share the reserved reward space. Their combined maximum with
+other rewards must leave room for ordinary drops. In a saturated roll the world pass stops at the remaining
+space, so the named rewards can still run. See [encounter assignments](systems/unique-drop-audit.md).
 
 ## Assignment resolution
 

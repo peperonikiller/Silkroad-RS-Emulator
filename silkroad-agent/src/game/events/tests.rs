@@ -266,7 +266,7 @@ impl Fair {
             .add_message::<PlayerInputEvent<EnterPrizeDraw>>()
             .add_systems(
                 Update,
-                (talk::open, talk::choose, balloon::announce, balloon::summon, balloon::press, balloon::settle, draw::enter)
+                (crate::game::last_page::dismiss, talk::open, talk::choose, balloon::announce, balloon::summon, balloon::press, balloon::settle, draw::enter)
                     .chain(),
             )
             .add_systems(PostUpdate, balloon::show);
@@ -777,4 +777,23 @@ async fn jooa_claim_then_finish_persists_the_pair_and_consumes_only_one() -> Res
     assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM character_event_claims WHERE uses=1")
         .fetch_one(&pool).await?, 2);
     Ok(())
+}
+
+/// The manager still waits for an answer after its last line, the genie does not.
+#[test]
+fn confirm_closes_the_last_page_once() {
+    use silkroad_protocol::world::UnTargetEntityResponse;
+    for (host, line) in [(Host::CarnivalManager, talk::BAG_FULL), (Host::Genie, "SN_QEV_GACHA_LAMP_E")] {
+        let mut fair = Fair::new(host, certain());
+        let (player, peer) = fair.join(5, &[]);
+        fair.app.world_mut().get_mut::<PlayerInventory>(player).unwrap().exchange_held = host == Host::Genie;
+        fair.talk(player);
+        if host == Host::CarnivalManager {
+            fair.app.world_mut().get_mut::<PlayerInventory>(player).unwrap().exchange_held = true;
+            fair.send(player, QuestDialogueSelection { selection: 5 });
+        }
+        assert_eq!(got::<QuestDialogue>(&peer).last().unwrap().text_key, line);
+        fair.send(player, QuestDialogueSelection { selection: crate::game::last_page::CONFIRM });
+        assert_eq!(got::<UnTargetEntityResponse>(&peer).len(), 1, "{line}");
+    }
 }

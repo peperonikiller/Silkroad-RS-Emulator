@@ -15,6 +15,7 @@ use crate::comp::net::Client;
 use crate::comp::npc::NpcBundle;
 use crate::comp::player::Player;
 use crate::comp::pos::{Copied, Position};
+use crate::comp::visibility::Visibility;
 use crate::comp::{EntityReference, GameEntity, Health};
 use crate::config::GameConfig;
 use crate::event::{EntityDeath, SpawnMonster};
@@ -328,7 +329,7 @@ fn follow(commands: &mut Commands, ids: &mut EntityIdPool, model: u32, owner: En
     goal.switch_goal(AgentGoal::follow(owner.0, BEHIND));
     let body = (
         GameEntity { unique_id, ref_id: model }, *at, speeds(model), AgentStateQueue::default(),
-        MovementState::default_player(), goal, Escort { owner },
+        MovementState::default_player(), goal, Visibility::of_a_body(), Escort { owner },
     );
     Some(commands.spawn(body).id())
 }
