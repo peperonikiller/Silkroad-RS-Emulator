@@ -10,12 +10,12 @@ use silkroad_navmesh::region::GridRegion;
 use silkroad_navmesh::stride::Stride;
 use std::collections::{BTreeSet, HashSet};
 
-/// No fortress has a gate or a barricade without a body.
+/// No fortress has a gate, a barricade or a camp without a body.
 #[test]
 fn everything_that_closes_a_way_has_a_body() {
     for fortress in &FORTRESSES {
         for place in places(fortress.id) {
-            let closes = matches!(place.kind, Kind::Gate | Kind::Barricade);
+            let closes = matches!(place.kind, Kind::Gate | Kind::Barricade | Kind::Camp);
             assert_eq!(place.door().is_some(), closes, "{} {}", fortress.id, place.id);
             if let Some([left, right, back, front]) = place.bounds {
                 assert!(left < -30. && right > 30. && back < -3. && front > 3., "{}", place.id);
@@ -126,4 +126,42 @@ fn the_ways_of_every_fortress_work_on_the_shipped_map() {
 
 fn fortress_of(gate: u16) -> Option<u32> {
     FORTRESSES.iter().find(|one| one.has_gate_for_test(gate)).map(|one| one.id)
+}
+
+/// The squares in our table are the marked ones in the walking mesh of the client, all around.
+#[test]
+#[ignore = "set SILKROAD_DATA_PK2 to a local 1.696 archive"]
+fn every_camp_place_is_closed_where_the_map_marks_it() {
+    let camps: Vec<_> =
+        FORTRESSES.iter().flat_map(|one| places(one.id)).filter(|place| place.kind == Kind::Camp).collect();
+    assert_eq!(camps.len(), 34);
+    let near: HashSet<u16> = camps
+        .iter()
+        .flat_map(|camp| camp.stand().location().region().with_grid_neighbours())
+        .map(|region| region.id())
+        .collect();
+    let data = pk2_sync::sync::readonly::Pk2::open_readonly(std::env::var_os("SILKROAD_DATA_PK2").unwrap(), "169841").unwrap();
+    let mesh = silkroad_navmesh::builder::NavmeshBuilder::build_filtered(&data, |region| near.contains(&region.id()));
+    let mesh = Navmesh::from(mesh.unwrap());
+    for camp in camps {
+        let door = camp.door().unwrap();
+        let centre = camp.at.to_global();
+        let marked = |place: GlobalLocation| {
+            let local = place.to_local();
+            mesh.zones(local.0).iter().any(|zone| zone.name == "event" && zone.contains(local.1.x, centre.0.y, local.1.y))
+        };
+        for turn in 0..64 {
+            let angle = turn as f32 * std::f32::consts::TAU / 64.;
+            let way = cgmath::Vector2::new(angle.cos(), angle.sin());
+            let edge = door.nearest(GlobalLocation(centre.to_location().0 + way * 1000.));
+            let inward = cgmath::InnerSpace::normalize(centre.to_location().0 - edge.0);
+            let at = |far: f32| GlobalLocation(edge.0 + inward * far);
+            // Some lie across two regions, and each of them has the whole square.
+            assert!(marked(at(1.)) && mesh.is_camp_place(at(1.)), "{} {angle}: inside", camp.id);
+            assert!(!marked(at(-1.)) && !mesh.is_camp_place(at(-1.)), "{} {angle}: outside", camp.id);
+            let (inside, outside) = (at(3.).with_y(centre.0.y), at(-3.).with_y(centre.0.y));
+            assert_eq!(mesh.player_stride(outside, at(3.)), Stride::Blocked, "{} {angle}: in", camp.id);
+            assert_ne!(mesh.player_stride(inside, at(-3.)), Stride::Blocked, "{} {angle}: out", camp.id);
+        }
+    }
 }

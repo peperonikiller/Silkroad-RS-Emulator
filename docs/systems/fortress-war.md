@@ -167,7 +167,9 @@ The structures and the guards stand only in a war, as the owner decided. Until t
 - The health of a structure reaches the client like that of a monster: in the spawn, in the answer to a click and as damage in `B070`. Neither gets a `3057` with its health.
 - An hour is the limit for a clock that is set back.
 - The war ends no look. A cape, an arena and a job outfit do, but no text of the client names the fortress war.
-- On the server only gates and barricades stop players. The client also stops at the heart, at towers and at camps.
+- Gates and barricades stop players on the server while they stand and are closed, and the 34 places for camps always do, in peace and without a camp too. The client asks column 4 of `eventzonedata.txt` when somebody steps onto a marked zone (`00D8A400`): kind 1 lets nobody in at any time. Whoever is on such a place can leave it. On 28 December 2026 a client stopped at the empty place 172 and the server ran on for 69 seconds.
+- Kind 1 are also hearts, towers and the 68 defensive positions. The server lets players walk over those. The client stops there and can then stand somewhere else than on the server until it is told its place, see [walls outdoors](walls-outdoors.md).
+- A camp is hit at the nearest point of its square, like a gate.
 - The place and size of closed gates come from the walking mesh of their models.
 - The rate goes from 0 to 20 percent. The slider of the client also allows negative rates. Those would pay customers with gold that nobody gave, so they are refused with `2815`.
 - The introduction has at most 100 characters. The limit of the client is not known.
@@ -293,7 +295,7 @@ Active fortresses in `siegefortress.txt`:
 | 4 | Constantinople | 5 | `FORT_CT_AREA` | `GATE_EU` | 300 | 30 | 5,000,000 |
 | 6 | Bandit | 7 | `FORT_BJ_AREA` | `GATE_CH` | 200 | 15 | 2,500,000 |
 
-The columns for people, guilds and fee have no names in the file. Their meaning is inferred. World numbers come from `gameworlddata.txt`. Taxed NPCs name their fortress in column 56 of the character data, taxed gates in `teleportbuilding.txt`. The slider of the tax window goes from -20 to 20 percent (`00CE9430`). `siegefortressbattlerank.txt` has six ranks at 45, 75, 135, 210, 300 and 450 points with the skills 20510 to 20515. `siegefortressitemforge.txt` has the production costs. `siegefortressguard.txt` has the guards of each fortress. Positions exist for officials, managers, battle aides, smiths, gate pulleys and also for the heart, the towers and the gates: `eventzonedata.txt` and `objectstring.ifo` have them. `silkroad-agent/data/fortress-structures-1696.tsv` is what the server uses: fortress, structure, kind, reference, region, x, y, z, angle, yaw, and for a gate or barricade the least and greatest x and z of its model. Rows of camps and barricades are the empty places. The angle is worked out from the reader at `00D3658C`.
+The columns for people, guilds and fee have no names in the file. Their meaning is inferred. World numbers come from `gameworlddata.txt`. Taxed NPCs name their fortress in column 56 of the character data, taxed gates in `teleportbuilding.txt`. The slider of the tax window goes from -20 to 20 percent (`00CE9430`). `siegefortressbattlerank.txt` has six ranks at 45, 75, 135, 210, 300 and 450 points with the skills 20510 to 20515. `siegefortressitemforge.txt` has the production costs. `siegefortressguard.txt` has the guards of each fortress. Positions exist for officials, managers, battle aides, smiths, gate pulleys and also for the heart, the towers and the gates: `eventzonedata.txt` and `objectstring.ifo` have them. `silkroad-agent/data/fortress-structures-1696.tsv` is what the server uses: fortress, structure, kind, reference, region, x, y, z, angle, yaw, and for a gate, barricade or camp the least and greatest x and z of its model. Rows of camps and barricades are the empty places. The angle is worked out from the reader at `00D3658C`.
 
 ### Structures
 

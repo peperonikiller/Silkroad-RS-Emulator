@@ -1095,3 +1095,246 @@ fn a_companion_finds_the_way_around_a_wall_in_a_dungeon() {
     }
     assert!(near, "stopped at {}", app.world().get::<Position>(companion).unwrap().position().to_local());
 }
+
+/// A runner five units in front of a wall, and somebody who watches. Both have a client.
+fn walkers_at_a_wall() -> (App, Entity, [skrillax_server::DetachedPeer; 2]) {
+    use crate::comp::{net::Client, visibility::Visibility, EntityReference};
+    use silkroad_protocol::movement::PlayerMovementRequest;
+    let mut app = world();
+    app.insert_resource(Navmesh::walled_for_test(at(0.).location().region(), Some(600.)))
+        .add_message::<PlayerInputEvent<PlayerMovementRequest>>()
+        .add_systems(Update, (super::system::movement_input, apply_goal, run_transitions, movement).chain());
+    crate::sync::install_movement_sync(&mut app);
+    let runner = spawn(&mut app, 1, 195.);
+    let observer = spawn(&mut app, 2, 190.);
+    let peers = [(runner, observer), (observer, runner)].map(|(who, other)| {
+        let (connection, peer) = skrillax_server::Connection::detached();
+        let mut view = Visibility::with_radius(1000.);
+        view.entities_in_radius.insert(EntityReference(other, *app.world().get::<GameEntity>(other).unwrap()));
+        let mut player = Player::for_test("walker");
+        player.character.state = silkroad_game_base::SpawningState::Finished;
+        app.world_mut().entity_mut(who).insert((Client(connection), player, view));
+        peer
+    });
+    (app, runner, peers)
+}
+
+/// A click on the ground, and the second after it.
+fn click(app: &mut App, who: Entity, x: f32) {
+    use silkroad_protocol::movement::{MovementTarget as Target, PlayerMovementRequest};
+    let point = at(x).as_protocol();
+    let kind = Target::targetlocation(point.region, point.pos_x as i32, 0, point.pos_z as i32);
+    app.world_mut().write_message(PlayerInputEvent::new(who, PlayerMovementRequest { kind }));
+    for _ in 0..20 {
+        step(app, 50);
+    }
+}
+
+/// The places that a client was told with B023: whose, and x.
+fn told(peer: &skrillax_server::DetachedPeer) -> Vec<(u32, f32)> {
+    use silkroad_protocol::movement::EntityMovementInterrupt;
+    std::iter::from_fn(|| peer.sent())
+        .filter_map(|packet| packet.into_packet::<EntityMovementInterrupt>().ok())
+        .map(|packet| (packet.entity_id, packet.position.pos_x))
+        .collect()
+}
+
+/// The client never says where it stands. Someone who clicks 100 m away twice, while the server
+/// cannot take a step, sees another place than the server.
+#[test]
+fn a_client_that_lost_its_place_is_told_it_again_but_not_all_the_time() {
+    let (mut app, runner, [own, seen]) = walkers_at_a_wall();
+    click(&mut app, runner, 1400.);
+    assert_eq!(told(&own), [], "one stop at a wall is an ordinary one");
+    let here = app.world().get::<Position>(runner).unwrap().as_protocol().pos_x;
+    assert!((595. ..600.).contains(&here), "{here}");
+    let ordinary = told(&seen);
+    assert_eq!(ordinary, [(1, here)]);
+    click(&mut app, runner, 1400.);
+    assert_eq!(told(&own), [(1, here)], "the place of the server");
+    assert_eq!(told(&seen), ordinary, "the others see what they always see");
+    for _ in 0..7 {
+        click(&mut app, runner, 1400.);
+    }
+    assert_eq!(told(&own), [], "not again at once");
+    for _ in 0..4 {
+        click(&mut app, runner, 1400.);
+    }
+    assert_eq!(told(&own), [(1, here)], "after ten seconds");
+    assert_eq!(app.world().get::<Position>(runner).unwrap().as_protocol().pos_x, here, "nobody moved");
+}
+
+#[test]
+fn ordinary_clicks_at_a_wall_tell_the_own_client_no_place() {
+    let (mut app, runner, [own, _]) = walkers_at_a_wall();
+    for _ in 0..4 {
+        click(&mut app, runner, 260.);
+    }
+    assert_eq!(told(&own), []);
+    // A step away from the wall starts anew.
+    click(&mut app, runner, 170.);
+    for _ in 0..4 {
+        click(&mut app, runner, 260.);
+    }
+    assert_eq!(told(&own), []);
+    // Seven refusals in one place are more than that.
+    for _ in 0..3 {
+        click(&mut app, runner, 260.);
+    }
+    assert_eq!(told(&own).len(), 1, "someone less than 100 m off is not stuck for good either");
+}
+
+/// The client sends many clicks a second while the button is down.
+#[test]
+fn a_held_button_counts_once_in_half_a_second() {
+    use silkroad_protocol::movement::{MovementTarget as Target, PlayerMovementRequest};
+    let (mut app, runner, [own, _]) = walkers_at_a_wall();
+    let point = at(260.).as_protocol();
+    for _ in 0..40 {
+        let kind = Target::targetlocation(point.region, point.pos_x as i32, 0, point.pos_z as i32);
+        app.world_mut().write_message(PlayerInputEvent::new(runner, PlayerMovementRequest { kind }));
+        step(&mut app, 50);
+    }
+    assert_eq!(told(&own), []);
+}
+
+#[cfg(feature = "riding-horses")]
+#[test]
+fn a_lost_rider_is_told_the_place_of_the_horse() {
+    let (mut app, runner, [own, _]) = walkers_at_a_wall();
+    app.world_mut().resource_mut::<crate::game::mounts::Rides>().mount_for_test(runner, 50.);
+    for _ in 0..2 {
+        click(&mut app, runner, 1400.);
+    }
+    let horse = 900;
+    assert_eq!(told(&own).iter().map(|told| told.0).collect::<Vec<_>>(), [horse], "the client steers the horse");
+}
+
+#[test]
+fn neither_the_dead_nor_the_rooted_are_told_a_place_for_their_clicks() {
+    let (mut app, runner, [own, _]) = walkers_at_a_wall();
+    app.world_mut().get_mut::<ActiveStatusEffects>(runner).unwrap().bad_status.apply(BadStatusType::Bind, 60_000, 0, 1, 2);
+    for _ in 0..4 {
+        click(&mut app, runner, 1400.);
+    }
+    assert_eq!(told(&own), []);
+    let (mut app, runner, [own, _]) = walkers_at_a_wall();
+    app.world_mut().entity_mut(runner).insert(Dead);
+    for _ in 0..4 {
+        click(&mut app, runner, 1400.);
+    }
+    assert_eq!(told(&own), []);
+}
+
+/// On 28 December 2026 a client stood at the camp place 172 of the Bandit fortress, while the
+/// server ran on for 69 seconds. A direction (7021) from 747,956.
+#[test]
+#[ignore = "set SILKROAD_DATA_PK2 to a local 1.696 archive"]
+fn nobody_runs_over_a_camp_place_even_if_no_camp_stands() {
+    use silkroad_game_base::LocalPosition;
+    let region: silkroad_definitions::Region = 17997u16.into();
+    let field = client_field(&[region]);
+    let place = |x, z| {
+        let spot = LocalPosition(region, Vector3::new(x, 0., z)).to_global();
+        spot.to_location().with_y(field.height_for(spot.to_location()).unwrap())
+    };
+    let runs = [(place(747., 956.), 81.88785, true), (place(747., 402.), 81.88785, false), (place(920., 956.), 90., false)];
+    let mut app = world();
+    app.add_systems(Update, movement);
+    let runners = runs.map(|(from, heading, _)| {
+        let who = spawn(&mut app, 1, 0.);
+        app.world_mut().entity_mut(who).insert((
+            Player::for_test("runner"),
+            Position::new(from, Heading(0.)),
+            Moving::new(MovementTarget::Direction(Heading(heading))),
+        )).remove::<Idle>();
+        who
+    });
+    app.insert_resource(field);
+    for _ in 0..240 {
+        step(&mut app, 50);
+    }
+    for (who, (from, _, stops)) in runners.into_iter().zip(runs) {
+        let end = app.world().get::<Position>(who).unwrap().position().to_local();
+        assert_eq!(app.world().entity(who).contains::<Idle>(), stops, "from {} to {end}", from.to_local());
+        if stops {
+            assert!(end.0 == region && (499. ..503.).contains(&end.1.z), "at the edge of the square: {end}");
+        }
+    }
+}
+
+/// On 28 December 2026 somebody seemed to be stuck at this hay bale south of Jangan. All clicks
+/// in the log led into it.
+#[test]
+#[ignore = "set SILKROAD_DATA_PK2 to a local 1.696 archive"]
+fn a_hay_bale_stops_only_the_clicks_that_lead_into_it() {
+    use silkroad_game_base::{GlobalLocation, LocalPosition};
+    let region: silkroad_definitions::Region = 24744u16.into();
+    let field = client_field(&[region]);
+    let spot = LocalPosition(region, Vector3::new(420.5625, -59.86142, 302.28125)).to_global();
+    assert!(!field.trapped(spot));
+    // Half a tick on foot and one on a horse.
+    for length in [0.5f32, 1.2, 8.] {
+        let goes = |x: f32, z: f32| {
+            let way = LocalPosition(region, Vector3::new(x, 0., z)).to_global().to_location().0 - spot.to_location().0;
+            let next = GlobalLocation(spot.to_location().0 + cgmath::InnerSpace::normalize(way) * length);
+            field.player_stride(spot, next) != Stride::Blocked
+        };
+        for (x, z) in [(457., 282.), (395., 298.), (434., 205.)] {
+            assert!(!goes(x, z), "{x},{z} lies behind the bale");
+        }
+        for (x, z) in [(384., 322.), (420., 340.), (457., 322.), (395., 304.)] {
+            assert!(goes(x, z), "{x},{z} leads away, {length}");
+        }
+    }
+}
+
+/// The client puts whoever it stops 0.01 units in front of a wall (010D2560), and the server a
+/// stride or less. From there some way must lead on.
+#[test]
+#[ignore = "set SILKROAD_DATA_PK2 to a local 1.696 archive"]
+fn nobody_sticks_to_the_edge_of_an_obstacle() {
+    use silkroad_game_base::GlobalLocation;
+    let regions = [24744u16, 25000, 17997, 26265].map(silkroad_definitions::Region::from);
+    let field = client_field(&regions);
+    let (mut stops, mut stuck) = (0, Vec::new());
+    for region in regions {
+        for index in 0..400u32 {
+            // A spread of starts and directions that is the same each time.
+            let (x, z) = ((index * 97 % 1900 + 10) as f32, (index * 541 % 1900 + 10) as f32);
+            let start = silkroad_game_base::LocalPosition(region, Vector3::new(x, 0., z)).to_global().to_location();
+            let mut here = start.with_y(field.height_for(start).unwrap());
+            if field.trapped(here) {
+                continue;
+            }
+            let angle = index as f32 * 2.4;
+            let way = cgmath::Vector2::new(angle.cos(), angle.sin());
+            for (stride, count) in [(2.5f32, 120), (0.05, 60)] {
+                for _ in 0..count {
+                    let next = GlobalLocation(here.to_location().0 + way * stride);
+                    let height = match field.player_stride(here, next) {
+                        Stride::Blocked => break,
+                        Stride::Object(height) => Some(height),
+                        Stride::Ground | Stride::Unknown => field.ground_height(next),
+                    };
+                    here = next.with_y(height.unwrap_or(here.0.y));
+                }
+            }
+            if field.player_stride(here, GlobalLocation(here.to_location().0 + way * 0.05)) != Stride::Blocked {
+                continue;
+            }
+            stops += 1;
+            let free = (0..16).filter(|turn| {
+                let angle = *turn as f32 * std::f32::consts::TAU / 16.;
+                let next = GlobalLocation(here.to_location().0 + cgmath::Vector2::new(angle.cos(), angle.sin()) * 2.5);
+                field.player_stride(here, next) != Stride::Blocked
+            });
+            let free = free.count();
+            if free < 3 {
+                stuck.push(format!("{} has {free} ways", here.to_local()));
+            }
+        }
+    }
+    println!("{stops} stops at an edge");
+    assert!(stops > 100 && stuck.is_empty(), "{stops}: {stuck:#?}");
+}
