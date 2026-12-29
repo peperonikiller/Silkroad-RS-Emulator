@@ -54,6 +54,7 @@ pub mod union_party;
 pub mod stall;
 pub mod stall_network;
 pub mod titles;
+pub mod typed_text;
 pub mod survival_arena;
 pub mod target_support;
 pub mod wire_entity;

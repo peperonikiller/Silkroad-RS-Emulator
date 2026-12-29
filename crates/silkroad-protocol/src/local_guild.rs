@@ -58,12 +58,13 @@ pub const CREATE_MASK: u64 = 1 << 13;
 pub const MIN_LEVEL: u8 = 20;
 pub const FEE: u64 = 500_000;
 
-#[derive(Clone, Debug, Serialize, Deserialize, ByteSize, Packet)]
+#[derive(Clone, Debug, Serialize, ByteSize, Packet)]
 #[packet(opcode = 0x70f0)]
 pub struct GuildCreate {
     pub npc: u32,
     pub name: String,
 }
+crate::typed_text::read_typed!(GuildCreate { npc: u32, name: TypedText });
 
 #[derive(Clone, Debug, Serialize, Deserialize, ByteSize, Packet)]
 #[packet(opcode = 0xb0f0)]
@@ -237,21 +238,23 @@ pub struct GuildLeave {
 pub struct GuildLeaveReply {
     pub result: GuildAck,
 }
-#[derive(Clone, Debug, Serialize, Deserialize, ByteSize, Packet)]
+#[derive(Clone, Debug, Serialize, ByteSize, Packet)]
 #[packet(opcode = 0x70f3)]
 pub struct GuildInvite {
     pub name: String,
 }
+crate::typed_text::read_typed!(GuildInvite { name: TypedText });
 #[derive(Clone, Debug, Serialize, Deserialize, ByteSize, Packet)]
 #[packet(opcode = 0xb0f3)]
 pub struct GuildInviteReply {
     pub result: GuildAck,
 }
-#[derive(Clone, Debug, Serialize, Deserialize, ByteSize, Packet)]
+#[derive(Clone, Debug, Serialize, ByteSize, Packet)]
 #[packet(opcode = 0x70f4)]
 pub struct GuildKick {
     pub name: String,
 }
+crate::typed_text::read_typed!(GuildKick { name: TypedText });
 #[derive(Clone, Debug, Serialize, Deserialize, ByteSize, Packet)]
 #[packet(opcode = 0xb0f4)]
 pub struct GuildKickReply {

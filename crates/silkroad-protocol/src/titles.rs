@@ -1,6 +1,7 @@
 //! Character titles and the achievements that lead to them, for the official
 //! 1.696 client. See docs/systems/titles.md for the evidence.
 use crate::chat::ChatTarget;
+use crate::typed_text::TypedText;
 use skrillax_packet::Packet;
 use skrillax_serde::{ByteSize, Deserialize, Serialize};
 
@@ -18,7 +19,7 @@ pub enum TitleRequest {
     Link {
         target: ChatTarget,
         #[silkroad(when = "matches!(target, ChatTarget::PrivateMessage)")]
-        recipient: Option<String>,
+        recipient: Option<TypedText>,
         titles: Vec<u32>,
     },
 }

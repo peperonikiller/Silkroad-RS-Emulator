@@ -1,36 +1,7 @@
 //! Native 1.696 job messages. See docs/systems/jobs.md.
+use crate::typed_text::TypedText;
 use skrillax_packet::Packet;
-use skrillax_serde::{ByteSize, Deserialize, SerdeContext, SerializationError, Serialize};
-
-/// A text in the code page of the client. The server cannot know which one that is, so it only
-/// reads ASCII and UTF-8. Every other byte becomes U+FFFD, and the request still gets its answer.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, ByteSize)]
-pub struct TypedText(String);
-
-impl std::ops::Deref for TypedText {
-    type Target = str;
-
-    fn deref(&self) -> &str {
-        &self.0
-    }
-}
-
-impl From<&str> for TypedText {
-    fn from(text: &str) -> Self {
-        Self(text.to_owned())
-    }
-}
-
-impl Deserialize for TypedText {
-    fn read_from<T: std::io::Read + skrillax_serde::__internal::byteorder::ReadBytesExt>(
-        reader: &mut T,
-        ctx: &SerdeContext,
-    ) -> Result<Self, SerializationError> {
-        let mut bytes = vec![0; u16::read_from(reader, ctx)?.into()];
-        reader.read_exact(&mut bytes)?;
-        Ok(Self(String::from_utf8_lossy(&bytes).into_owned()))
-    }
-}
+use skrillax_serde::{ByteSize, Deserialize, Serialize};
 
 /// Every action names the NPC whose menu was used.
 #[derive(Clone, Debug, PartialEq, Eq, Packet, Serialize, Deserialize, ByteSize)]
@@ -189,6 +160,7 @@ pub fn register_agent_packets(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use skrillax_serde::SerdeContext;
 
     #[test]
     fn every_menu_action_is_read_completely() {

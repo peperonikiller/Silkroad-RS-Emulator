@@ -72,7 +72,7 @@ impl BlockList {
 pub(crate) async fn refusing_letters(
     db: &mut PgConnection,
     sender: i32,
-    names: &[String],
+    names: &[silkroad_protocol::typed_text::TypedText],
 ) -> Result<HashSet<String>, sqlx::Error> {
     let names: Vec<String> = names.iter().map(|name| name.to_lowercase()).collect();
     let refusing = sqlx::query_scalar::<_, String>(

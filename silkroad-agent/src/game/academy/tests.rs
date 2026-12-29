@@ -380,6 +380,16 @@ fn the_guardian_may_not_send_unusable_text() {
     assert!(game.academies().jobs.is_empty());
 }
 
+/// The field of the client takes 50 letters of any script and sends UTF-8 (00BA1AC2).
+#[test]
+fn the_length_of_a_recruiting_text_counts_letters() {
+    let mut game = Game::with([60, 50, 20, 20, 20, 20], trio(1));
+    let text = "\u{44F}".repeat(rules::RECRUIT_TEXT_LIMIT);
+    game.send(0, AcademyPublish(AcademyForm { listing: 0, academy: 0, kind: 1, text }));
+    assert_eq!(game.got::<AcademyPublished>(0), []);
+    assert_eq!(game.academies().jobs.len(), 1);
+}
+
 /// 00DE68B0 stores the number beside the own listing, where other rows keep
 /// their graduates.
 #[test]

@@ -141,7 +141,7 @@ async fn block_lists_round_trip() -> Result<(), sqlx::Error> {
         assert_eq!(add(pool.clone(), 1, 0, name.into()).await?, Err(BlockError::UnknownCharacter));
     }
     let mut db = pool.acquire().await?;
-    let names = ["OWNER".to_string(), "Gone".into()];
+    let names = ["OWNER".into(), "Gone".into()];
     assert_eq!(refusing_letters(&mut db, 2, &names).await?, HashSet::from(["owner".to_string()]));
     assert!(refusing_letters(&mut db, 4, &names).await?.is_empty());
     drop(db);

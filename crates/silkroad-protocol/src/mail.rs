@@ -1,4 +1,5 @@
 //! 1.696 mailbox. Dispatch 0xdf4c61, response 0xdfe7c0, header 0x708a10, body 0x713e30.
+use crate::typed_text::TypedText;
 use skrillax_packet::Packet;
 use skrillax_serde::*;
 #[derive(Clone, Debug, Serialize, Deserialize, ByteSize, Packet)]
@@ -19,7 +20,7 @@ pub enum Command {
         subject: String,
         #[silkroad(size = 2)]
         body: String,
-        recipients: Vec<String>,
+        recipients: Vec<TypedText>,
     },
     #[silkroad(value = 4)]
     Delete { ids: Vec<u64> },

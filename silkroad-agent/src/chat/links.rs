@@ -103,7 +103,7 @@ impl ItemLinks {
             return;
         }
         let line = line.clone();
-        shelf.wait(Waiting { target: line.target, recipient: line.recipient, links: line.links, titles: false });
+        shelf.wait(Waiting { target: line.target, recipient: line.recipient.map(String::from), links: line.links, titles: false });
     }
 
     /// The caller has checked that the player owns the titles.

@@ -58,6 +58,14 @@ Kinds: 1 character, 2 guild, 4 job alias. The menu entries are bits 34, 35 and 3
 - Guild members who are online get the guild list again with the new name of the guild or of the member. With `guild-extras` on, the allied guilds get it too, and players nearby see the new guild name at once (`30FF`). During a vote for a new master the list waits until the vote ends.
 - Friends and academy members who are online see the new name when its owner logs in again. The friend list is sent again without its groups: the client empties only its friends (`0070E620`) and keeps the groups (`00707C80`). The academy gets the change `3C80` kind 5.
 
+## Letters outside ASCII
+
+The official client writes typed names in the code page of the player's system (`00822E80`, `WideCharToMultiByte` with code page 0). The server cannot know which one that is. It reads ASCII and UTF-8, and every other byte becomes U+FFFD (`TypedText` in `silkroad-protocol`). No name on the server has that letter, so the request gets the refusal that it always had for a wrong or unknown name. Before, the server dropped the whole request and the client got no answer.
+
+This applies to the names in `7001`, `7007`, `7025` (recipient), `70DE` (recipients), `70F0`, `70F3`, `70F4`, `7110`, `7117`, `7256`, `7302`, `730D`, `7473`, `7476`, `7504`, `7505`, `7517`, `7533`, `7602`, `750C` and `750D`.
+
+Chat lines, stall texts and the advertisements of parties and academies come in UTF-8 (`005982D0`). Letters, notices and the name of a friend group come in UTF-16. They were not affected.
+
 ## Local choices
 
 - After a character name change the server ends the session. No message is known that renames a character in a running client. The next login shows the new name everywhere.

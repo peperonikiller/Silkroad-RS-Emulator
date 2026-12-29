@@ -1,3 +1,4 @@
+use crate::typed_text::TypedText;
 use skrillax_packet::Packet;
 use skrillax_serde::*;
 use skrillax_stream::registry::PacketRegistryBuilder;
@@ -190,7 +191,7 @@ struct ChatMessageWire {
     links: u8,
     unknown: u8,
     #[silkroad(when = "matches!(target, ChatTarget::PrivateMessage)")]
-    recipient: Option<String>,
+    recipient: Option<TypedText>,
     /// A u16 number of bytes, then UTF-8 (005982D0, 0087A4E0).
     message: String,
 }
@@ -202,7 +203,7 @@ impl From<&ChatMessage> for ChatMessageWire {
             index: chat.index,
             links: chat.contains_link.into(),
             unknown: chat.unknown,
-            recipient: chat.recipient.clone(),
+            recipient: chat.recipient.as_deref().map(TypedText::from),
             message: chat.message.clone(),
         }
     }
@@ -231,7 +232,7 @@ impl Deserialize for ChatMessage {
             index: wire.index,
             contains_link: wire.links != 0,
             unknown: wire.unknown,
-            recipient: wire.recipient,
+            recipient: wire.recipient.map(String::from),
             message: wire.message,
         })
     }

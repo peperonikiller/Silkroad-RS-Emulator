@@ -402,7 +402,7 @@ fn request(
             } => {
                 links.forget_all_but(|player| everybody.contains(player));
                 if linked.iter().all(|&title| titles.owns(title)) {
-                    links.announce_titles(event.player, *target, recipient.clone(), linked);
+                    links.announce_titles(event.player, *target, recipient.clone().map(String::from), linked);
                 }
             },
         }
