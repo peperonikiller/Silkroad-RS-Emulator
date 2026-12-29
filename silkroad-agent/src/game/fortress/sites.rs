@@ -163,7 +163,7 @@ pub(super) fn build(
                         .iter()
                         .find(|(_, entity, ..)| entity.unique_id == target)
                         .ok_or(codes::ITEM_WRONG_TARGET)?;
-                    let gap = position.location().0.distance(structure.aim(position, at).0) - structure.bulk();
+                    let gap = position.location().0.distance(structure.aim(position, at).0);
                     if structure.fortress != fortress
                         || !matches!(structure.kind, Kind::Heart | Kind::Tower | Kind::Gate)
                         || !structure.stands()

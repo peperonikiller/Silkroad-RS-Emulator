@@ -160,7 +160,7 @@ fn blink_destination(pos: &Position, target: &ActionTarget, range: u16, nav: &Na
     if length < 1.0 || length > 3840.0 || range == 0 {
         return None;
     }
-    dash(pos, start + delta * (f32::from(range) / length).min(1.0), nav)
+    player_dash(pos, start + delta * (f32::from(range) / length).min(1.0), nav)
 }
 
 /// Where a straight dash to this point ends, if nothing is in the way.
@@ -176,6 +176,11 @@ pub(super) fn dash(pos: &Position, end: silkroad_game_base::GlobalLocation, nav:
     nav.walk(pos, end, |_| true).map(|height| end.with_y(height))
 }
 
+/// The same for a player, who may not end up where the client lets nobody in.
+pub(super) fn player_dash(pos: &Position, end: silkroad_game_base::GlobalLocation, nav: &Navmesh) -> Option<silkroad_game_base::GlobalPosition> {
+    dash(pos, end, nav).filter(|end| !nav.is_closed_place(*end))
+}
+
 /// The charge of the warrior (`tel3`) ends this far from its target.
 const CHARGE_GAP: f32 = 20.0;
 
@@ -189,7 +194,7 @@ pub(super) fn charge(skill: &RefSkillData, from: &Position, to: &Position, nav: 
     if length <= CHARGE_GAP + 1.0 || from.copy_number() != to.copy_number() {
         return None;
     }
-    dash(from, start + delta * ((length - CHARGE_GAP) / length), nav)
+    player_dash(from, start + delta * ((length - CHARGE_GAP) / length), nav)
 }
 
 pub(super) fn skill_point(place: silkroad_game_base::GlobalPosition) -> SkillPoint {

@@ -1127,9 +1127,12 @@ fn the_wing_of_a_gate_is_within_reach() {
     assert!((aim.0.y - centre.location().0.y - 60.).abs() < 0.5, "straight ahead");
     let (_, gap, _) = near(0., 0.);
     assert_eq!(gap, 0.);
-    // Towers keep their centre.
+    // The square of a tower ends 67 units from its centre.
     let (_, _, tower) = building(&mut app, 138);
-    assert!(tower.aim(&inside(17487), &centre) == centre.location());
+    let centre = structures::places(BANDIT).find(|place| place.id == 138).unwrap().stand();
+    let east = Position::new(silkroad_game_base::GlobalPosition(centre.position().0 + cgmath::Vector3::new(70., 0., 0.)), centre.rotation());
+    let gap = east.distance_on_map(&centre, tower.aim(&east, &centre)).sqrt();
+    assert!((2.5..3.5).contains(&gap), "{gap}");
 }
 
 /// What a client is told about its surroundings: structures with their health

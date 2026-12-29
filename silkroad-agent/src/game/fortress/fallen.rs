@@ -146,7 +146,7 @@ fn around(center: &Position, front: Option<Vector2<f32>>, navmesh: &Navmesh) -> 
         let height = navmesh.walkable_height_near(place, level).filter(|height| (height - level).abs() < 40.)?;
         let place = place.with_y(height);
         let inside = catalog::at(place.to_location().region()).map(|one| one.id) == fortress;
-        (inside && !navmesh.is_camp_place(place.to_location()) && !navmesh.trapped(place)).then(|| Position::new(place, center.rotation()))
+        (inside && !navmesh.is_closed_place(place) && !navmesh.trapped(place)).then(|| Position::new(place, center.rotation()))
     })
 }
 

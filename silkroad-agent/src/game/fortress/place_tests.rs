@@ -10,13 +10,12 @@ use silkroad_navmesh::region::GridRegion;
 use silkroad_navmesh::stride::Stride;
 use std::collections::{BTreeSet, HashSet};
 
-/// No fortress has a gate, a barricade or a camp without a body.
+/// No fortress has a structure without a body, and none has two at the same place.
 #[test]
 fn everything_that_closes_a_way_has_a_body() {
     for fortress in &FORTRESSES {
         for place in places(fortress.id) {
-            let closes = matches!(place.kind, Kind::Gate | Kind::Barricade | Kind::Camp);
-            assert_eq!(place.door().is_some(), closes, "{} {}", fortress.id, place.id);
+            assert!(place.door().is_some(), "{} {}", fortress.id, place.id);
             if let Some([left, right, back, front]) = place.bounds {
                 assert!(left < -30. && right > 30. && back < -3. && front > 3., "{}", place.id);
             }
@@ -72,7 +71,9 @@ fn the_ways_of_every_fortress_work_on_the_shipped_map() {
         for gate in gates(id) {
             arrivals += 1;
             let place = gate_position(gate.ref_id, &mesh).unwrap();
-            if mesh.trapped(place.position()) || mesh.height_for(place.location()).is_none() {
+            if mesh.trapped(place.position())
+                || mesh.is_closed_place(place.position())
+                || mesh.height_for(place.location()).is_none() {
                 wrong.push(format!("{id}: nobody can leave the place of gate {}", gate.ref_id));
             }
         }
@@ -128,58 +129,175 @@ fn fortress_of(gate: u16) -> Option<u32> {
     FORTRESSES.iter().find(|one| one.has_gate_for_test(gate)).map(|one| one.id)
 }
 
-/// Nobody gets onto the square of a camp, so its edge has to be within reach from every side.
+/// Nobody gets onto a camp, a heart or a tower, so its edge has to be within reach from every side.
 #[test]
-fn a_camp_is_hit_from_every_side_of_its_edge() {
-    for place in FORTRESSES.iter().flat_map(|one| places(one.id)).filter(|place| place.kind == Kind::Camp) {
-        let camp = StructureBundle::new(place, place.ref_id, 1, Health::new(1_000)).structure;
+fn what_nobody_can_enter_is_hit_from_every_side_of_its_edge() {
+    let closed = |place: &&Place| matches!(place.kind, Kind::Camp | Kind::Heart | Kind::Tower);
+    for place in FORTRESSES.iter().flat_map(|one| places(one.id)).filter(closed) {
+        let structure = StructureBundle::new(place, place.ref_id, 1, Health::new(1_000)).structure;
         let (door, centre) = (place.door().unwrap(), place.stand());
-        for turn in 0..64 {
-            let angle = turn as f32 * std::f32::consts::TAU / 64.;
-            let way = cgmath::Vector2::new(angle.cos(), angle.sin());
+        for (way, angle) in ways() {
             let edge = door.nearest(GlobalLocation(centre.location().0 + way * 1000.));
             let stand = GlobalLocation(edge.0 + way * 5.);
             let from = Position::new(stand.with_y(centre.position().0.y), centre.rotation());
-            let gap = cgmath::MetricSpace::distance(stand.0, camp.aim(&from, &centre).0) - camp.bulk();
+            let gap = cgmath::MetricSpace::distance(stand.0, structure.aim(&from, &centre).0);
             assert!((0. ..=5.1).contains(&gap), "{} {angle}: {gap}", place.id);
         }
     }
 }
 
-/// The squares in our table are the marked ones in the walking mesh of the client, all around.
+fn ways() -> impl Iterator<Item = (cgmath::Vector2<f32>, f32)> {
+    (0..64).map(|turn| turn as f32 * std::f32::consts::TAU / 64.).map(|angle| (cgmath::Vector2::new(angle.cos(), angle.sin()), angle))
+}
+
+/// All places of kind 1 in `eventzonedata.txt`, except the defensive position 107 of Jangan. It has no
+/// place in the files of the client.
 #[test]
-#[ignore = "set SILKROAD_DATA_PK2 to a local 1.696 archive"]
-fn every_camp_place_is_closed_where_the_map_marks_it() {
-    let camps: Vec<_> =
-        FORTRESSES.iter().flat_map(|one| places(one.id)).filter(|place| place.kind == Kind::Camp).collect();
-    assert_eq!(camps.len(), 34);
-    let near: HashSet<u16> = camps
-        .iter()
-        .flat_map(|camp| camp.stand().location().region().with_grid_neighbours())
-        .map(|region| region.id())
-        .collect();
+fn the_places_that_let_nobody_in_are_complete() {
+    let count = |fortress, kind| rows().iter().filter(|row| row.fortress == fortress && row.kind == kind).count();
+    let kinds = [Kind::Heart, Kind::Tower, Kind::Position, Kind::Camp];
+    assert_eq!([1, 6, 3, 4].map(|fortress| kinds.map(|kind| count(fortress, kind))), [
+        [1, 3, 17, 10], [1, 2, 14, 8], [1, 3, 16, 8], [1, 3, 20, 8],
+    ]);
+    assert_eq!(closed_places().len(), 116);
+    // Nothing stands on a defensive position, so nobody builds, repairs or upgrades there.
+    assert!(FORTRESSES.iter().flat_map(|one| places(one.id)).all(|place| place.kind != Kind::Position));
+}
+
+/// The ground around these places in the client's own walking mesh.
+fn mesh_around(around: &[&Place]) -> Navmesh {
+    let regions = around.iter().flat_map(|place| place.stand().location().region().with_grid_neighbours());
+    let near: HashSet<u16> = regions.map(|region| region.id()).collect();
     let data = pk2_sync::sync::readonly::Pk2::open_readonly(std::env::var_os("SILKROAD_DATA_PK2").unwrap(), "169841").unwrap();
     let mesh = silkroad_navmesh::builder::NavmeshBuilder::build_filtered(&data, |region| near.contains(&region.id()));
-    let mesh = Navmesh::from(mesh.unwrap());
-    for camp in camps {
-        let door = camp.door().unwrap();
-        let centre = camp.at.to_global();
-        let marked = |place: GlobalLocation| {
-            let local = place.to_local();
-            mesh.zones(local.0).iter().any(|zone| zone.name == "event" && zone.contains(local.1.x, centre.0.y, local.1.y))
+    Navmesh::from(mesh.unwrap())
+}
+
+/// What the client does without the zones.
+fn bare_stride(mesh: &Navmesh, from: GlobalPosition, to: GlobalLocation) -> Stride {
+    let bare: &silkroad_navmesh::GlobalNavmesh = mesh;
+    let local = from.to_local();
+    let origin = silkroad_game_base::LocalLocation(local.0, cgmath::Vector2::new(0., 0.)).to_global();
+    bare.player_stride(local.0, (local.1.x, local.1.y, local.1.z), (to.0.x - origin.0.x, to.0.y - origin.0.y))
+}
+
+/// The squares in our table are the marked ones in the walking mesh of the client, all around. Some
+/// marks are called `event`, those of larger models have the name of the place, like
+/// `structure_pos_bj_fort_stone_01_r180`. The client finds the row by both (010C1650).
+#[test]
+#[ignore = "set SILKROAD_DATA_PK2 to a local 1.696 archive"]
+fn every_closed_place_is_where_the_map_marks_it() {
+    let closed: Vec<_> = rows().iter().filter(|row| row.lets_nobody_in()).collect();
+    let mesh = mesh_around(&closed);
+    let mut wrong = Vec::new();
+    for place in closed {
+        let door = place.door().unwrap();
+        let centre = place.at.to_global();
+        let marked = |at: GlobalLocation| {
+            let local = at.to_local();
+            let named = |name: &str| {
+                let name = name.to_ascii_lowercase();
+                name == "event" || ["_defensive_", "_fort_stone_", "_guard_tower_"].iter().any(|part| name.contains(part))
+            };
+            mesh.zones(local.0).iter().any(|zone| named(&zone.name) && zone.contains(local.1.x, centre.0.y, local.1.y))
         };
-        for turn in 0..64 {
-            let angle = turn as f32 * std::f32::consts::TAU / 64.;
-            let way = cgmath::Vector2::new(angle.cos(), angle.sin());
+        for (way, angle) in ways() {
             let edge = door.nearest(GlobalLocation(centre.to_location().0 + way * 1000.));
             let inward = cgmath::InnerSpace::normalize(centre.to_location().0 - edge.0);
             let at = |far: f32| GlobalLocation(edge.0 + inward * far);
+            let stands = |far: f32| at(far).with_y(centre.0.y);
+            let mut check = |fits: bool, what: &str| if !fits { wrong.push(format!("{} {angle}: {what}", place.id)) };
             // Some lie across two regions, and each of them has the whole square.
-            assert!(marked(at(1.)) && mesh.is_camp_place(at(1.)), "{} {angle}: inside", camp.id);
-            assert!(!marked(at(-1.)) && !mesh.is_camp_place(at(-1.)), "{} {angle}: outside", camp.id);
-            let (inside, outside) = (at(3.).with_y(centre.0.y), at(-3.).with_y(centre.0.y));
-            assert_eq!(mesh.player_stride(outside, at(3.)), Stride::Blocked, "{} {angle}: in", camp.id);
-            assert_ne!(mesh.player_stride(inside, at(-3.)), Stride::Blocked, "{} {angle}: out", camp.id);
+            check(marked(at(1.)) && mesh.is_closed_place(stands(1.)), "inside");
+            check(!marked(at(-1.)) && !mesh.is_closed_place(stands(-1.)), "outside");
+            check(mesh.player_stride(stands(-3.), at(3.)) == Stride::Blocked, "in");
+            check(mesh.player_stride(stands(3.), at(-3.)) == bare_stride(&mesh, stands(3.), at(-3.)), "out");
         }
+    }
+    assert!(wrong.is_empty(), "{} {wrong:#?}", wrong.len());
+}
+
+/// The client asks only who walks onto the marked triangles themselves. A way below or above stays open.
+#[test]
+#[ignore = "set SILKROAD_DATA_PK2 to a local 1.696 archive"]
+fn a_way_on_another_floor_of_a_closed_place_stays_open() {
+    let closed: Vec<_> = rows().iter().filter(|row| row.lets_nobody_in()).collect();
+    let mesh = mesh_around(&closed);
+    let (mut wrong, mut stopped, mut other) = (Vec::new(), 0, 0);
+    for place in closed {
+        let door = place.door().unwrap();
+        let centre = place.at.to_global();
+        for (way, angle) in ways() {
+            let edge = door.nearest(GlobalLocation(centre.to_location().0 + way * 1000.));
+            let inward = cgmath::InnerSpace::normalize(centre.to_location().0 - edge.0);
+            let (outside, inside) = (GlobalLocation(edge.0 - inward * 3.), GlobalLocation(edge.0 + inward * 3.));
+            let floors = (-8..=8).filter_map(|floor| mesh.walkable_height_near(outside, centre.0.y + floor as f32 * 20.));
+            let mut floors: Vec<_> = floors.chain(mesh.ground_height(outside)).collect();
+            floors.sort_by(f32::total_cmp);
+            floors.dedup_by(|a, b| (*a - *b).abs() < 1.);
+            // Nobody stands on the terrain just below a floor.
+            let covered = |y: f32| floors.iter().any(|floor| (1. ..20.).contains(&(floor - y)));
+            for &y in floors.iter().filter(|y| !covered(**y)) {
+                // In short steps, because each region has its own mesh and some places touch a border.
+                let mut here = outside.with_y(y);
+                let mut bare = Stride::Unknown;
+                for part in 1..=60 {
+                    let next = GlobalLocation(outside.0 + inward * (part as f32 * 0.1));
+                    bare = bare_stride(&mesh, here, next);
+                    let height = match bare {
+                        Stride::Blocked => break,
+                        Stride::Object(height) => Some(height),
+                        Stride::Ground | Stride::Unknown => mesh.ground_height(next),
+                    };
+                    here = next.with_y(height.unwrap_or(here.0.y));
+                }
+                // The marked triangles lie up to 9 units above or below the place in the table.
+                let onto_it = matches!(bare, Stride::Object(height) if (height - centre.0.y).abs() < 10.);
+                let ours = mesh.player_stride(outside.with_y(y), inside);
+                match (bare, onto_it) {
+                    (Stride::Blocked, _) => continue,
+                    (_, true) => stopped += 1,
+                    _ => other += 1,
+                }
+                if (ours == Stride::Blocked) != onto_it {
+                    wrong.push(format!("{} {:?} {angle}: at {y} for {}: {bare:?} {ours:?}", place.id, place.kind, centre.0.y));
+                }
+            }
+        }
+    }
+    println!("{stopped} stopped, {other} on another floor");
+    assert!(wrong.is_empty() && stopped > 5_000, "{} {wrong:#?}", wrong.len());
+}
+
+/// People walk up to every heart and every tower on the shipped map, near enough for a sword.
+#[test]
+#[ignore = "set SILKROAD_DATA_PK2 to a local 1.696 archive"]
+fn a_sword_reaches_every_heart_and_every_tower_on_the_shipped_map() {
+    let targets: Vec<_> = rows().iter().filter(|row| matches!(row.kind, Kind::Heart | Kind::Tower)).collect();
+    let mesh = mesh_around(&targets);
+    for place in targets {
+        let structure = StructureBundle::new(place, place.ref_id, 1, Health::new(1_000)).structure;
+        let centre = place.stand();
+        let near = ways().step_by(4).filter(|(way, _)| {
+            let start = GlobalLocation(centre.location().0 + way * 200.);
+            let Some(height) = mesh.walkable_height_near(start, centre.position().0.y) else { return false };
+            let mut here = start.with_y(height);
+            for _ in 0..200 {
+                let next = GlobalLocation(here.to_location().0 - way * 1.);
+                let height = match mesh.player_stride(here, next) {
+                    Stride::Blocked => break,
+                    Stride::Object(height) => Some(height),
+                    Stride::Ground => mesh.ground_height(next),
+                    Stride::Unknown => mesh.height_for(next),
+                };
+                here = next.with_y(height.unwrap_or(here.0.y));
+            }
+            let from = Position::new(here, centre.rotation());
+            assert!(!mesh.is_closed_place(here), "{}", place.id);
+            cgmath::MetricSpace::distance(here.to_location().0, structure.aim(&from, &centre).0) <= 5.
+        });
+        let near = near.count();
+        println!("{} {:?}: {near} of 16", place.id, place.kind);
+        assert!(near >= 4, "{} {near}", place.id);
     }
 }

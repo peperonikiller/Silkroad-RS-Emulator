@@ -630,8 +630,7 @@ pub(crate) fn action(
                 }
                 let weapon = inventory.and_then(|inv| inv.get_equipment_item(EquipmentSlot::Weapon));
                 let range =
-                    crate::game::training::attack_reach(attacker_status, skill, weapon.map(|item| item.reference)) + 20.0
-                        + fighters.structure(target).map_or(0.0, |structure| structure.bulk());
+                    crate::game::training::attack_reach(attacker_status, skill, weapon.map(|item| item.reference)) + 20.0;
                 let monster_combat = monster || target_monster;
                 let aim = fighters.aim(target, position, target_pos);
                 let distance_squared = position.distance_on_map(target_pos, aim);

@@ -162,14 +162,16 @@ The structures and the guards stand only in a war, as the owner decided. Until t
 - Defending is free, and allies of the owner cannot attack.
 - A guild in a guild war, and one that comes after the last place is taken, get the general text `2839`. A full fortress says `1C1C`. The client has no text of its own for these.
 - The pulley moves the gate that is nearest to it. No table joins them.
-- Attackers can swing at towers and the heart from 67 units farther away than at monsters, because the client stops at their foot. That value is estimated from the size of the models.
 - The distance to a gate is measured to the nearest point of its model, so it can be hit at its wings. 
 - The health of a structure reaches the client like that of a monster: in the spawn, in the answer to a click and as damage in `B070`. Neither gets a `3057` with its health.
 - An hour is the limit for a clock that is set back.
 - The war ends no look. A cape, an arena and a job outfit do, but no text of the client names the fortress war.
-- Gates and barricades stop players on the server while they stand and are closed, and the 34 places for camps always do, in peace and without a camp too. The client asks column 4 of `eventzonedata.txt` when somebody steps onto a marked zone (`00D8A400`): kind 1 lets nobody in at any time. Whoever is on such a place can leave it. On 28 December 2026 a client stopped at the empty place 172 and the server ran on for 69 seconds.
-- Kind 1 are also hearts, towers and the 68 defensive positions. The server lets players walk over those. The client stops there and can then stand somewhere else than on the server until it is told its place, see [walls outdoors](walls-outdoors.md).
-- A camp is hit at the nearest point of its square, like a gate.
+- Gates and barricades stop players on the server while they stand and are closed, and 116 other places always do, in peace and with nothing on them too: 34 places for camps, 4 hearts, 11 towers and 67 defensive positions. The client asks column 4 of `eventzonedata.txt` when somebody steps onto a marked zone (`00D8A400`): kind 1 lets nobody in at any time. It does not ask for the state there, so a destroyed tower or heart stays closed. Whoever is on such a place can leave it. On 28 December 2026 a client stopped at the empty place 172 and the server ran on for 69 seconds.
+- The squares come from the marked triangles in the walking mesh of the client. A model of its own, like a tower of Jangan, has a mark called `event` at the place of the structure. A larger model has marks with the name of the place, like `structure_pos_bj_fort_stone_01_r180`. The client looks for the row by the number of the object or else by this name without `_r180` (`010C1650`, `010BF990`). The 68th defensive position, 107 of Jangan, has no place in `objectstring.ifo` and no mark, so nothing is closed there. All marks are rectangles but one: position 147 of Bandit is slightly skewed, and the table is up to half a unit (5 cm) off at one side.
+- Only the floor with the marks is closed. The server takes 50 units up and down for it. The small defensive positions lie on walls about 100 units or more above the way below.
+- Barricades have rows and places of their own. Nothing is built on a defensive position.
+- Camps, hearts and towers are hit at the nearest point of their square, like a gate. Repair kits and siege vehicles measure to it too.
+- Local choice: a teleport skill, a charge or a push never ends inside a closed place. The skill or the push is refused as at a wall. Whether the client checks that is not known.
 - The place and size of closed gates come from the walking mesh of their models.
 - The rate goes from 0 to 20 percent. The slider of the client also allows negative rates. Those would pay customers with gold that nobody gave, so they are refused with `2815`.
 - The introduction has at most 100 characters. The limit of the client is not known.
