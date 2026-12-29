@@ -834,6 +834,21 @@ fn login_skips_expired_or_missing_scrolls() {
     assert!(game.shown(owner).is_some(), "manual recovery of bag contents");
 }
 
+/// What is left of a letter in the code page of the client, see `TypedText`.
+#[test]
+fn a_name_with_an_unreadable_letter_is_refused_and_the_pet_keeps_its_own() {
+    let mut game = Game::new();
+    let (owner, peer) = game.join(1, &[(17, scroll())]);
+    game.use_scroll(owner);
+    let pet = game.shown(owner).unwrap();
+    let before = game.keeper(owner).get(PET).unwrap().name.clone();
+    sent(&peer);
+    game.send(owner, PetRenameRequest { pet, name: "J\u{FFFD}rg".into() });
+    let codes: Vec<_> = std::iter::from_fn(|| peer.sent()).filter_map(|packet| packet.into_packet().ok()).collect();
+    assert!(matches!(codes[..], [PetRenameResponse::Failure { reason: 0x440e }]), "{codes:?}");
+    assert_eq!(game.keeper(owner).get(PET).unwrap().name, before);
+}
+
 #[test]
 fn login_restores_once_without_an_item_use_reply() {
     let mut game = Game::new();

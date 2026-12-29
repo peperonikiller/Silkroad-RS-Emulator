@@ -69,12 +69,13 @@ pub struct LevelUpRequest {
 }
 
 /// Writer 00D40210. The title goes to one member, by character ID.
-#[derive(Clone, Debug, Serialize, Deserialize, ByteSize, Packet)]
+#[derive(Clone, Debug, Serialize, ByteSize, Packet)]
 #[packet(opcode = 0x7256)]
 pub struct TitleRequest {
     pub member: u32,
     pub title: String,
 }
+crate::typed_text::read_typed!(TitleRequest { member: u32, title: TypedText });
 
 /// Reader 00DE4590. It skips the guild ID.
 #[derive(Clone, Debug, Serialize, Deserialize, ByteSize, Packet, PartialEq, Eq)]

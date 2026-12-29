@@ -1,6 +1,7 @@
 //! Consignment market of the official 1.696 client. The list of a seller
 //! (750E and B50E) lives in `inventory`. See docs/systems/consignment.md for
 //! the client address behind every layout.
+use crate::typed_text::TypedText;
 use crate::inventory::ItemInfo;
 use skrillax_packet::Packet;
 use skrillax_serde::{ByteSize, Deserialize, Serialize};
@@ -92,7 +93,7 @@ pub struct ConsignmentSettle {
 }
 
 /// 00D45C80. Mode 2 turns the page of the search before it.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ByteSize, Packet)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, ByteSize, Packet)]
 #[packet(opcode = 0x750C)]
 pub struct ConsignmentSearch {
     pub mode: u8,
@@ -101,6 +102,7 @@ pub struct ConsignmentSearch {
     pub degree: u8,
     pub text: String,
 }
+crate::typed_text::read_typed!(ConsignmentSearch { mode: u8, page: u8, category: u32, degree: u8, text: TypedText });
 
 /// 00D45690. The client turns item names into reference IDs by itself.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ByteSize, Packet)]
@@ -115,7 +117,7 @@ pub struct ConsignmentNameSearch {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ByteSize)]
 pub struct ConsignmentNames {
     pub references: Vec<u32>,
-    pub text: String,
+    pub text: TypedText,
 }
 
 /// 00E02CA0.

@@ -208,11 +208,12 @@ impl FriendListInfo {
     }
 }
 
-#[derive(Clone, Deserialize, ByteSize, Serialize, Packet, Debug)]
+#[derive(Clone, ByteSize, Serialize, Packet, Debug)]
 #[packet(opcode = 0x7302)]
 pub struct AddFriend {
     pub name: String,
 }
+crate::typed_text::read_typed!(AddFriend { name: TypedText });
 
 #[derive(Clone, Deserialize, ByteSize, Serialize, Packet, Debug)]
 #[packet(opcode = 0x7310)]

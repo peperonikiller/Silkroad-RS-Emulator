@@ -111,7 +111,7 @@ pub(crate) fn handle_list_request(
                 let character = match create_character_from(
                     playing.0.id,
                     server_id.0,
-                    character_name.clone(),
+                    character_name.to_string(),
                     *ref_id,
                     *scale,
                     *chest,
@@ -172,7 +172,7 @@ pub(crate) fn handle_list_request(
                     user_id: playing.0.id,
                     server_id: server_id.0,
                 };
-                let name = character_name.clone();
+                let name = character_name.to_string();
                 let deletion_minutes = settings.deletion_time;
                 let character_persistence = (*character_persistence).clone();
                 character_list.delete = Some(task_creator.create_task(async move {
@@ -194,7 +194,7 @@ pub(crate) fn handle_list_request(
                     continue;
                 }
                 let server_id = server_id.0;
-                let name = character_name.clone();
+                let name = character_name.to_string();
                 let character_persistence = (*character_persistence).clone();
                 character_list.name_check = Some(task_creator.create_task(async move {
                     let available = character_persistence.is_name_available(server_id, &name).await?;
@@ -217,7 +217,7 @@ pub(crate) fn handle_list_request(
                     user_id: playing.0.id,
                     server_id: server_id.0,
                 };
-                let name = character_name.clone();
+                let name = character_name.to_string();
                 let character_persistence = (*character_persistence).clone();
                 character_list.restore =
                     Some(task_creator.create_task(async move { character_persistence.restore(owner, &name).await }));

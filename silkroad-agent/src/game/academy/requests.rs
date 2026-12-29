@@ -217,7 +217,7 @@ fn complete(
             }
         },
         Command::Publish(wanted) | Command::Edit(wanted) => {
-            if wanted.text.is_empty() || wanted.text.len() > RECRUIT_TEXT_LIMIT || wanted.text.contains('\0') {
+            if wanted.text.is_empty() || wanted.text.chars().count() > RECRUIT_TEXT_LIMIT || wanted.text.contains('\0') {
                 return Err(reason::FAILED);
             }
         },

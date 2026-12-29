@@ -23,11 +23,12 @@ pub struct AcademyInvite {
     pub target: u32,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize, ByteSize, Packet)]
+#[derive(Clone, Debug, Serialize, ByteSize, Packet)]
 #[packet(opcode = 0x7473)]
 pub struct AcademyBan {
     pub name: String,
 }
+crate::typed_text::read_typed!(AcademyBan { name: TypedText });
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, ByteSize, Packet)]
 #[packet(opcode = 0x7474)]
@@ -41,11 +42,12 @@ pub struct AcademyGraduate {
     pub rating: u8,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize, ByteSize, Packet)]
+#[derive(Clone, Debug, Serialize, ByteSize, Packet)]
 #[packet(opcode = 0x7476)]
 pub struct AcademyForceGraduate {
     pub name: String,
 }
+crate::typed_text::read_typed!(AcademyForceGraduate { name: TypedText });
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ByteSize, Packet)]
 #[packet(opcode = 0x7477)]

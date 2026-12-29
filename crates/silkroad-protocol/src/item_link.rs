@@ -1,5 +1,6 @@
 //! Item links in chat lines of the official 1.696 client. See
 //! docs/systems/item-links.md.
+use crate::typed_text::TypedText;
 use crate::chat::ChatTarget;
 use crate::inventory::{ItemContentData, RentInfo};
 use skrillax_packet::Packet;
@@ -13,13 +14,14 @@ pub const LINK_START: char = '\u{2}';
 pub const LINK_END: char = '\u{3}';
 
 /// 00C8ACB8, Ctrl and a click on a bag item.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ByteSize, Packet)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, ByteSize, Packet)]
 #[packet(opcode = 0x7505)]
 pub struct ItemLinkCreate {
     /// Counted like every bag position on the wire. The first bag slot is 17.
     pub slot: u32,
     pub name: String,
 }
+crate::typed_text::read_typed!(ItemLinkCreate { slot: u32, name: TypedText });
 
 /// 00DBDFA0. The client reads and drops the failure code.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ByteSize, Packet)]
@@ -37,7 +39,7 @@ pub enum ItemLinkCreated {
 pub struct ItemLinkAnnounce {
     pub target: ChatTarget,
     #[silkroad(when = "matches!(target, ChatTarget::PrivateMessage)")]
-    pub recipient: Option<String>,
+    pub recipient: Option<TypedText>,
     pub links: Vec<u64>,
 }
 

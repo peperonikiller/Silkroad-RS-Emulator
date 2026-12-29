@@ -164,7 +164,7 @@ async fn execute(
                 }
                 // The same answer as for an unknown name.
                 if refusing.contains(&name.to_lowercase()) {
-                    failed_names.push(Rejected { name, error: 0xdc12 });
+                    failed_names.push(Rejected { name: name.into(), error: 0xdc12 });
                     continue;
                 }
                 // This lock never waits for one that a trade or a block list
@@ -184,12 +184,12 @@ async fn execute(
                       WHERE gm.character_id=s.id AND dest.character_id=r.id) END FOR KEY SHARE OF r",
                 )
                 .bind(actor)
-                .bind(&name)
+                .bind(name.as_str())
                 .bind(i32::from(kind))
                 .fetch_optional(&mut *db)
                 .await?;
                 let Some((recipient, sender, own_guild)) = target else {
-                    failed_names.push(Rejected { name, error: 0xdc12 });
+                    failed_names.push(Rejected { name: name.into(), error: 0xdc12 });
                     continue;
                 };
                 // The alliance list of the client names the own master too, who
@@ -217,7 +217,7 @@ async fn execute(
                 .fetch_optional(&mut *db)
                 .await?
                 else {
-                    failed_names.push(Rejected { name, error: 0xdc13 });
+                    failed_names.push(Rejected { name: name.into(), error: 0xdc13 });
                     continue;
                 };
                 delivery.push((
@@ -704,7 +704,7 @@ async fn personal_mail_is_private() -> Result<(), sqlx::Error> {
         kind: ALLIANCE,
         subject: "Alliance".into(),
         body: "Hello".into(),
-        recipients: names.iter().map(|name| name.to_string()).collect(),
+        recipients: names.iter().map(|&name| name.into()).collect(),
     };
     let names = ["Own", "Ally", "ALLY", "Member", "Foreign", "Outsider", "Third"];
     let mut delivered = vec![];

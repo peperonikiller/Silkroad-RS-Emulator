@@ -1,3 +1,4 @@
+use crate::typed_text::TypedText;
 use skrillax_packet::Packet;
 use skrillax_serde::*;
 use skrillax_stream::registry::PacketRegistryBuilder;
@@ -128,7 +129,7 @@ impl CharacterListResult {
 pub enum CharacterListRequestAction {
     #[silkroad(value = 1)]
     Create {
-        character_name: String,
+        character_name: TypedText,
         ref_id: u32,
         scale: u8,
         chest: u32,
@@ -139,15 +140,15 @@ pub enum CharacterListRequestAction {
     #[silkroad(value = 2)]
     List,
     #[silkroad(value = 3)]
-    Delete { character_name: String },
+    Delete { character_name: TypedText },
     #[silkroad(value = 4)]
-    CheckName { character_name: String },
+    CheckName { character_name: TypedText },
     #[silkroad(value = 5)]
-    Restore { character_name: String },
+    Restore { character_name: TypedText },
     #[silkroad(value = 9)]
     ShowJobSpread,
     #[silkroad(value = 0x10)]
-    AssignJob { character_name: String, job: u8 },
+    AssignJob { character_name: TypedText, job: u8 },
 }
 
 impl CharacterListRequestAction {
@@ -161,7 +162,7 @@ impl CharacterListRequestAction {
         weapon: u32,
     ) -> Self {
         CharacterListRequestAction::Create {
-            character_name,
+            character_name: character_name.into(),
             ref_id,
             scale,
             chest,
@@ -172,19 +173,19 @@ impl CharacterListRequestAction {
     }
 
     pub fn delete(character_name: String) -> Self {
-        CharacterListRequestAction::Delete { character_name }
+        CharacterListRequestAction::Delete { character_name: character_name.into() }
     }
 
     pub fn checkname(character_name: String) -> Self {
-        CharacterListRequestAction::CheckName { character_name }
+        CharacterListRequestAction::CheckName { character_name: character_name.into() }
     }
 
     pub fn restore(character_name: String) -> Self {
-        CharacterListRequestAction::Restore { character_name }
+        CharacterListRequestAction::Restore { character_name: character_name.into() }
     }
 
     pub fn assignjob(character_name: String, job: u8) -> Self {
-        CharacterListRequestAction::AssignJob { character_name, job }
+        CharacterListRequestAction::AssignJob { character_name: character_name.into(), job }
     }
 }
 
@@ -402,11 +403,12 @@ fn native_job_selection_roundtrip() {
     }
 }
 
-#[derive(Clone, Serialize, Deserialize, ByteSize, Packet, Debug)]
+#[derive(Clone, Serialize, ByteSize, Packet, Debug)]
 #[packet(opcode = 0x7001)]
 pub struct CharacterJoinRequest {
     pub character_name: String,
 }
+crate::typed_text::read_typed!(CharacterJoinRequest { character_name: TypedText });
 
 #[derive(Clone, Copy, Deserialize, Serialize, ByteSize, Packet, Debug)]
 #[packet(opcode = 0xB001)]

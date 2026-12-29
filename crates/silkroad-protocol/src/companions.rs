@@ -82,12 +82,13 @@ pub enum PetReleaseResponse {
 }
 
 /// Sender 00E587D0. The new name arrives through 30C9 operation 5.
-#[derive(Clone, Debug, Packet, Serialize, Deserialize, ByteSize)]
+#[derive(Clone, Debug, Packet, Serialize, ByteSize)]
 #[packet(opcode = 0x7117)]
 pub struct PetRenameRequest {
     pub pet: u32,
     pub name: String,
 }
+crate::typed_text::read_typed!(PetRenameRequest { pet: u32, name: TypedText });
 
 #[derive(Clone, Copy, Debug, Packet, Serialize, Deserialize, ByteSize)]
 #[packet(opcode = 0xB117)]

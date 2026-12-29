@@ -21,13 +21,14 @@ pub enum BlockAction {
     Remove,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ByteSize, Packet)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, ByteSize, Packet)]
 #[packet(opcode = 0x730d)]
 pub struct BlockRequest {
     pub kind: BlockKind,
     pub action: BlockAction,
     pub name: String,
 }
+crate::typed_text::read_typed!(BlockRequest { kind: BlockKind, action: BlockAction, name: TypedText });
 
 /// The texts that 0xdf8bf0 shows for each code.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, ByteSize)]

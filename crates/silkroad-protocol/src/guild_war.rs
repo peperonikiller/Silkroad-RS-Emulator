@@ -30,12 +30,13 @@ pub struct WarTerms {
 }
 
 /// Writer 00D3DCD0, fields 00D3B4F0.
-#[derive(Clone, Debug, Serialize, Deserialize, ByteSize, Packet)]
+#[derive(Clone, Debug, Serialize, ByteSize, Packet)]
 #[packet(opcode = 0x7110)]
 pub struct WarRequest {
     pub guild: String,
     pub terms: WarTerms,
 }
+crate::typed_text::read_typed!(WarRequest { guild: TypedText, terms: WarTerms });
 
 /// Writer 00D3DB30. The client asks "Do you propose to end the war?" first.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, ByteSize, Packet)]

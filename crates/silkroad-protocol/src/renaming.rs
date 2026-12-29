@@ -1,6 +1,6 @@
 //! 1.696 name changes at an NPC. Requests 0xd29f20 (check a name), 0xd2a770
 //! (confirm) and 0xd2b060 (start), answer 0xdb7560.
-use crate::jobs::TypedText;
+use crate::typed_text::TypedText;
 use skrillax_packet::Packet;
 use skrillax_serde::*;
 use skrillax_stream::registry::PacketRegistryBuilder;
