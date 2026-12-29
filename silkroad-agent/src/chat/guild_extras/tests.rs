@@ -530,11 +530,23 @@ async fn guild_transactions() -> Result<(), sqlx::Error> {
         .fetch_one(&mut *tx)
         .await?;
     assert_eq!(role, 0, "a master has no role");
+    // Two wars of this guild, and one for another guild before.
+    sqlx::raw_sql(
+        "CREATE TEMP TABLE local_guild_war_member (character_id integer, guild_id integer, war_id integer,
+           points integer, kills integer, deaths integer);
+         INSERT INTO local_guild_war_member VALUES (2, 1, 5, 400, 2, 1), (2, 1, 6, 200, 1, 0), (2, 8, 4, 900, 9, 9);",
+    )
+    .execute(&mut *tx)
+    .await?;
     // The client needs one from the roster, and only for the present master.
     let states = crate::chat::guild::load(&mut tx, vec![1], true).await?;
     let (_, roster, sheet) = &states[&1];
     let shown: Vec<_> = roster.iter().filter(|row| row.siege != 0).map(|row| (row.id, row.siege)).collect();
     assert_eq!((shown, sheet.people[&2].role, sheet.people[&1].role), (vec![(2, 1)], 1, 0));
+    let mut war: Vec<_> =
+        roster.iter().map(|row| (row.id, row.war_contribution, row.war_kills, row.war_deaths)).collect();
+    war.sort_unstable();
+    assert_eq!(war, [(1, 0, 0, 0), (2, 600, 3, 1), (3, 0, 0, 0)]);
 
     // Level 1 holds 15 members.
     sqlx::raw_sql(

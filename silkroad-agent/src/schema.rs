@@ -81,6 +81,7 @@ const NEEDED: &[(&str, &str, &str)] = &[
     ("20261231235500_convoy_manifest", "job_caravan_carts", "cargo"),
     ("20261231237000_collection_books", "character_collections", "pages"),
     ("20261231238000_fortress_production", "local_fortress_production", "started_at"),
+    ("20261231240000_guild_war_members", "local_guild_war_member", "deaths"),
 ];
 
 pub(crate) async fn missing_migrations(pool: &PgPool) -> Result<Vec<&'static str>, sqlx::Error> {
@@ -138,6 +139,7 @@ mod tests {
                     || name == "20261231231000_title_end"
                     || name == "20261231231500_stall_decorations"
                     || name == "20261231234000_quest_times"
+                    || name == "20261231240000_guild_war_members"
                     || name == "20261231235500_convoy_manifest"
                     || name == "20261231237000_collection_books"
                     || name == "20261231238000_fortress_production"

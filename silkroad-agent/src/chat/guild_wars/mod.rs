@@ -26,7 +26,7 @@ use silkroad_protocol::local_guild::{GuildAck, GuildChange};
 use silkroad_protocol::party::{InvitationAnswer, PartyInvitation};
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, SystemTime};
-use store::{Agreement, Begun, Score, Stored};
+use store::{Agreement, Begun, Members, Score, Stored};
 use tokio::sync::oneshot::{error::TryRecvError, Receiver};
 
 const MASTER_AWAY: u16 = 0x4c3b;
@@ -75,14 +75,16 @@ struct War {
     /// The winner, 0 for a draw. Stays here until it is stored.
     over: Option<u32>,
     unsaved: bool,
+    members: Members,
 }
 
 impl War {
     fn new(stored: Stored, now: Duration) -> Self {
-        let Stored { id, guilds, names, victory, points, left } = stored;
+        let Stored { id, guilds, names, victory, points, left, members } = stored;
         let ends_at = now + Duration::from_secs(left);
         let deadline = SystemTime::now() + Duration::from_secs(left);
-        War { id, guilds, names, victory, points, ends_at, deadline, closing: None, over: None, unsaved: false }
+        let (closing, over, unsaved) = (None, None, false);
+        War { id, guilds, names, victory, points, ends_at, deadline, closing, over, unsaved, members }
     }
 
     fn side(&self, guild: u32) -> Option<usize> {
@@ -285,7 +287,8 @@ fn settle(
                 let Agreement { guilds, victory, seconds, .. } = agreement;
                 let left = seconds.into();
                 if !wars.open.iter().any(|war| war.id == id) {
-                    wars.open.push(War::new(Stored { id, guilds, names, victory, points: [0; 2], left }, now));
+                    let (points, members) = default();
+                    wars.open.push(War::new(Stored { id, guilds, names, victory, points, left, members }, now));
                 }
                 // A client without a roster gets one, and the war with it.
                 queue.sync(guilds.map(|guild| guild as i32).into());
@@ -341,7 +344,9 @@ fn settle(
     }
     if wars.saving.is_none() && wars.loading.is_none() && wars.open.iter().any(|war| war.unsaved) {
         let unsaved = wars.open.iter_mut().filter_map(|war| std::mem::take(&mut war.unsaved).then_some(war));
-        let scores: Vec<_> = unsaved.map(|war| Score { id: war.id, points: war.points, over: war.over }).collect();
+        let score =
+            |war: &mut War| Score { id: war.id, points: war.points, over: war.over, members: war.members.clone() };
+        let scores: Vec<_> = unsaved.map(score).collect();
         wars.saving = Some((scores.clone(), tasks.create_task(store::save((**pool).clone(), scores))));
     }
     if wars.inspection.is_none() && now >= wars.inspect_at && wars.running().next().is_some() {
@@ -579,6 +584,10 @@ fn kills(
         let Some(side) = war.side(guild) else { continue };
         let points = u32::from(level.current_level()) * POINTS_PER_LEVEL;
         war.points[side] = (war.points[side] + points).min(MAX_POINTS);
+        // The client counts the same from the message below (00EACBF0).
+        let killer = war.members.entry((guild, scorer.character.id)).or_default();
+        (killer.points, killer.kills) = ((killer.points + points).min(MAX_POINTS), killer.kills + 1);
+        war.members.entry((war.guilds[1 - side], loser.character.id)).or_default().deaths += 1;
         war.unsaved = true;
         tell(known, id, &clients, |(entity, viewer)| {
             let (scorer, member, name) = if viewer == guild {
