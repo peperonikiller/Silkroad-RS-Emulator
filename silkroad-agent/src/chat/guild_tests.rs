@@ -656,7 +656,9 @@ async fn succession_founding_and_audience() -> Result<(), sqlx::Error> {
         include_str!("../../../migrations/20261227000011_guild_unions.sql"),
         include_str!("../../../migrations/20261227000016_guild_history.sql"),
         include_str!("../../../migrations/20261227000018_guild_election_winner.sql"),
+        include_str!("../../../migrations/20261229000013_guild_war.sql"),
         include_str!("../../../migrations/20261229000014_guild_roles.sql"),
+        include_str!("../../../migrations/20261231240000_guild_war_members.sql"),
     ] {
         sqlx::raw_sql(migration).execute(&mut *tx).await?;
     }
