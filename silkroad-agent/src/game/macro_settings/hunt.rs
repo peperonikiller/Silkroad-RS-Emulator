@@ -5,6 +5,7 @@ mod dungeon;
 mod protection;
 pub(crate) mod ranks;
 mod pursuit;
+mod xp;
 mod route;
 mod roam;
 mod travel;
@@ -196,6 +197,7 @@ pub(crate) struct Run {
     last: Option<(Entity, Duration)>,
     skip: Option<(Entity, Duration)>,
     xp:u64,
+    pace: xp::Pace,
     kills:u64,
     pub(crate) mail: std::sync::Arc<std::sync::Mutex<crate::chat::web::Mailbox>>,
     roaming: Option<(Position, Duration)>,
@@ -239,6 +241,7 @@ impl Run {
             last: None,
             skip: None,
             xp:0,kills:0,
+            pace: xp::Pace::default(),
             mail:default(),
             roaming: None,
             pursuit: default(),
@@ -285,6 +288,7 @@ impl Run {
         self.center = at;
         self.since = now;
         self.xp=0;
+        self.pace = xp::Pace::default();
         self.kills=0;
         self.mail.lock().unwrap().rares.clear();
         self.plan = Some(plan);
@@ -324,8 +328,8 @@ pub(crate) fn tick(
     server: Res<ServerId>,
     mut poll: Local<Poll>,
     stalls: Option<Res<Stalls>>,
-    (quests,nav,shutdown): (Option<Res<crate::game::quest::StarterQuests>>,Option<Res<crate::ext::Navmesh>>,
-        Option<Res<crate::management::ShutdownRequest>>),
+    (quests,nav,shutdown,config): (Option<Res<crate::game::quest::StarterQuests>>,Option<Res<crate::ext::Navmesh>>,
+        Option<Res<crate::management::ShutdownRequest>>, Res<crate::config::GameConfig>),
     mut rage: MessageWriter<PlayerInputEvent<BerserkRequest>>,
     mut cmds: Commands,
     mut peers: Query<(
@@ -339,6 +343,8 @@ pub(crate) fn tick(
         Option<&crate::comp::Playing>,
         Option<&mut crate::comp::player::StatPoints>,
         Has<crate::persistence::ProgressHold>,
+        &crate::comp::exp::Leveled,
+        &crate::comp::exp::Experienced,
     )>,
     mut players: Query<
         (
@@ -389,7 +395,7 @@ pub(crate) fn tick(
     let (mut ids, mut owners, mut keys, mut reports) = (vec![], vec![], vec![], vec![]);
     for (entity, p, actor, pos, hp, mp, bag, mac, vis, book, status, mut goal, mut run, leaving, journal) in &mut players {
         let id = p.character.id as i32;
-        let Ok((client, boosts, offline, shop_offline, shop_msg, buffed, moving, playing, points, held)) = peers.get_mut(entity) else {
+        let Ok((client, boosts, offline, shop_offline, shop_msg, buffed, moving, playing, points, held, level, experience)) = peers.get_mut(entity) else {
             continue;
         };
         let plus = boosts.and_then(|b| b.offline_hunt_until(crate::game::inventory::current_unix_ms()));
@@ -574,7 +580,23 @@ pub(crate) fn tick(
             let effects: Vec<_> = status.buffs.iter().map(|b| (b.skill_id, b.remaining_ms)).collect();
             let active = quests.as_deref().zip(journal).map(|(q,j)|q.web_progress(j));
             let floor = serde_json::to_value(run.radar(nav.as_deref(), pos)).unwrap_or_default();
-            let stats=json!({"xp":run.xp,"kills":run.kills,"rares":run.mail.lock().unwrap().rares});
+            let level = level.current_level();
+            let capped = level >= config.max_level;
+            let current = experience.experience();
+            let required = if capped {
+                None
+            } else {
+                WorldData::levels().get_exp_for_level(level).filter(|&n| n > 0)
+            };
+            let elapsed = now.saturating_sub(run.since).as_secs();
+            let gained = run.xp;
+            let eta = if run.plan.is_some() {
+                required.and_then(|n| run.pace.estimate(elapsed, gained, n.saturating_sub(current)))
+            } else {
+                None
+            };
+            let progress = json!({"level":level, "current":current, "required":required, "capped":capped, "etaSeconds":eta});
+            let stats=json!({"progress":progress,"xp":run.xp,"kills":run.kills,"rares":run.mail.lock().unwrap().rares});
             reports.push(json!({"stats":stats,"dungeonKey":dungeon::key(pos),"floor":floor,"height":loc.1.y/10.,"quests":active,"bag":supply::inventory(bag),"location":xy(pos),"huntRadius":run.plan.as_ref().map(|p|p.radius),"traveling":run.trip.is_some(),"centerRegion":run.center.location().region().id(),"center":xy(if run.plan.is_some(){&run.center}else{pos}),"region":loc.0.id(),"dungeon":loc.0.is_dungeon(),"town":is_town(loc.0),"points":points,"effects":effects,"rage":p.character.berserk_points,"spirit":crate::game::devil::auto_skill(bag),"speedDrugs":drive::drugs(bag),"stall":sale,"stallOffline":shop_offline,"stallMessage":shop_msg.map(|m|m.0),"inventory":items,"nearby":nearby,"learned":learned(book),"supplies":supplies,"plusUntil":plus,"offline":offline || detach,"active":run.plan.is_some(),"state":run.state,"seq":run.seq,"hp":hp.current_health,"maxHp":hp.max_health,"mp":mp.current_mana,"maxMp":mp.max_mana,"elapsed":now.saturating_sub(run.since).as_secs(),"attempts":run.attempts,"pickups":run.pickups,"native":mac.enabled,"attackIds":skills.attack.skills,"buffIds":skills.buff.skills}).to_string());
         }
         if run.trip.is_some() || run.plan.is_none() || now < run.next || status.is_action_blocked() {
@@ -945,7 +967,11 @@ mod tests {
         let pool = sqlx::postgres::PgPoolOptions::new()
             .connect_lazy_with(sqlx::postgres::PgConnectOptions::new().host("127.0.0.1").port(1));
         let mut app = App::new();
+        // Use a capped player in the pack-free fixture. Active hunts still report level XP.
+        let mut config = crate::config::GameConfig::default();
+        config.max_level = 70;
         app.init_resource::<Time>()
+            .insert_resource(config)
             .insert_resource(TaskCreator::from(rt.clone()))
             .insert_resource::<DbPool>(pool.into())
             .insert_resource(ServerId(1))
@@ -974,6 +1000,8 @@ mod tests {
                 ),
                 (
                     Health::new(1000),
+                    crate::comp::exp::Leveled::new(70, 70),
+                    crate::comp::exp::Experienced::new(0, 0),
                     Mana::with_max(1000),
                     SkillBook::new(&[]),
                     Visibility::with_radius(500.),

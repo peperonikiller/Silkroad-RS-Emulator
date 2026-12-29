@@ -14,6 +14,12 @@
 #bt .btVitals label{display:grid;grid-template-columns:26px 1fr auto;gap:8px;font-size:12px;color:var(--dim);align-items:center;font-variant-numeric:tabular-nums;margin:3px 0}
 #bt progress{display:block;width:100%;height:9px;border:0;accent-color:#ec625a}
 #bt #btMP{accent-color:#549cff}
+#bt #btLevelXP{accent-color:#ffca58}
+#bt #btLevelXP::-webkit-progress-value{background:linear-gradient(90deg,#c88924,#ffdc86)}
+#bt #btLevelXP::-moz-progress-bar{background:linear-gradient(90deg,#c88924,#ffdc86)}
+#bt #btLevelXPText,#bt #btEta{color:#ffda87}
+#bt #btEta{display:block;text-align:right;font-size:12px;font-variant-numeric:tabular-nums}
+#bt #btEta:empty{display:none}
 #bt progress{margin:0}
 #bt #btHP::-webkit-progress-value{background:linear-gradient(90deg,#8e3027,#f58162)}
 #bt #btMP::-webkit-progress-value{background:linear-gradient(90deg,#234eab,#64b9ff)}
