@@ -32,6 +32,7 @@ use std::time::Duration;
 pub struct AttackingGoal {
     pub(crate) target: Entity,
     pub(crate) skill: Option<&'static RefSkillData>,
+    acknowledged: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -90,13 +91,14 @@ impl AgentGoal {
     }
 
     pub fn attacking(target: Entity) -> Self {
-        Self::Attacking(AttackingGoal { target, skill: None })
+        Self::Attacking(AttackingGoal { target, skill: None, acknowledged: false })
     }
 
     pub fn attacking_with(target: Entity, skill: &'static RefSkillData) -> Self {
         Self::Attacking(AttackingGoal {
             target,
             skill: Some(skill),
+            acknowledged: false,
         })
     }
 
@@ -179,6 +181,16 @@ impl GoalTracker {
 
     pub(crate) fn waiting_for_skill(&self) -> bool {
         matches!(&self.goal, AgentGoal::Attacking(a) if a.skill.is_some())
+    }
+
+    /// Acknowledging a manual cast starts the wind-up. Only a paid release
+    /// consumes it. A newer command owns a fresh goal, even on the same mob.
+    pub(crate) fn finish_attack(&mut self, target: Entity, skill: u32) {
+        if let AgentGoal::Attacking(attack) = &mut self.goal {
+            if attack.acknowledged && attack.target == target && attack.skill.is_some_and(|s| s.ref_id == skill) {
+                self.switch_goal(AgentGoal::attacking(target));
+            }
+        }
     }
 
     pub fn attack_target(&self) -> Option<Entity> {
@@ -641,20 +653,9 @@ pub(crate) fn handle_state_reached_notification(
             goal.notify_reached = false;
             match event.state {
                 AgentState::PerformSkill(performing) => {
-                    let mut used_skill = false;
-                    if let AgentGoal::Attacking(attacking) = &goal.goal {
-                        if let Some(skill) = attacking.skill {
-                            if skill.ref_id == performing.skill.ref_id && performing.target.is_entity(attacking.target)
-                            {
-                                used_skill = true;
-                            }
-                        }
-                    }
-
-                    if used_skill {
-                        if let Some(target) = performing.target.entity() {
-                            goal.switch_goal(AgentGoal::attacking(target));
-                        }
+                    if let AgentGoal::Attacking(attack) = &mut goal.goal {
+                        attack.acknowledged = performing.target.is_entity(attack.target)
+                            && attack.skill.is_some_and(|s| s.ref_id == performing.skill.ref_id);
                     }
 
                     client.send(PerformActionResponse::Do(DoActionResponseCode::Success));

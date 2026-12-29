@@ -76,6 +76,7 @@ pub(crate) fn update(
         &mut MovementState,
         &Leveled,
         Option<&super::boosters::Boosters>,
+        Has<super::recovery::Recovery>,
     )>,
     monsters: Query<(&Monster, Option<&SpawnedBy>)>,
     mut deaths: MessageReader<EntityDeath>,
@@ -103,7 +104,11 @@ pub(crate) fn update(
             }
         });
     };
-    for (entity, ge, _, _, hp, mut status, mut movement, ..) in &mut players {
+    for (entity, ge, _, _, hp, mut status, mut movement, _, _, loading) in &mut players {
+        // Nobody would tell the own client, which then keeps the mode of its spawn message.
+        if loading {
+            continue;
+        }
         if let Some(end) = status.frenzy_until {
             if hp.is_dead() || now >= end {
                 status.frenzy_until = None;
@@ -124,7 +129,7 @@ pub(crate) fn update(
         let Some(data) = WorldData::characters().find_id(death.died.1.ref_id) else {
             continue;
         };
-        let Ok((_, _, client, mut player, hp, status, _, lvl, _)) = players.get_mut(killer.0) else {
+        let Ok((_, _, client, mut player, hp, status, _, lvl, ..)) = players.get_mut(killer.0) else {
             continue;
         };
         // A kill must not enqueue a stale partial gauge behind a full refill.
@@ -152,7 +157,7 @@ pub(crate) fn update(
         }
     }
     for event in requests.read() {
-        let Ok((entity, ge, client, mut player, hp, mut status, mut movement, _, boosters)) =
+        let Ok((entity, ge, client, mut player, hp, mut status, mut movement, _, boosters, _)) =
             players.get_mut(event.player)
         else {
             continue;
@@ -231,6 +236,46 @@ fn a_transformed_player_reads_why_no_berserk_starts() {
     assert!(app.world().get::<ActiveStatusEffects>(player).unwrap().is_berserk());
     assert!(ask(&mut app, 5, 1).is_empty());
     assert!(crate::chat::fixture::received::<BerserkResponse>(&other).is_empty());
+}
+
+/// `synchronize_updates` sends nothing to a player who is still loading. The end of the mode
+/// has to wait, or the own client keeps the look of the spawn message.
+#[test]
+fn the_end_of_the_mode_waits_for_a_loading_player() {
+    use super::recovery::Recovery;
+    let runtime = std::sync::Arc::new(tokio::runtime::Builder::new_current_thread().build().unwrap());
+    let _context = runtime.enter();
+    let pool = sqlx::postgres::PgPoolOptions::new()
+        .connect_lazy_with(sqlx::postgres::PgConnectOptions::new().host("127.0.0.1").port(1));
+    let mut app = App::new();
+    app.init_resource::<Time>()
+        .init_resource::<ProgressionWrites>()
+        .init_resource::<SynchronizationCollector>()
+        .init_resource::<super::party::Parties>()
+        .insert_resource(TaskCreator::from(runtime.clone()))
+        .insert_resource::<DbPool>(pool.into())
+        .add_message::<EntityDeath>()
+        .add_message::<PlayerInputEvent<BerserkRequest>>()
+        .add_systems(Update, (update, crate::sync::synchronize_updates).chain());
+    let (player, peer) = crate::chat::fixture::join(&mut app, 1, "Rage");
+    app.world_mut().entity_mut(player).insert((
+        GameEntity { unique_id: 1, ref_id: 1907 },
+        (Health::new(100), ActiveStatusEffects::default(), MovementState::default_player(), Leveled::new(95, 95)),
+        crate::comp::visibility::Visibility::with_radius(500.),
+        Recovery::for_test(),
+    ));
+    app.world_mut().get_mut::<ActiveStatusEffects>(player).unwrap().frenzy_until = Some(Duration::from_secs(60));
+    let mut after = |app: &mut App, seconds| {
+        app.world_mut().resource_mut::<Time>().advance_by(Duration::from_secs(seconds));
+        app.update();
+        let told = crate::chat::fixture::received::<EntityUpdateState>(&peer).len();
+        (app.world().get::<ActiveStatusEffects>(player).unwrap().is_berserk(), told)
+    };
+    assert_eq!(after(&mut app, 59), (true, 0));
+    assert_eq!(after(&mut app, 2), (true, 0), "still loading");
+    app.world_mut().entity_mut(player).remove::<Recovery>();
+    assert_eq!(after(&mut app, 0), (false, 1), "the own client reads the end");
+    assert_eq!(after(&mut app, 1), (false, 0));
 }
 
 #[test]
