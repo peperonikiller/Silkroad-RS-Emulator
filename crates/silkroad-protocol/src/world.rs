@@ -1870,6 +1870,7 @@ impl WorldPacketRegistryExt for PacketRegistryBuilder {
         #[cfg(feature = "v657")]
         let registry = self
             .register::<crate::quest::QuestDialogue>()
+            .register::<crate::quest::QuestRewardWindow>()
             .register::<crate::quest::QuestDialogueSelection>()
             .register::<crate::quest::AcceptQuest>()
             .register::<crate::quest::AcceptQuestResult>()

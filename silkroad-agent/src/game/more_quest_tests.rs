@@ -1803,3 +1803,61 @@ fn a_collection_quest_ends_with_the_last_talisman() {
     game.answer(false);
     assert_eq!(game.state(717), Some(QuestState::Ready));
 }
+
+/// Every quest whose pay is the one in the tables of the client. The others keep the question.
+#[test]
+#[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 archive"]
+fn the_reward_window_opens_where_the_client_shows_what_is_paid() {
+    use silkroad_protocol::quest::QuestRewardWindow;
+    let media = pk2_sync::sync::readonly::Pk2::open_readonly(std::env::var_os("SILKROAD_MEDIA_PK2").unwrap(), "169841").unwrap();
+    WorldData::load_data_from(&media).unwrap();
+    let real = |rule: &'static HuntDefinition| {
+        Some(StarterQuest { data: WorldData::quests().find_id(rule.id)?, ..stand_in_quest(rule) })
+    };
+    let (shown, asked): (Vec<_>, Vec<_>) = every_rule().filter_map(real).partition(StarterQuest::pays_as_shown);
+    let (known, other) = (shown.len(), asked.len());
+    println!("{known} with the window, {other} with the question");
+    println!("{:?}", shown.iter().map(|quest| (quest.id(), quest.data.level)).collect::<Vec<_>>());
+    // A choice of items, amounts that grow with the level, and jobs.
+    assert!(shown.iter().all(|quest| !matches!(quest.id(), 1528..=1530) && quest.more.is_none_or(|more| more.job.is_none())));
+    let plain: Vec<_> = shown.iter().filter(|quest| {
+        quest.definition.collection.is_none() && !quest.delivery() && quest.more.is_none() && quest.definition.packages.is_empty()
+    }).map(|quest| quest.id()).take(20).collect();
+    assert_eq!(plain.len(), 20);
+    for window in [true, false] {
+        for &id in &plain {
+            let rule = every_rule().find(|rule| rule.id == id).unwrap();
+            let mut game = Game::new(vec![real(rule).unwrap()]);
+            game.app.world_mut().resource_mut::<GameConfig>().systems.reward_window = window;
+            game.join(id, rule.race.unwrap_or(Race::Chinese));
+            for &previous in rule.previous {
+                game.stored.rows.insert(previous, StoredQuest::new(previous, QuestState::Completed));
+            }
+            let mut row = StoredQuest::new(id, QuestState::Ready);
+            row.objective_counts = rule.monsters.iter().map(|monster| monster.1).collect();
+            game.stored.rows.insert(id, row);
+            game.relog();
+            let (client, peer) = skrillax_server::Connection::detached();
+            game.app.world_mut().entity_mut(game.player).insert(Client(client));
+            game.talk_about(rule.turn_in, id);
+            assert_eq!(game.offered(), Some(QuestTransition::Complete), "{id}: {:?}", game.page());
+            let (mut windows, mut questions) = (vec![], 0);
+            while let Some(packet) = peer.sent() {
+                windows.extend(packet.as_packet::<QuestRewardWindow>().map(|window| window.quest));
+                questions += usize::from(packet.as_packet::<QuestDialogue>().is_some());
+            }
+            assert_eq!((windows, questions), if window { (vec![id], 0) } else { (vec![], 1) }, "{id}");
+            // Another quest and an item that nobody offered change nothing.
+            game.send(SelectQuestReward { quest: id + 1, choices: vec![] });
+            game.send(SelectQuestReward { quest: id, choices: vec![1] });
+            assert_eq!(game.open_writes(), 0, "{id}");
+            // Closed and opened again.
+            game.talk_about(rule.turn_in, id);
+            game.send(SelectQuestReward { quest: id, choices: vec![] });
+            game.send(SelectQuestReward { quest: id, choices: vec![] });
+            assert_eq!(game.open_writes(), 1, "{id}");
+            assert!(matches!(game.answer(false), QuestWriteResult::Saved(_)), "{id}");
+            assert_eq!((game.state(id), game.stored.rows[&id].completions), (Some(QuestState::Completed), 1), "{id}");
+        }
+    }
+}

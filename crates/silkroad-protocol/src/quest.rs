@@ -32,6 +32,23 @@ pub enum SelectQuestRewardResult {
     Failure(u8),
 }
 
+/// Opens the window with the rewards of a quest (00DCBE50). The client takes the amounts from its
+/// own tables. OK sends `SelectQuestReward`, and closing the window sends nothing.
+#[derive(Serialize, ByteSize, Deserialize, Clone, Debug, PartialEq, Eq, Packet)]
+#[packet(opcode = 0x3514)]
+pub struct QuestRewardWindow {
+    pub quest: u32,
+    /// Read and never used.
+    pub unused: u8,
+    pub text_key: String,
+}
+
+#[test]
+fn the_reward_window_has_the_fields_that_the_client_reads() {
+    let window = QuestRewardWindow { quest: 0x0102, unused: 0, text_key: "SN".into() };
+    crate::codec_test::exact(0x3514, window, &[2, 1, 0, 0, 0, 2, 0, b'S', b'N']);
+}
+
 /// v1.696 server-to-client quest dialogue. The client resolves the text keys.
 #[derive(Serialize, ByteSize, Deserialize, Clone, Debug, PartialEq, Eq, Packet)]
 #[packet(opcode = 0x30D3)]

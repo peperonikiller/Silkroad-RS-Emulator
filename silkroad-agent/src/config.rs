@@ -295,6 +295,9 @@ pub(crate) struct SystemsConfig {
     pub(crate) gathering: bool,
     /// The scenes that the client plays for quests: the summoning rituals and the White Viper story.
     pub(crate) scenes: bool,
+    /// The window with the rewards instead of the question at the end of a quest. Off by default,
+    /// because the original turn-in is not known.
+    pub(crate) reward_window: bool,
     /// The four boxes on level 2 of the Tomb of Qin-Shi.
     pub(crate) treasure_boxes: bool,
 }
@@ -352,6 +355,7 @@ impl SystemsConfig {
             weather: on,
             gathering: on,
             scenes: on,
+            reward_window: on,
             treasure_boxes: on,
         }
     }
@@ -363,7 +367,7 @@ impl SystemsConfig {
 
 impl Default for SystemsConfig {
     fn default() -> Self {
-        Self::all(true)
+        Self { reward_window: false, ..Self::all(true) }
     }
 }
 

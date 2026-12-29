@@ -573,6 +573,20 @@ impl StarterQuest {
         } else { 0 }
     }
 
+    /// Whether the client would show exactly what the server pays. Its window takes everything from
+    /// `RefQuestReward.txt`, so every other quest keeps the question.
+    fn pays_as_shown(&self) -> bool {
+        let gives_items = self.definition.item_reward.is_some() || self.more.is_some_and(|more| !more.select.is_empty());
+        let sp_exp = self.more.map_or(0, |more| more.sp_exp);
+        self.more.is_none_or(|more| more.job.is_none())
+            && !gives_items
+            && self.data.reward.as_ref().is_some_and(|shown| {
+                shown.visible && shown.has_basic_reward && !shown.has_item_reward && !shown.has_more && !shown.graded
+                    && (shown.gold, shown.exp, shown.sp_exp, shown.sp)
+                        == (self.gold_reward(), self.definition.exp, sp_exp, self.definition.sp)
+            })
+    }
+
     fn can_offer(&self, level: u8) -> bool {
         !self.closed
             && level >= self.data.level
@@ -905,7 +919,7 @@ enum DialoguePage {
     Message,
 }
 
-use silkroad_protocol::quest::{AcceptQuest, AcceptQuestResult, SelectQuestReward, SelectQuestRewardResult};
+use silkroad_protocol::quest::{AcceptQuest, AcceptQuestResult, QuestRewardWindow, SelectQuestReward, SelectQuestRewardResult};
 
 #[derive(Clone, Copy, Debug)]
 enum QuestInput {
@@ -1408,6 +1422,7 @@ fn show_steps(client: &Client, quest: &StarterQuest, action: QuestTransition, st
 
 fn show_quest(
     quest: &StarterQuest, player: &QuestPlayerItem<'_, '_>, npc: u32, parties: &Parties, session: &QuestSession,
+    window: bool,
 ) -> Option<DialoguePage> {
     let (action, line) = quest_page(quest, player, npc, parties)?;
     let steps = action.and_then(|action| {
@@ -1462,7 +1477,12 @@ fn show_quest(
             choices(player.client, quest.line(line), vec!["SN_TALK_COMMON_OK".into()]);
         } else {
             let turn_in = matches!(action, QuestTransition::Complete | QuestTransition::CompletePart);
-            confirm(player.client, quest.line(line), turn_in);
+            let earned = player.journal.quests.get(&quest.id()).map_or(0, pages::earned);
+            if window && matches!(action, QuestTransition::Complete) && earned == 0 && quest.pays_as_shown() {
+                player.client.send(QuestRewardWindow { quest: quest.id(), unused: 0, text_key: quest.line(line) });
+            } else {
+                confirm(player.client, quest.line(line), turn_in);
+            }
         }
         Some(DialoguePage::Confirm {
             quest: quest.id(),
@@ -1542,6 +1562,7 @@ pub(crate) fn open_dialogue(
     lookup: Res<EntityLookup>,
     rules: Res<StarterQuests>,
     parties: Res<Parties>,
+    settings: Res<GameConfig>,
     time: Res<Time<Real>>,
 ) {
     for event in talks.read() {
@@ -1572,7 +1593,7 @@ pub(crate) fn open_dialogue(
             .filter(|quest| quest_page(quest, &player, identity.ref_id, &parties).is_some())
             .collect();
         let page = match candidates.as_slice() {
-            [quest] => show_quest(quest, &player, identity.ref_id, &parties, &session),
+            [quest] => show_quest(quest, &player, identity.ref_id, &parties, &session, settings.systems.reward_window),
             _ => quest_list(player.client, &rules, identity.ref_id, candidates.iter().map(|q| q.id()).collect(), 0),
         };
         session.dialogue = page.map(|page| Dialogue {
@@ -1787,7 +1808,7 @@ pub(crate) fn select_dialogue(
                 let selected = selection.checked_sub(FIRST_CHOICE)
                     .and_then(|i| quest_choices(&ids, offset).into_iter().nth(i.into()));
                 let page = match selected {
-                    Some(PageChoice::Quest(id)) => rules.by_id(id).and_then(|quest| show_quest(quest, &player, identity.ref_id, &parties, &session)),
+                    Some(PageChoice::Quest(id)) => rules.by_id(id).and_then(|quest| show_quest(quest, &player, identity.ref_id, &parties, &session, settings.systems.reward_window)),
                     Some(PageChoice::Page(page)) => quest_list(player.client, &rules, identity.ref_id, ids, page),
                     _ => None,
                 };
