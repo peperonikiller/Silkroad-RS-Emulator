@@ -325,7 +325,7 @@ pub(crate) fn player_update_target(
 
         if can_ack_untarget {
             if let Ok(mut session) = conversations.get_mut(entity) {
-                session.end_conversation();
+                session.close_conversation(time.elapsed());
             }
             if let Some(mut chest) = chest {
                 chest.set_open_npc(None);

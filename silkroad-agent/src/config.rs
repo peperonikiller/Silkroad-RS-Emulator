@@ -564,8 +564,10 @@ mod tests {
                 .unwrap()
                 .try_deserialize::<SystemsConfig>()
         };
+        // The reward window waits for its approval, so it is the only one that is off.
         let all = |systems: &SystemsConfig, on: bool| {
-            let list = format!("{systems:?}");
+            assert!(!systems.reward_window);
+            let list = format!("{:?}", SystemsConfig { reward_window: on, ..systems.clone() });
             let (wanted, other) = if on { (": true", ": false") } else { (": false", ": true") };
             assert!(list.contains(wanted) && !list.contains(other), "{list}");
         };
@@ -592,6 +594,7 @@ mod tests {
         all(&load(&named).unwrap(), false);
         all(&SystemsConfig::NONE, false);
 
+        assert!(load("reward-window = true").unwrap().reward_window);
         let one = load("block-list = false").unwrap();
         assert!(!one.block_list && one.stalls && one.companions);
         assert!(load("stals = false").is_err(), "a misspelled name must not be ignored");

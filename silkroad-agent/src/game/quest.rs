@@ -815,6 +815,8 @@ pub(crate) struct QuestSession {
     /// The outcome of a write is unknown. Nothing continues until the reload.
     reload: bool,
     dialogue: Option<Dialogue>,
+    /// The turn-in that was open when the client closed the NPC, and when that was.
+    closed: Option<(Dialogue, Duration)>,
     pending: VecDeque<QuestWrite>,
     /// What stored changes lead to. `feats::follow_up` does it.
     follow: Vec<feats::Follow>,
@@ -833,6 +835,23 @@ impl QuestSession {
 
     pub(super) fn end_conversation(&mut self) {
         self.dialogue = None;
+        self.closed = None;
+    }
+
+    /// 704B. The reward window sends it just before its 7515, so the answer comes after the end.
+    pub(super) fn close_conversation(&mut self, now: Duration) {
+        let turn_in = |page: &DialoguePage| matches!(page, DialoguePage::Confirm { action: QuestTransition::Complete, .. });
+        self.closed = self.dialogue.take().filter(|dialogue| turn_in(&dialogue.page)).map(|dialogue| (dialogue, now));
+    }
+
+    /// Opens that turn-in again for the answer of the window. As long as `ShopTransition`, and once.
+    fn reopen(&mut self, now: Duration) -> bool {
+        let closed = self.closed.take().filter(|(_, at)| now.saturating_sub(*at) < Duration::from_millis(350));
+        let again = self.dialogue.is_none() && closed.is_some();
+        if again {
+            self.dialogue = closed.map(|(dialogue, _)| dialogue);
+        }
+        again
     }
 
     /// The giver has other words for the next try.
@@ -1308,9 +1327,12 @@ impl<'a> QuestPlayerItem<'a, '_> {
 }
 
 fn valid_npc(player: &QuestPlayerItem<'_, '_>, npc_entity: Entity, npc: &NPC, position: &Position) -> bool {
+    player.target.is_some_and(|target| target.entity() == npc_entity) && beside_npc(player, npc, position)
+}
+
+fn beside_npc(player: &QuestPlayerItem<'_, '_>, npc: &NPC, position: &Position) -> bool {
     player.player.character.state == SpawningState::Finished
         && !player.health.is_dead()
-        && player.target.is_some_and(|target| target.entity() == npc_entity)
         && player.position.gap_to(position) < MAX_TARGET_DISTANCE
         && npc.option_mask & (1 << NPC_MENU_BIT_TALK_START) != 0
 }
@@ -1698,6 +1720,8 @@ pub(crate) fn select_dialogue(
         let Ok((player, mut session, mut inventory, gold)) = players.get_mut(entity) else {
             continue;
         };
+        // The window has closed the NPC already.
+        let from_window = settings.systems.reward_window && matches!(input, QuestInput::Reward(_, None)) && session.reopen(time.elapsed());
         tracing::info!(
             character_id = player.player.character.id,
             selection, input = ?input,
@@ -1717,7 +1741,8 @@ pub(crate) fn select_dialogue(
             close_dialogue(player.client);
             continue;
         };
-        if time.elapsed() >= dialogue.expires || !valid_npc(&player, dialogue.npc, npc, position) {
+        let valid = if from_window { beside_npc(&player, npc, position) } else { valid_npc(&player, dialogue.npc, npc, position) };
+        if time.elapsed() >= dialogue.expires || !valid {
             input.reply(player.client, false);
             close_dialogue(player.client);
             continue;
@@ -2012,7 +2037,7 @@ pub(crate) fn select_dialogue(
                         writes.transition(player.player, quest, action, terms)
                     };
                     session.pending.push_back(QuestWrite { input, ..write });
-                    session.dialogue = Some(Dialogue {
+                    session.dialogue = (!from_window).then(|| Dialogue {
                         npc: dialogue.npc,
                         page: DialoguePage::Message,
                         expires: time.elapsed() + Duration::from_secs(60),
@@ -2488,7 +2513,12 @@ pub(crate) fn apply_writes(
             }
             if let Some(key) = message_key {
                 if key == "SN_TALK_COMMON_END" {
-                    completed_dialogue(player.client);
+                    // Nobody talks to the NPC any more after the reward window.
+                    if matches!(input, QuestInput::Reward(..)) && !player.session.in_conversation() {
+                        player.client.send(QuestNotice { text_key: key });
+                    } else {
+                        completed_dialogue(player.client);
+                    }
                 } else if matches!(action, QuestTransition::CreditKill { .. } | QuestTransition::Collect { .. } | QuestTransition::Waited { .. }) {
                     player.client.send(QuestNotice { text_key: key });
                 } else {

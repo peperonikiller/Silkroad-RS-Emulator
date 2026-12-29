@@ -1821,7 +1821,8 @@ fn the_reward_window_opens_where_the_client_shows_what_is_paid() {
     // A choice of items, amounts that grow with the level, and jobs.
     assert!(shown.iter().all(|quest| !matches!(quest.id(), 1528..=1530) && quest.more.is_none_or(|more| more.job.is_none())));
     let plain: Vec<_> = shown.iter().filter(|quest| {
-        quest.definition.collection.is_none() && !quest.delivery() && quest.more.is_none() && quest.definition.packages.is_empty()
+        let simple = |more: &more::More| more.visits.is_empty() && more.returns.is_empty() && more.deed.is_none();
+        quest.definition.collection.is_none() && !quest.delivery() && quest.more.is_none_or(simple) && quest.definition.packages.is_empty()
     }).map(|quest| quest.id()).take(20).collect();
     assert_eq!(plain.len(), 20);
     for window in [true, false] {
@@ -1851,12 +1852,43 @@ fn the_reward_window_opens_where_the_client_shows_what_is_paid() {
             game.send(SelectQuestReward { quest: id + 1, choices: vec![] });
             game.send(SelectQuestReward { quest: id, choices: vec![1] });
             assert_eq!(game.open_writes(), 0, "{id}");
-            // Closed and opened again.
+            // The button closes the NPC (704B) and then asks (7515), as seen with the official client.
+            let close = |game: &mut Game| {
+                let now = game.app.world().resource::<Time<Real>>().elapsed();
+                let player = game.player;
+                let mut player = game.app.world_mut().entity_mut(player);
+                player.get_mut::<QuestSession>().unwrap().close_conversation(now);
+                player.remove::<Target>();
+            };
+            let ask = |game: &mut Game, quest| game.send(SelectQuestReward { quest, choices: vec![] });
+            // Too late, for another quest, and after a new click.
             game.talk_about(rule.turn_in, id);
-            game.send(SelectQuestReward { quest: id, choices: vec![] });
-            game.send(SelectQuestReward { quest: id, choices: vec![] });
+            close(&mut game);
+            game.app.world_mut().resource_mut::<Time<Real>>().advance_by(Duration::from_millis(400));
+            ask(&mut game, id);
+            game.talk_about(rule.turn_in, id);
+            close(&mut game);
+            ask(&mut game, id + 1);
+            ask(&mut game, id);
+            game.talk_about(rule.turn_in, id);
+            close(&mut game);
+            game.app.world_mut().get_mut::<QuestSession>(game.player).unwrap().end_conversation();
+            ask(&mut game, id);
+            assert_eq!(game.open_writes(), 0, "{id}");
+            game.talk_about(rule.turn_in, id);
+            if window {
+                close(&mut game);
+            }
+            while peer.sent().is_some() {}
+            ask(&mut game, id);
+            ask(&mut game, id);
             assert_eq!(game.open_writes(), 1, "{id}");
             assert!(matches!(game.answer(false), QuestWriteResult::Saved(_)), "{id}");
+            let mut pages = 0;
+            while let Some(packet) = peer.sent() {
+                pages += usize::from(packet.as_packet::<QuestDialogue>().is_some());
+            }
+            assert_eq!(pages, usize::from(!window), "{id}: a page of an NPC that is closed");
             assert_eq!((game.state(id), game.stored.rows[&id].completions), (Some(QuestState::Completed), 1), "{id}");
         }
     }
