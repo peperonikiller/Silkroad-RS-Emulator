@@ -1,0 +1,64 @@
+// LOCAL: owner-set loot for Uniques. Official iSRO rates are unknown.
+// Runs for every Unique kill, except Uniques that another monster summoned.
+// These rolls replace the named pools of the level profile. Counts ignore the world rate,
+// party and rarity multipliers. Gold amounts and plus levels keep the Unique bonus.
+(
+    version: 1,
+    pools: [
+        (
+            name: "unique-equipment",
+            entries: [
+                (
+                    weight: 950,
+                    generator: Equipment((
+                        origins: [Chinese, European],
+                        kinds: [Weapon, Shield, Clothing, Jewelry],
+                        item_rarities: [General],
+                        upgrade: Weighted([
+                            (weight: 88333, value: 0),
+                            (weight: 8333, value: 1),
+                            (weight: 2381, value: 2),
+                            (weight: 680, value: 3),
+                            (weight: 194, value: 4),
+                            (weight: 56, value: 5),
+                            (weight: 16, value: 6),
+                            (weight: 5, value: 7),
+                            (weight: 2, value: 8),
+                        ]),
+                    )),
+                ),
+                // 5% per item. Ordinary monsters use 0.1%.
+                (
+                    weight: 50,
+                    generator: Equipment((
+                        origins: [Chinese, European],
+                        kinds: [Weapon, Shield, Clothing, Jewelry],
+                        item_rarities: [Seal],
+                        upgrade: Weighted([
+                            (weight: 88333, value: 0),
+                            (weight: 8333, value: 1),
+                            (weight: 2381, value: 2),
+                            (weight: 680, value: 3),
+                            (weight: 194, value: 4),
+                            (weight: 56, value: 5),
+                            (weight: 16, value: 6),
+                            (weight: 5, value: 7),
+                            (weight: 2, value: 8),
+                        ]),
+                    )),
+                ),
+            ],
+        ),
+    ],
+    profiles: [
+        (name: "unique-loot", rolls: [
+            (pool: "unique-equipment", attempts: 10, chance: 1.0),
+            (pool: "elixirs-reinforce", attempts: 10, chance: 1.0),
+            (pool: "gold", attempts: 15, chance: 1.0),
+        ]),
+    ],
+    unique_loot: Some((
+        profile: "unique-loot",
+        replaces: ["equipment-general", "elixirs-reinforce", "gold"],
+    )),
+)

@@ -1,0 +1,20 @@
+// LOCAL: owner-set. Open fields around a town only drop the equipment of its people.
+// Area names come from refregion.txt of Media.pk2. Caves and dungeons (regions with the high bit)
+// keep both kinds, and so does every area that is not listed.
+(
+    version: 1,
+    area_equipment: [
+        (
+            origin: Chinese,
+            // Jangan and Donwhang, with the land of the Jangan and Bandit fortresses.
+            areas: ["CHINA", "West_China", "FORT_JA_AREA", "FORT_BJ_AREA"],
+        ),
+        (
+            origin: European,
+            // Constantinople, Asia Minor on the road between the two towns, and Samarkand.
+            areas: ["Eu", "Am", "Ca", "FORT_CT_AREA"],
+            // Hun camp in the field of Samarkand. refregion.txt leaves it out.
+            regions: [25969],
+        ),
+    ],
+)

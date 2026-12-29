@@ -1,7 +1,8 @@
 use super::{CompiledProfileEntry, LootCompiler};
 use crate::definition::{AssignmentMode, DefinitionSource, LevelAssignmentDef, LootValidationIssue};
 use crate::runtime::{
-    CompiledGenerator, CompiledModifiers, CompiledMonsterPlan, CompiledProfile, WorstCaseFactors, MAX_DROPS_PER_DEATH,
+    CompiledGenerator, CompiledModifiers, CompiledMonsterPlan, CompiledProfile, UniqueLoot, WorstCaseFactors,
+    MAX_DROPS_PER_DEATH,
 };
 use silkroad_data::characterdata::RefCharacterData;
 use silkroad_definitions::type_id::{ObjectMonster, ObjectType};
@@ -296,6 +297,44 @@ impl LootCompiler<'_> {
         }
     }
 
+    fn unique_drops(
+        &self,
+        profiles: &HashMap<String, CompiledProfileEntry>,
+        issues: &mut Vec<LootValidationIssue>,
+    ) -> Option<std::sync::Arc<CompiledProfile>> {
+        let named = self.definitions.unique_loot.as_ref()?;
+        let def = &named.value;
+        let mut error = |reason: String| {
+            issues.push(Self::issue_at(named.source.clone(), "unique loot", Some(def.profile.clone()), reason));
+        };
+        for pool in &def.replaces {
+            if !self.definitions.pools.iter().any(|other| other.value.name == *pool) {
+                error(format!("replaces unknown pool '{pool}'"));
+            }
+        }
+        let Some(entry) = profiles.get(&def.profile) else {
+            error("unknown profile".into());
+            return None;
+        };
+        Some(entry.profile.clone().into())
+    }
+
+    /// A profile without the pools that the loot of Uniques replaces. Compiled rolls keep the
+    /// order of their definitions. Any roll that failed to compile aborts startup.
+    fn without_replaced(&self, name: &str, profile: &CompiledProfile) -> CompiledProfile {
+        let replaces = self.definitions.unique_loot.as_ref().map_or(&[][..], |named| &named.value.replaces);
+        let rolls = self.definitions.profiles.iter().find(|named| named.value.name == name);
+        CompiledProfile {
+            rolls: rolls
+                .into_iter()
+                .flat_map(|named| &named.value.rolls)
+                .zip(&profile.rolls)
+                .filter(|(def, _)| !replaces.contains(&def.pool))
+                .map(|(_, roll)| roll.clone())
+                .collect(),
+        }
+    }
+
     pub(super) fn build_plans(
         &self,
         default_profile: &str,
@@ -304,6 +343,7 @@ impl LootCompiler<'_> {
         issues: &mut Vec<LootValidationIssue>,
     ) -> HashMap<u32, CompiledMonsterPlan> {
         let mut plans = HashMap::new();
+        let unique_drops = self.unique_drops(profiles, issues);
 
         for character in self.monsters.iter() {
             if !is_monster(character) {
@@ -349,8 +389,14 @@ impl LootCompiler<'_> {
             let compiled_profiles: Vec<CompiledProfile> =
                 executed.iter().map(|name| profiles[*name].profile.clone()).collect();
 
+            let unique = unique_drops.as_ref().filter(|_| is_lootable_unique(character)).map(|drops| UniqueLoot {
+                profiles: executed.iter().map(|name| self.without_replaced(name, &profiles[*name].profile)).collect(),
+                drops: drops.clone(),
+            });
+
             let uses_gold = compiled_profiles
                 .iter()
+                .chain(unique.iter().map(|unique| &*unique.drops))
                 .flat_map(|profile| profile.rolls.iter())
                 .any(|roll| {
                     roll.pool
@@ -386,6 +432,14 @@ impl LootCompiler<'_> {
             };
 
             self.validate_equipment_matches(character, &compiled_profiles, executed_source.as_ref(), issues);
+            if let (Some(unique), Some(named)) = (&unique, &self.definitions.unique_loot) {
+                self.validate_equipment_matches(
+                    character,
+                    std::slice::from_ref(&*unique.drops),
+                    Some(&named.source),
+                    issues,
+                );
+            }
 
             self.validate_output_limit(
                 character,
@@ -402,6 +456,7 @@ impl LootCompiler<'_> {
                     rewards: Vec::new(),
                     gold_range,
                     profiles: compiled_profiles,
+                    unique,
                 },
             );
         }
@@ -517,6 +572,14 @@ fn output_upper_bound(profiles: &[CompiledProfile], rate: f64, factors: WorstCas
         }
     }
     total
+}
+
+/// Reward chests and drop proxies carry a Unique rarity without being one.
+fn is_lootable_unique(character: &RefCharacterData) -> bool {
+    use silkroad_definitions::rarity::EntityRarityType;
+    matches!(character.rarity.kind(), EntityRarityType::Unique | EntityRarityType::Unique2)
+        && !character.common.id.contains("TREASUREBOX")
+        && !character.common.id.ends_with("_DROP")
 }
 
 fn is_monster(character: &RefCharacterData) -> bool {

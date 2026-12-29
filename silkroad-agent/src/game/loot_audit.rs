@@ -98,6 +98,23 @@ fn unique_drop_audit() {
                 probe.seal = i % 2 != 0;
                 let drops = tables.0.generate(id, rarity, &mut probe);
                 assert!(drops.len() <= 128);
+                let boxed = m.common.id.contains("TREASUREBOX") || m.common.id.ends_with("_DROP");
+                if unique && !boxed && tables.has_plan(id) && matches!(rarity.kind(), EntityRarityType::Unique | EntityRarityType::Unique2) {
+                    let elixirs = |items: &[Item]| {
+                        items.iter().filter(|i| i.reference.common.id.starts_with("ITEM_ETC_ARCHEMY_REINFORCE_RECIPE_")).count()
+                    };
+                    let gold = |items: &[Item]| {
+                        items.iter().filter(|i| matches!(i.type_data, ItemTypeData::Gold { .. })).count()
+                    };
+                    let gear = drops.iter().filter(|i| matches!(i.type_data, ItemTypeData::Equipment { .. })).count();
+                    assert_eq!(elixirs(&drops), 10, "{}", m.common.id);
+                    assert!(gear >= 10, "{}", m.common.id);
+                    // levelgold.txt has no amounts for the highest monsters.
+                    assert!(matches!(gold(&drops), 0 | 15), "{}", m.common.id);
+                    assert!(m.level > 140 || gold(&drops) == 15, "{} {}", m.common.id, m.level);
+                    let summoned = tables.0.generate_for(id, rarity, Kill { summoned: true, region: None }, &mut probe);
+                    assert!(elixirs(&summoned) != 10 && gold(&summoned) != 15, "{}", m.common.id);
+                }
                 let mut roc_pieces = 0;
                 let mut gold_count = 0;
                 let mut silver = 0;
@@ -215,7 +232,7 @@ fn unique_drop_audit() {
         let mut blues = 0;
         let mut example = None;
         for _ in 0..samples {
-            for item in tables.generate(id, m.rarity) {
+            for item in tables.generate(id, m.rarity, Kill::default()) {
                 if !matches!(item.type_data, ItemTypeData::Equipment { .. }) {
                     continue;
                 }
@@ -230,5 +247,70 @@ fn unique_drop_audit() {
         }
         assert_eq!(above_eleven, 0);
         eprintln!("Natural {id} kills={samples} gear={gear} D12+={above_eleven} variance={variance} blues={blues} example={example:?}");
+    }
+}
+
+#[test]
+#[ignore = "requires SILKROAD_MEDIA_PK2"]
+fn packed_fields_only_drop_the_equipment_of_their_people() {
+    use crate::world::monster_data::{is_town, region_areas, region_table};
+    let media = pk2_sync::sync::readonly::Pk2::open_readonly(
+        std::env::var_os("SILKROAD_MEDIA_PK2").unwrap(),
+        crate::world::BLOWFISH_KEY,
+    )
+    .unwrap();
+    let monsters = Box::leak(Box::new(silkroad_data::characterdata::load_character_map(&media).unwrap()));
+    let gold = Box::leak(Box::new(silkroad_data::gold::load_gold_map(&media).unwrap()));
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../configs/loot");
+    let mut tables =
+        LootTables::load_and_compile(&dir, 1.0, crate::world::packed_test_items(), monsters, gold).unwrap();
+    let table = region_table(&media).unwrap();
+    assert_eq!(tables.bind_areas(region_areas(&table)), Vec::<String>::new());
+    let mut rng = StdRng::seed_from_u64(1696);
+    // Jangan, Donwhang, Constantinople, Samarkand and its field 25969. Then the Donwhang Stone Cave, Hotan and a tomb level.
+    let towns = [(25000, "_CH_"), (26265, "_CH_"), (26959, "_EU_"), (27244, "_EU_"), (25969, "_EU_")];
+    let both = [0x8001, 23687, 0x8002];
+    for (region, _) in towns.iter().filter(|(region, _)| *region != 25969) {
+        assert!(is_town(silkroad_definitions::Region::new(*region)), "{region}");
+    }
+    // None of these has named equipment, which ignores the area. Ten pieces per kill show it soon. The levels cover every equipment class.
+    for id in [1954, 5871, 14778, 1982, 2002, 3810, 3875, 22122] {
+        let rarity = monsters.find_id(id).unwrap().rarity;
+        let mut codes = |region: u16| {
+            let mut found: Vec<&str> = Vec::new();
+            for _ in 0..100 {
+                let kill = Kill { summoned: false, region: Some(region) };
+                for item in tables.generate_for(id, rarity, kill, &mut Natural(&mut rng)) {
+                    if matches!(item.type_data, ItemTypeData::Equipment { .. })
+                        && item.reference.combat.item_class <= 33
+                    {
+                        found.push(&item.reference.common.id);
+                    }
+                }
+            }
+            assert!(found.len() >= 1000, "{id} in {region}: {}", found.len());
+            found
+        };
+        for (region, people) in towns {
+            let codes = codes(region);
+            assert!(codes.iter().all(|code| code.contains(people)), "{id} in {region}: {codes:?}");
+        }
+        for region in both {
+            let codes = codes(region);
+            assert!(["_CH_", "_EU_"].iter().all(|people| codes.iter().any(|code| code.contains(people))));
+        }
+    }
+}
+
+struct Natural<'a>(&'a mut StdRng);
+impl silkroad_loot::LootRandom for Natural<'_> {
+    fn below(&mut self, bound: u64) -> u64 {
+        self.0.random_range(0..bound)
+    }
+    fn probability(&mut self, p: f64) -> bool {
+        self.0.random_bool(p.clamp(0.0, 1.0))
+    }
+    fn range(&mut self, min: u32, max: u32) -> u32 {
+        self.0.random_range(min..=max)
     }
 }

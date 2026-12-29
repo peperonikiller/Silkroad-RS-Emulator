@@ -31,6 +31,31 @@ pub(crate) struct LootFileV1 {
     pub(crate) rarity_modifiers: Vec<RarityModifierDef>,
     #[serde(default)]
     pub(crate) party_modifier: Option<PartyModifierDef>,
+    #[serde(default)]
+    pub(crate) unique_loot: Option<UniqueLootDef>,
+    #[serde(default)]
+    pub(crate) area_equipment: Vec<AreaEquipmentDef>,
+}
+
+/// Open areas whose monsters only drop the equipment of one people.
+#[derive(Deserialize, Debug)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct AreaEquipmentDef {
+    pub(crate) origin: OriginDef,
+    /// Area names of `refregion.txt`.
+    pub(crate) areas: Vec<String>,
+    /// Regions that `refregion.txt` does not list.
+    #[serde(default)]
+    pub(crate) regions: Vec<u16>,
+}
+
+/// Loot of a Unique that no other monster summoned. The profile runs with fixed
+/// counts in place of the named pools of the monster's ordinary profiles.
+#[derive(Deserialize, Debug)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct UniqueLootDef {
+    pub(crate) profile: String,
+    pub(crate) replaces: Vec<String>,
 }
 
 /// Exact monster assignments are separate from level profiles and world equipment selectors.
@@ -237,6 +262,8 @@ pub(crate) struct MergedDefinitions {
     pub(crate) assigned_groups: Vec<NamedDefinition<AssignedGroup>>,
     pub(crate) rarity_modifiers: Vec<NamedDefinition<RarityModifierDef>>,
     pub(crate) party_modifier: Option<NamedDefinition<PartyModifierDef>>,
+    pub(crate) unique_loot: Option<NamedDefinition<UniqueLootDef>>,
+    pub(crate) area_equipment: Vec<NamedDefinition<AreaEquipmentDef>>,
 }
 
 /// A single collected validation failure with its origin.
@@ -450,6 +477,18 @@ fn merge_file(path: &Path, file: LootFileV1, merged: &mut MergedDefinitions, iss
             });
         } else {
             merged.party_modifier = Some(NamedDefinition::new(path, 0, party_modifier));
+        }
+    }
+
+    for (index, area) in file.area_equipment.into_iter().enumerate() {
+        merged.area_equipment.push(NamedDefinition::new(path, index, area));
+    }
+
+    if let Some(unique_loot) = file.unique_loot {
+        if let Some(existing) = &merged.unique_loot {
+            issues.push(duplicate("unique loot", &unique_loot.profile, path, existing));
+        } else {
+            merged.unique_loot = Some(NamedDefinition::new(path, 0, unique_loot));
         }
     }
 }

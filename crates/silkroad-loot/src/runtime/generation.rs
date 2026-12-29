@@ -1,8 +1,10 @@
 use super::{
-    CompiledGenerator, CompiledModifier, CompiledModifiers, CompiledMonsterPlan, CompiledPool, GoldItemReferences,
+    AreaEquipment,    CompiledGenerator, CompiledModifier, CompiledModifiers, CompiledMonsterPlan, CompiledPool, GoldItemReferences,
     LootRandom,
 };
-use silkroad_definitions::rarity::EntityRarity;
+use silkroad_data::common::RefOrigin;
+use silkroad_definitions::rarity::{EntityRarity, EntityRarityType};
+use silkroad_definitions::Region;
 use silkroad_game_base::{Item, ItemTypeData};
 use std::collections::HashMap;
 
@@ -16,6 +18,15 @@ pub struct LootTables {
     gold_items: GoldItemReferences,
     modifiers: CompiledModifiers,
     rate: f64,
+    areas: AreaEquipment,
+}
+
+/// How and where a monster died, as far as its loot depends on it.
+#[derive(Clone, Copy, Default)]
+pub struct Kill {
+    /// Another monster summoned it. It never gets the special loot of a Unique.
+    pub summoned: bool,
+    pub region: Option<u16>,
 }
 
 impl std::fmt::Debug for LootTables {
@@ -33,13 +44,34 @@ impl LootTables {
         gold_items: GoldItemReferences,
         modifiers: CompiledModifiers,
         rate: f64,
+        areas: AreaEquipment,
     ) -> Self {
         Self {
             plans,
             gold_items,
             modifiers,
             rate,
+            areas,
         }
+    }
+
+    /// Resolves the configured area names with the rows of `refregion.txt`. Returns the names
+    /// without a region, which are most likely misspelt.
+    pub fn bind_areas<'a>(&mut self, rows: impl IntoIterator<Item = (u16, &'a str)>) -> Vec<String> {
+        let AreaEquipment { names, regions } = &mut self.areas;
+        let mut unknown: std::collections::BTreeSet<&str> = names.keys().map(String::as_str).collect();
+        for (region, area) in rows {
+            if let Some(&origin) = names.get(area) {
+                unknown.remove(area);
+                regions.entry(region).or_insert(origin);
+            }
+        }
+        unknown.into_iter().map(String::from).collect()
+    }
+
+    /// The only people whose equipment drops here. Caves and dungeons drop both.
+    fn people(&self, region: u16) -> Option<RefOrigin> {
+        self.areas.regions.get(&region).copied().filter(|_| !Region::new(region).is_dungeon())
     }
 
     pub fn has_plan(&self, monster_ref_id: u32) -> bool {
@@ -59,6 +91,16 @@ impl LootTables {
     /// Generates the drops for a dead monster. Unknown monster reference ids
     /// yield no loot; callers are expected to warn about them.
     pub fn generate(&self, monster_ref_id: u32, rarity: EntityRarity, rng: &mut impl LootRandom) -> Vec<Item> {
+        self.generate_for(monster_ref_id, rarity, Kill::default(), rng)
+    }
+
+    pub fn generate_for(
+        &self,
+        monster_ref_id: u32,
+        rarity: EntityRarity,
+        kill: Kill,
+        rng: &mut impl LootRandom,
+    ) -> Vec<Item> {
         let Some(plan) = self.plans.get(&monster_ref_id) else {
             return Vec::new();
         };
@@ -79,7 +121,10 @@ impl LootTables {
         let reserved = plan.reserved_drops();
         let world_limit = MAX_DROPS_PER_DEATH.saturating_sub(reserved);
         let mut items = Vec::new();
-        'outer: for profile in &plan.profiles {
+        let is_unique = matches!(rarity.kind(), EntityRarityType::Unique | EntityRarityType::Unique2);
+        let unique = plan.unique.as_ref().filter(|_| is_unique && !kill.summoned);
+        let people = kill.region.and_then(|region| self.people(region));
+        'outer: for profile in unique.map_or(&plan.profiles, |unique| &unique.profiles) {
             for roll in &profile.rolls {
                 // Per attempt: expected selections scaled by global rate and
                 // chance modifiers, split into guaranteed selections plus one
@@ -99,6 +144,7 @@ impl LootTables {
                             party_modifier,
                             gold_multiplier,
                             stack_multiplier,
+                            people,
                             rng,
                             &mut items,
                         );
@@ -114,10 +160,20 @@ impl LootTables {
                             party_modifier,
                             gold_multiplier,
                             stack_multiplier,
+                            people,
                             rng,
                             &mut items,
                         );
                     }
+                }
+            }
+        }
+        // Fixed counts. Only the gold amount and the plus level keep the Unique bonus.
+        for roll in unique.iter().flat_map(|unique| &unique.drops.rolls) {
+            for _ in 0..roll.attempts {
+                if roll.chance >= 1.0 || (roll.chance > 0.0 && rng.probability(roll.chance)) {
+                    let gold = kind_modifier.map_or(1.0, |m| m.gold_amount_multiplier);
+                    self.execute(plan, &roll.pool, kind_modifier, None, gold, 1.0, people, rng, &mut items);
                 }
             }
         }
@@ -133,7 +189,7 @@ impl LootTables {
                     rng.range(reward.min.into(), reward.max.into())
                 };
                 for _ in 0..copies {
-                    self.execute(plan, &roll.pool, None, None, 1.0, 1.0, rng, &mut items);
+                    self.execute(plan, &roll.pool, None, None, 1.0, 1.0, people, rng, &mut items);
                 }
             }
         }
@@ -149,6 +205,7 @@ impl LootTables {
         party_modifier: Option<&CompiledModifier>,
         gold_multiplier: f64,
         stack_multiplier: f64,
+        people: Option<RefOrigin>,
         rng: &mut impl LootRandom,
         items: &mut Vec<Item>,
     ) {
@@ -197,7 +254,7 @@ impl LootTables {
                 });
             },
             CompiledGenerator::Equipment(candidates) => {
-                let Some(reference) = candidates.select(plan.monster_level, rng) else {
+                let Some(reference) = candidates.select(plan.monster_level, people, rng) else {
                     return;
                 };
                 let mut upgrade = candidates.sample_upgrade(rng);

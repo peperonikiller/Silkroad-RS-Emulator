@@ -7,7 +7,7 @@ use crate::game::party::Parties;
 use bevy::prelude::*;
 use silkroad_definitions::rarity::EntityRarity;
 use silkroad_game_base::{Item, ItemTypeData};
-use silkroad_loot::{LootTables, SystemRandom};
+use silkroad_loot::{Kill, LootTables, SystemRandom};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -25,8 +25,8 @@ impl LootResource {
         Self(self.0, enabled)
     }
 
-    pub(crate) fn generate(&self, monster_ref_id: u32, rarity: EntityRarity) -> Vec<Item> {
-        let mut items = self.0.generate(monster_ref_id, rarity, &mut SystemRandom);
+    pub(crate) fn generate(&self, monster_ref_id: u32, rarity: EntityRarity, kill: Kill) -> Vec<Item> {
+        let mut items = self.0.generate_for(monster_ref_id, rarity, kill, &mut SystemRandom);
         if !self.1 {
             return items;
         }
@@ -66,7 +66,11 @@ pub(crate) fn generate_loot(
             continue;
         }
 
-        let items = tables.generate(game_entity.ref_id, monster.rarity);
+        let kill = Kill {
+            summoned: matches!(origin, Some(SpawnedBy::Monster(_))),
+            region: Some(position.location().region().id()),
+        };
+        let items = tables.generate(game_entity.ref_id, monster.rarity, kill);
         if items.is_empty() && !tables.has_plan(game_entity.ref_id) {
             warn_unknown_monster(game_entity.ref_id);
             continue;
@@ -178,7 +182,7 @@ mod test {
                 country: RefOrigin::General,
                 despawn_time: Duration::from_secs(10),
             },
-            rarity: EntityRarity::new(false, EntityRarityType::Normal),
+            rarity: EntityRarity::new(false, EntityRarityType::Unique),
             level: 10,
             exp: 0,
             hp: 100,
@@ -212,7 +216,11 @@ mod test {
                 profiles: [(
                     name: "default",
                     rolls: [(pool: "gold", attempts: 1, chance: 1.0)],
+                ), (
+                    name: "unique",
+                    rolls: [(pool: "gold", attempts: 4, chance: 1.0)],
                 )],
+                unique_loot: Some((profile: "unique", replaces: ["gold"])),
             )"#,
         )
         .unwrap();
@@ -301,6 +309,21 @@ mod test {
         app.update();
         let drops = &app.world().resource::<RecordedDrops>().0;
         assert_eq!(drops.len(), 1);
+
+        // A Unique gets its own loot, unless another monster summoned it.
+        app.world_mut().get_mut::<Monster>(monster).unwrap().rarity = EntityRarityType::Unique.into();
+        let mut before = 1;
+        for (origin, count) in [
+            (crate::comp::monster::SpawnedBy::None, 4),
+            (crate::comp::monster::SpawnedBy::Monster(monster), 1),
+        ] {
+            app.world_mut().entity_mut(monster).insert(origin);
+            app.world_mut().write_message(EntityDeath { died, killer: None });
+            app.update();
+            let after = app.world().resource::<RecordedDrops>().0.len();
+            assert_eq!(after - before, count);
+            before = after;
+        }
     }
 
     #[test]
@@ -481,6 +504,7 @@ mod test {
             for item in tables.generate(
                 monster.common.ref_id,
                 EntityRarity::new(false, EntityRarityType::Normal),
+                Kill::default(),
             ) {
                 if item
                     .reference

@@ -155,6 +155,32 @@ ground items. One 35% roll for 1–3 enhancers uses a single copy and a uniform 
 Ordinary loot multipliers do not change these chances or amounts. Named assignments and level
 bands may both apply. Test the combined totals whenever adding profiles.
 
+### Unique loot
+
+See `uniques.ron`. `unique_loot` names one profile and the pools that it replaces. It applies to
+Unique and Unique2 monsters, except treasure boxes and `_DROP` proxies. The replaced pools leave the
+monster's ordinary profiles and the named profile runs instead. All other rolls and rewards stay.
+
+- The attempt counts are fixed. World rate, party and rarity multipliers do not change them.
+- Gold amounts and plus levels keep the rarity bonus. Item stacks do not.
+- A monster that another monster summoned (`SpawnedBy::Monster`) never uses this profile.
+
+Shipped values, which are a local choice: 10 pieces of equipment, 10 elixirs and 15 gold drops per
+kill. Each piece of equipment has a 5% chance to be a Seal item, against 0.1% elsewhere.
+
+### Equipment by area
+
+See `areas.ron`. `area_equipment` lists areas whose monsters only drop Chinese or only European
+equipment. The place of death decides. It covers ordinary, Seal and Unique equipment from the shared
+selector. Named rewards are not filtered.
+
+- Area names come from `refregion.txt` in `Media.pk2`. The server logs a warning for an unknown name.
+- `regions` adds single regions which that file does not list.
+- Caves and dungeons drop both kinds, even inside a listed area. So does every area without an entry.
+
+Shipped values, which are a local choice: Chinese around Jangan and Donwhang, European around
+Constantinople, Asia Minor and Samarkand. The land of a fortress follows the town around it.
+
 ## Distributions
 
 Amounts and upgrade levels use one of three distributions:
@@ -294,6 +320,10 @@ A fuller example demonstrating consumables, equipment, level bands, a monster-sp
 
 The base profile supplies fallback rolls. The shipped level profiles retain the three progression tokens
 through level 70 and roll gold at 90% from level 71 through 110. Extra monster profiles can add more rolls.
+
+Each token rolls at 20%, a local choice that replaces the imported 96.67%. Official iSRO 1.696 odds are
+unconfirmed. Levels 21 through 23 and 41 through 43 roll two token types separately. Monster rarity, party and
+global multipliers still apply.
 
 ### Ground loot restrictions
 
