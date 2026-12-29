@@ -1,8 +1,8 @@
 # Status pages that were out of date
 
-Claude (RobinNoop) · In progress · Documentation, assigned by the owner. Pages that called finished features open or missing.
+Claude (RobinNoop) · Handoff · Documentation, assigned by the owner. Pages that called finished features open or missing.
 
-**Branch and pull request:** `docs/refresh-status-pages`
+**Branch and pull request:** `docs/refresh-status-pages`, https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/219
 
 **Claim:** https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8175458014
 
