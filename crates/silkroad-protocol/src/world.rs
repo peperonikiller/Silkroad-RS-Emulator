@@ -150,9 +150,12 @@ pub struct StandardNpcTargetMenu {
     /// Read exactly when the mask has the pulley bit (00DC6EC1): 2 open, 0 closed.
     pub gate_state: u16,
     pub flag_war: u8,
-    /// Read exactly when the mask has the battle arena bit. The second word that
-    /// follows is a mask of the Muhan battle entries, always 0.
+    /// Read exactly when the mask has the battle arena bit.
     pub battle_arena: u16,
+    /// Follows `battle_arena`. One bit for each Battlefield of Infinity in the
+    /// list of its menu entry (00D24060): solo 75 to 105, then party 75 to 105.
+    /// Without it the client shows an empty list.
+    pub battlefields: u16,
     /// Read exactly for `NPC_SURVIVAL_ARENA_MANAGER`.
     pub survival_arena: Option<SurvivalMenu>,
     /// Read exactly for the specialty traders, see `is_specialty_trader`. 0 or
@@ -202,6 +205,7 @@ impl StandardNpcTargetMenu {
             gate_state: 0,
             flag_war: 0,
             battle_arena: 0,
+            battlefields: 0,
             survival_arena: None,
             trader: None,
             fortress_tax: 0,
@@ -234,7 +238,7 @@ impl Serialize for StandardNpcTargetMenu {
         self.flag_war.write_to(writer, ctx)?;
         if self.has_battle_arena() {
             self.battle_arena.write_to(writer, ctx)?;
-            0u16.write_to(writer, ctx)?;
+            self.battlefields.write_to(writer, ctx)?;
         }
         if let Some(entries) = &self.survival_arena {
             entries.write_to(writer, ctx)?;
@@ -276,7 +280,7 @@ impl StandardNpcTargetMenu {
         menu.flag_war = u8::read_from(reader, ctx)?;
         if menu.has_battle_arena() {
             menu.battle_arena = u16::read_from(reader, ctx)?;
-            u16::read_from(reader, ctx)?;
+            menu.battlefields = u16::read_from(reader, ctx)?;
         }
         if ref_id == SURVIVAL_MANAGER_REF {
             menu.survival_arena = Some(SurvivalMenu::read_from(reader, ctx)?);

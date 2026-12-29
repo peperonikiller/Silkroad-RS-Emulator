@@ -224,6 +224,13 @@ impl Instances {
         self.copies.values().filter(|copy| copy.arena == arena).count()
     }
 
+    /// One bit for each battlefield with a fight, in the order of the client's list (00D24060).
+    pub(crate) fn open_battlefields(&self) -> u16 {
+        const ORDER: [u16; 8] = [228, 229, 232, 233, 230, 231, 234, 235];
+        let open = |gate: &u16| self.fights.as_ref().is_some_and(|fights| fights.contains_key(gate));
+        ORDER.iter().enumerate().filter(|(_, gate)| open(gate)).map(|(bit, _)| 1 << bit).sum()
+    }
+
     /// The duel with ShinMoo ends with the defeat of the player, so it costs no experience. Local choice.
     pub(super) fn spares(&self, position: &Position) -> bool {
         self.copies.get(&position.copy_number()).and_then(|copy| copy.arena.scene.as_ref()).is_some_and(scene::Scene::is_duel)

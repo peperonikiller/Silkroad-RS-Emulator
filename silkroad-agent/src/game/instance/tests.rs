@@ -249,6 +249,23 @@ fn refused(peer: &DetachedPeer) -> Option<u16> {
 }
 
 #[test]
+fn the_manager_in_the_town_lists_the_open_battlefields() {
+    let mut game = Game::new();
+    let mut managers = game.app.world_mut().query::<(Entity, &GameEntity)>();
+    let manager = managers.iter(game.app.world()).find(|(_, npc)| npc.ref_id == TOWN_MANAGER).unwrap().0;
+    let read = move |menus: crate::game::arena::Menus| menus.menu(manager, manager, 1);
+    let both = bevy::ecs::system::RunSystemOnce::run_system_once(game.app.world_mut(), read).unwrap();
+    assert_eq!((both.battle_arena & 0xf, both.battlefields), (0, 0b1_0001), "next to the random match");
+    game.app.world_mut().resource_mut::<GameConfig>().systems.battle_arena = false;
+    let open = bevy::ecs::system::RunSystemOnce::run_system_once(game.app.world_mut(), read).unwrap();
+    assert_eq!((open.option_mask, open.battle_arena), (1 | 1 << 0x1f, 4), "no entry of the battle arena");
+    assert_eq!(open.battlefields, 0b1_0001, "solo-75 and party-75");
+    game.app.world_mut().resource_mut::<Instances>().fights = Some(Default::default());
+    let closed = bevy::ecs::system::RunSystemOnce::run_system_once(game.app.world_mut(), read).unwrap();
+    assert_eq!((closed.option_mask, closed.battlefields), (1, 0));
+}
+
+#[test]
 fn nostrum_permission_follows_character_and_copy_lifetime() {
     let mut game = Game::new();
     let (player, _peer) = game.join(1, 75);

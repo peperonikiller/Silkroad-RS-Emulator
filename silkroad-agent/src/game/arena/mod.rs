@@ -15,7 +15,7 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use chrono::{NaiveDateTime, Timelike};
 use matches::Match;
-use silkroad_protocol::battle_arena::{menu_word, ArenaType, BattleArenaRequest, NPC_MENU_BIT_BATTLE_ARENA};
+use silkroad_protocol::battle_arena::{menu_word, ArenaType, BattleArenaRequest, MENU_NO_ARENA, NPC_MENU_BIT_BATTLE_ARENA};
 use silkroad_protocol::capture_flag::{FlagRegistration, MENU_CANCEL, MENU_REGISTER};
 use silkroad_protocol::survival_arena::{
     RankingRequest, SurvivalRequest, NPC_MENU_BIT_SURVIVAL_ARENA, PARTY, SOLO,
@@ -195,6 +195,7 @@ pub(crate) struct Menus<'w, 's> {
     clicks: Option<ResMut<'w, Messages<FlagClick>>>,
     objects: Query<'w, 's, (), With<FlagObject>>,
     arena: Option<Res<'w, Arena>>,
+    instances: Option<Res<'w, super::instance::Instances>>,
     settings: Res<'w, GameConfig>,
     entities: Query<'w, 's, &'static GameEntity>,
 }
@@ -214,7 +215,15 @@ impl Menus<'_, '_> {
         let mut menu = StandardNpcTargetMenu::new(mask);
         let systems = &self.settings.systems;
         let game = self.arena.as_ref().and_then(|arena| arena.game_of(player));
-        match self.entities.get(npc).map(|npc| npc.ref_id) {
+        let reference = self.entities.get(npc).map(|npc| npc.ref_id);
+        if let (Ok(BATTLE_MANAGER), Some(instances)) = (reference, &self.instances) {
+            menu.battlefields = instances.open_battlefields();
+            if menu.battlefields != 0 {
+                menu.option_mask |= 1 << NPC_MENU_BIT_BATTLE_ARENA;
+                menu.battle_arena = MENU_NO_ARENA;
+            }
+        }
+        match reference {
             Ok(BATTLE_MANAGER) if systems.battle_arena => {
                 let registration = self.arena.as_ref().and_then(|arena| arena.battle.as_ref());
                 let kind = registration.map_or(ArenaType::Random, |registration| registration.kind);

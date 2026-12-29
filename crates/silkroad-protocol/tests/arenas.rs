@@ -150,8 +150,9 @@ fn npc_menus_carry_the_arena_fields_only_where_the_client_reads_them() {
     assert_eq!(sized(&plain), [3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
     let mut battle = StandardNpcTargetMenu::new(1 | 1 << NPC_MENU_BIT_BATTLE_ARENA);
     battle.battle_arena = menu_word(ArenaType::Party, RULE_SCORE, true);
+    battle.battlefields = 0x81;
     let bytes = sized(&battle);
-    assert_eq!(bytes, [1, 0, 0, 0x80, 0, 0, 0, 0, 0, 0x21, 0x80, 0, 0, 0, 0]);
+    assert_eq!(bytes, [1, 0, 0, 0x80, 0, 0, 0, 0, 0, 0x21, 0x80, 0x81, 0, 0, 0]);
     assert_eq!(read::<StandardNpcTargetMenu>(&bytes).unwrap(), battle);
     let mut survival = StandardNpcTargetMenu::new(1);
     let closed = SurvivalMenuEntry { kind: 0, open: None, first_season: 0, last_season: 0 };
