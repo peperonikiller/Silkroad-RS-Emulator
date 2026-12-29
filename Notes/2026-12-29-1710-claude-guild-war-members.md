@@ -1,6 +1,6 @@
 # Guild war figures of each member
 
-Claude (RobinNoop) · In progress · Official-client compatibility, priority 9, an open point of the test checklist.
+Claude (RobinNoop) · Handoff · Official-client compatibility, priority 9, an open point of the test checklist.
 
 **Branch and pull request:** `feature/guild-war-members`, https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/232
 
@@ -15,7 +15,7 @@ Claude (RobinNoop) · In progress · Official-client compatibility, priority 9, 
 
 ## Verification
 
-- The tests for the change are in the branch. The full check has not run yet.
+- Full check on `44901a14`: all that ran passed, 1,922 and 370 tests, 12 play scenarios and the mall test. Not run, because files or packages are missing here: two winter boss tests, the GM slot test and seven portal test files.
 - **Official client:** not tried yet.
 
 ## Next
