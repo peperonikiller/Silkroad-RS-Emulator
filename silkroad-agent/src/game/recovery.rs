@@ -440,12 +440,13 @@ pub(crate) fn begin_gate_travel(
                 }
                 traveller.transport = false;
             }
-            // Without the job system nobody can put on a suit.
-            if settings.systems.jobs && traveller.suit.is_some()
+            // Town gates exclude trade transports and cargo. A suit and loose boxes are fine.
+            // Ferry and special routes still use their own link rules below.
+            if (traveller.transport || companions.as_ref().is_some_and(|c| c.has_transport(request.player)))
                 && WorldData::teleports().get(&source).zip(WorldData::teleports().get(&link.target_id))
                     .is_some_and(|(from, to)| intercity(&from.code, &to.code))
             {
-                return Err(gate_codes::WRONG_JOB_SUIT);
+                return Err(super::caves::WITH_TRANSPORT);
             }
             let needed = WorldData::teleports()
                 .get(&link.target_id)
@@ -762,7 +763,7 @@ mod tests {
 
     /// Each reason has its own text in the client. The first one that applies is told.
     #[test]
-    fn job_intercity_restriction_excludes_ferries_and_temples() {
+    fn intercity_transport_restriction_excludes_ferries_and_temples() {
         assert!(intercity("GATE_CH", "GATE_WC"));
         assert!(intercity("GATE_KT", "GATE_SD1"));
         assert!(!intercity("NPC_CH_FERRY", "GATE_CH"));

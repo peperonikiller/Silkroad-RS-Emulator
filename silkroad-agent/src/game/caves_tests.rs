@@ -567,7 +567,10 @@ fn gates_refuse_for_the_right_reason_and_ferries_carry_transports() {
     let mut app = world(navmesh.into());
     app.add_message::<PlayerInputEvent<GateTravel>>().add_systems(Update, recovery::begin_gate_travel);
     #[derive(Clone, Copy, Default)]
-    struct Case { level: u8, gold: u64, transport: bool, suit: Option<u8>, distance: f32, pouch: bool }
+    struct Case {
+        level: u8, gold: u64, transport: bool, suit: Option<u8>, distance: f32,
+        pouch: bool, loose: bool, stored: bool,
+    }
     let mut ask = |from: u16, to: u16, case: Case| {
         let spot = place(25000, 900., 0., 900.);
         let near = Position::new(GlobalPosition(spot.position().0 + Vector3::new(case.distance, 0., 0.)), Heading(0.));
@@ -581,8 +584,14 @@ fn gates_refuse_for_the_right_reason_and_ferries_carry_transports() {
         };
         world.resource_mut::<crate::world::EntityLookup>().add_entity(77, gate);
         world.entity_mut(player).insert((GoldPouch::new(case.gold), Target::for_test(gate)));
-        if case.transport || case.pouch {
-            let mut keeper = if case.transport { PetKeeper::leading_for_test() } else { PetKeeper::pouch_for_test() };
+        if case.transport || case.pouch || case.loose || case.stored {
+            let mut keeper = if case.stored {
+                PetKeeper::loaded_for_test()
+            } else if case.transport {
+                PetKeeper::leading_for_test()
+            } else {
+                PetKeeper::pouch_for_test()
+            };
             keeper.target_trade = case.pouch;
             world.entity_mut(player).insert(keeper);
         }
@@ -591,6 +600,11 @@ fn gates_refuse_for_the_right_reason_and_ferries_carry_transports() {
         };
         if let Some(kind) = case.suit {
             crate::game::jobs::dress_for_test(world, player, kind);
+            if case.loose || case.pouch {
+                let mut career = world.get_mut::<crate::game::jobs::Career>(player).unwrap();
+                career.boxes = 7;
+                career.target_trade = case.pouch;
+            }
         }
         world.write_message(PlayerInputEvent::new(player, GateTravel { unique_id: 77, target: GateTravelTarget::City(to.into()) }));
         app.update();
@@ -605,6 +619,21 @@ fn gates_refuse_for_the_right_reason_and_ferries_carry_transports() {
     };
     let rich = Case { level: 110, gold: 1_000_000, ..Case::default() };
     assert_eq!(ask(1, 2, rich), None);
+    for outfit in [2, 3] {
+        let suited = Case { suit: Some(outfit), ..rich };
+        assert_eq!(ask(1, 2, suited), None, "outfit {outfit} should not prevent city travel");
+        assert_eq!(ask(2, 1, suited), None);
+        assert_eq!(ask(1, 2, Case { loose: true, ..suited }), None);
+        assert_eq!(ask(1, 2, Case { stored: true, ..suited }), Some(0x1C10));
+        assert_eq!(ask(1, 2, Case { gold: 4_999, ..suited }), Some(0x1C07));
+        assert_eq!(ask(1, 2, Case { transport: true, ..suited }), Some(0x1C10));
+        assert_eq!(ask(1, 2, Case { pouch: true, ..suited }), Some(0x1C10));
+        for (from, to) in FERRIES {
+            assert_eq!(ask(from, to, suited), None);
+            assert_eq!(ask(from, to, Case { transport: true, ..suited }), None);
+            assert_eq!(ask(from, to, Case { transport: true, pouch: true, ..suited }), None);
+        }
+    }
     assert_eq!(ask(1, 2, Case { gold: 4_999, ..rich }), Some(0x1C07));
     assert_eq!(ask(1, 2, Case { transport: true, ..rich }), Some(0x1C10));
     assert_eq!(ask(1, 2, Case { distance: 600., ..rich }), Some(4));
