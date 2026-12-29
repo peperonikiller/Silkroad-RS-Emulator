@@ -1171,8 +1171,9 @@ fn ordinary_clicks_at_a_wall_tell_the_own_client_no_place() {
         click(&mut app, runner, 260.);
     }
     assert_eq!(told(&own), []);
-    // A step away from the wall starts anew.
-    click(&mut app, runner, 170.);
+    // A step away from the wall starts anew. It is short, so that the way back ends more than half a second before
+    // the next click.
+    click(&mut app, runner, 180.);
     for _ in 0..4 {
         click(&mut app, runner, 260.);
     }

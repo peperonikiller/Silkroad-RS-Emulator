@@ -128,6 +128,24 @@ fn fortress_of(gate: u16) -> Option<u32> {
     FORTRESSES.iter().find(|one| one.has_gate_for_test(gate)).map(|one| one.id)
 }
 
+/// Nobody gets onto the square of a camp, so its edge has to be within reach from every side.
+#[test]
+fn a_camp_is_hit_from_every_side_of_its_edge() {
+    for place in FORTRESSES.iter().flat_map(|one| places(one.id)).filter(|place| place.kind == Kind::Camp) {
+        let camp = StructureBundle::new(place, place.ref_id, 1, Health::new(1_000)).structure;
+        let (door, centre) = (place.door().unwrap(), place.stand());
+        for turn in 0..64 {
+            let angle = turn as f32 * std::f32::consts::TAU / 64.;
+            let way = cgmath::Vector2::new(angle.cos(), angle.sin());
+            let edge = door.nearest(GlobalLocation(centre.location().0 + way * 1000.));
+            let stand = GlobalLocation(edge.0 + way * 5.);
+            let from = Position::new(stand.with_y(centre.position().0.y), centre.rotation());
+            let gap = cgmath::MetricSpace::distance(stand.0, camp.aim(&from, &centre).0) - camp.bulk();
+            assert!((0. ..=5.1).contains(&gap), "{} {angle}: {gap}", place.id);
+        }
+    }
+}
+
 /// The squares in our table are the marked ones in the walking mesh of the client, all around.
 #[test]
 #[ignore = "set SILKROAD_DATA_PK2 to a local 1.696 archive"]
