@@ -114,7 +114,7 @@ impl LootCompiler<'_> {
                 if as_supported_equipment(item).is_some() && matches!(item.combat.item_class, 1..=33) {
                     sets.entry(code)
                         .or_default()
-                        .push(CompiledGenerator::BossAccessory(item));
+                        .push(CompiledGenerator::AssignedEquipment(item));
                 }
             }
         }
@@ -219,6 +219,78 @@ impl LootCompiler<'_> {
                     profile: profile.clone(),
                     min: def.copies.min,
                     max: def.copies.max,
+                });
+            }
+        }
+    }
+
+    fn attach_assigned_groups(
+        &self,
+        plans: &mut HashMap<u32, CompiledMonsterPlan>,
+        issues: &mut Vec<LootValidationIssue>,
+    ) {
+        use super::generators::{as_supported_equipment, is_supported_stackable};
+        use crate::runtime::{CompiledDistribution, CompiledPool, CompiledRoll, ExtraReward};
+        use silkroad_definitions::TypeId;
+        use std::collections::HashSet;
+
+        let mut names = HashSet::new();
+        for entry in &self.definitions.assigned_groups {
+            let group = &entry.value;
+            let error = |message| Self::issue_at(entry.source.clone(), "assigned group", Some(group.name.clone()), message);
+            if group.name.is_empty() || !names.insert(&group.name) || group.items.is_empty() || group.targets.is_empty() {
+                issues.push(error("empty or duplicate assignment group".into()));
+                continue;
+            }
+            let mut pool = CompiledPool { entries: vec![], total_weight: 0, cumulative_weights: vec![] };
+            let mut seen = HashSet::new();
+            for (code, weight) in &group.items {
+                let Some(item) = self.items.find_code(code).filter(|item| {
+                    item.common.service && item.can_drop && item.allows_ground_loot()
+                }) else {
+                    issues.push(error(format!("unknown or restricted item {code}")));
+                    continue;
+                };
+                if *weight == 0 || !seen.insert(code) {
+                    issues.push(error(format!("zero weight or duplicate item {code}")));
+                    continue;
+                }
+                // A fellow's gear uses the equipment payload. Its skill stones stack.
+                let kind = item.common.type_id;
+                let generator = if as_supported_equipment(item).is_some()
+                    || (matches!(kind, TypeId(3, 5, 1..=7, _)) && code.starts_with("ITEM_PET2_EQUIP_"))
+                {
+                    CompiledGenerator::AssignedEquipment(item)
+                } else if item.max_stack_size > 0 && (is_supported_stackable(item)
+                    || (matches!(kind, TypeId(3, 3, 16, _)) && code.starts_with("ITEM_PET2_")))
+                {
+                    CompiledGenerator::Item { reference: item, amount: CompiledDistribution::Fixed(1) }
+                } else {
+                    issues.push(error(format!("unsupported assigned item {code}")));
+                    continue;
+                };
+                pool.entries.push(generator);
+                pool.total_weight += u64::from(*weight);
+                pool.cumulative_weights.push(pool.total_weight);
+            }
+            if pool.entries.len() != group.items.len() {
+                continue;
+            }
+            let mut targets = HashSet::new();
+            for (code, chance, min, max) in &group.targets {
+                let Some(plan) = self.monsters.find_code(code).and_then(|m| plans.get_mut(&m.common.ref_id)) else {
+                    issues.push(error(format!("unknown assigned monster {code}")));
+                    continue;
+                };
+                if !targets.insert(code) || !(0.0..=1.0).contains(chance) || *max == 0 || min > max {
+                    issues.push(error(format!("duplicate or invalid target {code}")));
+                    continue;
+                }
+                let roll = CompiledRoll { pool: pool.clone(), attempts: 1, chance: *chance };
+                plan.rewards.push(ExtraReward {
+                    profile: CompiledProfile { rolls: vec![roll] }.into(),
+                    min: *min,
+                    max: *max,
                 });
             }
         }
@@ -355,6 +427,14 @@ impl LootCompiler<'_> {
                     Some(id.to_string()),
                     format!("world and assigned rewards exceed {MAX_DROPS_PER_DEATH} drops"),
                 ));
+            }
+        }
+        // Named encounter groups use the generator's reserved space. Even a party
+        // Unique with every optional reward must leave room for ordinary drops.
+        self.attach_assigned_groups(&mut plans, issues);
+        for (id, plan) in &plans {
+            if plan.reserved_drops() >= MAX_DROPS_PER_DEATH {
+                issues.push(self.issue("plan", Some(id.to_string()), "assigned rewards leave no room for world drops".into()));
             }
         }
         plans

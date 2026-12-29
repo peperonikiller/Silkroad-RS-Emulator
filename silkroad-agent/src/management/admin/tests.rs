@@ -25,6 +25,10 @@ fn console_player_round_trip() {
             ALTER TABLE character_items ALTER COLUMN id DROP DEFAULT, ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY;
             CREATE TEMP TABLE character_quests (LIKE public.character_quests);
             CREATE TEMP TABLE character_masteries (LIKE public.character_masteries);
+            CREATE TEMP TABLE user_servers (LIKE public.user_servers INCLUDING DEFAULTS);
+            CREATE TEMP TABLE character_jobs (LIKE public.character_jobs INCLUDING DEFAULTS);
+            CREATE TEMP TABLE character_skills (LIKE public.character_skills INCLUDING DEFAULTS);
+            INSERT INTO user_servers(user_id,server_id,job) VALUES (22,1,1),(22,2,2);
             CREATE TEMP TABLE smc_item_lookup (LIKE public.smc_item_lookup INCLUDING ALL);
             CREATE TEMP TABLE smc_player_actions (LIKE public.smc_player_actions INCLUDING ALL);
             INSERT INTO characters(id,charname,user_id,server_id,character_type,scale,level,stat_points,sp,exp)
@@ -35,6 +39,7 @@ fn console_player_round_trip() {
         .unwrap();
         let admin = Admin {
             crests: true,
+            jobs: true,
             server: 1,
             cap: 110,
             pool: pool.clone(),
@@ -151,5 +156,47 @@ fn console_player_round_trip() {
         assert_eq!(sub["gold"], "9007199254740991");
         assert_eq!(sqlx::query_scalar::<_, i64>("SELECT gold FROM characters WHERE id=1").fetch_one(&pool).await.unwrap(),9007199254740991);
         assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM smc_player_actions WHERE new_gold IS NOT NULL").fetch_one(&pool).await.unwrap(),3);
+
+        let boxes = |quantity: i32, capacity: i32| json!({"kind":"Specialty","quantity":quantity,"capacity":capacity});
+        let rev = &sub["revision"];
+        assert_eq!(found["players"][0]["pouch"]["capacity"], 0);
+        assert!(run(rev, 6, boxes(1, 40)).await.is_err());
+        sqlx::raw_sql("INSERT INTO character_jobs(character_id,server_id,alias) VALUES(1,1,'Example');
+            INSERT INTO character_skills(character_id,skill_group_id,level) VALUES(1,985,1)")
+            .execute(&pool).await.unwrap();
+        let info = find().await.unwrap().0;
+        assert_eq!(info["players"][0]["pouch"],json!({"slots":8,"capacity":40,"boxes":0,"blocked":null}));
+        let hold = admin.queue.hold_offline(22).unwrap();
+        assert!(run(rev, 6, boxes(7,40)).await.is_err());
+        drop(hold);
+        for n in [-1,0,41,i32::MAX] {
+            assert!(run(rev, 6, boxes(n,40)).await.is_err());
+        }
+        let partial = run(rev,6,boxes(7,40)).await.unwrap().0;
+        assert_eq!(partial["pouch"]["boxes"],7);
+        assert!(run(rev,7,boxes(1,40)).await.is_err());
+        let rev = &partial["revision"];
+        assert!(run(rev,6,boxes(1,40)).await.is_err());
+        assert!(run(rev,7,boxes(34,40)).await.is_err());
+        let full = run(rev,7,boxes(33,40)).await.unwrap().0;
+        assert_eq!(full["pouch"]["boxes"],40);
+        assert!(full["pouch"]["blocked"].is_string());
+        assert!(run(&full["revision"],8,boxes(1,40)).await.is_err());
+        sqlx::raw_sql("UPDATE user_servers SET job=2;
+            UPDATE character_skills SET level=4;
+            UPDATE character_jobs SET level=101").execute(&pool).await.unwrap();
+        let upgraded = find().await.unwrap().0;
+        assert_eq!(upgraded["players"][0]["pouch"]["capacity"],120);
+        assert!(run(&full["revision"],8,boxes(1,40)).await.is_err());
+        sqlx::query("UPDATE characters SET job_target_trade=true WHERE id=1").execute(&pool).await.unwrap();
+        let active = find().await.unwrap().0;
+        assert!(active["players"][0]["pouch"]["blocked"].is_string());
+        assert!(run(&active["players"][0]["revision"],8,boxes(80,120)).await.is_err());
+        assert_eq!(sqlx::query_scalar::<_,i16>("SELECT specialty_boxes FROM characters ORDER BY id")
+            .fetch_all(&pool).await.unwrap(),vec![40,0]);
+        assert_eq!(sqlx::query_scalar::<_,i32>("SELECT quantity FROM smc_player_actions WHERE item_id=35024 ORDER BY quantity")
+            .fetch_all(&pool).await.unwrap(),vec![7,33]);
+        assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM character_items WHERE item_obj_id=35024")
+            .fetch_one(&pool).await.unwrap(),0);
     });
 }

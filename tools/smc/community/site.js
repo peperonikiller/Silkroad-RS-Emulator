@@ -611,7 +611,7 @@ async function activity(filter="all",number="1"){
         delta("Gold",r.old_gold,r.new_gold);
         delta("Level",r.old_level,r.new_level);
         delta("Skill points",r.old_sp,r.new_sp);
-        if(r.item_id!=null)changes.push("+"+num(r.quantity)+" × "+e(r.item)+" (#"+num(r.item_id)+")");
+        if(r.item_id!=null)changes.push("+"+num(r.quantity)+" × "+e(Number(r.item_id)===35024?"Specialty Goods Box · Trader pouch":r.item)+" (#"+num(r.item_id)+")");
         if(r.silk!=null)changes.push((r.kind==="Hourly Silk rate"?"":"+")+num(r.silk));
         return `<tr${r.flagged?' class="review"':""}><td>${r.flagged?'<strong>Review</strong><br>':""}${when(r.at_time)}</td>
           <td><bdi>${e(r.operator_name||translate("Not recorded"))}</bdi></td><td><bdi>${e(r.subject||"—")}</bdi></td>

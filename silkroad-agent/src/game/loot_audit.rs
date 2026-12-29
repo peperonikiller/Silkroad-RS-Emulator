@@ -97,6 +97,8 @@ fn unique_drop_audit() {
             for i in 0..if full { 1024 } else { 2 } {
                 probe.seal = i % 2 != 0;
                 let drops = tables.0.generate(id, rarity, &mut probe);
+                assert!(drops.len() <= 128);
+                let mut roc_pieces = 0;
                 let mut gold_count = 0;
                 let mut silver = 0;
                 let mut gold_coins = 0;
@@ -105,6 +107,27 @@ fn unique_drop_audit() {
                     let code = &item.reference.common.id;
                     match item.type_data {
                         ItemTypeData::Equipment { .. } => {
+                            // Check the exceptions independently, without counting them
+                            // as evidence of ordinary equipment eligibility.
+                            if code.starts_with("ITEM_PET2_EQUIP_") {
+                                assert_eq!(crate::comp::inventory::PlayerInventory::uses_equipment_data(item.reference), Some(true));
+                                continue;
+                            }
+                            if code.starts_with("ITEM_ROC_") {
+                                assert_eq!(m.common.id, "MOB_RM_ROC");
+                                roc_pieces += 1;
+                                continue;
+                            }
+                            if code.contains("_SET_") || item.reference.combat.degree() > 11 {
+                                let jupiter = matches!(m.common.id.as_str(),
+                                    "MOB_JUPITER_THE_EARTH1" | "MOB_JUPITER_YUNO" | "MOB_JUPITER_DARK_DOG" |
+                                    "MOB_JUPITER_BABILION" | "MOB_JUPITER_BAAL" | "MOB_JUPITER_JUPITER");
+                                let wreck = m.common.id.starts_with("MOB_GOD_GHOST_UNDINE_B");
+                                assert!((jupiter && (code.contains("_11_") || code.contains("_12_")))
+                                    || (wreck && code.contains("_11_SET_")), "{}: {code}", m.common.id);
+                                assert!(item.reference.public_drop);
+                                continue;
+                            }
                             assert!((1..=33).contains(&item.reference.combat.item_class));
                             assert_eq!(item.reference.combat.set_id, 0);
                             assert!(!code.contains("_SET_"));
@@ -138,8 +161,10 @@ fn unique_drop_audit() {
                         },
                     }
                 }
+                assert_eq!(roc_pieces, if id == 3877 { 3 } else { 0 });
                 match id {
-                    32767..=32770 => assert!((15..=25).contains(&silver) && gold_coins == 0),
+                    32767..=32768 => assert!((15..=25).contains(&silver) && gold_coins == 0),
+                    32769..=32770 => assert!((15..=25).contains(&silver) && gold_coins == 3),
                     26681 | 26683 => assert!((30..=40).contains(&silver) && (5..=15).contains(&gold_coins)),
                     _ => assert_eq!((silver, gold_coins), (0, 0)),
                 }
