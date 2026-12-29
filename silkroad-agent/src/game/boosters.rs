@@ -80,7 +80,7 @@ pub(crate) enum Kind {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(in crate::game) struct Boost {
+pub(crate) struct Boost {
     budget: tickets::Budget,
     kind: Kind,
     /// The item whose icon the client shows.
@@ -117,7 +117,10 @@ fn offline_hunting_only_for_unexpired_plus() {
 
 impl Boost {
     fn is_plus(&self) -> bool {
-        matches!(self.item, 24305 | 35538 | 40560 | 40561 | 40579 | 40580 | 41008 | 41287 |
+        Self::plus_ticket(self.item)
+    }
+    pub(crate) fn plus_ticket(item: u32) -> bool {
+        matches!(item, 24305 | 35538 | 40560 | 40561 | 40579 | 40580 | 41008 | 41287 |
             41358 | 41366 | 42248 | 42249 | 43155 | 43156 | 43976 | 43979)
     }
 }

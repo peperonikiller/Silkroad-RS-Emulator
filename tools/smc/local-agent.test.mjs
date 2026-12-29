@@ -65,7 +65,7 @@ test("portal management calls match the game router, request limit and authentic
     const router=readFileSync(new URL("../../silkroad-agent/src/management/admin.rs",import.meta.url),"utf8");
     const routes=[...router.matchAll(/\.route\(\s*"\/smc\/([\w-]+)",\s*post\(/g)].map(m=>m[1]);
     assert.equal(Number(router.match(/DefaultBodyLimit::max\((\d+)\)/)?.[1]),AGENT_BODY_LIMIT);
-    const actions=["players","items","change","crest","portraits","map-tile","world-report","bot-chat","bot-maps"];
+    const actions=["players","items","change","crest","portraits","map-tile","world-report","bot-chat","bot-maps","bot-character"];
     assert.deepEqual(routes.sort(),[...actions,"restart"].sort());
     const sent=[];
     const admin=localAgent("fake",async()=>current(),()=>{},undefined,async(url,opts)=>{

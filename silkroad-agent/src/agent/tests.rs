@@ -47,6 +47,88 @@ fn monster() -> Monster {
     Monster { target: None, rarity: EntityRarity::new(false, EntityRarityType::Normal) }
 }
 
+#[test]
+#[ignore = "set SILKROAD_DATA_PK2 to a local 1.696 archive"]
+fn spacing_on_the_jangan_road_uses_real_walkable_ground() {
+    use crate::comp::monster::RandomStroll;
+    let road = silkroad_game_base::GlobalLocation::from_ingame_location(5825., 697.);
+    let nav = client_field(&[road.region()]);
+    let here = road.with_y(nav.height_for(road.to_local()).unwrap());
+    let mut app = world();
+    app.insert_resource(nav).add_systems(Update, movement);
+    let group = (0..12).map(|_| {
+        app.world_mut().spawn((monster(), Position::new(here, Heading(0.)), RandomStroll::new(road, 300., 1..2))).id()
+    }).collect::<Vec<_>>();
+    step(&mut app, 50);
+    let nav = app.world().resource::<Navmesh>();
+    for (i, &e) in group.iter().enumerate() {
+        let pos = app.world().get::<Position>(e).unwrap();
+        assert!(nav.clear_segment(here, pos, |_| true));
+        for &other in &group[..i] {
+            assert!(pos.distance_to(app.world().get::<Position>(other).unwrap()) >= 100.);
+        }
+    }
+}
+
+#[test]
+fn spacing_splits_a_spawn_on_the_walkable_side_and_ignores_other_copies() {
+    use crate::comp::{monster::RandomStroll, pos::Copied};
+    let mut app = world();
+    let here = at(0.);
+    let wall = here.position().to_local().1.x + 3.;
+    app.insert_resource(Navmesh::walled_for_test(here.location().region(), Some(wall)))
+        .add_systems(Update, movement);
+    let mob = |position| (monster(), position, RandomStroll::new(here.location(), 200., 1..2));
+    let other = app.world_mut().spawn(mob(here.inside(Copied::new(1.try_into().unwrap(), here.position())))).id();
+    let group = (0..14).map(|_| app.world_mut().spawn(mob(here)).id()).collect::<Vec<_>>();
+    step(&mut app, 50);
+    let positions = |app: &App| group.iter().map(|&e| *app.world().get::<Position>(e).unwrap()).collect::<Vec<_>>();
+    let first = positions(&app);
+    assert_eq!(app.world().get::<Position>(other).unwrap().position().0, here.position().0);
+    for (i, pos) in first.iter().enumerate() {
+        assert!(pos.position().to_local().1.x < wall);
+        assert!(first[..i].iter().all(|prev| pos.distance_to(prev) >= 100.));
+    }
+    step(&mut app, 50);
+    assert!(first.iter().zip(positions(&app)).all(|(a, b)| a.distance_to(&b) == 0.));
+}
+
+#[test]
+fn spacing_reserves_approaches_and_keeps_an_occupied_front_rank() {
+    use crate::comp::monster::RandomStroll;
+    let mut app = world();
+    app.insert_resource(Navmesh::flat_for_test(at(0.).location().region())).add_systems(Update, movement);
+    let target = spawn(&mut app, 10, 20.);
+    let group = [0., -50., -70., -90.].into_iter().enumerate().map(|(i, x)| {
+        let e = spawn(&mut app, i as u32 + 1, x);
+        let mut actor = app.world_mut().entity_mut(e);
+        actor.insert((monster(), RandomStroll::new(at(0.).location(), 300., 1..2)));
+        if i != 0 {
+            actor.get_mut::<GoalTracker>().unwrap().switch_goal(AgentGoal::attacking(target));
+            actor.remove::<Idle>().insert(Moving::new(MovementTarget::Location(at(0.).position())));
+        }
+        e
+    }).collect::<Vec<_>>();
+    for _ in 0..50 {
+        step(&mut app, 50);
+        for (i, &e) in group.iter().enumerate() {
+            let pos = app.world().get::<Position>(e).unwrap();
+            for &other in &group[..i] {
+                assert!(pos.distance_to(app.world().get::<Position>(other).unwrap()) >= 100.);
+            }
+            if i == 0 {
+                assert_eq!(pos.distance_to(&at(0.)), 0.);
+            } else {
+                assert!(app.world().get::<GoalTracker>(e).unwrap().has_goal());
+            }
+        }
+    }
+    for &e in &group[1..] {
+        let delta = app.world().get::<Position>(e).unwrap().position().0 - at(0.).position().0;
+        assert!(delta.x.hypot(delta.z) < 30., "{e:?} stopped at {delta:?}");
+    }
+}
+
 fn world() -> App {
     let mut app = App::new();
     app.init_resource::<Time>()

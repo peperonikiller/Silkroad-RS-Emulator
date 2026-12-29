@@ -26,6 +26,16 @@ fn full_schedule_winter_bosses_and_so_ok() {
 }
 
 fn run(systems: bool, winter: bool) {
+    schedule(systems,winter,None);
+}
+
+#[test]
+#[ignore="Requires local packs and a fresh migrated portal_training_test database on loopback"]
+fn portal_training_round_trip(){
+    schedule(true,false,Some(std::env::var("PORTAL_TEST_URL").unwrap()));
+}
+
+fn schedule(systems: bool, winter: bool, fixture: Option<String>) {
     let media = std::path::absolute(std::env::var_os("SILKROAD_MEDIA_PK2").unwrap()).unwrap();
     std::env::set_current_dir(Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap()).unwrap();
     // Only the tracked defaults. A developer's own settings stay out of the test.
@@ -56,6 +66,15 @@ fn run(systems: bool, winter: bool) {
     let pool = sqlx::postgres::PgPoolOptions::new()
         .acquire_timeout(Duration::from_millis(200))
         .connect_lazy_with(sqlx::postgres::PgConnectOptions::new().host("127.0.0.1").port(1));
+    let portal=fixture.is_some();
+    let pool=if let Some(url)=fixture {
+        let opts=url.parse::<sqlx::postgres::PgConnectOptions>().unwrap();
+        assert_eq!(opts.get_host(),"127.0.0.1");
+        assert_eq!(opts.get_database(),Some("portal_training_test"));
+        let pool=runtime.block_on(sqlx::PgPool::connect_with(opts)).unwrap();
+        assert_eq!(runtime.block_on(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM users").fetch_one(&pool)).unwrap(),0);
+        pool
+    }else{pool};
     let mut app = App::new();
     app.add_plugins((DiagnosticsPlugin, TimePlugin, TaskPoolPlugin::default()))
         .insert_resource(TaskCreator::from(runtime.clone()))
@@ -63,7 +82,7 @@ fn run(systems: bool, winter: bool) {
         .insert_resource(cluster_router::AgentClusterBridge::default())
         .insert_resource::<CharacterPersistenceResource>(CharacterPersistence::new(pool.clone()).into())
         .insert_resource::<UserPersistenceResource>(UserPersistence::new(pool.clone()).into())
-        .insert_resource::<DbPool>(pool.into())
+        .insert_resource::<DbPool>(pool.clone().into())
         .add_plugins(ServerPlugin::new(game, 1))
         // NetworkPlugin would open a port.
         .add_message::<ClientDisconnectedEvent>()
@@ -82,6 +101,10 @@ fn run(systems: bool, winter: bool) {
         .add_systems(Last, management::stop_when_idle.after(net::despawn_disconnected));
     app.finish();
     app.cleanup();
+    if portal {
+        crate::management::admin::training::test::exercise(&mut app,&runtime,pool);
+        return;
+    }
     if winter {
         crate::game::events::seasonal::simulate_final_wave(app.world_mut());
     }

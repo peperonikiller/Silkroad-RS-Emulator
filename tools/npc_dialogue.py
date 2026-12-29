@@ -20,7 +20,8 @@ def catalogue(directory):
     keys = {
         row[2]
         for file in directory.iterdir()
-        if file.name.lower().startswith("textquest_speech&name_") and file.suffix.lower() == ".txt"
+        if (file.name.lower().startswith("textquest_speech&name_")
+            or file.name.lower() == "textquest_otherstring_6100.txt") and file.suffix.lower() == ".txt"
         for row in speech_rows(file)
         if len(row) > 9 and row[0] == "1" and row[2].startswith("SN_")
         and row[9].strip() not in ("", "0")

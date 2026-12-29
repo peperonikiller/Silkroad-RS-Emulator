@@ -21,6 +21,33 @@ const WITHDRAW: InventoryOperationRequest = WithdrawItem {
 };
 
 #[test]
+fn full_personal_page_deposits_use_other_pages_without_swapping() {
+    let bag = fixture();
+    let slot = bag.slot_from_raw(17).unwrap();
+    let mut chest = AccountChest::default();
+    let request = DepositItem { inventory_slot: 17, chest_slot: 0, npc_unique_id: 1 };
+    let deposit = |room: &AccountChest| Draft::storage_items(&bag, GoldPouch::new(0), room, request, 72);
+    for i in 0..chest.capacity() {
+        chest.add_item(weapon(30)).unwrap();
+        if matches!(i, 28 | 29 | 30 | 59) {
+            let (mut draft, reply) = deposit(&chest).unwrap();
+            let expected = if i == 28 { 0 } else { i + 1 };
+            assert!(matches!(reply, Receipt::Trade(InventoryOperationResponseData::DepositItem {
+                inventory_slot: 17, chest_slot
+            }) if chest_slot == expected));
+            assert_eq!(draft.inventory.get_item_at(slot).is_some(), i == 28);
+            let edit = draft.storage.take().unwrap();
+            assert!(edit.matches(&chest));
+            let mut changed = chest.clone();
+            changed.add_item(weapon(31)).unwrap();
+            assert_eq!(edit.matches(&changed), i == 28);
+        }
+    }
+    assert!(matches!(deposit(&chest), Err(InventoryOperationError::InventoryFull)));
+    assert!(bag.get_item_at(slot).is_some());
+}
+
+#[test]
 fn storage_items_draft_keeps_live_state_and_checks_the_affected_cells() {
     let mut bag = fixture();
     let wallet = GoldPouch::new(0);

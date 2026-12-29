@@ -101,9 +101,10 @@ export function localAgent(key, status, audit, restart = restartAgent, request =
                     return error(409, "Restart blocked or unconfirmed. Check the service status and local agent logs.");
                 } finally { restarting = false; }
             }
-            if (!["players", "items", "change", "crest", "portraits", "map-tile", "world-report", "bot-chat", "bot-maps"].includes(action)) return error(404, "Unknown operation.");
+            if (!["players", "items", "change", "crest", "portraits", "map-tile", "world-report", "bot-chat", "bot-maps", "bot-character"].includes(action)) return error(404, "Unknown operation.");
             const chatSend = action === "bot-chat" && body?.send != null;
-            const write = action === "change" || action === "crest" || chatSend;
+            const training = action === "bot-character" && body?.op !== "view";
+            const write = training || action === "change" || action === "crest" || chatSend;
             if (write) changes++;
             try {
                 const json = JSON.stringify(body);
@@ -118,7 +119,8 @@ export function localAgent(key, status, audit, restart = restartAgent, request =
                 if (![200, 400, 409, 503].includes(res.status)) throw new Error();
                 if(action==="bot-chat" && !res.ok)return error(res.status,"Chat unavailable. Refresh and check the current session.");
                 const data = await res.json();
-                if (write && !chatSend && res.ok) audit(action==="crest"?"guild-crest":"player-change", { character: data.id, request: body.request });
+                if (training && res.ok) audit("bot-character", { character: data.id, operation: body.op });
+                else if (write && !chatSend && res.ok) audit(action==="crest"?"guild-crest":"player-change", { character: data.id, request: body.request });
                 return [res.status, data];
             } catch {
                 if (chatSend) return error(503, "Delivery unknown. Check chat before retrying.");

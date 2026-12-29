@@ -65,7 +65,7 @@ impl Draft {
             Ask::DepositGold { .. } | Ask::WithdrawGold { .. } => {
                 Self::storage_gold(inventory, gold, &storage.room, request)?
             },
-            _ => Self::storage_items(inventory, gold, &storage.room, request, NO_FEE_LEVEL)?,
+            _ => Self::storage_at(inventory, gold, &storage.room, request, NO_FEE_LEVEL)?,
         };
         if draft.pet_transfer.is_some() {
             return Err(InventoryOperationError::InvalidStorageItem);
@@ -84,6 +84,35 @@ impl Draft {
     }
 
     pub(in crate::game::inventory) fn storage_items(
+        inventory: &PlayerInventory,
+        gold: GoldPouch,
+        chest: &AccountChest,
+        request: InventoryOperationRequest,
+        highest_level: u8,
+    ) -> Result<(Self, Receipt), InventoryOperationError> {
+        let mut request = request;
+        if let InventoryOperationRequest::DepositItem { inventory_slot, ref mut chest_slot, .. } = request {
+            // 1.696 Ctrl-click scans only the current 30-cell tab. On a full
+            // tab it sends the first cell, indistinguishable from a drag there.
+            const PAGE: u8 = 30;
+            let start = *chest_slot;
+            let end = start.saturating_add(PAGE).min(chest.capacity());
+            if start % PAGE == 0 && start < end && (start..end).all(|s| chest.get_item(s).is_some()) {
+                let bag = inventory.slot_from_raw(inventory_slot).map_err(|_| InventoryOperationError::InvalidTarget)?;
+                let item = inventory.get_item_at(bag).ok_or(InventoryOperationError::InvalidTarget)?;
+                let merges = chest.get_item(start).is_some_and(|stored|
+                    AccountChest::can_stack(item, stored) && !stored.is_max_stacked());
+                if !merges {
+                    *chest_slot = (end..chest.capacity()).chain(0..start)
+                        .find(|&s| chest.get_item(s).is_none())
+                        .ok_or(InventoryOperationError::InventoryFull)?;
+                }
+            }
+        }
+        Self::storage_at(inventory, gold, chest, request, highest_level)
+    }
+
+    fn storage_at(
         inventory: &PlayerInventory,
         gold: GoldPouch,
         chest: &AccountChest,

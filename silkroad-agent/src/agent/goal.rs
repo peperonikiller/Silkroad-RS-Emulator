@@ -164,6 +164,16 @@ impl GoalTracker {
         self.switch_goal(AgentGoal::None);
     }
 
+    /// Only the last leg of a wander or return walk can finish beside an
+    /// occupied destination. Preserve chase goals and intermediate waypoints.
+    pub(super) fn redirect_walk(&mut self, original: GlobalPosition, free: GlobalPosition) {
+        if let AgentGoal::Moving(MovingGoal::Destination(ref mut target)) = self.goal {
+            if target.0.distance2(original.0) < 1. {
+                *target = free;
+            }
+        }
+    }
+
     /// A pickup is one request. Do not cancel input queued for another target.
     pub(crate) fn finish_pickup(&mut self, target: Entity) {
         if matches!(&self.goal, AgentGoal::PickingUp(args) if args.target == target) {

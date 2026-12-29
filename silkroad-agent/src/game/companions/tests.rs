@@ -820,13 +820,49 @@ fn blocked_follow_does_not_walk_through_a_wall_or_postpone_recall() {
     game.app.update();
     let pet = &game.app.world().resource::<Companions>().0[&(owner, Kind::Pickup)];
     assert_ne!(pet.object.unique_id, old);
-    assert_eq!(pet.position.distance_to(&place(1700.)), 0.);
+    assert!((100.0..=225.0).contains(&pet.position.distance_to(&place(1700.))));
+}
+
+#[test]
+fn spacing_separates_followers_on_summon_while_walking_and_when_the_owner_steps_on_one() {
+    use super::combat_tests::{wolf, wolf_scroll, WOLF};
+    let mut game = Game::new();
+    game.app.insert_resource(crate::ext::Navmesh::flat_for_test(place(1000.).location().region()));
+    let (owner, _peer) = game.join(1, &[(17, scroll()), (18, wolf_scroll())]);
+    let mut keeper = PetKeeper::new([pet(), Pet::new(WOLF, 20, Kind::Attack, wolf(2), i64::MAX)]);
+    keeper.resume.extend([PET, WOLF]);
+    game.app.world_mut().entity_mut(owner).insert(keeper);
+    game.app.update();
+    let check = |game: &Game| {
+        let pets = game.app.world().resource::<Companions>();
+        let player = game.app.world().get::<Position>(owner).unwrap();
+        let [a, b] = [Kind::Pickup, Kind::Attack].map(|kind| pets.0[&(owner, kind)].position);
+        for gap in [a.distance_to(&b), a.distance_to(player), b.distance_to(player)] {
+            assert!(gap >= 100., "gap was {} m", gap.sqrt() / 10.);
+        }
+        [a, b]
+    };
+    check(&game);
+    game.app.world_mut().entity_mut(owner).insert(place(1200.));
+    for _ in 0..60 {
+        game.app.world_mut().resource_mut::<Time>().advance_by(Duration::from_millis(100));
+        game.app.update();
+        check(&game);
+    }
+    let pets = check(&game);
+    assert!(pets.iter().all(|p| p.distance_to(&place(1200.)) <= 50. * 50.));
+    game.app.world_mut().entity_mut(owner).insert(pets[0]);
+    game.app.update();
+    let settled = check(&game);
+    game.app.update();
+    assert!(settled.iter().zip(check(&game)).all(|(p, q)| p.distance_to(&q) == 0.));
 }
 
 #[test]
 fn pickup_and_attack_pets_reappear_at_the_owner_from_exactly_seventy_meters() {
     use super::combat_tests::{wolf, wolf_scroll, WOLF};
     let mut game = Game::new();
+    game.app.insert_resource(crate::ext::Navmesh::flat_for_test(place(1000.).location().region()));
     let (owner, peer) = game.join(1, &[(17, scroll()), (18, wolf_scroll())]);
     let (viewer, observer) = game.join(2, &[]);
     let object = *game.app.world().get::<GameEntity>(owner).unwrap();
@@ -858,7 +894,7 @@ fn pickup_and_attack_pets_reappear_at_the_owner_from_exactly_seventy_meters() {
                 continue;
             }
             assert_ne!(current, id);
-            assert_eq!(pet.position.distance_to(&place(1000.0)), 0.0);
+            assert!((100.0..=400.0).contains(&pet.position.distance_to(&place(1000.0))));
             assert!(pet.destination.is_none());
             assert!(messages.iter().any(|m| matches!(m, Sent::Window(info) if info.vehicle == current)));
             for packets in [&messages, &observed] {

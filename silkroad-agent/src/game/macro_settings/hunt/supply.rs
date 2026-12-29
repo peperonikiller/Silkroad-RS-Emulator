@@ -255,6 +255,12 @@ fn count(bag: &PlayerInventory, id: u32) -> u32 {
         .map(|(_, i)| u32::from(i.stack_size()))
         .sum()
 }
+fn town_scrolls(bag: &PlayerInventory) -> u32 {
+    TOWN.iter().map(|id| count(bag, *id)).sum()
+}
+pub(crate) fn has_return(bag: &PlayerInventory) -> bool {
+    consume(bag, TOWN).is_some()
+}
 fn consume(bag: &PlayerInventory, ids: &[u32]) -> Option<ItemUseRequest> {
     let (slot, item) = ids.iter().find_map(|&id| {
         bag.items().find(|(slot, item)| {
@@ -278,7 +284,7 @@ fn consume(bag: &PlayerInventory, ids: &[u32]) -> Option<ItemUseRequest> {
 #[derive(Debug, Clone, Copy)]
 enum Stage {
     Return,
-    WaitTown,
+    WaitTown(u32),
     Approach,
     Shop,
     VerifySale(u32, u32),
@@ -322,7 +328,7 @@ impl Trip {
         }
     }
     pub fn loading(&self) -> bool {
-        self.pending_gate.is_some() || matches!(self.stage, Stage::WaitTown | Stage::WaitReverse)
+        self.pending_gate.is_some() || matches!(self.stage, Stage::WaitTown(_) | Stage::WaitReverse)
     }
     fn go(&mut self, stage: Stage, now: Duration) {
         self.stage = stage;
@@ -368,7 +374,13 @@ pub(super) fn select_training(
         let nav=nav.ok_or("Dungeon navigation unavailable")?;
         let center=travel::resolve(nav,from,plan)?;
         let local=dungeon::same_map(&from,&center);
-        if !local && plan.offline {return Err("Reach the destination floor online before hunting offline")}
+        if plan.offline {
+            if center.location().region().id()==0x801a || from.copy_number()!=0 {return Err("Enter private instances online")}
+            run.center=center;
+            run.trip=Some(Trip::new(now,from));
+            run.state="Preparing return scroll";
+            return Ok(())
+        }
         if !local || from.distance_to(&center)>(plan.radius as f32*10.).powi(2) || !nav.clear_segment(&from,&center,|_|true) {
             let mut trip=Trip::new(now,from);
             trip.deadline=now+Duration::from_secs(3600);
@@ -381,10 +393,11 @@ pub(super) fn select_training(
         run.center=center;
         return Ok(())
     }
-    if from.location().region().is_dungeon() && plan.destination.as_deref()==Some("world") {
+    if plan.offline && (plan.training.is_none() || plan.destination.as_deref()!=Some("world")){return Err("Save a training center first")}
+    if !plan.offline && from.location().region().is_dungeon() && plan.destination.as_deref()==Some("world") {
         return Err("Leave the dungeon before starting an outdoor hunt")
     }
-    if from.location().region().is_dungeon() {
+    if !plan.offline && from.location().region().is_dungeon() {
         let nav = nav.ok_or("Dungeon navigation unavailable")?;
         let center = dungeon::destination(from, nav, plan.dungeon_training.as_ref())?;
         if center.distance_to(&from) > (plan.radius as f32 * 10.).powi(2)
@@ -417,8 +430,11 @@ pub(super) fn select_training(
     if nav.trapped(center.position()) {
         return Err("Training center blocked");
     }
-    if is_town(from.location().region()) {
-        if (!plan.supply.enabled && plan.destination.is_none()) || plan.offline {
+    if plan.offline {
+        run.trip=Some(Trip::new(now,from));
+        run.state="Preparing return scroll";
+    } else if is_town(from.location().region()) {
+        if !plan.supply.enabled && plan.destination.is_none() {
             return Err("Enable Loop for online town starts");
         }
         let mut trip = Trip::new(now, from);
@@ -552,7 +568,7 @@ pub(crate) fn drive(
                     }
                     let step=leg.ok_or("Dungeon path blocked")?;
                     if let Some(arrival)=step.arrival {
-                        if plan.offline || pos.copy_number()!=0 || settings.disabled_regions.contains(&arrival.location().region().id()){return Err("Floor change unavailable")}
+                        if pos.copy_number()!=0 || settings.disabled_regions.contains(&arrival.location().region().id()){return Err("Floor change unavailable")}
                         trip.pending_gate=Some((step.at,arrival));
                     }
                     goal.switch_goal(AgentGoal::moving_to(step.at.position()));
@@ -642,6 +658,9 @@ pub(crate) fn drive(
                 if !moving {
                     let Some(wp) = trip.route.next(nav, pos.position(), to.location(), &mut route_budget)? else {
                         trip.next = now;
+                        // Yielding a bounded search is not a failed movement attempt.
+                        // The trip deadline still applies if no path can be found.
+                        trip.moved = now;
                         return Ok(Some("Planning walking route"));
                     };
                     goal.switch_goal(AgentGoal::moving_to(wp));
@@ -682,17 +701,22 @@ pub(crate) fn drive(
                     if moving {
                         return Ok(Some("Waiting to return"));
                     }
-                    if cfg.route == "reverse" && consume(bag, REVERSE).is_none() {
+                    if !plan.offline && cfg.route == "reverse" && consume(bag, REVERSE).is_none() {
                         return Err("Missing reverse return scroll");
                     }
                     let item = consume(bag, TOWN).ok_or("Missing town return scroll")?;
                     req.uses.write(PlayerInputEvent::new(e, item));
-                    trip.go(Stage::WaitTown, now);
+                    trip.go(Stage::WaitTown(town_scrolls(bag)), now);
                     Ok(Some("Returning to town"))
                 },
-                Stage::WaitTown => {
-                    if !is_town(pos.location().region()) {
+                Stage::WaitTown(before) => {
+                    if town_scrolls(bag) >= before || !is_town(pos.location().region()) {
                         return Err("Town return interrupted");
+                    }
+                    if plan.offline {
+                        trip.go(Stage::Approach, now);
+                        trip.deadline = now + Duration::from_secs(3600);
+                        return Ok(Some("Traveling to training area"))
                     }
                     trip.go(Stage::Shop, now);
                     Ok(Some("Planning town stops"))
@@ -893,6 +917,10 @@ mod tests {
         assert!(run.center.distance_to(&at(1000.)) < 0.1);
         select_training(&mut run, at(800.), Some(&nav), Duration::ZERO).unwrap();
         assert!(run.trip.is_none());
+        run.plan.as_mut().unwrap().offline=true;
+        run.plan.as_mut().unwrap().destination=Some("world".into());
+        select_training(&mut run, at(800.), Some(&nav), Duration::ZERO).unwrap();
+        assert!(matches!(run.trip.take().unwrap().stage,Stage::Return));
         run.plan.as_mut().unwrap().training = Some([1e9, 1e9]);
         assert!(select_training(&mut run, at(0.), Some(&nav), Duration::ZERO).is_err());
         let mut route = route::Route::default();
@@ -1131,7 +1159,8 @@ mod tests {
             .spawn((
                 run,
                 player,
-                make_bag(1),
+                // The simulated town arrival below leaves one of these two scrolls.
+                travel_bag(&[(61, 2), (5, 1)]),
                 field,
                 GameEntity {
                     unique_id: 1,

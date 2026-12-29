@@ -101,6 +101,7 @@ More about kits, cures and states:
 - A pet carries no quest items and no companion scrolls. This includes exchanging one into the pet's bag.
 - A player whose status blocks actions, for example a stunned one, cannot summon.
 - A player has one pet of each kind in the world. It leaves on logout and returns when the player uses the scroll again. It follows through a teleport and gets a new world ID.
+- Following pets look for walkable space beside the owner on summon, recall and arrival. They reserve 12 map units between centers to allow for a metre of separation after movement rounding. Ridden animals stay with the rider. Roots, combat and item pickup retain their own movement rules. A dungeon follower that cannot make progress through a crowd for two seconds can use the usual recall. This recovery excludes transports.
 - If a pet owner dies, the pet stays. Bag and pickup requests are refused until the owner is alive. Pickup pets cannot be hurt.
 - Moving an item between the bags is one transaction. Both bags are locked until it is stored. A rejected change leaves both as they were. If the answer of the database is lost, both stay locked and the player is disconnected.
 - A dropped item appears only after the change is stored, even if the player left in the meantime.

@@ -75,7 +75,11 @@ const roadBot=(()=>{
         ${pane(1,"Monster selection","Choose one or more ranks. Separate monster IDs with commas. Web hunts skip Jangan Cave statues unless you list their IDs below. Area attacks can still break them.",
             '<div class="btRanks btWide">'+Object.entries({0:"Normal",1:"Champion",4:"Giant",5:"Titan",6:"Elite",7:"Strong",3:"Unique",8:"Unique II"}).map(([v,t])=>`<label class="btCheck"><input type="checkbox" data-rank="${v}" ${s.ranks.includes(+v)?"checked":""}>${t}</label>`).join("")+'</div>'+
             toggle("partyMobs","Include party monsters")+ids("monsters","Only target these IDs","All eligible monsters")+ids("exclude","Always skip these IDs","None"))}
-        ${pane(2,"Combat rotation","Turn off native Auto-Hunt and Auto-Skills before starting. You can still use the lists saved in the game.",
+        ${pane(2,"Skills & attributes","Browse a mastery to learn skills or add learned ranks to your rotation.",
+            '<div class="btWide" id="btCharacter"></div>'+
+            select("autoStat","Allocate points while hunting",{off:"Manual",str:"All available points to STR",int:"All available points to INT"})+
+            '<small>Automatic allocation includes existing unspent points. Changes are permanent and start with the next hunt.</small>'+
+            '<div class="btWide"><h3>Combat rotation</h3>Turn off native Auto-Hunt and Auto-Skills before starting.</div>'+
             select("attack","Attacks",{basic:"Basic attacks",macro:"In-game Auto-Skills",custom:"Custom order"})+
             toggle("buffs","Refresh missing self buffs")+ids("skills","Attack skill IDs in order","Used for Custom order")+
             ids("buffSkills","Self buff IDs","Use saved in-game buffs when empty")+
@@ -352,7 +356,7 @@ const roadBot=(()=>{
                         localStorage.setItem(presetKey,JSON.stringify(list));refreshPresets(list);note("Preset deleted.");
                     }else{
                         if(dirty&&!confirm("Replace unsaved edits with this preset?"))return;
-                        found.values={townGates:false,goldReserve:0,allowKeys:false,destination:null,sellIds:[],skipLoot:[],supply:{...original.supply,enabled:false},imbue:0,speedSkill:0,speedDrug:0,alwaysSpeed:false,devil:false,berserk:false,...found.values};
+                        found.values={autoStat:"off",townGates:false,goldReserve:0,allowKeys:false,destination:null,sellIds:[],skipLoot:[],supply:{...original.supply,enabled:false},imbue:0,speedSkill:0,speedDrug:0,alwaysSpeed:false,devil:false,berserk:false,...found.values};
                         if(!Object.entries(original).every(([k,v])=>k==="destination"||Array.isArray(v)?k==="destination"||Array.isArray(found.values[k]):typeof found.values[k]===typeof v))throw Error("This preset is incompatible.");
                         reset(found.values);name.value=found.name;radiusOnly=false;dirty=true;render();showTab("0");
                         note("Review the preset, then save settings.");
@@ -395,7 +399,13 @@ const roadBot=(()=>{
             [...places.values()].find(m=>m.region===s.region)?.map;
         picker.onchange=()=>{draft=null;drag=null;zoom=1;render()};
         function project(s){
-            if(!s?.location)return null;
+            if(!s?.location){
+                if(failed)return null;
+                if(!picker.value)picker.value=destination==="dungeon"&&dungeonTraining?String(mapFor(dungeonTraining)||"world"):"world";
+                const target=places.get(picker.value),anchor=target?.location||training||[6444,1059];
+                return {remote:true,anchor,location:anchor,dungeon:!!target?.region,map:target?.map||0,
+                    region:target?.region||0,height:target?.height??0,points:[],effects:[],seq:current.command};
+            }
             const liveMap=s.dungeon?mapFor(s):0;
             const dest=places.get(picker.value);
             if(!dest && picker.value!=="world")return {...s,map:liveMap};
@@ -480,7 +490,7 @@ const roadBot=(()=>{
             set("DropCount",(s.points.length-mobs.length)+(s.points.length-mobs.length===1?" personal drop":" personal drops"));
             set("Position",(s.remote?shownCenter(s):s.location).map(Math.round).join("  /  ")+"   ·   "+(s.active?(s.huntRadius||current.settings.radius):q("[data-n=radius]").value)+" m");
             const effects=s.effects.map(([id,ms])=>(s.learned.find(a=>a[0]===id)?.[1]||"#"+id)+" "+(ms===4294967295?"active":Math.ceil(ms/1000)+"s"));
-            set("Effects","Berserk "+s.rage+"/5  ·  Spirit "+(s.spirit?"equipped":"unavailable")+(effects.length?"  ·  "+effects.join("  ·  "):""));
+            set("Effects",!current.status?"Preview · drag to choose a training area":"Berserk "+s.rage+"/5  ·  Spirit "+(s.spirit?"equipped":"unavailable")+(effects.length?"  ·  "+effects.join("  ·  "):""));
             focus(mobs.find(p=>p[6]));draw();
         }
         function focus(p){
@@ -581,8 +591,83 @@ const roadBot=(()=>{
         const itemName=(s,id,code)=>s?.names?.[id]||code?.replace(/^ITEM_/,"").replaceAll("_"," ")||"Item "+id;
         const table=(heads,body)=>"<table><thead><tr>"+heads.map(k=>"<th>"+k+"</th>").join("")+"</tr></thead><tbody>"+body.join("")+"</tbody></table>";
         for(const n of all("[data-ref]"))n.dataset.initial=original[n.dataset.ref]||0;
+        const disciplines={257:"Bicheon",258:"Heuksal",259:"Pacheon",276:"Recovery",277:"Force",513:"Warrior",514:"Wizard",515:"Rogue",516:"Warlock",517:"Bard",518:"Cleric",1000:"Job"};
+        let sheet=null, school=null, filter="all", sheetError="", reading=0, treeStamp="";
+        const skillMarks={
+            Attack:"M5 5l13 13M5 5l5 1M5 5l1 5m7 8 5-5m-2 3 4 4M5 19l5-5m4-4 5-5m-5 1 5-1-1 5",
+            Passive:"M12 3 4 6v6q0 5 8 9 8-4 8-9V6zM8 12l3 3 5-6",
+            Speed:"M3 7h13a2 2 0 1 0-2-2M2 12h18M5 17h10a2 2 0 1 1-2 2",
+            Support:"M9 4h6v5h5v6h-5v5H9v-5H4V9h5z",
+            Buff:"M12 2q2 9 10 10-8 1-10 10Q10 13 2 12q8-1 10-10Z"
+        };
+        async function readSheet(){
+            const ticket=++reading;
+            try{
+                const result=await api("bot-character",{op:"view",id:data.id});
+                if(ticket!==reading||!root.isConnected)return;
+                sheet=result;sheetError="";
+            }catch(err){
+                if(ticket!==reading)return;
+                sheet=null;sheetError=err.message;
+            }
+            treeStamp="";render();
+        }
+        function characterPanel(){
+            const panel=q("#btCharacter"),locked=busy||dirty||stale||failed||!!draft||!!current.status||sheet?.busy;
+            const stamp=[school,filter,sheet?.version,locked,!!current.status,dirty,busy,sheetError].join("/");
+            if(stamp===treeStamp)return;
+            treeStamp=stamp;
+            const refresh='<button class="outline" data-refresh type="button">Refresh</button>';
+            if(!sheet){
+                panel.innerHTML='<div class="btControls">'+e(sheetError||"Reading character…")+" "+refresh+"</div>";
+                return;
+            }
+            const m=sheet.masteries.find(x=>x.id===school)||sheet.masteries[0];
+            if(!m)return;
+            school=m.id;
+            const disabled=locked?"disabled":"";
+            const stat=(key,name)=>'<div class="btAttribute"><small>'+name+'</small><strong>'+num(sheet[key])+'</strong>'+
+                '<button type="button" data-spend="'+key+'" '+(sheet.points?disabled:"disabled")+'>+1 '+name+'</button></div>';
+            const tabs=sheet.masteries.map(row=>'<button class="outline" type="button" data-school="'+row.id+'" aria-pressed="'+(row.id===school)+'">'+
+                disciplines[row.id]+' <small>Lv. '+row.level+'</small></button>').join("");
+            const tabsByState=[["all","All skills"],["known","Learned"],["ready","Can level up"]].map(([id,title])=>
+                '<button type="button" class="outline" data-filter-skills="'+id+'" aria-pressed="'+(id===filter)+'">'+title+'</button>').join("");
+            const cards=sheet.tree.filter(a=>a.mastery===school&&(filter==="known"?a.id:filter==="ready"?a.can:true)).sort((a,b)=>(a.need??0)-(b.need??0)||a.name.localeCompare(b.name)).map(a=>{
+                const add=a.type==="Attack"?"skills":["Buff","Support"].includes(a.type)?"buffSkills":"";
+                const use=a.id&&add?'<button class="outline" type="button" data-add="'+add+'" data-id="'+a.id+'">+ '+(add==="skills"?"Attack":"Buff")+'</button>':
+                    a.id&&["Imbue","Speed"].includes(a.type)?'<button type="button" class="outline" data-equip="'+a.type+'" data-id="'+a.id+'">Use</button>':"";
+                const hint=!a.next?"Max rank":!a.prereq?"Prior skill required":a.need>m.level?"Requires Lv. "+a.need:!a.can?"Unavailable":"Next rank";
+                return '<div class="btAbility'+(a.id?" learned":"")+'"><div class="btSkillLabel"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="'+(skillMarks[a.type]||skillMarks.Buff)+'"/></svg><div><small>'+e(a.type)+' · '+(a.level?"Lv. "+a.level:"Unlearned")+'</small><strong>'+e(a.name.replace(/^SKILL_/,"").replaceAll("_"," "))+'</strong></div></div>'+
+                    '<small>'+hint+(a.next?" · "+num(a.cost)+" SP":"")+'</small><div class="btControls">'+
+                    (a.next?'<button type="button" data-spend="skill" data-target="'+a.next+'" '+(a.can?disabled:"disabled")+'>'+(a.id?"Level up":"Learn")+'</button>':"")+use+'</div></div>';
+            }).join("");
+            panel.innerHTML='<div class="btControls"><strong>'+num(sheet.sp)+' SP</strong><span>Masteries '+sheet.total+' / '+sheet.cap+'</span><span>'+sheet.points+' stat points</span>'+refresh+'</div>'+
+                '<div class="btAttributes">'+stat("str","STR")+stat("int","INT")+'</div><p>'+
+                (current.status||sheet.busy?"Log out of the game and stop hunts or stalls to spend points.":dirty||draft?"Save or undo your changes before spending points.":"Spending points is permanent. Save your rotation changes below.")+
+                '</p><div class="btSchools">'+tabs+'</div><div class="btControls"><h3>'+disciplines[school]+' · Level '+m.level+'</h3>'+
+                (school===1000?"Earn Job EXP to advance.":'<button type="button" data-spend="mastery" data-target="'+school+'" '+(m.can?disabled:"disabled")+'>Raise mastery · '+num(m.cost??0)+' SP</button>')+
+                '</div><div class="btSchools">'+tabsByState+'</div><div class="btTree">'+(cards||"No matching skills in this mastery.")+'</div>';
+        }
+        async function purchaseRank(b){
+            if(!sheet||busy||stale||dirty||failed||draft||current.status||sheet.busy)return;
+            const op=b.dataset.spend,target=Number(b.dataset.target||1);
+            const skill=sheet.tree.find(a=>a.next===target);
+            const m=sheet.masteries.find(a=>a.id===target);
+            const what=op==="skill"?skill.name+" for "+num(skill.cost)+" SP":op==="mastery"?disciplines[m.id]+" mastery for "+num(m.cost)+" SP":op.toUpperCase()+" by one point";
+            if(!confirm("Raise "+what+"? This change is permanent."))return;
+            busy=true;epoch++;reading++;render();
+            try{
+                await api("bot-character",{op,id:data.id,target,version:sheet.version});
+                const result=await api("botting?id="+data.id);
+                if(!root.isConnected)return;
+                current=result;original=result.settings;revision=result.revision;reset();
+                note("Character updated.");
+            }catch(err){note(err.message)}
+            finally{busy=false;await readSheet()}
+        }
         function skills(s){
-            const rows=s?.learned||[],book=q("#btBook"),stamp=JSON.stringify(rows);
+            characterPanel();
+            const rows=s?.learned||sheet?.learned||[],book=q("#btBook"),stamp=JSON.stringify(rows);
             if(book.dataset.stamp!==stamp){
                 book.dataset.stamp=stamp;
                 book.innerHTML=!rows.length?"No learned skills reported.":table(["Skill","Type","Lv.","MP","Cooldown","Rotation"],rows.map(([id,name,type,lv,mp,ms])=>{
@@ -728,7 +813,9 @@ const roadBot=(()=>{
             const ready=!busy&&!stale&&!dirty&&s&&!active&&!pending&&r.session;
             const needsLoop=s?.town&&!original.destination&&(!original.training||!original.supply.enabled);
             button("start").disabled=!ready||!!s?.stall||!!needsLoop||!!draft||!!(s?.dungeon&&!s.dungeonKey);
-            button("offline").disabled=button("start").disabled||!r.plus||s?.town||(original.destination==="dungeon"&&s?.region!==original.dungeonTraining?.region)||(!s?.dungeon&&original.supply.enabled);
+            button("offline").disabled=!!(busy||dirty||failed||draft||stale||!revision||!original.destination||
+                (s?(!ready||!r.plus||s.stall):(!sheet?.plus||sheet.busy)));
+            button("offline").textContent=s?"Hunt offline":"Start offline";
             button("stop").disabled=busy||!r.revision||(!pending&&!active&&!s?.stall&&!failed&&!!s);
             button("save").disabled=busy||stale||!!pending||(!dirty&&!!revision);
             button("reset").disabled=busy||!dirty;
@@ -737,7 +824,7 @@ const roadBot=(()=>{
             root.classList.toggle("btRunning",active);
             set("Hint",stale?"Settings changed elsewhere. Reload before making changes.":failed?"Could not sync with Rusty. Retrying…":
                 !revision?"Save your settings once to link this character. You can configure it while logged out.":
-                !s?"Enter the world and allow a few seconds for this character to connect.":
+                !s?(sheet?.plus?(sheet.busy?"Account is in use. Refresh after signing out.":original.destination?"Start offline uses one town return scroll before traveling.":"Set a training destination before starting offline."):"Set a training area and manage skills while logged out. Starting offline needs Premium Gold Time PLUS."):
                 pending?"Waiting for the game server…":s.stall?"Stall active. Close it here to end sales.":active?(s.offline?"Your character is hunting without a game window. Stop here to log out.":"Hunt running. Move in game or press Stop to end it.")+" Edits apply to the next hunt.":
                 draft?"Press Set to save the new training area, or Cancel to keep your previous setup.":dirty?"Save your changes before starting.":s.dungeon?"Hunt on this dungeon floor. Town trips and automatic sales are paused. Leaving this map stops the hunt.":needsLoop?"In town, set a wilderness center on the map, enable Loop and save. Start hunt will shop and repair first.":original.supply.enabled?"Online supply loop enabled. Shopping and repairs spend character gold.":r.plus?"Premium Gold Time PLUS active. Hunt offline disconnects the game window.":"Online hunting available. Hunt offline requires active Premium Gold Time PLUS.");
             for(const k of ["HP","MP"]){
@@ -747,8 +834,8 @@ const roadBot=(()=>{
             }
             const ids=a=>a?.map(pair=>pair[1]).filter(Boolean).join(", ")||"—";
             choices("monsters",s?.nearby,"nearby monsters");choices("exclude",s?.nearby,"nearby monsters");
-            choices("skills",s?.learned?.filter(a=>a[2]==="Attack"),"learned attacks");
-            choices("buffSkills",s?.learned?.filter(a=>["Buff","Support","Speed"].includes(a[2])),"learned buffs");
+            choices("skills",(s?.learned||sheet?.learned)?.filter(a=>a[2]==="Attack"),"learned attacks");
+            choices("buffSkills",(s?.learned||sheet?.learned)?.filter(a=>["Buff","Support","Speed"].includes(a[2])),"learned buffs");
             choices("items",s?.supplies,"inventory items");
             set("XP",num(s?.stats?.xp||0));set("Kills",num(s?.stats?.kills||0));
             set("Rares",(s?.stats?.rares||[]).map(([id,code,n])=>itemName(s,id,code)+(n>1?" ×"+n:"")).join(" · ")||"None");
@@ -787,12 +874,16 @@ const roadBot=(()=>{
             if(op==="start"&&(original.destination||original.training)&&(original.townGates||original.allowKeys)&&!confirm("Start travel to your saved destination?"+(original.townGates?" Town gate fares can spend gold above your reserve of "+num(original.goldReserve)+".":"")+(original.allowKeys?" Required keys or tickets may be used.":"")))return;
             if(loop&&!confirm("Start with automatic resupply? This spends character gold on supplies and repairs. Travel uses the fastest town scroll first, including Silk, and restocks one standard scroll if empty."))return;
             if(confirmFinalSales&&!confirm("Automatic sales are FINAL. No buyback.\n\nSell every eligible stack of these items, including future pickups, at the blacksmith on every trip this hunt?\n\n"+original.sellIds.map(id=>(current.saleNames?.[id]||itemName(current.status,id))+" (#"+id+")").join(", ")))return;
-            if(op==="offline"&&!window.confirm("Disconnect "+data.name+" and keep hunting? The character can die and lose XP. Hunting ends on Stop, session timeout or PLUS expiry."))return;
+            if(op==="offline"&&!window.confirm("Start an offline hunt for "+data.name+"? "+(current.status?"Your game will disconnect. ":"")+"Uses one town return scroll, including fast scrolls, then walks to the saved area. No shopping or selling. Death can cost XP."))return;
+            if(["start","offline"].includes(op)&&["str","int"].includes(original.autoStat)&&!confirm("Permanently spend all unassigned and new points on "+original.autoStat.toUpperCase()+" during this hunt?"))return;
             busy=true;epoch++;render();
             try{
                 const settings=op==="save"?collect():undefined;
                 for(const n of all(".btGrid input,.btGrid select"))n.disabled=true;
-                const result=await api("botting",{op,id:data.id,session:current.session,revision,command:current.command,settings,stall,confirmFinalSales,dungeonKey});
+                const launching=op==="offline"&&!current.status;
+                if(launching)await api("bot-character",{op:"launch",id:data.id,version:sheet.version,revision,command:current.command});
+                const result=launching?await api("botting?id="+data.id):await api("botting",{op,id:data.id,session:current.session,revision,command:current.command,settings,stall,confirmFinalSales,dungeonKey});
+                if(launching)readSheet();
                 if(!root.isConnected)return;
                 current=result;failed=false;
                 if(op==="save"){
@@ -817,6 +908,14 @@ const roadBot=(()=>{
         root.addEventListener("input",ev=>{if(!ev.target.matches("[data-dose] input,[data-dose] select,[data-list],[data-rank],[data-loot],[data-ref],[data-supply],[data-b],[data-n],[data-s]"))return;radiusOnly=ev.target.dataset.n==="radius"&&(!dirty||radiusOnly);dirty=true;note("Unsaved changes");render()});
         root.addEventListener("click",ev=>{
             const b=ev.target.closest("button");if(!b)return;
+            if(b.hasAttribute("data-refresh"))return readSheet();
+            if(b.dataset.filterSkills){filter=b.dataset.filterSkills;characterPanel();return}
+            if(b.dataset.school){school=+b.dataset.school;filter="all";characterPanel();return}
+            if(b.dataset.spend)return purchaseRank(b);
+            if(b.dataset.equip&&!busy){
+                const field=q('[data-ref="'+(b.dataset.equip==="Speed"?"speedSkill":"imbue")+'"]');
+                field.value=b.dataset.id;field.dispatchEvent(new Event("input",{bubbles:true}));return;
+            }
             if(b.dataset.forget&&!busy&&!stale){
                 sellIds.delete(+b.dataset.forget);dirty=true;note("Unsaved changes");render();return;
             }
@@ -841,13 +940,15 @@ const roadBot=(()=>{
                 try{
                     const result=await api("botting?id="+data.id);
                     if(request===epoch&&root.isConnected){
+                        const changed=!!current.status!==!!result.status;
                         current=result;stale=result.revision!==revision;failed=false;render();refreshChat();
+                        if(changed)readSheet();
                     }
                 }catch{if(request===epoch){failed=true;render()}}
             }
             if(root.isConnected)setTimeout(sync,2600);
         }
-        render();setTimeout(sync,2400);
+        render();readSheet();setTimeout(sync,2400);
     }
     return {view,mount};
 })();

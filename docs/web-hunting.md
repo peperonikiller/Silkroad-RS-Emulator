@@ -11,7 +11,9 @@ Open **Account**, choose a character, then choose **Botting**. Set the radius, t
 
 ## Hunt offline
 
-Enter the world first. An active Premium Gold Time PLUS effect on that character enables **Hunt offline**. Confirming disconnects the game window. Keep the website open to monitor the character, or return later. Closing the browser does not stop it. **Stop** signs the detached character out. A fresh login does not replay a previous start. Wait for the old session to save before signing back in.
+With active Premium Gold Time PLUS on the character, sign in to the website, save a training destination and choose **Start offline**. You can leave the game closed. If you are playing, **Hunt offline** disconnects the game window after confirmation.
+
+Both options use one town return scroll from the bag, including eligible fast scrolls. The character then walks from the return town to the saved area. A missing scroll or interrupted return stops the start. A successful return spends the scroll even if the route later fails. Online shopping, selling and paid town shortcuts stay off. Keep the website open to monitor the character, or return later. Closing the browser does not stop it. **Stop** signs the detached character out. A fresh login does not replay a previous start. Wait for the old session to save before signing back in.
 
 The character remains in the world, can be attacked and can lose XP. Choose HP and MP potions in Protection for offline healing. With both web slots off, you can opt into your enabled in-game HP and MP rules instead. Normal item rules consume matching medicine in the inventory. No automated resurrection or town resupply is included.
 
@@ -19,21 +21,27 @@ The active PLUS effect is checked by the agent on every update. PLUS expiry, the
 
 ## Field map and skills
 
-While idle, drag the outdoor map beneath the gold circle. Arrow keys move the center by one metre, or ten with Shift. **Set** saves the selected center and radius immediately for this character. Save other edits separately. **Cancel** discards the preview. **Follow me** clears the saved center and uses your position at the next start.
+You can set a training area while logged out, with or without Premium. Choose a map, then drag it beneath the gold circle. Arrow keys move the center by one metre, or ten with Shift. **Set** saves the selected center and radius immediately for this character. Save other edits separately. **Cancel** discards the preview. **Follow me** clears the saved center and uses your position at the next start.
 
-With a saved center, an outdoor character outside the circle walks to training before attacking. A town start requires an enabled online Loop and a saved wilderness center. It starts with shopping and repair, skipping the return scroll. The outdoor map cannot select blocked centers, town destinations or dungeon entrances as routes into an instance. Walkability is checked on Start. The character must be in the world to browse terrain. Moving the map never reveals distant characters, enemies or drops.
+With a saved center, an outdoor character outside the circle walks to training before attacking. An online town start requires an enabled Loop and a saved wilderness center. It starts with shopping and repair, skipping the return scroll. The outdoor map cannot select blocked centers, town destinations or dungeon entrances as routes into an instance. Walkability is checked on Start. Moving the map never reveals distant characters, enemies or drops.
 
 During a hunt the map follows the character. Zoom with + and − and use Fit to reset. Gold marks monsters, red shows attackers, and green squares mark your own nearby drops. Point at a marker for its name, ID, health and distance. The training circle also limits pickup. Inside a dungeon the map uses signed local coordinates and a gold overlay sampled from the floor mesh every five metres. It is a guide to nearby terrain. Paths are checked separately against walls, doors and elevation.
 
 ### Cave hunts
 
-Enter the desired floor in game first. In **Account → Botting**, check the floor name (for example **Jangan Cave · B1**) and press **Start hunt** to hunt around your position. To move the circle, drag the map and press **Set**. Pick nearby ground on the same deck. The server checks the route at start and rejects centers over 150 m away. Use **Follow me** to clear a saved center on the current map.
+In **Account → Botting**, choose the floor (for example **Jangan Cave · B1**), drag the map and press **Set**. Pick walkable ground on the desired deck. The server checks the route at start. Use **Follow me** to clear a saved center on the current map.
 
 In Jangan Cave, web hunts skip trap statues by default. You can still choose one in **Only target these IDs**. An area attack can break a nearby statue even if you skipped it. See [Qin Tomb statues](qin-statues.md).
 
-Each character has one dungeon center in addition to the outdoor center. Entering a different dungeon map defaults to your current position until you save another spot. The server uses only the instance you are in. Crossing to another map or instance ends the hunt. Enter the next floor manually and start again. Normal entry requirements, timers and PLUS restrictions still apply.
+Each character has one dungeon center in addition to the outdoor center. The last destination you set is used for offline travel. Supported public routes can use dungeon entrances and floor gates. For a private instance, enter in game and start an online hunt there. Normal entry requirements, timers and PLUS restrictions still apply.
 
 Town trips, shopping and automatic sales pause underground. Pack supplies before entering. Protection, skill rotation, drop filters and the hunt radius still apply. Check your monster allowlist for outdoor targets before starting.
+
+### Skills and attributes
+
+Sign out of the game and stop active hunts or stalls before spending points. Open **Skills**, select a mastery and check the next rank and SP cost. Save any rotation edits before learning. Raising an assigned skill in game or on the website updates the saved web rotation, including buffs, imbue and speed. Older browser presets are separate.
+
+Use **+1 STR** or **+1 INT** to spend a single point. Automatic allocation starts off. Choosing STR or INT and confirming the hunt spends all available and newly earned points on that attribute once the hunter reaches training. Spent points are permanent.
 
 In Skills, add learned attacks to the rotation or choose the saved game list. The controller skips unavailable ranks, rotates on the same live target and leaves basic attacks running between casts. Select one imbue for combat. Missing self buffs, speed, Devil’s Spirit and Berserk each have separate switches. A learned speed skill takes priority over a selected drug. Speed drugs consume real items. Ordinary cooldowns, gear and MP rules still apply.
 
@@ -65,7 +73,7 @@ Use Loop to set desired **bag totals** for each potion size, arrows, return scro
 
 Enable the loop and save before starting an online hunt. A confirmation covers the cost of authorized shopping, repair and travel during that session. Carry a town return before leaving the field. The fastest usable town return goes first, including Silk and Premium Silk. Quest and special-destination items are excluded. If no town returns remain, the loop buys one standard scroll in town even when the target is zero. A higher target still restocks that many standard scrolls. When a selected potion or arrow count falls to 10% or less, the agent initiates a trip. It waits for town loading, walks to the shops, buys the missing quantities with gold and requests Repair All at the blacksmith. Automatic visits use server-side orders at the merchant without opening a client shop window. The game receives bag, durability and gold updates after checkout. Manual clicks still open the normal shop. Stock and usable stack sizes vary by shop. Each completed purchase stands even if a later step fails.
 
-Choose walking, a red horse or a Reverse Return Scroll. Reverse travel recognizes ordinary Silk, Premium Silk, mileage and event scrolls. It uses a separate scroll only if the last recall is inside the circle. Otherwise the return leg uses walking. The character returns to the original center to resume hunting. Leave the game connected. Manual movement, interrupted travel, blocked routes, unavailable items or failed transactions can stop the hunt. When **Planning walking route** appears, give the character a moment to find a path. A detour toward a gate or bridge may initially take you farther from the training circle. Each leg is checked before the character moves. The loop uses the outdoor navmesh, with a ten-minute timeout. It does not cross dungeons, ferries or teleport gates. Disable Loop before choosing Hunt offline.
+Choose walking, a red horse or a Reverse Return Scroll. Reverse travel recognizes ordinary Silk, Premium Silk, mileage and event scrolls. It uses a separate scroll only if the last recall is inside the circle. Otherwise the return leg uses walking. The character returns to the original center to resume hunting. Leave the game connected. Manual movement, interrupted travel, blocked routes, unavailable items or failed transactions can stop the hunt. When **Planning walking route** appears, give the character a moment to find a path. A detour toward a gate or bridge may initially take you farther from the training circle. Each leg is checked before the character moves. The loop uses the outdoor navmesh, with a ten-minute timeout. It does not cross dungeons, ferries or teleport gates. Offline hunts ignore the supply loop.
 
 ## Stall
 

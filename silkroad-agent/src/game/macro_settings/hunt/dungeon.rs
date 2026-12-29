@@ -197,11 +197,14 @@ mod tests {
             &here,
             &pos(JANGAN, -100., 200., -100.).inside(copy(1))
         ));
-        let mut run = start(here, serde_json::Value::Null, true);
+        // An offline restart must leave via town, never resume in a private copy.
+        let mut detached = start(here, serde_json::Value::Null, true);
+        assert!(supply::select_training(&mut detached, here, Some(&nav), Duration::ZERO).is_err());
+        let mut run = start(here, serde_json::Value::Null, false);
         supply::select_training(&mut run, here, Some(&nav), Duration::ZERO).unwrap();
         assert!(run.trip.is_none());
         assert_eq!(run.center.copy_number(), 1);
-        assert!(run.plan.as_ref().unwrap().offline);
+        assert!(!run.plan.as_ref().unwrap().offline);
         let mut wrong = start(
             here,
             serde_json::json!({"region":JANGAN,"height":20,"point":[-10,-10]}),

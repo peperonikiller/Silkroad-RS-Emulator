@@ -132,7 +132,12 @@ pub(crate) fn movement_monster(
         }
 
         if stroll.returning {
-            if pos.location().0.distance2(stroll.home.0) <= 4.0 {
+            let distance = pos.location().0.distance2(stroll.home.0);
+            // A reserved alternative can finish up to two rings away.
+            // Never count an intervening dungeon wall or another floor.
+            let settled = idle && !goal.has_goal() && distance <= 27. * 27.
+                && navmesh.clear_segment(pos, stroll.home.with_y(stroll.home_floor.unwrap_or(pos.position().0.y)), |_| true);
+            if distance <= 4.0 || settled {
                 stroll.returning = false;
                 goal.reset();
                 // Restore full HP and clear threat when a leashed monster returns home.

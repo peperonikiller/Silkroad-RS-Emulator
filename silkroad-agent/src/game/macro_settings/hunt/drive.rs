@@ -1,7 +1,7 @@
 use super::*;
 use crate::management::admin::catalogue::label;
 use silkroad_data::skilldata::{RefSkillData, SkillParam, SkillType};
-pub(super) fn category(s: &RefSkillData) -> &'static str {
+pub(crate) fn category(s: &RefSkillData) -> &'static str {
     if matches!(s.type_, SkillType::Passive) {
         return "Passive";
     }
@@ -30,7 +30,7 @@ pub(super) fn category(s: &RefSkillData) -> &'static str {
     "Attack"
 }
 
-pub(super) fn learned(book: &SkillBook) -> Vec<(u32, &'static str, &'static str, u8, u32, u32)> {
+pub(crate) fn learned(book: &SkillBook) -> Vec<(u32, &'static str, &'static str, u8, u32, u32)> {
     static INDEX: std::sync::OnceLock<HashMap<(u32, u8), u32>> = std::sync::OnceLock::new();
     let mut rows = Vec::new();
     for key in book.entries() {

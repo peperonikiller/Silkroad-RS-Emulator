@@ -48,6 +48,12 @@ fn jangan_services_match_the_packed_town() {
         }
         let id = model.ref_id;
         let code = WorldData::character_code(id).unwrap();
+        if id == 60002 {
+            assert_eq!(code, "NPC_RUSTY_RAT");
+            assert_eq!(npc.raw_heading, 32768); // Half turn from the railing toward the plaza.
+            assert_eq!(npc.option_mask, 5);
+            assert_eq!(pos, GlobalPosition::from_ingame_position(6425.5, -32.5, 1053.5).0);
+        }
         seen.insert(id);
         total += 1;
         if matches!(id, 2010 | 2020 | 35148 | 35153) {
@@ -95,7 +101,9 @@ fn jangan_services_match_the_packed_town() {
             );
         }
     }
-    assert_eq!((total, seen.len()), (58, 57)); // two circus bears
+    let fountain = usize::from(WorldData::characters().find_id(60002).is_some());
+    assert_eq!((total, seen.len()), (58 + fountain, 57 + fountain)); // two circus bears
+    assert_eq!(seen.contains(&60002), fountain == 1);
     let runtime = std::sync::Arc::new(tokio::runtime::Runtime::new().unwrap());
     let _guard = runtime.enter();
     let pool = sqlx::postgres::PgPoolOptions::new().connect_lazy("postgres://127.0.0.1:1/unused").unwrap();

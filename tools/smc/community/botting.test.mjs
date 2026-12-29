@@ -2,7 +2,20 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
 import pg from "pg";
-import {botting,defaults,validate,checkGoods,outdoorTile,checkChat,dungeonTile} from "./botting.mjs";
+import {botting,defaults,validate,mapOwner,characterRequest,checkGoods,outdoorTile,checkChat,dungeonTile} from "./botting.mjs";
+
+test("training actions derive ownership from the session and reject forged values",()=>{
+    const u={id:1}, b={id:2,op:"mastery",target:257,owner:3,version:"10",cost:0};
+    assert.deepEqual(characterRequest(u,b),{owner:1,character:2,op:"mastery",target:257,version:"10"});
+    for(const patch of [{id:-1},{op:"gm"},{target:0},{target:1.5},{version:null},{op:"launch"}])
+        assert.throws(()=>characterRequest(u,{...b,...patch}));
+    assert.throws(()=>characterRequest(null,b));
+    assert.equal(validate({}).autoStat,"off");
+    assert.throws(()=>validate({autoStat:"other"}));
+    assert.equal(validate({autoStat:"str"}).autoStat,"str");
+    assert.ok(outdoorTile({owned:true},26000));
+    assert.ok(!outdoorTile({owned:true},65535));
+});
 
 test("portal chat validates the session, channels, recipient and send sequence",()=>{
     const session="a".repeat(32), send={channel:"Whisper",text:" hello ",recipient:"Friend",sequence:1};
@@ -65,7 +78,10 @@ test("botting owner, agent and PLUS contract", {skip:!process.env.BOTTING_TEST_U
         assert.equal((await request("view")).revision,0);
         await assert.rejects(request("view",{id:2}));
         await assert.rejects(request("view",{id:3}));
-        const save={revision:0,settings:defaults};
+        assert.deepEqual(await mapOwner(c,1,{id:10},1),{owned:true});
+        await assert.rejects(mapOwner(c,1,{id:10},2));
+        await assert.rejects(mapOwner(c,1,{id:10},3));
+        const save={revision:0,settings:{...defaults,training:[6000,800],destination:"world"}};
         await assert.rejects(request("save",{...save,id:2}));
         await request("save",save);
         await assert.rejects(request("save",save));
@@ -133,7 +149,9 @@ test("botting owner, agent and PLUS contract", {skip:!process.env.BOTTING_TEST_U
         assert.equal(saved.supply.enabled,true);
         await request("stop",{session:key,command:9});
         await report(10,Date.now()+60000,10,cave);
-        await request("offline",{...command,command:10});
+        await assert.rejects(request("offline",{...command,command:10}));
+        await request("save",{revision:2,settings:{...saved,destination:"dungeon",dungeonTraining:{region:32775,point:[10,20],height:3}}});
+        await request("offline",{...command,revision:3,command:10});
         await request("stop",{session:key,command:11});
         await report(12,Date.now()+60000);
         await assert.rejects(request("start",{...command,command:12}));
