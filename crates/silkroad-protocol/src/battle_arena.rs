@@ -36,6 +36,10 @@ pub const REGISTER_FLAG: u8 = 2;
 /// Menu word that shows "cancel registration" instead of the entries.
 const MENU_REGISTERED: u16 = 0x8000;
 
+/// First word after the mask in B045 for a manager without a battle arena. Kind 4
+/// has no entry (00D1EA80).
+pub const MENU_NO_ARENA: u16 = 4;
+
 /// First word after the mask in B045 (00D1EA80).
 pub fn menu_word(kind: ArenaType, rules: u16, registered: bool) -> u16 {
     kind as u16 | rules | if registered { MENU_REGISTERED } else { 0 }

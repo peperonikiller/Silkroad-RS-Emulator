@@ -14,7 +14,7 @@ The [survival arena](survival-arena.md) uses the same engine, `silkroad-agent/sr
 | --- | --- | --- | --- | --- |
 | `74D3` | Request | `1`, u8 type, u8 rule, for a guild also u32 member IDs to the end. Or `2` to cancel | Read | `00E40350`, `00D2E32F` |
 | `34D2` | Push | u8 code, then the fields below | Read | `00DF57D0`, `00DEF3F0` |
-| `B045` | Reply | With menu bit `1F` two u16 follow the flag byte | Read | `00DC6520`, `00D1EA80` |
+| `B045` | Reply | With menu bit `1F` two u16 follow the flag byte. The second is the mask of the [Battlefields of Infinity](battlefield-of-infinity.md) | Read | `00DC6520`, `00D1EA80` |
 
 There is no `B4D3`. Every answer is a `34D2`.
 
