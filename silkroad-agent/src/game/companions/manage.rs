@@ -15,6 +15,7 @@ pub(super) fn pet_requests(
     mut dismissals: MessageReader<PlayerInputEvent<DismissPet>>,
     mut releases: MessageReader<PlayerInputEvent<PetReleaseRequest>>,
     #[cfg(feature = "riding-horses")] rides: Res<crate::game::mounts::Rides>,
+    fights: crate::game::logout::Fights,
     mut names: MessageReader<PlayerInputEvent<PetRenameRequest>>,
     mut settings: MessageReader<PlayerInputEvent<PetSettingsRequest>>,
     mut owners: Query<Owner>,
@@ -47,6 +48,10 @@ pub(super) fn pet_requests(
         } else if owner.keeper.as_ref().is_none_or(|keeper| keeper.locked || (transport && keeper.target_trade && !leave_bugle))
             || (transport && owner.inventory.busy()) || companions.pinned(player, uid) {
             Some(BUSY)
+        } else if owner.health.is_dead() {
+            Some(DISMISS_WHILE_DEAD)
+        } else if fights.recent(player) {
+            Some(DISMISS_IN_FIGHT)
         } else {
             None
         };

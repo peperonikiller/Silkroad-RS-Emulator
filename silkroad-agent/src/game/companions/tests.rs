@@ -626,6 +626,57 @@ fn twenty_seconds_after_a_fight_only_the_fighter_calls_no_pet() {
     assert!(game.shown(fighter).is_some());
 }
 
+#[test]
+fn twenty_seconds_after_a_fight_only_the_fighter_keeps_the_pet_out() {
+    let mut game = Game::new();
+    let [(fighter, peer), (other, _peer)] = [1, 2].map(|id| game.join(id, &[(17, scroll())]));
+    let [uid, second] = [fighter, other].map(|player| {
+        game.use_scroll(player);
+        game.shown(player).unwrap()
+    });
+    sent(&peer);
+    game.last_blow(fighter);
+    for _ in 0..2 {
+        game.send(fighter, DismissPet { unique_id: uid });
+        let codes: Vec<_> = std::iter::from_fn(|| peer.sent()).filter_map(|packet| packet.into_packet().ok()).collect();
+        assert!(matches!(codes[..], [DismissPetResult::Failure { reason: 0x440d }]), "{codes:?}");
+        assert_eq!(game.shown(fighter), Some(uid));
+        game.wait(9_999);
+    }
+    game.send(other, DismissPet { unique_id: second });
+    assert_eq!(game.shown(other), None);
+    game.wait(2);
+    game.send(fighter, DismissPet { unique_id: uid });
+    assert_eq!(game.shown(fighter), None);
+}
+
+#[test]
+fn a_dead_owner_cannot_send_the_pet_away() {
+    let mut game = Game::new();
+    let (owner, peer) = game.join(1, &[(17, scroll())]);
+    game.use_scroll(owner);
+    let uid = game.shown(owner).unwrap();
+    sent(&peer);
+    game.app.world_mut().get_mut::<Health>(owner).unwrap().current_health = 0;
+    game.send(owner, DismissPet { unique_id: uid });
+    let codes: Vec<_> = std::iter::from_fn(|| peer.sent()).filter_map(|packet| packet.into_packet().ok()).collect();
+    assert!(matches!(codes[..], [DismissPetResult::Failure { reason: 0x4411 }]), "{codes:?}");
+    assert_eq!(game.shown(owner), Some(uid));
+}
+
+/// Only the button is refused. A pet still leaves with its owner.
+#[test]
+fn a_pet_leaves_with_an_owner_who_just_fought() {
+    let mut game = Game::new();
+    let (owner, _peer) = game.join(1, &[(17, scroll())]);
+    game.use_scroll(owner);
+    assert!(game.shown(owner).is_some());
+    game.last_blow(owner);
+    game.app.world_mut().entity_mut(owner).despawn();
+    game.app.update();
+    assert_eq!(game.app.world().resource::<Companions>().active(owner, Kind::Pickup), None);
+}
+
 /// Nobody summons after a journey. The pet comes along.
 #[test]
 fn a_pet_still_follows_its_owner_out_of_a_fight() {

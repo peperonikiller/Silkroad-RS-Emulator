@@ -390,3 +390,21 @@ fn a_transport_leaves_through_its_own_request_only() {
     game.send(owner, PetReleaseRequest { pet: uid });
     assert_eq!((answers(&peer), game.cart(owner)), (vec![true], None));
 }
+
+#[test]
+fn a_transport_stays_for_twenty_seconds_after_a_fight() {
+    let mut game = Game::new();
+    let (owner, peer) = game.carter(3);
+    game.lead(owner);
+    let uid = game.cart(owner).unwrap();
+    while peer.sent().is_some() {}
+    game.last_blow(owner);
+    game.wait(19_998);
+    game.send(owner, PetReleaseRequest { pet: uid });
+    let codes: Vec<_> = std::iter::from_fn(|| peer.sent()).filter_map(|packet| packet.into_packet().ok()).collect();
+    assert!(matches!(codes[..], [PetReleaseResponse::Failure { reason: 0x440d }]), "{codes:?}");
+    assert_eq!(game.cart(owner), Some(uid));
+    game.wait(2);
+    game.send(owner, PetReleaseRequest { pet: uid });
+    assert_eq!(game.cart(owner), None);
+}

@@ -321,6 +321,11 @@ fn commands(
                 client.send(PetReleaseResponse::Failure { reason: INVALID });
                 continue;
             }
+            // Getting off with 70CB stays possible, and so does leaving a siege vehicle.
+            if ride.steed == Steed::Horse && combats.just_fought(request.player, time.elapsed()) {
+                client.send(PetReleaseResponse::Failure { reason: super::companions::DISMISS_IN_FIGHT });
+                continue;
+            }
             ride.ending = true;
             client.send(PetReleaseResponse::Success);
             motion.write(halt(request.player, pos));

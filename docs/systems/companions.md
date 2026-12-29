@@ -272,7 +272,8 @@ With `pet_extras` on, these are added:
 | Cost of a death | The revival item only. The client has a text for lost pet experience, but no amount |
 | Strength of a cure | It ends states up to a level equal to its points |
 | Summoning after a fight | Refused for 20 seconds after the last blow that the owner gave or took, with `1878` (`00CDECCF`). The Korean text names animals to ride, transports and pets, so all scrolls follow it. The shorter "Cannot summon a pet during battle." is in the text files, but the program never uses it. A blow of an attack pet counts for its owner. A pet that comes back after a journey or a new login is not summoned by hand and always comes. A new login forgets the fight |
-| Dismissal during a fight | Allowed. The client has a text (`18A7`) that the original may have refused it |
+| Dismissal during a fight | Refused for the same 20 seconds with `440D`, "Cannot restore a pet during battle." (`00CD7B53`). This covers pets, transports and the dismiss button of a horse. The length is a local choice. Getting off a horse (`70CB`), leaving a siege vehicle, death and signing out are not affected |
+| Dismissal by a dead owner | Refused with `4411`, "You cannot summon/unsummon when your character is dead." (`00CD7C93`) |
 | Price of goods | 10000 to buy. The local server estimates intercity sale prices. Local goods and the thief fence retain 5000 per unit. See [specialty prices](#specialty-prices) |
 | Count in one purchase | One stack, into one slot |
 
