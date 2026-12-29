@@ -2,6 +2,18 @@
 use super::super::guild_extras::{lock_guilds, rules::*};
 use crate::persistence::WriteOutcome;
 use sqlx::{PgConnection, PgPool};
+use std::collections::{BTreeMap, HashMap};
+
+/// What a member did in a war.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct Figures {
+    pub points: u32,
+    pub kills: u32,
+    pub deaths: u32,
+}
+
+/// By guild and member, because somebody may change the side during a war.
+pub(super) type Members = BTreeMap<(u32, u32), Figures>;
 
 /// An open war as it is stored. `left` counts from the time of the query.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -12,6 +24,7 @@ pub(super) struct Stored {
     pub victory: u8,
     pub points: [u32; 2],
     pub left: u64,
+    pub members: Members,
 }
 
 pub(super) async fn open(pool: PgPool) -> Result<Vec<Stored>, sqlx::Error> {
@@ -27,8 +40,19 @@ pub(super) async fn read_open(db: &mut PgConnection) -> Result<Vec<Stored>, sqlx
          FROM local_guild_war w JOIN local_guild a ON a.id = w.guild_a JOIN local_guild b ON b.id = w.guild_b
          WHERE w.ended_at IS NULL ORDER BY w.id",
     )
+    .fetch_all(&mut *db)
+    .await?;
+    let figures: Vec<(i32, i32, i32, i32, i32, i32)> = sqlx::query_as(
+        "SELECT f.war_id, f.guild_id, f.character_id, f.points, f.kills, f.deaths
+         FROM local_guild_war_member f JOIN local_guild_war w ON w.id = f.war_id WHERE w.ended_at IS NULL",
+    )
     .fetch_all(db)
     .await?;
+    let mut members: HashMap<i32, Members> = HashMap::new();
+    for (war, guild, member, points, kills, deaths) in figures {
+        let figures = Figures { points: points as u32, kills: kills as u32, deaths: deaths as u32 };
+        members.entry(war).or_default().insert((guild as u32, member as u32), figures);
+    }
     Ok(rows
         .into_iter()
         .map(|(id, a, b, first, second, victory, points_a, points_b, left)| Stored {
@@ -38,6 +62,7 @@ pub(super) async fn read_open(db: &mut PgConnection) -> Result<Vec<Stored>, sqlx
             victory: victory as u8,
             points: [points_a as u32, points_b as u32],
             left: left as u64,
+            members: members.remove(&id).unwrap_or_default(),
         })
         .collect())
 }
@@ -125,11 +150,12 @@ pub(super) async fn try_begin(db: &mut PgConnection, agreement: Agreement) -> Re
 }
 
 /// The score of a war. `over` holds the winner, 0 for a draw.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Score {
     pub id: u32,
     pub points: [u32; 2],
     pub over: Option<u32>,
+    pub members: Members,
 }
 
 pub(super) async fn save(pool: PgPool, scores: Vec<Score>) -> Result<(), sqlx::Error> {
@@ -141,6 +167,28 @@ pub(super) async fn save(pool: PgPool, scores: Vec<Score>) -> Result<(), sqlx::E
 /// Writing the same scores twice changes nothing.
 pub(super) async fn write_scores(db: &mut PgConnection, scores: &[Score]) -> Result<(), sqlx::Error> {
     for score in scores {
+        let column = |value: fn(&((u32, u32), Figures)) -> u32| -> Vec<i32> {
+            score.members.iter().map(|(key, figures)| value(&(*key, *figures)) as i32).collect()
+        };
+        // Before the war is closed. A character or guild that is gone must not hold up the score.
+        sqlx::query(
+            "INSERT INTO local_guild_war_member (war_id, guild_id, character_id, points, kills, deaths)
+             SELECT w.id, f.guild_id, c.id, f.points, f.kills, f.deaths
+             FROM unnest($2::int[], $3::int[], $4::int[], $5::int[], $6::int[])
+               AS f(guild_id, character_id, points, kills, deaths)
+             JOIN local_guild_war w ON w.id = $1 AND w.ended_at IS NULL
+             JOIN characters c ON c.id = f.character_id
+             ON CONFLICT (character_id, guild_id, war_id)
+             DO UPDATE SET points = excluded.points, kills = excluded.kills, deaths = excluded.deaths",
+        )
+        .bind(score.id as i32)
+        .bind(column(|(key, _)| key.0))
+        .bind(column(|(key, _)| key.1))
+        .bind(column(|(_, figures)| figures.points))
+        .bind(column(|(_, figures)| figures.kills))
+        .bind(column(|(_, figures)| figures.deaths))
+        .execute(&mut *db)
+        .await?;
         sqlx::query(
             "UPDATE local_guild_war SET points_a = $2, points_b = $3,
                ended_at = CASE WHEN $4 THEN now() END, winner = nullif($5, 0)

@@ -1,6 +1,6 @@
 # Guild wars
 
-Switch: `guild-wars` under `[game.systems]`, on by default. It needs the switch `guild-extras` to show the other members of a guild. While it is off, its requests are ignored without a reply and nobody fights. Migrations `20261229000013_guild_war.sql` and `20261229000028_owner_rules.sql`.
+Switch: `guild-wars` under `[game.systems]`, on by default. It needs the switch `guild-extras` to show the other members of a guild. While it is off, its requests are ignored without a reply and nobody fights. Migrations `20261229000013_guild_war.sql`, `20261229000028_owner_rules.sql` and `20261231240000_guild_war_members.sql`.
 
 One guild master declares a war, the master of the other guild agrees, and then the members of both guilds may fight each other. The [social phase](../stress-test.md) plays a war from the declaration to the end with four connections. Not tested with the official client yet.
 
@@ -50,6 +50,7 @@ In the guild window, second tab (alliance), second page (hostile guilds). Button
 - A guild cannot be at war with an ally or twice with the same guild. Two guilds at war cannot form an alliance.
 - **Fights.** While the war runs, the members of the two guilds can hurt each other outside towns without free PvP. All of this goes through `hostile_action_allowed`. Nobody loses items or EXP. A member in a job outfit does not take part, because the outfit hides the guild.
 - **Score.** A kill gives points to the guild of the killer. All members with a roster see it. The score is written to the database in the background.
+- **Figures of a member.** The guild window shows the war contribution, kills and deaths of each member. A kill adds its points and one kill to the killer and one death to the victim. The client does the same by itself (`00EACBF0`) and never sets the numbers back, neither when a war starts (`00EAD380`) nor when it ends (`00EAD610`). The server stores them for each war and sends the sum over all wars of the present guild with the roster. Whoever changes the guild starts at 0 there. The figures go on after a restart. Kills from before the migration are not known.
 - **End.** A war ends when a guild reaches the agreed points, when the time is over, or one minute after a master gives up. The higher score wins when the time is over. Whoever gives up loses.
 - **30 days at the most.** The owner decided this. The client also offers an unlimited war and up to 30 days, 23 hours and 50 minutes. The server shortens both to 30 days and tells both masters in a notice when the question opens. The guild window shows the remaining time. The end is stored with the war, so it also holds after a restart and for the time the server was off. A war that ran out meanwhile is closed at the start, before anybody can fight.
 - A guild at war cannot be disbanded (`4C46`) or renamed (`8413`).

@@ -1,6 +1,7 @@
 use super::super::fixture::received;
 use super::super::guild_extras::sheet::Sheet;
 use super::super::guild_extras::tests::{app as base, ask, master, MANAGER};
+use super::store::Figures;
 use super::*;
 use crate::comp::EntityReference;
 use silkroad_protocol::guild_extras::{AllianceGuild, AllianceInfo};
@@ -398,6 +399,7 @@ fn an_unknown_commit_is_looked_up_and_scores_are_kept_for_the_next_attempt() {
         victory: 0,
         points: [30, 0],
         left: 500,
+        members: [((9, 1), Figures { points: 30, kills: 1, deaths: 2 })].into(),
     };
     let (tx, rx) = tokio::sync::oneshot::channel();
     wars.loading = Some(rx);
@@ -408,7 +410,12 @@ fn an_unknown_commit_is_looked_up_and_scores_are_kept_for_the_next_attempt() {
     app.update();
     let mut wars = app.world_mut().resource_mut::<Wars>();
     let scores = wars.saving.take().unwrap().0;
-    assert_eq!(scores, [Score { id: 7, points: [230, 0], over: None }]);
+    // The figures from before the restart go on.
+    let members = [
+        ((9, 1), Figures { points: 230, kills: 2, deaths: 2 }),
+        ((10, 2), Figures { points: 0, kills: 0, deaths: 1 }),
+    ];
+    assert_eq!(scores, [Score { id: 7, points: [230, 0], over: None, members: members.into() }]);
     let (tx, rx) = tokio::sync::oneshot::channel();
     wars.saving = Some((scores, rx));
     tx.send(Err(sqlx::Error::PoolTimedOut)).unwrap();
@@ -435,7 +442,7 @@ fn a_guild_has_three_wars_at_most() {
     let mut wars = Wars { loaded: true, ..default() };
     let war = |id: u32, guilds| {
         let names = ["a".to_owned(), "b".to_owned()];
-        War::new(Stored { id, guilds, names, victory: 0, points: [0; 2], left: 600 }, Duration::ZERO)
+        War::new(Stored { id, guilds, names, victory: 0, points: [0; 2], left: 600, members: default() }, Duration::ZERO)
     };
     wars.open = vec![war(1, [9, 20]), war(2, [21, 9]), war(3, [9, 22])];
     assert_eq!(wars.hindrance([9, 10]), Some(OWN_LIMIT));
@@ -464,6 +471,8 @@ async fn wars_are_stored_once_and_closed_once() -> Result<(), sqlx::Error> {
     .await?;
     let sql = include_str!("../../../../migrations/20261229000013_guild_war.sql");
     sqlx::raw_sql(&sql.replace("CREATE TABLE", "CREATE TEMP TABLE")).execute(&mut *tx).await?;
+    let sql = include_str!("../../../../migrations/20261231240000_guild_war_members.sql");
+    sqlx::raw_sql(&sql.replace("CREATE TABLE", "CREATE TEMP TABLE")).execute(&mut *tx).await?;
     let agreement = Agreement { guilds: [9, 10], masters: [1, 2], victory: 1, seconds: 600 };
     let not_master = Agreement { masters: [1, 3], ..agreement };
     assert_eq!(store::try_begin(&mut tx, not_master).await?, Err(DENIED));
@@ -474,10 +483,23 @@ async fn wars_are_stored_once_and_closed_once() -> Result<(), sqlx::Error> {
     assert_eq!(store::try_begin(&mut tx, reversed).await?, Err(HOSTILE));
     let open = store::read_open(&mut tx).await?;
     assert_eq!((open.len(), open[0].id, open[0].left), (1, id, 600));
-    store::write_scores(&mut tx, &[Score { id, points: [40, 0], over: None }]).await?;
-    assert_eq!(store::read_open(&mut tx).await?[0].points, [40, 0]);
-    store::write_scores(&mut tx, &[Score { id, points: [50, 0], over: Some(0) }]).await?;
-    store::write_scores(&mut tx, &[Score { id, points: [60, 0], over: Some(9) }]).await?;
+    let did = |points, kills, deaths| Figures { points, kills, deaths };
+    // Member 77 was deleted during the war.
+    let members: Members = [((9, 1), did(40, 2, 0)), ((10, 2), did(0, 0, 2)), ((10, 77), did(0, 0, 1))].into();
+    let score = |points, over, members: &Members| [Score { id, points: [points, 0], over, members: members.clone() }];
+    for _ in 0..2 {
+        store::write_scores(&mut tx, &score(40, None, &members)).await?;
+    }
+    let open = store::read_open(&mut tx).await?;
+    assert_eq!(open[0].points, [40, 0]);
+    assert_eq!(open[0].members, [((9, 1), did(40, 2, 0)), ((10, 2), did(0, 0, 2))].into());
+    let last: Members = [((9, 1), did(50, 3, 0))].into();
+    store::write_scores(&mut tx, &score(50, Some(0), &last)).await?;
+    store::write_scores(&mut tx, &score(60, Some(9), &[((9, 1), did(60, 4, 0))].into())).await?;
+    let sum: (i64, i64) = sqlx::query_as("SELECT sum(points), sum(kills) FROM local_guild_war_member WHERE guild_id = 9")
+        .fetch_one(&mut *tx)
+        .await?;
+    assert_eq!(sum, (50, 3), "a closed war takes nothing more");
     assert!(store::read_open(&mut tx).await?.is_empty());
     let kept: (i32, Option<i32>) =
         sqlx::query_as("SELECT points_a, winner FROM local_guild_war").fetch_one(&mut *tx).await?;
@@ -553,7 +575,7 @@ fn a_war_that_ran_out_while_the_server_was_off_never_opens() {
     let mut app = app(&runtime, true);
     let players = two(&mut app);
     let names = ["Dawn".to_owned(), "Dusk".to_owned()];
-    let old = Stored { id: 7, guilds: [9, 10], names, victory: 0, points: [30, 0], left: 0 };
+    let old = Stored { id: 7, guilds: [9, 10], names, victory: 0, points: [30, 0], left: 0, members: default() };
     let (tx, rx) = tokio::sync::oneshot::channel();
     let mut wars = app.world_mut().resource_mut::<Wars>();
     (wars.loaded, wars.loading) = (false, Some(rx));
@@ -562,5 +584,5 @@ fn a_war_that_ran_out_while_the_server_was_off_never_opens() {
     assert!(!opposed(&app, &players) && changes(&players[0].1).is_empty());
     app.update();
     let scores = &app.world().resource::<Wars>().saving.as_ref().unwrap().0;
-    assert_eq!(scores[..], [Score { id: 7, points: [30, 0], over: Some(9) }]);
+    assert_eq!(scores[..], [Score { id: 7, points: [30, 0], over: Some(9), members: default() }]);
 }
