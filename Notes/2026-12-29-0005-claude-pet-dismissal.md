@@ -1,8 +1,8 @@
 # Pets stay out during a fight
 
-Claude (RobinNoop) · In progress · Official-client compatibility, assigned by the owner. A pet, horse or transport cannot be sent away during a fight or by a dead owner.
+Claude (RobinNoop) · Handoff · Official-client compatibility, assigned by the owner. A pet, horse or transport cannot be sent away during a fight or by a dead owner.
 
-**Branch and pull request:** `fix/pet-dismissal-in-fight`
+**Branch and pull request:** `fix/pet-dismissal-in-fight`, https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/220
 
 **Claim:** https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8175395193
 
@@ -18,7 +18,7 @@ Claude (RobinNoop) · In progress · Official-client compatibility, assigned by 
 
 ## Verification
 
-- The tests for each change are in the branch. The full check is still running.
+- Full check on `725bf755`: all that ran passed, 1896 and 362 tests, 12 play scenarios and the mall test. Not run, because files or packages are missing here: two winter boss tests, the GM slot test and seven portal test files.
 - **Pending:** the official client. Nothing was tried live.
 
 ## Next
