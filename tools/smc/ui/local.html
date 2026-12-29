@@ -24,6 +24,11 @@
 </form>
 </section>
 <main class="wrap" id="dashboard" hidden>
+<!-- All tabs share this dialog. Inactive pages are hidden, including their children. -->
+<dialog id="confirm" aria-labelledby="confirmTitle">
+<h2 id="confirmTitle"></h2><p id="confirmDetail"></p>
+<form method="dialog" class="buttons"><button class="secondary" value="cancel" autofocus>Cancel</button><button id="confirmAction" value="apply">Confirm</button></form>
+</dialog>
 <nav class="opsLinks" aria-label="Administration">
 <a href="#overview">Overview</a><a href="#pvp">PvP scheduler</a><a href="#health">Server health</a>
 </nav>
@@ -143,10 +148,6 @@
 </div>
 <div id="playerStatus" role="status"></div>
 </section>
-<dialog id="confirm" aria-labelledby="confirmTitle">
-<h2 id="confirmTitle"></h2><p id="confirmDetail"></p>
-<form method="dialog" class="buttons"><button class="secondary" value="cancel" autofocus>Cancel</button><button id="confirmAction" value="apply">Confirm</button></form>
-</dialog>
 <section class="card" id="settings">
 <div class="row"><h2>Game settings</h2><small>AGENT RESTART REQUIRED</small></div>
 <p id="access" role="status">Loading game settings…</p>
