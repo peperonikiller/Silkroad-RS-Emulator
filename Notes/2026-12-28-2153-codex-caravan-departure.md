@@ -2,13 +2,15 @@
 
 Additional owner reports cover Hotan stair height during movement and the client closing on a notice during reverse return. Inspect the agent's movement and server broadcast systems, including 3026. No executable edits.
 
-Codex (Pep) · In progress · Priority 10 stages 1–3 · [Claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8173523878)
+Codex (Pep) · Handoff · Priority 10 stages 1–3 · [Claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8173523878) · [PR #218](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/218)
 
-Follow-up in game/jobs/caravans.rs, tests and job documentation. Limit shield and vulnerability notices (3026) to suited players in view of any transport. Keep departure, arrival and destruction server-wide.
+Installed ae19181a after both nodes acknowledged the 60, 30 and 15 second warnings. Both game services returned and the installed agent matched the tested build. No migration, protocol, PK2 or client update. In game/jobs/caravans.rs, shield and vulnerability notices (3026) now go once per transition to suited players in view of any moving transport. Departure warnings, departure, arrival and destruction stay server-wide for loaded players.
 
-Installed server gameplay revision d853c680 and guide revision 2c7067f3 on Rusty. The 60, 30 and 15 second warnings were acknowledged. Both game services returned healthy. No migration or PK2 change.
+For the official 1.696 walkthrough, the original report showed repeating phase notices far from an active convoy. Watch a change as a suited Hunter and Thief beside the last animal and then beside several animals. Expect one notice each. Move out of view or remove the suit and check that only the server-wide notices remain. No replay on reconnect. Automated recipient tests passed for both jobs, missing suits, hidden or distant carts and loading. A live two-client check remains pending.
 
-Final agent suite passed 1,474 tests with 356 opt-in checks skipped. Ran seven additional checks on the local packs and a disposable migrated database. All passed, including Hotan dash and ascent, Ghost Walk observer, two Jangan wall checks, new departure visibility, single payout after reload and route replay across six timing profiles. No post-deploy official client or Rust client run. Check the next actual departure, target motion with a second observer, a notice during a reverse scroll, Hotan stair ascent, and the in-game guide. No new PR for these local changes.
+Includes the earlier gameplay revision d853c680 and guide revision 2c7067f3 on Rusty.
+
+Final suites passed 1,475 agent, 17 persistence and 234 protocol tests. Of the 356 opt-in agent checks, ran seven on the local packs and a disposable migrated database. All passed, including Hotan dash and ascent, Ghost Walk observer, two Jangan wall checks, new departure visibility, single payout after reload and route replay across six timing profiles. No post-deploy official client or Rust client run. Check the next actual departure, target motion with a second observer, a notice during a reverse scroll, Hotan stair ascent, and the in-game guide.
 
 Server only, fix/caravan-town-departure. At the start of a Hunter run the observer beside Trader Yusun in the official client saw no caravan. Check spawn visibility and move new departures to the town job NPC, keeping saved cart positions and cargo. Covers game/jobs/caravans.rs, route.rs, tests and job documentation. No intended wire changes.
 
