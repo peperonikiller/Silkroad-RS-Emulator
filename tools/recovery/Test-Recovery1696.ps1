@@ -57,6 +57,13 @@ $profile = "$run/profile.json"
 $fixtureRegions = @(25001, 25254, 26521, 26959, 26960)
 $spawnerAmount = 10
 $fixtureLevelCap = 140
+# The probes need a Monk's Token from one kill. The shipped chance is lower.
+Copy-Item "$repo/configs/loot" "$run/configs/loot" -Recurse
+$tokenFile = "$run/configs/loot/level-tokens.ron"
+$tokenText = [IO.File]::ReadAllText($tokenFile)
+$certainTokens = $tokenText -replace '(\(pool: "monks-token", attempts: 1, chance: )[\d.]+\)', '${1}1.0)'
+if ($certainTokens -eq $tokenText) { throw 'No Monk token rolls in level-tokens.ron' }
+[IO.File]::WriteAllText($tokenFile, $certainTokens)
 $questDropSettings = ''
 if ($Quests -or $QuestItems) {
     $fixtureRegions = @(25255, 24490, 26702, 27727)
@@ -124,7 +131,7 @@ amount = $spawnerAmount
 $questDropSettings
 
 [game.loot]
-directory = "$repoToml/configs/loot"
+directory = "$($run.Replace('\', '/'))/configs/loot"
 rate = $(if ($MonsterSync -or $PartyLoot) { '2.0' } else { '1.0' })
 
 [game.starter-gear]
