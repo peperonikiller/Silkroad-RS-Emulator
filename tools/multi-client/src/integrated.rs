@@ -10,6 +10,7 @@ mod profile;
 mod servers;
 mod sessions;
 mod startup;
+mod updates;
 use std::os::windows::io::OwnedHandle;
 #[path = "../../launcher-patcher/src/shop_tls.rs"]
 mod shop_tls;
@@ -68,12 +69,15 @@ type ExtraReady = Result<(PathBuf, Vec<OwnedHandle>), String>;
 type Ready = Result<(PathBuf, String), String>;
 struct Native {
     child: Child,
+    version: Option<[u8; 8]>,
+    exited: Option<Instant>,
     window: HWND,
     profile: String,
     target: Target,
 }
 #[derive(Default)]
 struct State {
+    chain: updates::Chain,
     loading: Option<(Target, Receiver<Ready>)>,
     native: Option<Native>,
     closing: bool,
@@ -365,11 +369,14 @@ unsafe fn tick(h: HWND, s: &mut State) {
         let target = t.clone();
         s.loading = None;
         match result.and_then(|(dir, profile)| {
+            let version = updates::installed(&dir);
             Command::new(dir.join(rusty_launcher_patcher::UPDATER))
                 .current_dir(&dir)
                 .spawn()
                 .map(|child| Native {
                     child,
+                    version,
+                    exited: None,
                     window: null_mut(),
                     profile,
                     target: target.clone(),
@@ -391,28 +398,43 @@ unsafe fn tick(h: HWND, s: &mut State) {
         enable(h, s.native.is_none());
     }
     if let Some(n) = &mut s.native {
-        if !matches!(n.child.try_wait(), Ok(Some(_))) {
+        let Ok(Some(status)) = n.child.try_wait() else {
             if n.window.is_null() || IsWindow(n.window) == 0 {
                 attach(h, n);
             } else {
                 dock(h, n.window);
             }
             return;
-        }
-        let id = n.profile.clone();
-
-        s.native = None;
-        enable(h, true);
+        };
         if s.closing {
             EndDialog(h, 0);
             return;
         }
+        let elapsed = n.exited.get_or_insert_with(|| {
+            set(h, 103, "Waiting for the official launcher to finish…");
+            Instant::now()
+        }).elapsed();
+        if elapsed.as_millis() < 1200 || !updates::helper_finished(n.child.id()) {
+            return;
+        }
+        let id = n.profile.clone();
+        let version = n.version;
+        s.native = None;
+        enable(h, true);
         set(h, IDOK, "Open updater");
         set(h, 103, "Reopen the updater to check for updates.");
-        if instances::active(&id).unwrap_or(false) || refresh_lock(h, s) {
+        let active = instances::active(&id);
+        if matches!(active, Ok(true)) || refresh_lock(h, s) {
             if s.locked.is_none() {
                 lock_strip(h, s, sessions::public());
             }
+        } else if status.success()
+            && active.is_ok()
+            && s.chain.advance(version, updates::installed(&root()))
+        {
+            prepare(h, s, sessions::public());
+            set(h, 103, "Update installed. Checking for more updates…");
+            return;
         } else {
             s.recent = Some((id, Instant::now()));
             enable(h, false);
@@ -425,6 +447,7 @@ unsafe fn tick(h: HWND, s: &mut State) {
         } else if when.elapsed().as_secs() >= 6 {
             s.recent = None;
             enable(h, true);
+            set(h, 103, "Open the updater to check for updates or play.");
         }
     }
     if s.recent.is_none()
@@ -438,6 +461,10 @@ unsafe fn tick(h: HWND, s: &mut State) {
 }
 unsafe fn close_native(h: HWND, s: &mut State) {
     let Some(n) = &s.native else { return };
+    if n.exited.is_some() {
+        EndDialog(h, 0);
+        return;
+    }
     if n.window.is_null() || IsWindow(n.window) == 0 {
         set(
             h,
@@ -477,6 +504,7 @@ unsafe fn start(h: HWND, s: &mut State, auto: bool) {
         }
     }
     if s.native.is_none() {
+        s.chain = updates::Chain::default();
         prepare(h, s, sessions::public());
     }
 }
