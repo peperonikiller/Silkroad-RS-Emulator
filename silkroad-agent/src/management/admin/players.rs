@@ -5,23 +5,70 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use silkroad_agent_persistence::{QuestState, StoredQuest};
 use sqlx::{Postgres, Transaction};
+use crate::game::jobs::{sack, Career};
+
+// Search and the locked review must use the same shard, skill and job state.
+const PLAYER: &str = "SELECT c.id,c.user_id,c.charname,c.level,c.sp,c.gold,c.xmin::text AS revision,
+    c.specialty_boxes,c.job_target_trade,coalesce(s.job,0)::smallint AS job,
+    coalesce(j.level,1)::smallint AS job_level,coalesce(k.level,0)::smallint AS sack_rank
+    FROM characters c
+    LEFT JOIN user_servers s ON s.user_id=c.user_id AND s.server_id=c.server_id
+    LEFT JOIN character_jobs j ON j.character_id=c.id AND j.server_id=c.server_id
+    LEFT JOIN character_skills k ON k.character_id=c.id AND k.skill_group_id=$2
+    WHERE c.server_id=$1 AND c.deletion_end IS NULL";
+
+#[derive(sqlx::FromRow)]
+struct PlayerRow {
+    id: i32, user_id: i32, charname: String, level: i16, sp: i32, gold: i64, revision: String,
+    specialty_boxes: i16, job_target_trade: bool, job: i16, job_level: i16, sack_rank: i16,
+}
+
+#[derive(serde::Serialize)]
+struct Pouch {
+    boxes: i16,
+    slots: u8,
+    capacity: i32,
+    blocked: Option<&'static str>,
+}
+
+impl PlayerRow {
+    fn pouch(&self, enabled: bool) -> Pouch {
+        let slots = Career::sack_slots(self.job, self.job_level.try_into().unwrap_or(0),
+            self.sack_rank.try_into().unwrap_or(0));
+        let capacity = i32::from(slots) * i32::from(sack::STACK);
+        let blocked = if !enabled {
+            Some("Jobs are disabled on this server.")
+        } else if self.job_target_trade {
+            Some("Finish the active Target Trade first.")
+        } else if !matches!(self.job, 1 | 2) {
+            Some("Choose Hunter or Thief to unlock a pouch.")
+        } else if slots == 0 {
+            Some("Learn the sack skill and meet its job level requirement.")
+        } else if i32::from(self.specialty_boxes) >= capacity {
+            Some("The specialty goods pouch is full.")
+        } else {
+            None
+        };
+        Pouch { boxes: self.specialty_boxes, slots, capacity, blocked }
+    }
+}
 
 pub(super) async fn players(State(admin): State<Admin>, Json(search): Json<Search>) -> Result<Json<Value>, Failure> {
-    let result = sqlx::query_as::<_, (i32, i32, String, i16, i32, i64, String)>(
-        "SELECT id,user_id,charname,level,sp,gold,xmin::text FROM characters
-        WHERE server_id=$1 AND deletion_end IS NULL AND (id::text=$2 OR strpos(lower(charname),lower($2))>0)
-        ORDER BY (id::text=$2) DESC,(lower(charname)=lower($2)) DESC, lower(charname),id LIMIT 18 OFFSET $3",
-    )
+    let result = sqlx::query_as::<_, PlayerRow>(&format!("{PLAYER}
+        AND (c.id::text=$3 OR strpos(lower(c.charname),lower($3))>0)
+        ORDER BY (c.id::text=$3) DESC,(lower(c.charname)=lower($3)) DESC, lower(c.charname),c.id LIMIT 18 OFFSET $4"))
     .bind(admin.server)
+    .bind(sack::GROUP as i32)
     .bind(search.query()?)
     .bind(search.offset)
     .fetch_all(&admin.pool)
     .await?;
     let players = result
         .into_iter()
-        .map(|(id, user, name, level, sp, gold, revision)| {
+        .map(|p| {
             json!({
-                "id":id,"name":name,"level":level,"sp":sp,"gold":gold.to_string(),"revision":revision,"busy":admin.queue.account_busy(user)
+                "id":p.id,"name":p.charname,"level":p.level,"sp":p.sp,"gold":p.gold.to_string(),
+                "revision":p.revision,"busy":admin.queue.account_busy(p.user_id),"pouch":p.pouch(admin.jobs)
             })
         })
         .collect::<Vec<_>>();
@@ -42,6 +89,7 @@ pub(super) struct Change {
 enum Action {
     Set { level: i16, sp: i32 },
     Give { item: i32, quantity: i32 },
+    Specialty { quantity: i32, capacity: i32 },
     Gold { mode: GoldMode, amount: String },
 }
 
@@ -195,7 +243,26 @@ pub(super) async fn change(State(admin): State<Admin>, Json(change): Json<Change
         return Err(Failure::Conflict("A character save is in progress. Try again shortly."));
     }
     let mut gold = old_gold;
+    let mut pouch = None;
     let (level, sp, item, qty) = match action {
+        Action::Specialty { quantity, capacity } => {
+            let mut row = sqlx::query_as::<_, PlayerRow>(&format!("{PLAYER} AND c.id=$3"))
+                .bind(admin.server).bind(sack::GROUP as i32).bind(id)
+                .fetch_one(&mut *tx).await?;
+            let current = row.pouch(admin.jobs);
+            if let Some(reason) = current.blocked {
+                return Err(Failure::Conflict(reason));
+            }
+            if capacity != current.capacity {
+                return Err(stale);
+            }
+            if !(1..=current.capacity - i32::from(current.boxes)).contains(&quantity) {
+                return Err(Failure::Bad("Choose a positive quantity that fits in the pouch."));
+            }
+            row.specialty_boxes += quantity as i16;
+            pouch = Some(row.pouch(admin.jobs));
+            (old_level, old_sp, Some(sack::SPECIAL_BOX as i32), Some(quantity))
+        }
         Action::Gold { mode, amount } => {
             gold = balance(old_gold, mode, &amount)?;
             (old_level, old_sp, None, None)
@@ -226,6 +293,14 @@ pub(super) async fn change(State(admin): State<Admin>, Json(change): Json<Change
     if old_gold != gold {
         sqlx::query("UPDATE smc_player_actions SET old_gold=$2,new_gold=$3 WHERE request_id=$1::text::uuid")
             .bind(&request).bind(old_gold).bind(gold).execute(&mut *tx).await?;
+    }
+    // The job pouch is a separate counter. Never allocate ordinary backpack slots.
+    if let Some(pouch) = pouch {
+        let version: String = sqlx::query_scalar(
+            "UPDATE characters SET specialty_boxes=$2 WHERE id=$1 AND NOT job_target_trade RETURNING xmin::text",
+        ).bind(id).bind(pouch.boxes).fetch_one(&mut *tx).await?;
+        tx.commit().await?;
+        return Ok(Json(json!({"id":id,"revision":version,"level":level,"sp":sp,"gold":gold.to_string(),"pouch":pouch})));
     }
     let slots = if let (Some(item), Some(qty)) = (item, qty) {
         grant(&mut tx, admin.server, id, item, qty).await?

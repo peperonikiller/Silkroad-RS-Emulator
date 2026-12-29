@@ -21,8 +21,8 @@ use silkroad_protocol::inventory::{
 use tokio::sync::oneshot::error::TryRecvError;
 
 pub(crate) const SPECIAL_BOX: u32 = 35_024;
-const STACK: u16 = 5;
-const GROUP: u32 = 985;
+pub(crate) const STACK: u16 = 5;
+pub(crate) const GROUP: u32 = 985;
 
 /// B533/5 scans the local sack and immediately sends another investment if
 /// any box is still visible. Clear committed stacks before acknowledging.
@@ -34,10 +34,15 @@ pub(super) fn clear_slots(client: &Client, boxes: u16) {
 
 impl Career {
     pub(super) fn capacity(&self, job: i16, mut skills: impl Iterator<Item = (u32, u8)>) -> u8 {
-        if job_type(job) == JobType::None {
+        let Some((_, rank)) = skills.find(|&(group, _)| group == GROUP) else { return 0 };
+        Self::sack_slots(job, self.level, rank)
+    }
+
+    /// Use the same Media skill parameters for offline grants and the in-game sack.
+    pub(crate) fn sack_slots(job: i16, level: u8, rank: u8) -> u8 {
+        if job_type(job) == JobType::None || !(1..=4).contains(&rank) {
             return 0;
         }
-        let Some((_, rank @ 1..=4)) = skills.find(|&(group, _)| group == GROUP) else { return 0 };
         let Some(skill) = WorldData::skills().find_id(33_056 + u32::from(rank)) else { return 0 };
         if skill.group != GROUP || skill.level != rank {
             return 0;
@@ -47,7 +52,7 @@ impl Career {
             _ => None,
         });
         match (param("jobs"), param("bcnt")) {
-            (Some(required), Some(slots @ 1..=24)) if (1..=u32::from(self.level)).contains(&required) => slots as u8,
+            (Some(required), Some(slots @ 1..=24)) if (1..=u32::from(level)).contains(&required) => slots as u8,
             _ => 0,
         }
     }

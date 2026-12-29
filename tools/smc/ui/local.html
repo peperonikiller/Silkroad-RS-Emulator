@@ -111,6 +111,16 @@
 <div class="search"><label>Operation<select id="operation"><option value="Add">Give</option><option value="Set">Set balance</option><option value="Remove">Remove</option></select></label>
 <label>Gold amount<input id="coins" inputmode="numeric" required maxlength="25" autocomplete="off" placeholder="1,000,000"></label><button id="saveGold">Review gold</button></div>
 </form>
+<form id="specialty">
+<div class="row"><strong>Specialty Goods Boxes</strong><strong id="pouchCount"></strong></div>
+<progress id="pouchMeter" aria-label="Trader pouch capacity" max="1" value="0"></progress>
+<div id="pouchInfo" role="status"></div>
+<div class="search">
+<label>Boxes to add<input id="boxAmount" type="number" min="1" step="1" required value="1" aria-describedby="pouchInfo"></label>
+<button type="button" class="secondary" id="fillPouch">Fill pouch</button>
+<button id="addBoxes">Review boxes</button>
+</div>
+</form>
 <form id="itemSearch">
 <label for="itemTerm">Item catalogue</label>
 <div class="search"><input id="itemTerm" maxlength="100" placeholder="Try wolf, sword seal, ITEM_MALL or #62" autocomplete="off"><button class="secondary">Search</button></div>

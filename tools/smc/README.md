@@ -33,6 +33,8 @@ Find a character by name or character ID. Sign out of the whole account, includi
 
 Search the item catalogue by display name, internal code or ID. The first search after agent startup rebuilds the per-server PostgreSQL lookup from active inventory items in the local Media archive. Icons are decoded on demand. Review the ID, recipient and quantity before confirming. Grants use empty backpack slots and split stacks to the game's limit. A full bag rejects the entire change. Trade goods are not in the catalogue because they belong into a transport. A granted pet scroll is new and holds no stored pet. The database records one receipt per confirmed request in `smc_player_actions` in the same transaction. Players see changes at their next login.
 
+**Specialty Goods Boxes** shows the saved pouch count and capacity from the character's job level and learned sack skill. Choose an amount or **Fill pouch** and confirm. The account must be offline. Active Target Trades, full or unavailable pouches and stale reviews block delivery. Grants go directly to the trader pouch on next login and appear in History as item 35024.
+
 ### Server notices
 
 In **Server notices**, type a single line, select **Review notice**, check the preview and choose **Send to everyone**. The console allows 240 UTF-8 bytes and enforces a three-second interval. The message goes to players online at that moment. Shard acceptance does not confirm that a particular player saw it.
