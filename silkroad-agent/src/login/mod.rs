@@ -13,6 +13,7 @@ pub mod job_distribution;
 mod jobs;
 pub(crate) mod names;
 pub mod web;
+pub(crate) mod portal;
 
 pub(crate) use components::*;
 
@@ -36,6 +37,9 @@ impl Plugin for LoginPlugin {
                     handle_character_name_check,
                     handle_character_list_received,
                     handle_character_join_received,
+                    portal::admit.before(handle_join),
+                    portal::monitor,
+                    portal::loading,
                     handle_join,
                     handle_auth,
                     close_replaced_sessions,

@@ -1,8 +1,9 @@
-//! Web starts are single-use, tied to a live character. Never create a second player.
+//! Web starts are single-use and bound to one agent session, including detached portal logins.
 use super::*;
-mod drive;
+pub(crate) mod drive;
 mod dungeon;
 mod protection;
+pub(crate) mod ranks;
 mod pursuit;
 mod route;
 mod roam;
@@ -38,6 +39,8 @@ struct Plan {
     offline: bool,
     #[serde(default)]
     offline_potions: bool,
+    #[serde(default)]
+    auto_stat: Option<String>,
     #[serde(default)]
     hp_potion: protection::Slot,
     #[serde(default)]
@@ -178,7 +181,7 @@ pub(crate) struct Run {
     catalog: web::Catalog,
     pending_stall: Option<web::Request>,
     retry: HashMap<u32, Duration>,
-    key: String,
+    pub(crate) key: String,
     seq: i64,
     state: &'static str,
     plan: Option<Plan>,
@@ -267,11 +270,11 @@ impl Run {
             self.state = "Invalid settings";
             return;
         };
-        if plan.web_dungeon != dungeon::key(&at) {
+        if !plan.offline && plan.web_dungeon != dungeon::key(&at) {
             self.state = "Map changed. Refresh Botting";
             return;
         }
-        if plan.web_dungeon.is_some() {
+        if plan.web_dungeon.is_some() || plan.offline {
             // Keep outdoor shopping and sale preferences in the saved plan only.
             plan.supply.enabled = false;
         }
@@ -325,7 +328,7 @@ pub(crate) fn tick(
         Option<Res<crate::management::ShutdownRequest>>),
     mut rage: MessageWriter<PlayerInputEvent<BerserkRequest>>,
     mut cmds: Commands,
-    peers: Query<(
+    mut peers: Query<(
         &Client,
         Option<&crate::game::boosters::Boosters>,
         Has<OfflineHunt>,
@@ -334,6 +337,8 @@ pub(crate) fn tick(
         Option<&crate::comp::player::Buffed>,
         Has<crate::agent::state::Moving>,
         Option<&crate::comp::Playing>,
+        Option<&mut crate::comp::player::StatPoints>,
+        Has<crate::persistence::ProgressHold>,
     )>,
     mut players: Query<
         (
@@ -384,7 +389,7 @@ pub(crate) fn tick(
     let (mut ids, mut owners, mut keys, mut reports) = (vec![], vec![], vec![], vec![]);
     for (entity, p, actor, pos, hp, mp, bag, mac, vis, book, status, mut goal, mut run, leaving, journal) in &mut players {
         let id = p.character.id as i32;
-        let Ok((client, boosts, offline, shop_offline, shop_msg, buffed, moving, playing)) = peers.get(entity) else {
+        let Ok((client, boosts, offline, shop_offline, shop_msg, buffed, moving, playing, points, held)) = peers.get_mut(entity) else {
             continue;
         };
         let plus = boosts.and_then(|b| b.offline_hunt_until(crate::game::inventory::current_unix_ms()));
@@ -395,7 +400,10 @@ pub(crate) fn tick(
                 let changed=seq>run.seq;
                 run.receive(now, seq, start, &cfg, *pos);
                 if changed && run.plan.is_some() {
-                    if let Err(reason)=supply::select_training(&mut run, *pos, nav.as_deref(), now) {
+                    if run.plan.as_ref().is_some_and(|p|p.offline) && !supply::has_return(bag) {
+                        run.plan=None;
+                        run.state="Missing town return scroll";
+                    } else if let Err(reason)=supply::select_training(&mut run, *pos, nav.as_deref(), now) {
                         run.plan=None;
                         run.state=reason;
                     } else if run.trip.is_some() {
@@ -475,6 +483,17 @@ pub(crate) fn tick(
             if let Some(reason) = stop {
                 run.plan = None;
                 run.state = reason;
+            }
+        }
+        if !held && send && run.trip.is_none() {
+            if let (Some(mut stats), Some(mode)) = (points, run.plan.as_ref().and_then(|p|p.auto_stat.as_deref())) {
+                if stats.remaining_points()>0 {
+                    match mode {
+                        "str"=>{stats.spend_str();client.send(silkroad_protocol::world::IncreaseStrResponse::Success);},
+                        "int"=>{stats.spend_int();client.send(silkroad_protocol::world::IncreaseIntResponse::Success);},
+                        _=>{}
+                    }
+                }
             }
         }
         if was || run.plan.is_some(){run.mail.lock().unwrap().active=run.plan.is_some();}

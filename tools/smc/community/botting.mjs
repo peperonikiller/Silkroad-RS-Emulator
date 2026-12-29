@@ -2,7 +2,7 @@ import {requireThat} from "./accounts.mjs";
 
 export const defaults={
     hpPotion:{item:0,percent:70,checked:false},mpPotion:{item:0,percent:40,checked:false},
-    training:null,dungeonTraining:null,destination:null,townGates:false,goldReserve:0,allowKeys:false,sellIds:[],
+    autoStat:"off",training:null,dungeonTraining:null,destination:null,townGates:false,goldReserve:0,allowKeys:false,sellIds:[],
     supply:{enabled:false,hp:5,mp:12,pill:40652,hpQty:0,mpQty:0,pillQty:0,arrows:0,returns:0,horses:0,route:"walk"},
     radius:30,minutes:45,pace:1200,minHp:30,minMp:0,fullStop:true,
     priority:"nearest",avoidBusy:true,defend:true,partyMobs:false,ranks:[0,1],
@@ -13,6 +13,7 @@ export function validate(raw){
     requireThat(raw && typeof raw==="object"&&!Array.isArray(raw));
     const s={...defaults,...raw};
     delete s.lootRadius;
+    requireThat(["off","str","int"].includes(s.autoStat),"Choose a stat allocation mode.");
     requireThat(Object.keys(s).every(k=>Object.hasOwn(defaults,k)));
     for(const [k,min,max] of [["radius",5,100],["minutes",1,480],["pace",700,5000],["minHp",0,95],["minMp",0,95],...["imbue","speedSkill","speedDrug"].map(k=>[k,0,2147483647])])
         requireThat(Number.isInteger(s[k])&&s[k]>=min&&s[k]<=max,"Check the range of "+k+".");
@@ -91,7 +92,7 @@ export async function botting(pool,server,u,b){
                 "jsonb_set(h.settings - 'webStall','{webDungeon}',h.status->'dungeonKey')":"h.settings - 'webStall' - 'webDungeon'"},offline=${op==="offline"?"true":"false"},run_session=${start?"h.session_key":"NULL"}
             FROM characters c WHERE h.character_id=c.id AND ${owner}
             ${hunt?(cave?"AND h.status->>'dungeon'='true' AND h.status->>'dungeonKey'=$7":"AND coalesce(h.status->>'dungeon','false')='false'"):""}
-            ${op==="offline"&&!cave?"AND coalesce(h.settings->'supply'->>'enabled','false')='false'":""}
+            ${op==="offline"?"AND h.settings->>'destination' IN ('world','dungeon')":""}
             ${op==="offline"?"AND (h.status->>'plusUntil')::bigint > extract(epoch from now())*1000":""}
             ${op==="start"&&!cave&&b.confirmFinalSales!==true?"AND (coalesce(h.settings->'supply'->>'enabled','false')='false' OR coalesce(h.settings->'sellIds','[]'::jsonb)='[]'::jsonb)":""}
             ${stall?"AND h.status->>'town'='true'":""}
@@ -136,8 +137,33 @@ export function checkGoods(v){
 // Only static outdoor terrain can be browsed. Entity data still comes exclusively
 // from the signed-in character's live visibility set.
 export function outdoorTile(s,region){
-    return !!s && Number.isInteger(s.region) && s.region>0 && s.region<32800 &&
+    return !!s && (s.owned===true || Number.isInteger(s.region) && s.region>0 && s.region<32800) &&
         Number.isInteger(region) && region>0 && region<32768;
+}
+
+// Browsing static tiles requires ownership, never a game heartbeat or a ticket.
+// Keep chat's live session check separate.
+export async function mapOwner(pool,server,u,id){
+    requireThat(u,"Sign in first.",401);
+    requireThat(Number.isSafeInteger(id)&&id>0&&id<=2147483647);
+    const {rows:[row]}=await pool.query("SELECT id FROM characters WHERE id=$1 AND server_id=$2 AND user_id=$3 AND deletion_end IS NULL",[id,server,u.id]);
+    requireThat(row,"Character unavailable.",404);
+    return {owned:true};
+}
+export function characterRequest(u,b){
+    requireThat(u,"Please sign in.",401);
+    requireThat(Number.isSafeInteger(b.id)&&b.id>0&&b.id<=2147483647);
+    requireThat(["view","skill","mastery","str","int","launch"].includes(b.op));
+    const request={owner:u.id,character:b.id,op:b.op};
+    if(b.op==="view")return request;
+    requireThat(typeof b.version==="string" && /^\d{1,10}$/.test(b.version));
+    request.version=b.version;
+    if(b.op==="launch"){
+        requireThat(Number.isSafeInteger(b.revision)&&b.revision>0&&Number.isSafeInteger(b.command)&&b.command>=0);
+        return {...request,revision:b.revision,command:b.command};
+    }
+    requireThat(Number.isInteger(b.target)&&b.target>0&&b.target<=2147483647);
+    return {...request,target:b.target};
 }
 
 export async function liveMap(pool,server,u,id,session=null){

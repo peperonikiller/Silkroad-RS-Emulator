@@ -300,6 +300,9 @@ test("portal routes enforce session, role and character ownership before the gam
     for(const path of ["history","notices","silk","cover","sender","moderation"])
         assert.equal((await call(path)).status,403,path);
     assert.equal((await call("botting?id=2147483647")).status,404);
+    assert.equal((await call("bot-character",{op:"view",id:2147483647})).status,404);
+    assert.equal((await call("bot-character",{op:"launch",id:2147483647,version:"1",revision:1,command:0})).status,404);
+    assert.equal((await call("bot-map?id=2147483647&region=25000")).status,404);
     assert.equal((await call("bot-chat",{id:2147483647,session:"a".repeat(32)})).status,409);
     assert.equal((await call("botting",{op:"save",text:"a".repeat(21000)})).status,413);
     assert.equal((await call("logout",{})).status,200);

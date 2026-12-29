@@ -40,6 +40,7 @@ fn console_player_round_trip() {
         let admin = Admin {
             crests: true,
             jobs: true,
+            mastery_caps: [3, 2],
             server: 1,
             cap: 110,
             pool: pool.clone(),

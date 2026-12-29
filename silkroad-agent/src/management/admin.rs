@@ -1,6 +1,7 @@
 //! Private loopback routes for the local dashboard. The browser never receives this key.
 pub(crate) mod catalogue;
 mod players;
+pub(crate) mod training;
 #[cfg(test)]
 mod tests;
 
@@ -24,6 +25,7 @@ use tokio::sync::OnceCell;
 pub(crate) struct Admin {
     server: i32,
     cap: u8,
+    mastery_caps: [u16; 2],
     crests: bool,
     jobs: bool,
     pool: PgPool,
@@ -135,6 +137,7 @@ pub(crate) fn routes(
     let admin = Admin {
         server: server.into(),
         cap: game.max_level,
+        mastery_caps: [game.masteries.chinese_per_level, game.masteries.european_per_level],
         crests: game.systems.guild_crests && game.systems.guild_extras,
         jobs: game.systems.jobs,
         pool,
@@ -145,6 +148,7 @@ pub(crate) fn routes(
         indexed: Arc::default(),
     };
     Router::new()
+        .route("/smc/bot-character", post(training::endpoint))
         .route("/smc/restart", post(restart))
         .route("/smc/players", post(players::players))
         .route("/smc/items", post(catalogue::items))

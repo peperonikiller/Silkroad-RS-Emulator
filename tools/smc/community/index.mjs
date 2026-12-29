@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { isIP } from "node:net";
 import { accounts, email, field, InputError, requireThat } from "./accounts.mjs";
 import {readFile as readTile} from "node:fs/promises";
-import { botting, outdoorTile, liveMap, dungeonTile, checkChat } from "./botting.mjs";
+import { botting, outdoorTile, mapOwner, characterRequest, liveMap, dungeonTile, checkChat } from "./botting.mjs";
 import { world } from "./world.mjs";
 import { brevo, protect } from "./mail.mjs";
 
@@ -103,7 +103,7 @@ export async function site({agent,settings,root,dir,observe,reply,jsonBody,mailA
                 requireThat(u,"Please sign in.",401);
                 limit("tiles:"+u.id,180);
                 const region=Number(query.get("region"));
-                const status=await liveMap(pool,settings.server,u,Number(query.get("id")));
+                const status=await mapOwner(pool,settings.server,u,Number(query.get("id")));
                 if(query.has("map")){
                     const file=dungeonTile(query);
                     requireThat(file,"Tile unavailable.",404);
@@ -155,6 +155,18 @@ export async function site({agent,settings,root,dir,observe,reply,jsonBody,mailA
         }
         const b=await jsonBody(req,20000);
         requireThat(b && typeof b==="object" && !Array.isArray(b));
+        if(path==="bot-character"){
+            const request=characterRequest(u,b);
+            limit("training:"+u.id,40);
+            if(b.op!=="view"){
+                requireThat(u.verified||!mail.enabled||u.admin,"Confirm your email first.",403);
+                requireThat(!agent.restarting,"Wait for the game server to restart.",409);
+            }
+            await mapOwner(pool,settings.server,u,b.id);
+            const [code,result]=await agent.call("bot-character",request);
+            requireThat(code===200,code===409||code===400?result?.error||"Refresh the character.":"Character controls unavailable. Refresh before retrying.",code);
+            return result;
+        }
         if(path==="bot-chat"){
             requireThat(u,"Sign in first.",401);
             limit("chat:"+u.id,80);

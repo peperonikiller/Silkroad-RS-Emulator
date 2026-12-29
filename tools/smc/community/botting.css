@@ -113,3 +113,19 @@
 #bt #btCompose{display:grid;gap:10px}
 #bt .btWrite{display:flex;gap:10px}
 #bt .btWrite input{min-width:0;flex:1}
+#bt #btCharacter{display:grid;gap:14px;min-width:0}
+#bt .btAttributes,#bt .btSchools,#bt .btAttribute{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+#bt .btAttribute{padding:10px 14px;border:1px solid var(--edge);background:#15120d;border-radius:7px}
+#bt .btSchools button[aria-pressed=true]{background:#332715;color:var(--gold);border-color:var(--gold)}
+#bt .btTree{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(218px,100%),1fr));gap:9px;max-height:440px;overflow:auto;padding:2px 6px 2px 0}
+#bt .btAbility{display:flex;flex-direction:column;align-items:start;gap:6px;padding:13px;border:1px solid var(--edge);border-radius:8px;background:#10100e;overflow-wrap:anywhere}
+#bt .btAbility.learned{background:linear-gradient(130deg,#261e10,#100f0d);border-color:#765722}
+#bt .btAbility small{color:var(--dim)}
+#bt .btAbility .btControls{margin-top:auto}
+#bt #btCharacter button{min-height:34px;padding:7px 11px}
+#bt .btAbility.learned strong,#bt #btCharacter h3{color:var(--gold)}
+#bt .btSchools button{gap:7px}
+#bt .btSkillLabel{display:flex;align-items:center;gap:10px}
+#bt .btSkillLabel svg{width:36px;height:36px;flex:none;stroke:var(--dim);stroke-width:1.4;fill:none;padding:5px;border:1px solid var(--edge);border-radius:6px}
+#bt .learned .btSkillLabel svg{stroke:var(--gold);border-color:#876530}
+#bt .btSkillLabel strong{display:block;line-height:1.3}

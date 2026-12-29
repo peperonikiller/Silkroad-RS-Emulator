@@ -223,6 +223,17 @@ impl LoginQueue {
             || self.sessions.lock().unwrap().contains_key(&user)
     }
 
+    /// Portal starts never evict an existing login or reservation.
+    pub(crate) fn begin_hunt(&self, user_id: i32) -> Option<SessionToken> {
+        let mut state = self.state.lock().unwrap();
+        if self.busy(&mut state, user_id) { return None; }
+        let spot = self.capacity.add_queue()?;
+        let flags = Arc::new(SessionFlags::default());
+        self.sessions.lock().unwrap().insert(user_id, flags.clone());
+        Some(SessionToken { user_id, flags, sessions: self.sessions.clone(),
+            spot: Some(self.capacity.start_playing(spot)) })
+    }
+
     pub(crate) fn account_busy(&self, user: i32) -> bool {
         self.busy(&mut self.state.lock().unwrap(), user)
     }
@@ -293,6 +304,19 @@ mod tests {
         drop(hunter);
         assert!(queue.drain());
         assert_eq!(queue.offline_hunters(), 0);
+    }
+
+    #[test]
+    fn web_hunt_does_not_replace_a_session_or_bypass_capacity() {
+        let q = queue(1);
+        let lease = q.begin_hunt(1).unwrap();
+        assert!(q.begin_hunt(1).is_none());
+        assert!(!lease.is_replaced());
+        assert!(q.begin_hunt(2).is_none());
+        drop(lease);
+        let _hold = q.hold_offline(1).unwrap();
+        assert!(q.begin_hunt(1).is_none());
+        assert!(q.begin_hunt(2).is_some());
     }
 
     #[test]
