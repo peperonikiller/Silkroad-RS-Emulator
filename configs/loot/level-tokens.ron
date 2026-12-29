@@ -3,6 +3,7 @@
 // _RefDropClassSel_Equip, _RefDropClassSel_RareEquip, _RefDropClassSel_Recover,
 // _RefDropClassSel_Reinforce, _RefDropClassSel_Scroll, _RefDropClassSel_Ammo).
 // Every item code below was cross-validated against iSRO v1.696 Media.pk2.
+// The 20% chance of the three level tokens is a local choice. The imported value was 0.966667.
 (
     version: 1,
     pools: [
@@ -381,7 +382,7 @@
     ],
     profiles: [
         (name: "rigid-lv01-10", rolls: [
-            (pool: "monks-token", attempts: 1, chance: 0.966667),
+            (pool: "monks-token", attempts: 1, chance: 0.2),
             (pool: "potions-low", attempts: 1, chance: 0.08),
             (pool: "ammo-arrows-bolts", attempts: 1, chance: 0.04),
             (pool: "scrolls-return", attempts: 1, chance: 0.01),
@@ -389,7 +390,7 @@
             (pool: "equipment-general", attempts: 1, chance: 0.015),
         ]),
         (name: "rigid-lv11-20", rolls: [
-            (pool: "monks-token", attempts: 1, chance: 0.966667),
+            (pool: "monks-token", attempts: 1, chance: 0.2),
             (pool: "potions-low", attempts: 1, chance: 0.08),
             (pool: "ammo-arrows-bolts", attempts: 1, chance: 0.05),
             (pool: "scrolls-return", attempts: 1, chance: 0.01),
@@ -397,8 +398,8 @@
             (pool: "equipment-general", attempts: 1, chance: 0.014),
         ]),
         (name: "rigid-lv21-23", rolls: [
-            (pool: "monks-token", attempts: 1, chance: 0.966667),
-            (pool: "soldiers-token", attempts: 1, chance: 0.966667),
+            (pool: "monks-token", attempts: 1, chance: 0.2),
+            (pool: "soldiers-token", attempts: 1, chance: 0.2),
             (pool: "potions-low", attempts: 1, chance: 0.08),
             (pool: "ammo-arrows-bolts", attempts: 1, chance: 0.05),
             (pool: "scrolls-return", attempts: 1, chance: 0.01),
@@ -407,7 +408,7 @@
             (pool: "equipment-general", attempts: 1, chance: 0.012),
         ]),
         (name: "rigid-lv24-30", rolls: [
-            (pool: "soldiers-token", attempts: 1, chance: 0.966667),
+            (pool: "soldiers-token", attempts: 1, chance: 0.2),
             (pool: "potions-mid", attempts: 1, chance: 0.09),
             (pool: "ammo-arrows-bolts", attempts: 1, chance: 0.06),
             (pool: "scrolls-return", attempts: 1, chance: 0.012),
@@ -416,7 +417,7 @@
             (pool: "equipment-general", attempts: 1, chance: 0.012),
         ]),
         (name: "rigid-lv31-40", rolls: [
-            (pool: "soldiers-token", attempts: 1, chance: 0.966667),
+            (pool: "soldiers-token", attempts: 1, chance: 0.2),
             (pool: "potions-mid", attempts: 1, chance: 0.09),
             (pool: "ammo-arrows-bolts", attempts: 1, chance: 0.06),
             (pool: "scrolls-return", attempts: 1, chance: 0.012),
@@ -425,8 +426,8 @@
             (pool: "equipment-general", attempts: 1, chance: 0.011),
         ]),
         (name: "rigid-lv41-43", rolls: [
-            (pool: "soldiers-token", attempts: 1, chance: 0.966667),
-            (pool: "generals-token", attempts: 1, chance: 0.966667),
+            (pool: "soldiers-token", attempts: 1, chance: 0.2),
+            (pool: "generals-token", attempts: 1, chance: 0.2),
             (pool: "potions-mid", attempts: 1, chance: 0.09),
             (pool: "ammo-arrows-bolts", attempts: 1, chance: 0.07),
             (pool: "scrolls-return", attempts: 1, chance: 0.012),
@@ -435,7 +436,7 @@
             (pool: "equipment-general", attempts: 1, chance: 0.01),
         ]),
         (name: "rigid-lv44-55", rolls: [
-            (pool: "generals-token", attempts: 1, chance: 0.966667),
+            (pool: "generals-token", attempts: 1, chance: 0.2),
             (pool: "potions-mid", attempts: 1, chance: 0.1),
             (pool: "ammo-arrows-bolts", attempts: 1, chance: 0.08),
             (pool: "scrolls-return", attempts: 1, chance: 0.014),
@@ -444,7 +445,7 @@
             (pool: "equipment-general", attempts: 1, chance: 0.01),
         ]),
         (name: "rigid-lv56-70", rolls: [
-            (pool: "generals-token", attempts: 1, chance: 0.966667),
+            (pool: "generals-token", attempts: 1, chance: 0.2),
             (pool: "potions-mid", attempts: 1, chance: 0.1),
             (pool: "ammo-arrows-bolts", attempts: 1, chance: 0.08),
             (pool: "scrolls-return", attempts: 1, chance: 0.014),

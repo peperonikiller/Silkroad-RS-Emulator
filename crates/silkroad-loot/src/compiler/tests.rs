@@ -981,6 +981,22 @@ fn shipped_seals_replace_gear_instead_of_adding_a_second_roll() {
 }
 
 #[test]
+fn level_tokens_roll_at_twenty_percent_through_level_70() {
+    let file: crate::definition::LootFileV1 =
+        ron::from_str(include_str!("../../../../configs/loot/level-tokens.ron")).unwrap();
+    let rolls: Vec<_> = file
+        .profiles
+        .iter()
+        .flat_map(|profile| profile.rolls.iter().map(move |roll| (profile.name.as_str(), roll)))
+        .filter(|(_, roll)| roll.pool.ends_with("s-token"))
+        .collect();
+    assert_eq!(rolls.len(), 10);
+    for (profile, roll) in rolls {
+        assert_eq!((roll.attempts, roll.chance), (1, 0.2), "{} in {profile}", roll.pool);
+    }
+}
+
+#[test]
 fn acquisition_routing_keeps_sets_and_awakened_accessories_out_of_world_loot() {
     use super::generators::{equipment_source, EquipmentSource::*};
     let mut ring =

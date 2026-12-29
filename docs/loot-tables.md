@@ -293,6 +293,10 @@ A fuller example demonstrating consumables, equipment, level bands, a monster-sp
 The base profile supplies fallback rolls. The shipped level profiles retain the three progression tokens
 through level 70 and roll gold at 90% from level 71 through 110. Extra monster profiles can add more rolls.
 
+Each token rolls at 20%, a local choice that replaces the imported 96.67%. Official iSRO 1.696 odds are
+unconfirmed. Levels 21 through 23 and 41 through 43 roll two token types separately. Monster rarity, party and
+global multipliers still apply.
+
 ### Ground loot restrictions
 
 The server uses Media trade permission (column 16) as a conservative filter for bound items. The three
