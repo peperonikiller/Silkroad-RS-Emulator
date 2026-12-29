@@ -10,6 +10,8 @@ pub enum WireEntityKind {
     Npc,
     StandardNpc,
     TeleportGate { has_tax: bool },
+    /// Selected like `Other`, with one more byte at the end.
+    GuardianStone,
     Other,
 }
 

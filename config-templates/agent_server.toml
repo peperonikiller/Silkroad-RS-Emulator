@@ -44,7 +44,8 @@ data-location = "./Silkroad"
 
 # The fights in the Battlefield of Infinity. The game data has no waves, so
 # every battlefield is closed until one is written here, see
-# docs/systems/battlefield-of-infinity.md. Names: solo-75, solo-85, solo-95,
+# docs/systems/battlefield-of-infinity.md. battlefields.toml next to this file
+# has eight ready fights. Names: solo-75, solo-85, solo-95,
 # solo-105, party-75, party-85, party-95, party-105.
 # [game.dungeons.battlefields.solo-75]
 # minutes = 60

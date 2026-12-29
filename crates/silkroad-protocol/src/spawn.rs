@@ -390,6 +390,7 @@ fn track_entity_spawn(packet: &EntitySpawn, ctx: &SerdeContext) -> Result<(), Se
 impl EntitySpawn {
     pub fn new(mut spawn_data: EntityTypeSpawnData) -> Self {
         if let EntityTypeSpawnData::Structure { spawn_event, .. }
+            | EntityTypeSpawnData::GuardianStone { spawn_event, .. }
             | EntityTypeSpawnData::Captive { spawn_event, .. }
             | EntityTypeSpawnData::GuildSoldier { spawn_event, .. }
             | EntityTypeSpawnData::Escort { spawn_event, .. }
@@ -550,6 +551,7 @@ impl GroupSpawnDataContent {
 
     pub fn spawn(mut spawn_data: EntityTypeSpawnData) -> Self {
         if let EntityTypeSpawnData::Structure { spawn_event, .. }
+            | EntityTypeSpawnData::GuardianStone { spawn_event, .. }
             | EntityTypeSpawnData::Captive { spawn_event, .. }
             | EntityTypeSpawnData::GuildSoldier { spawn_event, .. }
             | EntityTypeSpawnData::Escort { spawn_event, .. }
@@ -657,6 +659,7 @@ pub(crate) fn wire_object_kind(object: Option<&ObjectType>) -> WireEntityKind {
         Some(ObjectType::Entity(ObjectEntity::NonPlayer(ObjectNonPlayer::NPC(_)))) => WireEntityKind::StandardNpc,
         #[cfg(not(feature = "v657"))]
         Some(ObjectType::Entity(ObjectEntity::NonPlayer(ObjectNonPlayer::NPC(_)))) => WireEntityKind::Npc,
+        Some(ObjectType::Entity(ObjectEntity::NonPlayer(ObjectNonPlayer::HumanDefenseTower))) => WireEntityKind::GuardianStone,
         _ => WireEntityKind::Other,
     }
 }
@@ -884,6 +887,14 @@ fn is_structure_ref(id: u32) -> bool {
     matches!(
         REF_ID_TO_OBJ.get().and_then(|objects| objects.get(&id)),
         Some(ObjectType::Entity(ObjectEntity::NonPlayer(ObjectNonPlayer::FortificationStructure(_))))
+    )
+}
+
+/// The Guardian Stone of a battlefield (type 1.2.6, `CICMuhanGuardStruct`).
+fn is_guardian_stone_ref(id: u32) -> bool {
+    matches!(
+        REF_ID_TO_OBJ.get().and_then(|objects| objects.get(&id)),
+        Some(ObjectType::Entity(ObjectEntity::NonPlayer(ObjectNonPlayer::HumanDefenseTower)))
     )
 }
 
@@ -1176,6 +1187,22 @@ pub enum EntityTypeSpawnData {
         #[silkroad(when = "ctx.get::<GroupEntityType>().is_none()")]
         spawn_event: Option<u8>,
     },
+    /// 009EADD0: the health, and then the same as for an NPC. The client takes the maximum from
+    /// its own data.
+    #[silkroad(when = "is_guardian_stone_ref(tag)")]
+    GuardianStone {
+        #[silkroad(tag)]
+        ref_id: u32,
+        health: u32,
+        unique_id: u32,
+        position: Position,
+        movement: EntityMovementState,
+        entity_state: EntityState,
+        interaction_options: InteractOptions,
+        /// Only the single 3015 packet has it, as for a structure.
+        #[silkroad(when = "ctx.get::<GroupEntityType>().is_none()")]
+        spawn_event: Option<u8>,
+    },
     /// 009D3EB0. The name is read even if the number is 0.
     #[silkroad(when = "is_guard_ref(tag)")]
     Guard {
@@ -1269,6 +1296,7 @@ impl EntityTypeSpawnData {
             | EntityTypeSpawnData::Escort { ref_id, unique_id, .. }
             | EntityTypeSpawnData::Monster { ref_id, unique_id, .. }
             | EntityTypeSpawnData::Structure { ref_id, unique_id, .. }
+            | EntityTypeSpawnData::GuardianStone { ref_id, unique_id, .. }
             | EntityTypeSpawnData::Guard { ref_id, unique_id, .. }
             | EntityTypeSpawnData::TeleportGate { ref_id, unique_id, .. }
             | EntityTypeSpawnData::HoleGate { ref_id, unique_id, .. }
@@ -1668,6 +1696,7 @@ pub(crate) mod tests {
     pub(crate) const TEST_TRADE_GOODS: u32 = 90_021;
     const TEST_HEART: u32 = 22554;
     const TEST_GATE: u32 = 22507;
+    const TEST_GUARDIAN_STONE: u32 = 39_628;
     /// STRUCTURE_GATE_PULLEY_BJ_01, a dungeon stone and an ordinary NPC (types 1.2.2.1, .3 and .0).
     const TEST_PULLEY: u32 = 24149;
     const TEST_STONE: u32 = 42400;
@@ -1744,6 +1773,8 @@ pub(crate) mod tests {
             let ty = silkroad_definitions::type_id::TypeId(1, 2, 2, kind);
             map.insert(id, ObjectType::from_type_id(&ty).unwrap());
         }
+        let stone = silkroad_definitions::type_id::TypeId(1, 2, 6, 0);
+        map.insert(TEST_GUARDIAN_STONE, ObjectType::from_type_id(&stone).unwrap());
         for (id, kind) in TEST_GUARDS {
             let ty = silkroad_definitions::type_id::TypeId(1, 2, 4, kind);
             map.insert(id, ObjectType::from_type_id(&ty).unwrap());
@@ -1824,6 +1855,36 @@ pub(crate) mod tests {
             read.data,
             EntityTypeSpawnData::Structure { unique_id: 77, health: 464_000, structure: 140, spawn_event: Some(0), .. }
         ));
+    }
+
+    /// 009EADD0: as a structure, without the place and the state behind the health.
+    #[test]
+    fn a_guardian_stone_has_the_layout_of_the_client() {
+        use crate::world::{ActionState, AliveState, BodyState};
+        ensure_test_ref_ids();
+        let stone = || EntityTypeSpawnData::GuardianStone {
+            ref_id: TEST_GUARDIAN_STONE,
+            health: 464_000,
+            unique_id: 77,
+            position: Position::new(17486, 535.8, 1378.6, 96.05, 32702),
+            movement: EntityMovementState::standing(crate::movement::MovementType::Walking, 0, 32702),
+            entity_state: EntityState::new(AliveState::Alive, ActionState::None, BodyState::None, 0.0, 0.0, 0.0, Vec::new()),
+            interaction_options: InteractOptions::None,
+            spawn_event: None,
+        };
+        let part = part_as_the_client_reads_it(77, 0);
+        let expected = [&TEST_GUARDIAN_STONE.to_le_bytes()[..], &part[4..8], &part[14..], &[0]].concat();
+        let context = connection();
+        let mut bytes = bytes::BytesMut::new();
+        let packet = EntitySpawn::new(stone());
+        packet.write_to(&mut bytes, &context).unwrap();
+        assert_eq!(bytes[..], expected[..]);
+        assert_eq!(packet.byte_size(), expected.len());
+        assert_eq!(WireEntityCatalog::for_context(&context).lookup(77).unwrap().kind, WireEntityKind::GuardianStone);
+        let mut cursor = std::io::Cursor::new(bytes.as_ref());
+        let read = EntitySpawn::read_from(&mut cursor, &connection()).unwrap();
+        assert_eq!(cursor.position() as usize, expected.len());
+        assert!(matches!(read.data, EntityTypeSpawnData::GuardianStone { health: 464_000, spawn_event: Some(0), .. }));
     }
 
     fn someone(ref_id: u32, unique_id: u32) -> EntityTypeSpawnData {

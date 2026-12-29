@@ -1,0 +1,24 @@
+# The Guardian Stone in the Battlefield of Infinity
+
+Claude (RobinNoop) · In progress · Official-client compatibility, priority 12.
+
+**Branch and pull request:** `feature/guardian-stone`
+
+**Claim:** https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8202311259
+
+**Files and packets:** `3015`, `3019` and `B045` for type 1/2/6 in `crates/silkroad-protocol`, `silkroad-agent/src/game/instance/stone.rs` and the fight, monster movement and damage next to it, `config-templates/battlefields.toml`, the page of the battlefield.
+
+## Changes
+
+- Each battlefield has its Guardian Stone, with the health from the game data. Our page said the data has none.
+- The monsters go for the stone. A player who is hated more than the stone draws them away.
+- When the stone falls, "Mission Failed" appears and everybody is back in the town after 10 seconds.
+- `config-templates/battlefields.toml` has all eight fights ready to copy. Number, places and times of the monsters are invented. Without them the battlefields stay closed, as before.
+
+## Verification
+
+- The tests for the change are in the branch. The full check has not run yet.
+
+## Unknown
+
+- The reward. `REF_STRUCT_GUARD_REWARD_EXP_RATIO` has a number for each battlefield, but not what it multiplies.
