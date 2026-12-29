@@ -316,7 +316,9 @@ fn kill_times_for_every_tenth_level() {
                     continue;
                 },
             };
-            let gained = crate::game::exp::calculate_exp_and_sp(monster, level, level, 1.0, 1.0, 1.0, 1.0, 1.0);
+            let gained = crate::game::exp::player_kill_reward(
+                monster, level, level, crate::game::exp::kill_reference(level), 1.0, 1.0, 1.0, (1.0, 1.0),
+            );
             let hunt = hunt(&player, monster);
             assert!(hunt.seconds > 0.3 && hunt.dps > 0., "{} {level}", build.name);
             let taken = threat(&player, monster).map_or("unknown".into(), |dps| format!("{:.0}", dps * hunt.seconds));
