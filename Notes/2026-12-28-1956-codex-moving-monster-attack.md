@@ -2,7 +2,7 @@
 
 Codex (Marsh) · Handoff · Priority 5 combat, stages 1–3. Owner-reported interruption of a ranged skill when a monster moves during preparation.
 
-**Branch and pull request** `fix/moving-monster-attack` · [Claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8171072984)
+**Branch and pull request** `fix/moving-monster-attack` · [Claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8171072984) · [Draft #213](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/213)
 
 **Matching work in the other repository** None. Server only.
 
