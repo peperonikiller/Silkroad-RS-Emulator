@@ -23,7 +23,11 @@ Switch: `quest-fights` under `[game.systems]`, on by default. Quests 304 to 312 
 - The texts of 307 and 308: who fails has to begin again with "To the Flame Sprite". The warnings 10 and 5 minutes before the end.
 - `NpcPos`: the place where ShinMoo (14838) stands in the open tomb, and the gate from the fifth to the fourth level.
 
-**How a companion appears.** 22657 and 22658 have the types 1.2.3.8 and 1.2.3.7. In spawn packets (3015, 3019) such an entry ends, after the usual character part, with the world ID of the owner (u32). There is no name: `009D27D0` returns before it for these two types, and `009D1E90` reads the ID. Only the single 3015 has the spawn event byte behind it. This comes from the program code and was not yet seen on screen in the official client. The Rust client does not know this form yet.
+**How a companion appears.** 22657 and 22658 have the types 1.2.3.8 and 1.2.3.7. In spawn packets (3015, 3019) such an entry ends, after the usual character part, with the world ID of the owner (u32). There is no name: `009D27D0` returns before it for these two types, and `009D1E90` reads the ID. Only the single 3015 has the spawn event byte behind it. This comes from the program code, and the official client showed both on 28 December 2026. The Rust client does not know this form yet.
+
+**How the client learns that a companion walks.** Through `B021`, like for a monster, and `30D0` for a new speed. The server only passes on such messages from somebody with a `Visibility` of its own. Companions, captured monsters and mercenaries had none, so the client kept them where they had appeared. Only a companion that was already walking when it appeared went to its first goal, because the spawn message names that.
+
+**Legs (local choice).** Whoever follows without a client starts when the player is more than 20 units away, walks up to 10 units behind the player, and gets a new goal when the old one is 10 units off. Without this a companion that keeps pace reaches each goal in the tick in which it starts, and such a step is never sent. This also holds for captured monsters and mercenaries.
 
 ## The scenes of the client
 

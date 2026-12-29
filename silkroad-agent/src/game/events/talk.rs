@@ -31,7 +31,7 @@ pub(super) enum Topic {
 
 /// A page that waits for an answer.
 #[derive(Component, Debug)]
-pub(super) struct Talk {
+pub(in crate::game) struct Talk {
     npc: Entity,
     /// Nothing once only the closing line is left.
     topic: Option<Topic>,

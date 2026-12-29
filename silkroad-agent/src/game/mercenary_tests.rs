@@ -299,3 +299,14 @@ fn the_shipped_scrolls_name_mercenaries_of_every_level() {
         }
     }
 }
+
+#[test]
+fn the_client_hears_that_a_mercenary_walks() {
+    let mut app = game();
+    let (master, peer) = login(&mut app, 1, "Dawn", FIRST);
+    assert_eq!(call(&mut app, master, &peer), None);
+    let body = bodies(&mut app)[0].1;
+    let shown = crate::sync::follower_steps(&mut app, master, &peer, body.unique_id);
+    assert!((1..20).contains(&shown.messages), "{} messages in three seconds", shown.messages);
+    assert!(shown.gap < 5., "{} units away from the shown way", shown.gap);
+}

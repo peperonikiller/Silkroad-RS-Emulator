@@ -44,6 +44,92 @@ pub(crate) fn install_movement_sync(app: &mut App) {
     ).chain()).reset::<Position>();
 }
 
+/// How a client shows somebody: on the straight way of the last B021, or where they first stood.
+#[cfg(test)]
+pub(crate) struct Shown {
+    way: [cgmath::Vector2<f32>; 2],
+    pub(crate) messages: usize,
+    /// The furthest that the body on the server was away from this way.
+    pub(crate) gap: f32,
+}
+
+#[cfg(test)]
+impl Shown {
+    pub(crate) fn new(at: &Position) -> Self {
+        Self { way: [Self::on_map(at); 2], messages: 0, gap: 0. }
+    }
+
+    fn on_map(at: &Position) -> cgmath::Vector2<f32> {
+        let place = at.position().to_local().1;
+        cgmath::Vector2::new(place.x, place.z)
+    }
+
+    /// Reads all that the client has been sent. `at` is where the body stands now.
+    pub(crate) fn hear(&mut self, client: &skrillax_server::DetachedPeer, uid: u32, at: &Position) {
+        use cgmath::{InnerSpace, MetricSpace};
+        use silkroad_protocol::movement::{MovementDestination, PlayerMovementResponse};
+        let at = Self::on_map(at);
+        for step in std::iter::from_fn(|| client.sent()).filter_map(|packet| packet.into_packet::<PlayerMovementResponse>().ok()) {
+            if step.player_id != uid {
+                continue;
+            }
+            self.messages += 1;
+            if let MovementDestination::Location { x, z, .. } = step.destination {
+                self.way = [at, cgmath::Vector2::new(x as f32, z as f32)];
+            }
+        }
+        let [from, to] = self.way;
+        let way = to - from;
+        let along = if way.magnitude2() < 0.01 { 0. } else { ((at - from).dot(way) / way.magnitude2()).clamp(0., 1.) };
+        self.gap = self.gap.max(at.distance(from + way * along));
+    }
+}
+
+/// The player walks for two seconds and stands for one. How the own client then shows somebody who
+/// follows, through the same systems as on the running server.
+#[cfg(test)]
+pub(crate) fn follower_steps(
+    app: &mut App, leader: Entity, client: &skrillax_server::DetachedPeer, follower: u32,
+) -> Shown {
+    use crate::agent::component::AgentGoalReachedEvent;
+    use crate::agent::{goal::apply_goal, state::{run_transitions, StateTransitionEvent}, system::movement};
+    use crate::game::{player_activity::{update_player_activity, PlayerActivity}, visibility::visibility_update};
+    use silkroad_navmesh::{dungeon::DungeonMesh, GlobalNavmesh};
+    let mut mesh = GlobalNavmesh::default();
+    mesh.insert_dungeon(silkroad_definitions::Region::new(32771), DungeonMesh::flat(&[([-3000., -3000.], [3000., 3000.], 0.)], &[]));
+    app.insert_resource(crate::ext::Navmesh::from(mesh))
+        .init_resource::<Time>()
+        .init_resource::<PlayerActivity>()
+        .init_resource::<SynchronizationCollector>()
+        .init_resource::<crate::ext::ActionIdCounter>()
+        .add_message::<StateTransitionEvent>()
+        .add_message::<AgentGoalReachedEvent>()
+        .add_message::<crate::input::PlayerInputEvent<silkroad_protocol::combat::PerformAction>>()
+        .add_systems(bevy::prelude::Update, (
+            update_player_activity, visibility_update, apply_goal, run_transitions, movement,
+        ).chain());
+    #[cfg(feature = "riding-horses")]
+    app.init_resource::<crate::game::mounts::Rides>();
+    app.world_mut().resource_mut::<crate::config::GameConfig>().max_follow_distance = 300.;
+    install_movement_sync(app);
+    app.world_mut().entity_mut(leader).insert(crate::comp::visibility::Visibility::with_radius(500.));
+    let world = app.world_mut();
+    let body = world.query::<(Entity, &crate::comp::GameEntity)>().iter(world).find(|(_, body)| body.unique_id == follower).unwrap().0;
+    let mut shown = Shown::new(world.get(body).unwrap());
+    for tick in 0..60 {
+        if tick < 40 {
+            let mut leader = app.world_mut().entity_mut(leader);
+            let here = *leader.get::<Position>().unwrap();
+            let there = silkroad_game_base::GlobalPosition(here.position().0 + cgmath::Vector3::new(2.5, 0., 0.));
+            leader.insert(here.beside(there, here.rotation()));
+        }
+        app.world_mut().resource_mut::<Time>().advance_by(std::time::Duration::from_millis(50));
+        app.update();
+        shown.hear(client, follower, app.world().get(body).unwrap());
+    }
+    shown
+}
+
 #[cfg(test)]
 pub(crate) fn install_bar_sync(app: &mut App) {
     app.add_systems(PostUpdate, (system_collect_bars_update, synchronize_updates).chain())

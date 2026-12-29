@@ -6,6 +6,7 @@ use super::*;
 use crate::agent::component::{Agent, MovementState};
 use crate::agent::goal::{AgentGoal, GoalTracker};
 use crate::agent::state::AgentStateQueue;
+use crate::comp::visibility::Visibility;
 use crate::ext::EntityIdPool;
 use crate::sync::{SynchronizationCollector, Update as Sync};
 use silkroad_protocol::announcements::MonsterCaptured;
@@ -263,7 +264,7 @@ fn appear(commands: &mut Commands, ids: &mut EntityIdPool, captive: Captive, at:
     goal.switch_goal(AgentGoal::follow(captive.owner.0, BEHIND));
     commands.spawn((
         GameEntity { unique_id, ref_id: capture.model }, *at, speeds(capture.model), AgentStateQueue::default(),
-        MovementState::default_player(), goal, captive,
+        MovementState::default_player(), goal, Visibility::of_a_body(), captive,
     ));
 }
 

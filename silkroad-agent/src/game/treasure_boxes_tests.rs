@@ -123,7 +123,7 @@ impl Game {
             .add_message::<SpawnDrop>()
             .add_message::<SpawnMonster>()
             .add_message::<crate::event::ClientDisconnectedEvent>()
-            .add_systems(Update, (checkout::finish, label, open, choose, spring, leave_keys).chain());
+            .add_systems(Update, (checkout::finish, crate::game::last_page::dismiss, label, open, choose, spring, leave_keys).chain());
         let npc = NPC {
             raw_heading: 0,
             menu: crate::comp::npc::NpcMenu::Shop,
@@ -219,6 +219,33 @@ fn a_trap_hurts_once_the_key_is_stored_as_used() {
     game.talk(a);
     game.unlock(a);
     assert_eq!(pages(&peer), ["SN_NPC_TQ_TREASUREBOX4_BS", NO_KEY]);
+}
+
+#[test]
+fn confirm_closes_every_page_that_ends_the_conversation() {
+    use crate::game::last_page::CONFIRM;
+    let mut seen = vec![];
+    for (outcome, keys, room) in [(Found::Damage, 1, true), (Found::Monsters, 1, true), (Found::Damage, 0, true), (Found::Damage, 1, false)] {
+        // The monsters of the default settings need the client data.
+        let mut game = Game::new(TreasureConfig { monsters: vec![], ..only(outcome) });
+        let (a, peer) = game.join(1, keys);
+        if !room {
+            game.app.world_mut().entity_mut(a).insert(bag(18, &[(17, KEYS[3], 1)]));
+        }
+        if keys == 0 {
+            game.app.world_mut().entity_mut(a).insert(bag(40, &[]));
+        }
+        game.talk(a);
+        game.unlock(a);
+        if game.waits(a) {
+            game.stored(true);
+        }
+        let page = pages(&peer).pop().unwrap();
+        game.send(a, QuestDialogueSelection { selection: CONFIRM });
+        assert_eq!(pages(&peer), [""], "{page}");
+        seen.push(page);
+    }
+    assert_eq!(seen, [HURT, SUMMONED, NO_KEY, FULL]);
 }
 
 #[test]
