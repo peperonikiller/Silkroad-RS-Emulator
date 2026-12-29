@@ -98,16 +98,17 @@ pub(crate) fn robbery_enabled(settings: Res<GameConfig>) -> bool {
     settings.systems.jobs && settings.systems.job_robbery
 }
 
-/// The traders and smugglers that sell job gear, and the two union presidents
-/// that the client itself looks for in this menu (00D1C8DC, 00D1C8F7).
+/// Traders and union presidents show the job menu (00D1C8DC, 00D1C8F7).
+/// The exchange options also cover storage keepers.
 pub(crate) fn npc_options(code: &str) -> u64 {
-    if code.ends_with("_COMMERCE1") || code == "NPC_SD_M_AREA_HUNTER" {
-        HUNTER_OPTION | tickets::menu(code)
+    let career = if code.ends_with("_COMMERCE1") || code == "NPC_SD_M_AREA_HUNTER" {
+        HUNTER_OPTION
     } else if code.ends_with("_COMMERCE2") || code == "NPC_SD_T_AREA_THIEF" || code == "NPC_TD_THIEF_BUY" {
-        THIEF_OPTION | tickets::menu(code)
+        THIEF_OPTION
     } else {
         0
-    }
+    };
+    career | tickets::menu(code)
 }
 
 fn option_of(job: i16) -> u64 {
