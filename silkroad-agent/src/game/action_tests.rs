@@ -849,3 +849,46 @@ fn packed_rogue_skills_do_nothing_to_a_structure() {
     }
     assert!(gate.attack(Some(&side(9)), WorldData::skills().find_id(7949)).is_err());
 }
+
+/// Every weapon swings at a tower as far from its edge as from anybody else, and walks closer from
+/// further away. The square of tower 138 ends 67 units from its centre.
+#[test]
+#[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 Media.pk2"]
+fn packed_weapons_reach_a_tower_from_its_edge() {
+    use crate::game::contest::{ContestKind, Contests, Side};
+    load_packed();
+    let runtime = Arc::new(tokio::runtime::Runtime::new().unwrap());
+    let mut longest = 0.;
+    for kind in 2..=15 {
+        let reference = WorldData::items().iter().find(|item| item.common.type_id == TypeId(3, 1, 6, kind)).unwrap();
+        let weapon = Item {
+            magic: [0; 11], advanced: 0, sockets: [-1; 3], reference, variance: None,
+            type_data: ItemTypeData::Equipment { upgrade_level: 0, durability: None },
+        };
+        let blow = silkroad_game_base::AttackSkill::get_attack_skill(WorldData::skills(), Some(&weapon)).unwrap();
+        let reach = crate::game::training::attack_reach(None, blow, Some(reference));
+        longest = f32::max(longest, reach);
+        for (spare, swings) in [(10., true), (30., false)] {
+            let mut app = world(&runtime);
+            let ([fighter, ..], peers) = rogues(&mut app, &[blow]);
+            let mut bag = PlayerInventory::for_test(20);
+            bag.set_item(MainInventorySlot::from_raw(6).unwrap(), weapon).unwrap();
+            let mut contests = Contests::default();
+            contests.join(Side { kind: ContestKind::Fortress, id: 6, side: 9 });
+            let tower = crate::game::fortress::structures::raise_for_test(app.world_mut(), 6, 138, 50);
+            app.world_mut().resource_mut::<EntityLookup>().add_entity(50, tower);
+            let centre = *app.world().get::<Position>(tower).unwrap();
+            app.insert_resource(Navmesh::flat_for_test(centre.location().region()));
+            let mut spot = centre.position();
+            spot.0.x += 67. + reach + spare;
+            app.world_mut().entity_mut(fighter).insert((Position::new(spot, Heading(0.)), bag, contests));
+            let request = PerformAction::Do(DoActionType::Attack { target: ActionTarget::Entity(50) });
+            app.world_mut().write_message(PlayerInputEvent::new(fighter, request));
+            step(&mut app);
+            let actor = app.world().entity(fighter);
+            assert_eq!((actor.contains::<crate::agent::state::PerformingSkill>(), actor.contains::<Moving>()), (swings, !swings),
+                "{kind} {spare} {:?}", refusals(&peers[0]));
+        }
+    }
+    assert!(longest > 100., "a bow is among them");
+}

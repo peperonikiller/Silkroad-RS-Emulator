@@ -146,6 +146,22 @@ fn what_nobody_can_enter_is_hit_from_every_side_of_its_edge() {
     }
 }
 
+/// The client offers a place for a camp or a barricade within 195 units of its centre (00900303).
+/// Nobody gets onto the place of a camp, so all of its edge has to be closer than that. A barricade
+/// is a wall of up to 500 units. It is put up from the middle.
+#[test]
+fn every_building_site_is_offered_to_a_builder_beside_it() {
+    for place in FORTRESSES.iter().flat_map(|one| places(one.id)).filter(|place| place.kind.is_put_up()) {
+        let (door, centre) = (place.door().unwrap(), place.stand().location());
+        let gaps: Vec<_> = ways().map(|(way, _)| {
+            let stand = door.nearest(GlobalLocation(centre.0 + way * 1000.)).0 + way * 5.;
+            cgmath::MetricSpace::distance(stand, centre.0)
+        }).collect();
+        let near = gaps.iter().filter(|gap| **gap < 195.).count();
+        assert!(near == gaps.len() || (place.kind == Kind::Barricade && near > 0), "{}: {gaps:?}", place.id);
+    }
+}
+
 fn ways() -> impl Iterator<Item = (cgmath::Vector2<f32>, f32)> {
     (0..64).map(|turn| turn as f32 * std::f32::consts::TAU / 64.).map(|angle| (cgmath::Vector2::new(angle.cos(), angle.sin()), angle))
 }

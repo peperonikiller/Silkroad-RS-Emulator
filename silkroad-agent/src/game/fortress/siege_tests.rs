@@ -265,6 +265,22 @@ fn a_catapult_reaches_far_and_drives_closer_if_it_has_to() {
     assert_eq!(refused(&seen), [0x3007]);
 }
 
+/// Its skill reaches 400 units and every blow gets 20 more, counted from the edge of the tower,
+/// which is 67 units from its centre.
+#[test]
+fn a_catapult_reaches_a_tower_from_beyond_its_edge() {
+    for (gap, hits) in [(410., true), (430., false)] {
+        let (mut app, _runtime) = siege();
+        let (nine, seen) = driver(&mut app, 1, 9, ENGINEER, CATAPULT, off(TOWER_SITE, 0., -67. - gap));
+        app.update();
+        strengthen(&mut app, TOWER_SITE);
+        assert_eq!(call(&mut app, (nine, &seen)), None);
+        attack(&mut app, nine, TOWER_SITE);
+        app.update();
+        assert_eq!(points(&mut app, TOWER_SITE) < 100_000, hits, "{gap}");
+    }
+}
+
 #[test]
 fn the_vehicle_goes_when_its_driver_may_not_fight_any_more() {
     let (mut app, _runtime) = siege();
