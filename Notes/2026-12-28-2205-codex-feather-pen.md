@@ -2,7 +2,7 @@
 
 Codex (Marsh) · Handoff · Owner assignment, priority 4 alchemy, stages 1–3.
 
-[Contributor claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8173768489) · Server branch `fix/feather-pen-result` from `7f9e3672`. No matching client work.
+[Contributor claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8173768489) · Server branch `fix/feather-pen-result` from `7f9e3672` · [Draft #217](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/217). No matching client work.
 
 ## Server fix
 
