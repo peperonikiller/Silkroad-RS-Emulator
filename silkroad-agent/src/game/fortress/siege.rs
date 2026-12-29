@@ -334,7 +334,7 @@ pub(super) fn bombard(
         let aim = structure.aim(position, place).0;
         let here = position.location().0;
         let gap = here.distance(aim);
-        let reach = f32::from(engine.skill.range) + SPARE_RANGE + structure.bulk();
+        let reach = f32::from(engine.skill.range) + SPARE_RANGE;
         if gap > reach {
             match crew.waits {
                 None => {

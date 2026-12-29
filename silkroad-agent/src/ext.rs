@@ -41,7 +41,7 @@ pub(crate) enum Gates {
 
 impl From<GlobalNavmesh> for Navmesh {
     fn from(mesh: GlobalNavmesh) -> Self {
-        Self(mesh, [Vec::new(), Vec::new()], crate::game::fortress::structures::camp_places())
+        Self(mesh, [Vec::new(), Vec::new()], crate::game::fortress::structures::closed_places())
     }
 }
 
@@ -83,6 +83,11 @@ impl Door {
         (left..=right).contains(&x) && (back..=front).contains(&z)
     }
 
+    /// Whether somebody at this height is on the same floor.
+    fn is_near(&self, y: f32) -> bool {
+        (y - self.at.0.y).abs() <= silkroad_navmesh::collision::OBJECT_VERTICAL_TOLERANCE
+    }
+
     /// The point of the gate that is closest to this place.
     pub(crate) fn nearest(&self, place: GlobalLocation) -> GlobalLocation {
         let (x, z) = self.local(place);
@@ -110,10 +115,9 @@ impl Door {
         if self.is_far_from(from.location, to) {
             return false;
         }
-        let near = |y: f32| (y - self.at.0.y).abs() <= silkroad_navmesh::collision::OBJECT_VERTICAL_TOLERANCE;
         let way = to.0 - from.location.0;
         let steps = (way.magnitude() / STEP).ceil().max(1.);
-        from.y.is_none_or(near)
+        from.y.is_none_or(|y| self.is_near(y))
             && !self.holds(from.location)
             && (1..=steps as u32).any(|step| self.holds(GlobalLocation(from.location.0 + way * (step as f32 / steps))))
     }
@@ -160,10 +164,10 @@ impl Navmesh {
         self.1.iter().flatten()
     }
 
-    /// Whether this is a place for a camp. The client lets nobody onto the places for camps,
-    /// whether one stands there or not (docs/systems/fortress-war.md).
-    pub(crate) fn is_camp_place(&self, place: GlobalLocation) -> bool {
-        self.2.iter().any(|camp| camp.holds(place))
+    /// Whether this is a place of a fortress that the client lets nobody onto, whatever stands
+    /// there (docs/systems/fortress-war.md). Most of them have ways below or above.
+    pub(crate) fn is_closed_place(&self, position: GlobalPosition) -> bool {
+        self.2.iter().any(|closed| closed.is_near(position.0.y) && closed.holds(position.to_location()))
     }
 
     /// The floor of a dungeon next to this height.
@@ -268,10 +272,13 @@ impl Navmesh {
     ) -> Option<GlobalPosition> {
         (4..=20).flat_map(|ring| directions().map(move |angle| (ring as f32 * 20., angle))).find_map(|(far, angle)| {
             let place = GlobalLocation(from.to_location().0 + Vector2::new(angle.cos(), angle.sin()) * far);
-            if place.region().is_dungeon() || !self.0.has_region(place.region()) || self.is_camp_place(place) || !allowed(place) {
+            if place.region().is_dungeon() || !self.0.has_region(place.region()) || !allowed(place) {
                 return None;
             }
             let place = place.with_y(self.height_for(place)?);
+            if self.is_closed_place(place) {
+                return None;
+            }
             let ways = directions().filter(|&angle| self.free_way(place, angle, 200.)).take(4).count();
             (ways == 4 && !self.trapped(place)).then_some(place)
         })

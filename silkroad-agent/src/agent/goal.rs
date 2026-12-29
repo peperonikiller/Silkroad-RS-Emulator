@@ -326,8 +326,7 @@ pub(crate) fn apply_goal(
                     goal.reset();
                     continue;
                 }
-                let range = crate::game::training::attack_reach(status, skill, weapon.map(|item| item.reference)) + 15.0
-                    + fighters.structure(args.target).map_or(0.0, |structure| structure.bulk());
+                let range = crate::game::training::attack_reach(status, skill, weapon.map(|item| item.reference)) + 15.0;
                 let range_squared = range.pow(2);
                 let aim = fighters.aim(args.target, position, target_pos);
                 let range_to_target = position.distance_on_map(target_pos, aim);

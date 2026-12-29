@@ -31,6 +31,8 @@ pub(crate) enum Kind {
     Camp,
     /// The same for the defenders.
     Barricade,
+    /// A defensive position. Nothing stands there, but nobody gets onto it.
+    Position,
 }
 
 impl Kind {
@@ -58,19 +60,22 @@ pub(super) struct Place {
     /// As the client reads it (00D3658C).
     heading: u16,
     yaw: f32,
-    /// What a closed gate, a barricade or a camp blocks.
+    /// What it blocks. All of them have one.
     bounds: Option<[f32; 4]>,
 }
 
-/// Places from `objectstring.ifo`, measures of the gates, barricades and camps from their models.
+/// Everything that has or can have a structure.
 pub(super) fn places(fortress: u32) -> impl Iterator<Item = &'static Place> {
+    rows().iter().filter(move |place| place.fortress == fortress && place.kind != Kind::Position)
+}
+
+/// Places from `objectstring.ifo`, measures from the marks in the walking mesh of the models.
+fn rows() -> &'static [Place] {
     static PLACES: OnceLock<Vec<Place>> = OnceLock::new();
     PLACES
         .get_or_init(|| {
             include_str!("../../../data/fortress-structures-1696.tsv").lines().map(|line| place(line).unwrap()).collect()
         })
-        .iter()
-        .filter(move |place| place.fortress == fortress)
 }
 
 fn place(line: &str) -> Option<Place> {
@@ -85,6 +90,7 @@ fn place(line: &str) -> Option<Place> {
             "gate" => Kind::Gate,
             "camp" => Kind::Camp,
             "barricade" => Kind::Barricade,
+            "position" => Kind::Position,
             _ => return None,
         },
         ref_id: columns[3].parse().ok()?,
@@ -101,6 +107,11 @@ fn place(line: &str) -> Option<Place> {
 impl Place {
     pub(super) fn stand(&self) -> Position {
         Position::new(self.at.to_global(), Heading(0.))
+    }
+
+    /// Kind 1 for the client. The other kinds ask whether something stands there.
+    fn lets_nobody_in(&self) -> bool {
+        !matches!(self.kind, Kind::Gate | Kind::Barricade)
     }
 
     fn door(&self) -> Option<Door> {
@@ -125,7 +136,7 @@ pub(crate) struct Structure {
     pub(crate) state: u16,
     pub(super) seal: Seal,
     pub(crate) heading: u16,
-    /// The body of a gate, a barricade or a camp.
+    /// Its body.
     door: Option<Door>,
     pub(super) camp: Option<Camp>,
 }
@@ -178,20 +189,8 @@ impl Structure {
         }
     }
 
-    /// Towers and hearts are about 134 units wide, and the client stops at their
-    /// foot. A swing has to reach them from there.
-    pub(crate) fn bulk(&self) -> f32 {
-        match (self.kind, &self.door) {
-            (Kind::Gate | Kind::Barricade | Kind::Camp, Some(_)) => 0.,
-            (Kind::Gate, None) => 10.,
-            // Column 71 of the character data is 130.
-            (Kind::Camp, _) => 65.,
-            _ => 67.,
-        }
-    }
-
-    /// Where somebody at `from` hits it. Gates and camps are wide, so their edges count.
-    /// `at` is the place of the structure.
+    /// Where somebody at `from` hits it. People stop at its edge, so that is what a swing has to
+    /// reach. `at` is the place of the structure.
     pub(crate) fn aim(&self, from: &Position, at: &Position) -> GlobalLocation {
         self.door.as_ref().map_or_else(|| at.location(), |door| door.nearest(from.location()))
     }
@@ -299,19 +298,14 @@ pub(super) fn row(structure: &Structure, entity: &GameEntity, health: &Health) -
     }
 }
 
-/// The squares for camps. For the client they are zones of kind 1 (column 4 of `eventzonedata.txt`),
-/// which let nobody in at any time (00D8A400). All 34 are in its walking mesh at these places.
-pub(crate) fn camp_places() -> Vec<Door> {
-    super::catalog::FORTRESSES
-        .iter()
-        .flat_map(|fortress| places(fortress.id))
-        .filter(|place| place.kind == Kind::Camp)
-        .filter_map(Place::door)
-        .collect()
+/// The places of camps, hearts and towers and the defensive positions. For the client they are zones
+/// of kind 1 (column 4 of `eventzonedata.txt`), which let nobody in at any time (00D8A400).
+pub(crate) fn closed_places() -> Vec<Door> {
+    rows().iter().filter(|row| row.lets_nobody_in()).filter_map(Place::door).collect()
 }
 
-/// Closes the gates and the barricades for the movement on the server. The places of camps are always
-/// closed. Hearts and towers are no obstacle here, although the client stops at them.
+/// Closes the gates and the barricades for the movement on the server. The rest is always closed,
+/// see `closed_places`.
 pub(super) fn doors(structures: Query<&Structure>, mut navmesh: ResMut<Navmesh>, mut closed: Local<Vec<u32>>) {
     let shut = |structure: &&Structure| {
         matches!(structure.kind, Kind::Gate | Kind::Barricade) && structure.state & (STRUCTURE_DESTROYED | STRUCTURE_OPEN) == 0
