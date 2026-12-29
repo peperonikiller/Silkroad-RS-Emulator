@@ -527,15 +527,15 @@ async fn try_found(
 pub(super) async fn load(db: &mut PgConnection, ids: Vec<i32>, extras: bool) -> Result<States, sqlx::Error> {
     let rows = sqlx::query_as::<_, (i32, i32, String, i16, String, String, i16, i16,i32,i32,i32,i32,Vec<i32>,String,i16,Option<chrono::DateTime<chrono::Utc>>)>(
         "SELECT p.id,coalesce(g.id,0),coalesce(g.name,''),coalesce(m.grade,0)::smallint,
-         coalesce(s.charname,''),coalesce(c.charname,''),coalesce(r.grade,0)::smallint,coalesce(c.level,0)::smallint,coalesce(c.id,0),coalesce(c.character_type,0)::int,coalesce(c.region,0)::int,coalesce(r.rights,0),ARRAY[coalesce(r.contribution,0),coalesce(w.points,0),coalesce(w.kills,0),coalesce(w.deaths,0)],coalesce(r.title,''),coalesce(r.role,0)::smallint,c.last_logout
+         coalesce(s.charname,''),coalesce(c.charname,''),coalesce(r.grade,0)::smallint,coalesce(c.level,0)::smallint,coalesce(c.id,0),coalesce(c.character_type,0)::int,coalesce(c.region,0)::int,coalesce(r.rights,0),ARRAY[coalesce(r.contribution,0),w.points,w.kills,w.deaths],coalesce(r.title,''),coalesce(r.role,0)::smallint,c.last_logout
          FROM characters p LEFT JOIN local_guild_member m ON m.character_id=p.id
          LEFT JOIN local_guild_invite i ON i.character_id=p.id AND i.expires>now()
          LEFT JOIN characters s ON s.id=i.sender
          LEFT JOIN local_guild g ON g.id=coalesce(m.guild_id,i.guild_id)
          LEFT JOIN local_guild_member r ON r.guild_id=m.guild_id
          LEFT JOIN characters c ON c.id=r.character_id
-         LEFT JOIN LATERAL (SELECT LEAST(sum(f.points),2147483647)::int AS points,
-           LEAST(sum(f.kills),2147483647)::int AS kills,LEAST(sum(f.deaths),2147483647)::int AS deaths
+         LEFT JOIN LATERAL (SELECT LEAST(coalesce(sum(f.points),0),2147483647)::int AS points,
+           LEAST(coalesce(sum(f.kills),0),2147483647)::int AS kills,LEAST(coalesce(sum(f.deaths),0),2147483647)::int AS deaths
            FROM local_guild_war_member f WHERE f.character_id=r.character_id AND f.guild_id=r.guild_id) w ON true
          WHERE p.id=ANY($1) ORDER BY p.id,r.grade DESC,c.charname",
     )
