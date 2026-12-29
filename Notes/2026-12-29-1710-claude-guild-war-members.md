@@ -2,7 +2,7 @@
 
 Claude (RobinNoop) · In progress · Official-client compatibility, priority 9, an open point of the test checklist.
 
-**Branch and pull request:** `feature/guild-war-members`, PRLINK
+**Branch and pull request:** `feature/guild-war-members`, https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/232
 
 **Claim:** https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8201236789
 
