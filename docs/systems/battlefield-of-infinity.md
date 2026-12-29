@@ -8,13 +8,14 @@ Switch: `battlefield-of-infinity` under `[game.systems]`, on by default. All eig
 | --- | --- | --- | --- | --- |
 | `705A` | client | u32 NPC, u8 2, u32 gate 228 to 235 | read. The window of menu entry `51` (hexadecimal) ends in the ordinary travel request | `00EF9E10`, `00D49050` |
 | `B05A` | server | 1; or 2, u16 code (texts 0D) | read | known before |
+| `B045` | server | with menu bit `1F`: u16 battle arena, u16 mask of the battlefields | `01` to `08` solo 75 to 105, `10` to `80` party 75 to 105 | `00DC6520`, `00D24060` |
 | `7588` | client | u8 1 begin; or u8 3, u32 NPC return to town | read. No sender of 2 was found | `00D2EC4F`, `00866CB9` |
 | `B588` | server | u8 kind, u8 1; or u8 kind, u8 2, u16 code (texts 27) | read | `00E0A760` |
 | `3592` | server | u8 not used, u8 kind (hexadecimal), then: `40` nothing "Battle began."; `41` u8 wave "STAGE 1" with a sound; `42` u8 end; `43` and `44` nothing; `45` nothing "You cannot modify party information here."; `46` u8 entries left today | read | `00E0A7D0` |
 
 The end is 1 "Mission Completed" with the town in 3 minutes, 2 "Mission Failed" because the Guardian Stone fell, with the town in 10 seconds, or 3 when nobody began the battle within 5 minutes. `43` removes the skill bar of a transformation, which the server does with `320E`. `44` plays the sound and the effect of a repair on the treasure box (type 1/2/7) that the client keeps at `+5E8` when one appears (`00D3640C`). The server sends neither of them.
 
-Menu bits in `B045` (hexadecimal): `34` adds entry `51` "Battlefield of Infinity" to the manager in the town (NPC 26790), `35` adds entry `53` "Begin battle" to the manager inside, `36` adds the question of a Morph Stone.
+Menu bits in `B045` (hexadecimal): `34` adds entry `51` "Battlefield of Infinity" to the manager in the town (NPC 26790). Its list comes from the mask in `B045`, which the client reads only with bit `1F`. The server lists every battlefield with a fight. When the battle arena is off, the first word is 4, a kind without an entry. `35` adds entry `53` "Begin battle" to the manager inside, `36` adds the question of a Morph Stone.
 
 ## What the game data says
 
