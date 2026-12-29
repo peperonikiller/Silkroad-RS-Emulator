@@ -10,6 +10,7 @@ pub mod state;
 pub(crate) mod system;
 pub(crate) mod chain;
 pub(crate) mod area;
+pub(crate) mod lost;
 #[cfg(test)]
 mod tests;
 

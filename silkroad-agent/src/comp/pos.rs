@@ -57,6 +57,8 @@ enum Displacement {
     Interrupted,
     /// At a wall. The client stopped there by itself.
     Wall,
+    /// At a wall, and the own client seems to stand somewhere else.
+    Lost,
     Dash,
 }
 
@@ -173,8 +175,17 @@ impl Position {
         self.displacement = Displacement::Wall;
     }
 
+    /// The same for a client that has to hear its place again.
+    pub(crate) fn stop_lost(&mut self) {
+        self.displacement = Displacement::Lost;
+    }
+
     pub fn stopped_at_wall(&self) -> bool {
-        self.displacement == Displacement::Wall
+        matches!(self.displacement, Displacement::Wall | Displacement::Lost)
+    }
+
+    pub(crate) fn is_lost(&self) -> bool {
+        self.displacement == Displacement::Lost
     }
 
     pub fn update(&mut self, pos: GlobalPosition, heading: Heading) {

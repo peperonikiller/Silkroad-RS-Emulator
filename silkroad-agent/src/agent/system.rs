@@ -1,5 +1,6 @@
 use crate::agent::component::{Agent, MovementState};
 use crate::agent::goal::{AgentGoal, GoalTracker};
+use crate::agent::lost::Refusals;
 use crate::agent::state::{
     Dead, Idle, MovementTarget as AgentMovementTarget, Moving, PerformingSkill, PickingUp, SkillParameter,
     SkillProgressState, StateTransitionEvent, AgentState,
@@ -1274,7 +1275,7 @@ pub(crate) fn movement(
         (Entity, &mut Position, &Agent, &mut Moving, &MovementState, Has<Monster>, Has<crate::game::companions::ambush::Raider>,
             Has<crate::game::jobs::caravans::Convoy>,
             Option<&Health>, Option<&mut GoalTracker>,
-            Option<&ActiveStatusEffects>, Has<Player>),
+            Option<&ActiveStatusEffects>, Has<Player>, Option<&mut Refusals>),
         Without<Dead>,
     >,
     time: Res<Time>,
@@ -1283,7 +1284,7 @@ pub(crate) fn movement(
     mut transitions: MessageWriter<StateTransitionEvent>,
 ) {
     let delta = time.delta_secs();
-    for (entity, mut pos, agent, mut movement, speed_state, monster, raider, convoy, health, goal, status, is_player) in query.iter_mut() {
+    for (entity, mut pos, agent, mut movement, speed_state, monster, raider, convoy, health, goal, status, is_player, mut refusals) in query.iter_mut() {
         if health.is_some_and(Health::is_dead) {
             cmd.entity(entity).try_remove::<Moving>();
             continue;
@@ -1425,10 +1426,29 @@ pub(crate) fn movement(
             if stride == Stride::Blocked {
                 blocked = true;
                 pos.stop_at_wall();
+                if let AgentMovementTarget::Location(target) = movement.parameter {
+                    let (here, clicked) = (pos.location(), target.to_location());
+                    let lost = if let Some(refusals) = refusals.as_deref_mut() {
+                        refusals.add(here, clicked, time.elapsed())
+                    } else {
+                        let mut refusals = Refusals::new(here);
+                        refusals.add(here, clicked, time.elapsed());
+                        cmd.entity(entity).try_insert(refusals);
+                        false
+                    };
+                    if lost {
+                        tracing::info!(?entity, "A client is told its place {} again, its clicks at {} led nowhere",
+                            pos.position().to_local(), target.to_local());
+                        pos.stop_lost();
+                    }
+                }
             } else if let Some(height) = floor {
                 pos.step(next_location.with_y(height), heading);
             } else {
                 move_with_step(&navmesh, &mut pos, next_location, target_y, heading);
+            }
+            if let Some(mut refusals) = refusals.filter(|_| !blocked) {
+                refusals.walked(pos.location());
             }
         }
 
@@ -1439,7 +1459,14 @@ pub(crate) fn movement(
         }
         if finished || blocked {
             if blocked && is_player {
-                debug!(?entity, "A player was stopped at {} on the way to {}", pos.position().to_local(), next_location.to_local().0.id());
+                // With the place of the click a log shows whether a wall was in between.
+                let step = next_location.with_y(pos.position().0.y).to_local();
+                match movement.parameter {
+                    AgentMovementTarget::Location(target) => debug!(?entity, "A player was stopped at {} before {step} on the way to {}",
+                        pos.position().to_local(), target.to_local()),
+                    AgentMovementTarget::Direction(way) => debug!(?entity, "A player was stopped at {} before {step} in the direction {}",
+                        pos.position().to_local(), way.0),
+                }
             }
             transitions.write(StateTransitionEvent {
                 entity,
