@@ -250,12 +250,16 @@ pub(super) fn apply(
         return Some(Outcome::success(target));
     }
     if job || spirit {
-        // Local policy for runes and Sabakun's Jewel. Preserve the base item.
-        set_grade(&mut target, 0);
+        // Job runes lose one base level. Sabakun's Jewel still resets the spirit.
+        set_grade(&mut target, if job { grade.saturating_sub(1) } else { 0 });
         return Some(Outcome {
             item: Some(target),
             success: false,
-            fail_mask: if grade > 0 { ENCHANT_FAIL_OPT_RESET } else { 0 },
+            fail_mask: match (grade, job) {
+                (0, _) => 0,
+                (_, true) => ENCHANT_FAIL_DOWNGRADE,
+                (_, false) => ENCHANT_FAIL_OPT_RESET,
+            },
             consume_proof: false,
         });
     }
@@ -407,6 +411,75 @@ mod tests {
         item.combat.item_class = class;
         item.params = params;
         item
+    }
+
+    #[test]
+    fn failed_job_runes_lose_one_base_level_without_resetting_the_item() {
+        let mut rng = StdRng::seed_from_u64(1);
+        let gear = Box::leak(Box::new(row(TypeId(3, 4, 2, 1), 1, [0; 4])));
+        let rune = row(TypeId(3, 3, 10, 5), 1, [1, 0, 0, 0]);
+        for grade in 0..12 {
+            let mut before = test_item(gear, grade);
+            before.set_magic(&[393 | (1 << 32)]);
+            let failed = apply(before, &rune, None, 0, &mut rng).unwrap();
+            assert!(!failed.success);
+            assert_eq!(failed.fail_mask, if grade == 0 { 0 } else { ENCHANT_FAIL_DOWNGRADE });
+            let after = failed.item.unwrap();
+            assert_eq!(after.type_data.upgrade_level(), Some(grade.saturating_sub(1)));
+            assert_eq!(after.magic_options(), before.magic_options());
+            assert_eq!(after.variance, before.variance);
+        }
+    }
+
+    #[test]
+    fn failed_spirit_reinforcement_still_resets() {
+        let mut rng = StdRng::seed_from_u64(1);
+        let mut gear = row(TypeId(3, 1, 14, 1), 1, [0, 1, 0, 0]);
+        gear.common.id = "ITEM_MALL_NASRUN".into();
+        let spirit = test_item(Box::leak(Box::new(gear)), 5);
+        let mut jewel = row(TypeId(3, 3, 10, 1), 1, [0; 4]);
+        jewel.common.id = "ITEM_ETC_NASRUN_ARCHEMY_UPGRADE_STONE".into();
+        let failed = apply(spirit, &jewel, None, 0, &mut rng).unwrap();
+        assert!(!failed.success);
+        assert_eq!(failed.fail_mask, ENCHANT_FAIL_OPT_RESET);
+        assert_eq!(failed.item.unwrap().type_data.upgrade_level(), Some(0));
+    }
+
+    #[tokio::test]
+    #[ignore = "requires SILKROAD_TEST_DATABASE_URL and SILKROAD_MEDIA_PK2, temporary tables only"]
+    async fn failed_job_rune_saves_the_level_sent_to_the_client_and_spends_one_rune() -> Result<(), sqlx::Error> {
+        use super::super::{checkout, prepare, GoldPouch, MainInventorySlot, Operation, PlayerInventory, ReinforceResult, Reply};
+        use silkroad_game_base::ChangeTracked;
+
+        let pool = checkout::merchant_test_pool().await?;
+        sqlx::query("INSERT INTO characters VALUES (1,5,NULL,0)").execute(&pool).await?;
+        let items = crate::world::packed_test_items();
+        let mut bag = PlayerInventory::for_test(45);
+        let weapon = test_item(items.find_code("ITEM_TRADE_HUNTER_WEAPON_A_PA").unwrap(), 7);
+        let mut reference = items.find_id(35142).unwrap().clone();
+        reference.params[1..].fill(0); // Force failure without changing the grade or item ID.
+        let rune = Item {
+            reference: Box::leak(Box::new(reference)),
+            type_data: ItemTypeData::Consumable { amount: 2 },
+            variance: None,
+            ..weapon
+        };
+        bag.put_item_at(MainInventorySlot::from_raw(17).unwrap(), weapon).unwrap();
+        bag.put_item_at(MainInventorySlot::from_raw(18).unwrap(), rune).unwrap();
+        crate::comp::inventory::save_inventory(&pool, 1, &bag.changes(), None).await?;
+        let mut draft = checkout::Draft::new(&bag, GoldPouch::new(0));
+        let Reply::Reinforce(ReinforceResult::Finished {
+            success: 0, destroyed: Some(0), item: Some(item), slot: 17, ..
+        }) = prepare(&mut draft, Operation::Reinforce, 0x11, &[17, 18], 0).unwrap()
+        else { panic!("expected an intact weapon after a failed rune") };
+        assert_eq!(item.equipment.plus_level, 6);
+        checkout::persist_test_draft(&pool, &bag, &mut draft).await?;
+        let saved: (i16, i16) = sqlx::query_as(
+            "SELECT gear.upgrade_level, rune.amount FROM character_items gear JOIN character_items rune
+             USING (character_id) WHERE gear.slot=17 AND rune.slot=18",
+        ).fetch_one(&pool).await?;
+        assert_eq!(saved, (i16::from(item.equipment.plus_level), 1));
+        Ok(())
     }
 
     #[test]
