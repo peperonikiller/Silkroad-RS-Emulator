@@ -21,7 +21,7 @@ An object is turned by its yaw like the rooms of a cave (`dungeon::placed`). `wo
 
 Every object in a cell counts. The map has a collision flag for each of them, but the client only copies it (`010ECFCE`) and never reads it. The server skipped objects without this flag, 5217 of 47328 with a nav mesh, among them the platform at the Jangan ferry.
 
-`silkroad_navmesh::stride` holds this rule. Zones that an object marks (`010C9190`) are not part of it: the gates, barricades and camp places of fortresses are checked in `Navmesh::player_stride`, see [the fortress war](fortress-war.md). On a few objects marked `event` the client also checks the terrain and the objects below (`010D8895`), the server does not.
+`silkroad_navmesh::stride` holds this rule. Zones that an object marks (`010C9190`) are not part of it: the gates and barricades of fortresses, and the places there that let nobody in, are checked in `Navmesh::player_stride`, see [the fortress war](fortress-war.md). On a few objects marked `event` the client also checks the terrain and the objects below (`010D8895`), the server does not.
 
 ## What the server does
 
