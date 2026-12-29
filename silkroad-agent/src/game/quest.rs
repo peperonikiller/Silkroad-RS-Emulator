@@ -1528,6 +1528,7 @@ fn npc_dialogue_uses_local_keys_and_stable_page_choices() {
     assert_eq!(npc_lines("NPC_CH_SMITH"), ("SN_NPC_CH_SMITH_BS", "SN_NPC_CH_SMITH_QS"));
     assert_eq!(npc_lines("NPC_CH_GACHA_OPERATOR").0, "SN_NPC_CH_GACHA_OPERATOR_BS");
     assert_eq!(npc_lines("NPC_BOSS_DUNGEON_PRIEST").0, "SN_BOSS_DUNGEON_ALCHEMIST_BS");
+    assert_eq!(npc_lines("NPC_RUSTY_RAT"), ("SN_NPC_RUSTY_RAT_BS", "SN_NPC_RUSTY_RAT_BS"));
     assert_eq!(npc_lines("missing").0, "SN_TALK_COMMON_EXIT");
     let ids = [99, 14, 56, 55, 12, 374];
     assert_eq!(quest_choices(&ids, 0)[5..], [Page(5), End]);
