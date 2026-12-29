@@ -8,17 +8,19 @@ Claude (RobinNoop) · In progress · Official-client compatibility, assigned by 
 
 **Matching work in the other repository:** none. The Rust client is paused.
 
-**Files and packets:** `game/fortress/place_tests.rs`, `war_tests.rs`, `siege_tests.rs`, `game/action_tests.rs`, `docs/systems/fortress-war.md`. No packet and no change of behaviour.
+**Files and packets:** `game/fortress/place_tests.rs`, `war_tests.rs`, `siege_tests.rs`, `game/action_tests.rs`, `docs/systems/fortress-war.md`, `silkroad-agent/examples/recovery_probe.rs`. No packet and no change of behaviour.
 
 ## Changes
 
 - Since #223 the reach counts from the edge of a heart or tower. Only a sword was tested. Now all 14 kinds of weapons, the repair kit and the catapult have a test just inside and just outside of their reach.
 - Every place for a camp or a barricade is in reach of a builder.
 - The other rule in `00D8A400` for the bytes `8F9` and `8FA` is explained: teams of Capture the Flag and of the battle arena. It does not concern a fortress.
+- The recovery scenario `-MonsterSync` failed on main since #225, because it expected five monsters on one spot. It now expects the first on the point and the others at least 10 units apart.
 
 ## Verification
 
 - The tests for the change are in the branch. The full check has not run yet.
+- The web training test ran in a second pass with its own database, and `-MonsterSync` again after its correction. Both passed.
 - **Pending:** the official client. Nothing was tried live.
 
 ## Next
