@@ -1,8 +1,8 @@
 # Quest companions that stand still, and a dead Confirm button
 
-Claude (RobinNoop) · In progress · Official-client compatibility, assigned by the owner's coordinator. Two faults from the second play test of 28 December with the official 1.696 client.
+Claude (RobinNoop) · Handoff · Official-client compatibility, assigned by the owner's coordinator. Two faults from the second play test of 28 December with the official 1.696 client.
 
-**Branch and pull request:** `fix/quest-companions-and-box-confirm`
+**Branch and pull request:** `fix/quest-companions-and-box-confirm`, https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/212 (draft)
 
 **Claim:** https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8169645484
 
@@ -21,7 +21,7 @@ Claude (RobinNoop) · In progress · Official-client compatibility, assigned by 
 
 ## Verification
 
-Each new test was seen to fail before its fix. The full check is recorded in the pull request.
+Each new test was seen to fail before its fix. The full local check passed on 54f5b2dd, before #211 reached main. Not run: two winter boss tests (they need a newer Media.pk2), one GM test (needs a prepared character) and 7 portal test files (no npm packages).
 
 - Official client: not tried with this change. The faults were seen there on 28 December.
 - Rust client: not tried.
