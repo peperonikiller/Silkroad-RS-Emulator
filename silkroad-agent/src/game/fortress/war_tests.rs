@@ -1347,6 +1347,29 @@ fn a_kit_repairs_a_structure_in_four_pulses() {
     assert_eq!(points(&app), 0);
 }
 
+/// 175 units, counted from the edge of the tower, which is 67 units from its centre.
+#[test]
+fn a_kit_reaches_a_tower_from_beyond_its_edge() {
+    const KIT: TypeId = TypeId(3, 3, 1, 10);
+    const TOWER: u32 = 138;
+    let (mut app, _runtime) = revival();
+    let (own, seen) = builder(&mut app, 1, 7, true, TOWER);
+    app.world_mut().entity_mut(own).insert(tools(KIT, "SKILL_FORT_REPAIR_KIT_02", 3));
+    app.update();
+    let (tower, id, _) = building(&mut app, TOWER);
+    app.world_mut().get_mut::<Health>(tower).unwrap().reduce(500);
+    let mut mend = |east: f32| {
+        stand_at(&mut app, own, TOWER);
+        let mut place = app.world_mut().get_mut::<Position>(own).unwrap();
+        let mut spot = place.position();
+        spot.0.x += east;
+        *place = Position::new(spot, silkroad_game_base::Heading(0.));
+        employ(&mut app, (own, &seen), KIT, id.to_le_bytes().to_vec())
+    };
+    assert_eq!(mend(67. + 185.), Some(codes::ITEM_WRONG_TARGET));
+    assert_eq!(mend(67. + 165.), None);
+}
+
 /// The other three are off by default. This is the way through a war for each of them.
 #[test]
 fn every_fortress_can_be_defended_and_lost() {
