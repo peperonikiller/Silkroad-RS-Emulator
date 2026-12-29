@@ -30,7 +30,7 @@ pub struct CharacterPersistenceResource(CharacterPersistence);
 pub struct UserPersistenceResource(UserPersistence);
 
 #[derive(Resource, Deref)]
-pub struct Navmesh(#[deref] GlobalNavmesh, [Vec<Door>; 2]);
+pub struct Navmesh(#[deref] GlobalNavmesh, [Vec<Door>; 2], Vec<Door>);
 
 /// Who closes gates. Each owner replaces only its own.
 #[derive(Clone, Copy, Debug)]
@@ -41,7 +41,7 @@ pub(crate) enum Gates {
 
 impl From<GlobalNavmesh> for Navmesh {
     fn from(mesh: GlobalNavmesh) -> Self {
-        Self(mesh, [Vec::new(), Vec::new()])
+        Self(mesh, [Vec::new(), Vec::new()], crate::game::fortress::structures::camp_places())
     }
 }
 
@@ -160,6 +160,12 @@ impl Navmesh {
         self.1.iter().flatten()
     }
 
+    /// Whether this is a place for a camp. The client lets nobody onto the places for camps,
+    /// whether one stands there or not (docs/systems/fortress-war.md).
+    pub(crate) fn is_camp_place(&self, place: GlobalLocation) -> bool {
+        self.2.iter().any(|camp| camp.holds(place))
+    }
+
     /// The floor of a dungeon next to this height.
     pub fn dungeon_floor(&self, position: GlobalPosition) -> Option<f32> {
         let local = position.to_local();
@@ -209,7 +215,7 @@ impl Navmesh {
 
     /// Where a short step over the field takes a player on the client.
     pub fn player_stride(&self, from: GlobalPosition, to: GlobalLocation) -> silkroad_navmesh::stride::Stride {
-        if self.doors().any(|door| door.stops(&from.into(), to)) {
+        if self.doors().chain(&self.2).any(|door| door.stops(&from.into(), to)) {
             return silkroad_navmesh::stride::Stride::Blocked;
         }
         let local = from.to_local();
@@ -262,7 +268,7 @@ impl Navmesh {
     ) -> Option<GlobalPosition> {
         (4..=20).flat_map(|ring| directions().map(move |angle| (ring as f32 * 20., angle))).find_map(|(far, angle)| {
             let place = GlobalLocation(from.to_location().0 + Vector2::new(angle.cos(), angle.sin()) * far);
-            if place.region().is_dungeon() || !self.0.has_region(place.region()) || !allowed(place) {
+            if place.region().is_dungeon() || !self.0.has_region(place.region()) || self.is_camp_place(place) || !allowed(place) {
                 return None;
             }
             let place = place.with_y(self.height_for(place)?);

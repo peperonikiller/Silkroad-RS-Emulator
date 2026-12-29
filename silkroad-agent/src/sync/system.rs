@@ -457,6 +457,15 @@ pub(crate) fn collect_movement_update(
                 entity_id: game_entity.unique_id,
                 position: pos.as_protocol(),
             }));
+            if pos.is_lost() {
+                // The server never puts anybody inside a wall, so its own place is a safe one.
+                #[cfg(feature = "riding-horses")]
+                let game_entity = &rides.as_deref().map_or(*game_entity, |rides| rides.actor(entity, *game_entity));
+                collector.send_update(Update::self_update(entity, EntityMovementInterrupt {
+                    entity_id: game_entity.unique_id,
+                    position: pos.as_protocol(),
+                }));
+            }
             continue;
         } else if pos.needs_correction() {
             // Stop the same actor that received the projected route, including a mount.
