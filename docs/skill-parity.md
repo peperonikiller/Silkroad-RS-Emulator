@@ -2,6 +2,14 @@
 
 Local client and server, December 22, 2026. This report covers the 1.696 data installed here. The F10 mall is still reserved for a later pass.
 
+## When a monster moves during an attack
+
+On the local 1.706 client, the English text for `UIIT_SKILL_USE_FAIL_WRONGDISTANCE` is “Cannot use the skill on this target.” The server previously sent this error when a monster walked beyond release range during preparation.
+
+The agent checks reach before the draw. If a previous swing delays the start, the player closes the gap before using the requested skill. Once `0xB070` starts a prepared attack, a monster walking out of weapon range can still be hit by the original `0xB071` release. The monster must remain in view, outside town, on the same map instance and reachable past dungeon walls. The usual death, eligibility, equipment and cost checks still apply. Only a successful release spends resources and starts cooldown.
+
+To check this, equip a glaive and use the first Flying Dragon skill on a retreating monster near maximum range. Give the command once. Expect one wind-up, one release with the same instance number and one MP debit. The agent logs the distance when the monster has moved past the release limit. Repeat while changing targets during the first wind-up.
+
 ## Chinese Recovery tab
 
 The Chinese character spawn list must include mastery `276` without a secondary ID. The official 1.706 data places it in `UIIT_CTL_CURE_SKILL` (Recovery) and calls the skill tree inside it Force. The three elemental trees use `277` and remain separate. A missing reference such as `267` is skipped at login, so the client will not show the tab even for a trained character.
