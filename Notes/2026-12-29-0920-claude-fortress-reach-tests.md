@@ -1,8 +1,8 @@
 # Tests for the reach at the edge of closed fortress places
 
-Claude (RobinNoop) · In progress · Official-client compatibility, assigned by the owner. Follow-up to #223.
+Claude (RobinNoop) · Handoff · Official-client compatibility, assigned by the owner. Follow-up to #223.
 
-**Branch and pull request:** `test/fortress-reach`
+**Branch and pull request:** `test/fortress-reach`, https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/227
 
 **Claim:** https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8188451887
 
@@ -19,7 +19,7 @@ Claude (RobinNoop) · In progress · Official-client compatibility, assigned by 
 
 ## Verification
 
-- The tests for the change are in the branch. The full check has not run yet.
+- Full check on `aa1cb6bc`: all that ran passed, 1,919 and 369 tests, 12 play scenarios and the mall test. Not run, because files or packages are missing here: two winter boss tests, the GM slot test and seven portal test files.
 - The web training test ran in a second pass with its own database, and `-MonsterSync` again after its correction. Both passed.
 - **Pending:** the official client. Nothing was tried live.
 
