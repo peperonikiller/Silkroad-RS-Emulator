@@ -1,8 +1,8 @@
 # Numbers for damage without a swing
 
-Claude (RobinNoop) · In progress · Official-client compatibility, priority 5, assigned by the owner. Traps, areas, the hawk, returned damage and fortress towers show how much they took.
+Claude (RobinNoop) · Handoff · Official-client compatibility, priority 5, assigned by the owner. Traps, areas, the hawk, returned damage and fortress towers show how much they took.
 
-**Branch and pull request:** `feature/damage-without-attacker`
+**Branch and pull request:** `feature/damage-without-attacker`, https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/222
 
 **Claim:** https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8175714143
 
@@ -19,7 +19,7 @@ Claude (RobinNoop) · In progress · Official-client compatibility, priority 5, 
 
 ## Verification
 
-- The tests for the change are in the branch. The full check has not run yet.
+- Full check on `22246fd3`: all that ran passed, 1894 and 362 tests, 12 play scenarios and the mall test. Not run, because files or packages are missing here: two winter boss tests, the GM slot test and seven portal test files.
 - **Pending:** the official client. Nothing was tried live.
 
 ## Next
