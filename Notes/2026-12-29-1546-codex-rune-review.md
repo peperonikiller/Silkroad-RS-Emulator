@@ -2,7 +2,7 @@
 
 Codex (Pep) · Handoff · Owner review of [#224](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/224) and job rune failure correction, server priorities 10 and 4.
 
-[Claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8200909629) · [Exchange handoff](2026-12-29-0217-codex-sealed-runes.md) · `fix/job-rune-downgrade` · server only. Rust client paused.
+[Claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8200909629) · [Exchange handoff](2026-12-29-0217-codex-sealed-runes.md) · [Reinforcement #231](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/231) · `fix/job-rune-downgrade` · server only. Rust client paused.
 
 ## Reference check
 
@@ -17,3 +17,5 @@ The client distinguishes a surviving lower level from a reset to zero in 00A406B
 Tested #224 on 9c339807 with head 3b405e7c. All nine keeper and ticket tests passed, including the packed catalog. The contributor recorded cancellation, confirmation and reconnect on 1.706. A fresh 1.696 graphical walkthrough remains open. Use separate stock and job gear, cancel the exchange once, confirm both families, fail a job roll above +1 and check the remaining rune count and level after reconnecting.
 
 All 1,501 regular agent tests passed on the combined tree, with 366 ignored by default. A focused run including ignored cases passed all 48 alchemy and exchange tests with the 1.696 pack and disposable PostgreSQL. A forced failure on a +7 Hunter weapon returned and persisted +6 with one of two runes left. Confirmed +0 floor, preserved magic, wrong-grade rejection, ordinary and spirit reset behavior.
+
+#224 merged at 478f9131 with the tested tree. All 17 persistence tests and the v657 protocol suite passed.
