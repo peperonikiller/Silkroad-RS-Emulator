@@ -185,6 +185,30 @@ fn whoever_arrives_later_reads_the_berserk_level() {
     assert_eq!(levels, [3]);
 }
 
+/// A second player who comes near, or meets the first one after a teleport.
+#[test]
+fn whoever_arrives_later_reads_the_berserk_mode() {
+    use silkroad_protocol::world::BodyState;
+    let mut app = town();
+    let (actor, _own) = join(&mut app, ACTOR, 1000.0, &[]);
+    let mut status = crate::comp::status::ActiveStatusEffects::default();
+    status.frenzy_until = Some(std::time::Duration::from_secs(60));
+    app.world_mut().entity_mut(actor).insert(status);
+    app.update();
+    let (_late, late) = join(&mut app, 5002, 1010.0, &[]);
+    app.update();
+    let bodies: Vec<_> = crate::chat::fixture::received::<GroupEntitySpawnData>(&late).into_iter()
+        .flat_map(|group| group.content)
+        .filter_map(|entry| match entry {
+            GroupSpawnDataContent::Spawn {
+                data: EntityTypeSpawnData::Character { unique_id: ACTOR, entity_state, .. },
+            } => Some(entity_state.body_state),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(bodies, [BodyState::Berserk { enhanced: false }]);
+}
+
 #[test]
 fn an_ordinary_change_still_reaches_the_watchers_but_not_of_a_hidden_player() {
     let mut app = town();

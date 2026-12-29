@@ -2388,6 +2388,84 @@ pub(crate) mod tests {
         assert_eq!(filled[start..], [&[1, 1, 0, b'A', 0, 1, 2, 0, b'B', b'c'][..], &rest].concat());
     }
 
+    /// 009DF1F0 reads the same bytes in every body state. A second byte behind the berserk
+    /// state moved all that follows, so the client took 0x42, the end of the speed 100.0,
+    /// for the number of buffs and closed at the first one (009DF4F7).
+    #[test]
+    fn the_berserk_mode_does_not_move_the_rest_of_a_spawn() {
+        use crate::world::{ActionState, AliveState, BodyState};
+        ensure_test_ref_ids();
+        let context = connection();
+        let position = || Position::new(25000, 887.0, -35.0, 1055.0, 0);
+        let standing = || EntityMovementState::standing(crate::movement::MovementType::Running, 0, 0);
+        let state = |body| {
+            let buffs = vec![crate::world::ActiveBuffData::new(7131, 9)];
+            EntityState::new(AliveState::Alive, ActionState::None, body, 32.0, 100.0, 100.0, buffs)
+        };
+        let own = |body| {
+            let bag = || BagContent::new(5, Vec::new());
+            let spawn = CharacterSpawn::new(
+                0, 1907, 0, 1, 1, 0, 0, 0, 0, 0, 0, 1, 1, false, 0, 0, 0, 0, 0, 0,
+                Utc.with_ymd_and_hms(2000, 1, 1, 0, 0, 0).unwrap(),
+                0, 110, bag(), bag(), vec![], vec![], vec![], vec![], 7,
+                position(), standing(), state(body),
+                "Tester".into(), JobInformation::empty(), 0, None, 0xff, 1, false, vec![],
+            );
+            let mut bytes = bytes::BytesMut::new();
+            spawn.write_to(&mut bytes, &context).unwrap();
+            assert_eq!(bytes.len(), spawn.byte_size());
+            bytes.to_vec()
+        };
+        let other = |body| {
+            let spawn = EntityTypeSpawnData::character(
+                14717, 68, 0, PvpCape::None, true, 49, vec![], 5, vec![], None, 1514,
+                position(), standing(), state(body),
+                "Tester".into(), PlayerKillState::None, String::new(), GuildInformation::default(),
+            );
+            let mut bytes = bytes::BytesMut::new();
+            spawn.write_to(&mut bytes, &context).unwrap();
+            assert_eq!(bytes.len(), spawn.byte_size());
+            bytes.to_vec()
+        };
+        let ways: [&dyn Fn(BodyState) -> Vec<u8>; 2] = [&own, &other];
+        for bytes_of in ways {
+            let calm = bytes_of(BodyState::None);
+            for (body, code) in [(BodyState::Berserk { enhanced: false }, 1), (BodyState::Stealth, 6)] {
+                let bytes = bytes_of(body);
+                assert_eq!(bytes.len(), calm.len(), "{body:?}");
+                let changed: Vec<_> = (0..calm.len()).filter(|&at| bytes[at] != calm[at]).collect();
+                assert_eq!(changed.len(), 1, "{body:?}");
+                // The state, one flag, then the walking speed.
+                assert_eq!(bytes[changed[0]..changed[0] + 6], [&[code, 0][..], &32f32.to_le_bytes()].concat());
+            }
+        }
+        let bytes = other(BodyState::Berserk { enhanced: false });
+        let mut input = &bytes[..];
+        let read = EntityTypeSpawnData::read_from(&mut input, &context).unwrap();
+        assert!(input.is_empty());
+        let EntityTypeSpawnData::Character { entity_state, .. } = read else { unreachable!() };
+        assert_eq!(entity_state.body_state, BodyState::Berserk { enhanced: false });
+        assert_eq!((entity_state.walk_speed, entity_state.active_buffs[0].id), (32.0, 7131));
+    }
+
+    /// The change of the state has the second byte, and only for the berserk mode (00DDA3E0).
+    #[test]
+    fn a_change_to_the_berserk_mode_keeps_its_second_byte() {
+        use crate::world::{BodyState, EntityUpdateState};
+        for (body, rest) in [
+            (BodyState::None, &[4, 0][..]),
+            (BodyState::Stealth, &[4, 6]),
+            (BodyState::Berserk { enhanced: false }, &[4, 1, 0]),
+            (BodyState::Berserk { enhanced: true }, &[4, 1, 1]),
+        ] {
+            let mut bytes = bytes::BytesMut::new();
+            let update = EntityUpdateState::body(7, body);
+            update.write_to(&mut bytes, &SerdeContext::default()).unwrap();
+            assert_eq!(bytes[..], [&[7, 0, 0, 0][..], rest].concat());
+            assert_eq!(update.byte_size(), bytes.len());
+        }
+    }
+
     /// 00A114E0 reads the title and the decoration between the guild and the
     /// byte at 00A11F0E, and only behind the value 3.
     #[test]

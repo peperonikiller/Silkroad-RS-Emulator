@@ -855,7 +855,7 @@ impl TargetEntityResult {
     }
 }
 
-#[derive(Clone, Serialize, ByteSize, Deserialize, Debug)]
+#[derive(Clone, Debug)]
 pub struct EntityState {
     pub alive: AliveState,
     pub unknown1: u8,
@@ -895,6 +895,51 @@ impl EntityState {
             berserk_speed,
             active_buffs,
         }
+    }
+}
+
+/// The body state is one byte here (009DF1F0). Only its change in 30BF has a second one for
+/// the berserk mode. The client itself puts 0 in its place after a spawn (009DE8D0).
+impl ByteSize for EntityState {
+    fn byte_size(&self) -> usize {
+        18 + self.active_buffs.iter().map(ByteSize::byte_size).sum::<usize>()
+    }
+}
+
+impl Serialize for EntityState {
+    fn write_to(&self, writer: &mut BytesMut, ctx: &SerdeContext) -> Result<(), SerializationError> {
+        self.alive.write_to(writer, ctx)?;
+        self.unknown1.write_to(writer, ctx)?;
+        self.action_state.write_to(writer, ctx)?;
+        let body = writer.len();
+        self.body_state.write_to(writer, ctx)?;
+        writer.truncate(body + 1);
+        self.unknown2.write_to(writer, ctx)?;
+        self.walk_speed.write_to(writer, ctx)?;
+        self.run_speed.write_to(writer, ctx)?;
+        self.berserk_speed.write_to(writer, ctx)?;
+        (self.active_buffs.len() as u8).write_to(writer, ctx)?;
+        self.active_buffs.iter().try_for_each(|buff| buff.write_to(writer, ctx))
+    }
+}
+
+impl Deserialize for EntityState {
+    fn read_from<T: Read + ReadBytesExt>(reader: &mut T, ctx: &SerdeContext) -> Result<Self, SerializationError> {
+        Ok(EntityState {
+            alive: AliveState::read_from(reader, ctx)?,
+            unknown1: u8::read_from(reader, ctx)?,
+            action_state: ActionState::read_from(reader, ctx)?,
+            // The 0 stands for the byte that only 30BF has.
+            body_state: BodyState::read_from(&mut &[u8::read_from(reader, ctx)?, 0][..], ctx)?,
+            unknown2: u8::read_from(reader, ctx)?,
+            walk_speed: f32::read_from(reader, ctx)?,
+            run_speed: f32::read_from(reader, ctx)?,
+            berserk_speed: f32::read_from(reader, ctx)?,
+            active_buffs: {
+                let count = u8::read_from(reader, ctx)?;
+                (0..count).map(|_| ActiveBuffData::read_from(reader, ctx)).collect::<Result<_, _>>()?
+            },
+        })
     }
 }
 
