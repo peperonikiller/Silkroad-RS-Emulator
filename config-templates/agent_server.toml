@@ -307,4 +307,4 @@ data-location = "./Silkroad"
 # gathering = false
 # scenes = false
 # treasure-boxes = false
-# reward-window = false # also the default, see docs/npc-quests.md
+# reward-window = false
