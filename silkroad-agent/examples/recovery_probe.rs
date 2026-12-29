@@ -1315,7 +1315,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
     if scenario == "monster-sync" {
-        let mut instances = Vec::new();
+        let mut instances: Vec<(u32, silkroad_protocol::movement::Position)> = Vec::new();
         for rank in [0, 1, 4, 0x10, 0x14] {
             writer.write_packet(GmCommand::SpawnMonster {
                 ref_id: 1933, amount: 1, rarity: EntityRarity::try_from(rank).unwrap()
@@ -1336,8 +1336,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }
             }).await?;
             assert_eq!(position.region, spawn.position.region);
-            assert!((position.pos_x - spawn.position.pos_x).abs() < 1.0);
-            assert!((position.pos_z - spawn.position.pos_z).abs() < 1.0);
+            // The first stands on the point. The others make room for each other, see agent/spacing.rs.
+            let apart = |x: f32, z: f32| (position.pos_x - x).hypot(position.pos_z - z);
+            let off = apart(spawn.position.pos_x, spawn.position.pos_z);
+            assert!(off < if instances.is_empty() { 1.5 } else { 40.0 }, "entity {uid} is {off} from the point");
+            for (other, place) in &instances {
+                let room = apart(place.pos_x, place.pos_z);
+                assert!(room > 10.0, "entity {uid} is {room} from {other}");
+            }
             writer.write_packet(TargetEntity { unique_id: uid }).await?;
             assert!(matches!(receive::<TargetEntityResponse>(&mut reader).await.result, TargetEntityResult::Success(_)));
             println!("PASS 3019 standing spawn and B045 selection for rarity {rank:#04x}, entity {uid}");
