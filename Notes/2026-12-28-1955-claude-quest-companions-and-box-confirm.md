@@ -21,7 +21,7 @@ Claude (RobinNoop) · Handoff · Official-client compatibility, assigned by the 
 
 ## Verification
 
-Each new test was seen to fail before its fix. The full local check passed on 54f5b2dd, before #211 reached main. Not run: two winter boss tests (they need a newer Media.pk2), one GM test (needs a prepared character) and 7 portal test files (no npm packages).
+Each new test was seen to fail before its fix. The full local check passed on 54f5b2dd and again on 2ce0b1e4, with #211 merged in. Not run: two winter boss tests (they need a newer Media.pk2), one GM test (needs a prepared character) and 7 portal test files (no npm packages).
 
 - Official client: not tried with this change. The faults were seen there on 28 December.
 - Rust client: not tried.
