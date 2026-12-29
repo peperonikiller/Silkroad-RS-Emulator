@@ -2,7 +2,7 @@
 
 Switch: `guild-wars` under `[game.systems]`, on by default. It needs the switch `guild-extras` to show the other members of a guild. While it is off, its requests are ignored without a reply and nobody fights. Migrations `20261229000013_guild_war.sql`, `20261229000028_owner_rules.sql` and `20261231240000_guild_war_members.sql`.
 
-One guild master declares a war, the master of the other guild agrees, and then the members of both guilds may fight each other. The [social phase](../stress-test.md) plays a war from the declaration to the end with four connections. Not tested with the official client yet.
+One guild master declares a war, the master of the other guild agrees, and then the members of both guilds may fight each other. The [social phase](../stress-test.md) plays a war from the declaration to the end with four connections. A war between two guilds was played with the official client: question, refusal, acceptance, a kill and the figures after a new sign-in.
 
 ## Messages
 
