@@ -227,6 +227,16 @@ Run the ignored `packed_quest_routes` test from the server project with `--nocap
 | Potion merchants | 3 | 0 | |
 | Guide entry | 0 | 1 | Not a quest |
 
+## The reward window
+
+Switch: `reward-window` under `[game.systems]`, **off by default**. With it the end of a quest opens the window of the client (`3514`) with EXP, SP, SP EXP and gold, instead of the question in the dialogue.
+
+- The client takes the amounts from its own `RefQuestReward`. So the window opens only where that row has exactly what the server pays. 369 quests of the 1.696 data fit.
+- All others keep the question: quests with items or a choice of items, jobs, amounts that grow with the level (`RefQuestRewardGrade`), pay by count, and rows with a condition or another amount.
+- The button "Reward" closes the NPC first (`704B`) and then asks (`7515`). The server keeps the open turn-in for 350 ms after the close, like it does for shops, and takes one answer for exactly this quest. The player must still stand at the NPC. After the payment there is only the notice, because the NPC is closed.
+- Closing the window sends only `704B`. Nothing is paid, and the NPC offers the turn-in again.
+- **Unknown:** whether the original server used this window for all quests, some of them or none. That is why it is off.
+
 ## Test with the official client
 
 1. Take 254 from the armor trader in Jangan at level 81. Finish it, reconnect, and take it again. After three times it must not be offered.
