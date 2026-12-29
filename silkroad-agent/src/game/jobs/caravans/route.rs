@@ -377,9 +377,54 @@ const ROAD: [&[(f32, f32)]; 8] = [
         (260687.0, 176651.0),
     ],
 ];
+// These high indices live only on the Smuggler approach. Existing road indices
+// stay valid across upgrades, including carts already beyond the town gate.
+pub(super) const SMUGGLER: i16 = 1000;
+const APPROACHES: [(&[(f32, f32)], i16); 4] = [
+    (&[(322074., 187532.), (322299., 187532.), (322839., 186962.),
+       (323139., 186662.), (323439., 186362.), (323499., 186302.), (323510.75, 186084.75)], 2),
+    (&[(295323.2, 196678.19), (295235., 196590.)], 1),
+    (&[(149499.77, 202111.69), (149484., 202159.), (149364., 202384.),
+       (149244., 202609.), (149484., 202849.), (149305.55, 202985.03)], 4),
+    (&[(206900., 203952.), (207104., 203799.), (207194., 203889.), (207434., 204369.)], 1),
+];
+
+fn approach(leg: i16) -> Option<(&'static [(f32, f32)], i16)> {
+    if leg < 0 || leg % 2 != 0 {
+        return None;
+    }
+    APPROACHES.get(leg as usize / 2).copied()
+}
+
+pub(super) fn next_point(leg: i16, index: i16) -> Option<i16> {
+    if index >= SMUGGLER {
+        let (path, join) = approach(leg)?;
+        if (index - SMUGGLER) as usize + 1 == path.len() {
+            return Some(join);
+        }
+    }
+    index.checked_add(1)
+}
+
 pub(super) fn point(leg: i16, index: i16) -> Option<GlobalLocation> {
-    let &(x, z) = ROAD.get(leg as usize)?.get(index as usize)?;
+    let &(x, z) = if index >= SMUGGLER {
+        approach(leg)?.0.get((index - SMUGGLER) as usize)?
+    } else {
+        ROAD.get(leg as usize)?.get(index as usize)?
+    };
     Some(GlobalLocation(Vector2::new(x, z)))
+}
+
+// The first road point is the Trader's exact position. Leave five metres
+// for the NPC and players. Never move a ferry arrival or a legacy departure.
+pub(super) fn spawn_point(origin: i16, leg: i16, index: i16) -> Option<GlobalLocation> {
+    use cgmath::InnerSpace;
+    let start = point(leg, index)?;
+    if index == 0 && (1..=4).contains(&origin) && leg == (origin - 1) * 2 {
+        let direction = point(leg, 1)?.0 - start.0;
+        return Some(GlobalLocation(start.0 + direction.normalize_to(50.)));
+    }
+    Some(start)
 }
 
 // Extra steering points stay between persisted checkpoints. Keeping their numbers
@@ -398,7 +443,7 @@ pub(super) fn destination(leg: i16, current: i16, passed_bend: bool) -> Option<(
             return Some((GlobalLocation(Vector2::new(x, z)), true));
         }
     }
-    point(leg, current.checked_add(1)?).map(|p| (p, false))
+    point(leg, next_point(leg, current)?).map(|p| (p, false))
 }
 
 #[test]
@@ -454,9 +499,12 @@ fn caravan_route_check() {
     });
     // Long steps alone miss the cumulative rounding at 128 Hz near North Tiger.
     for micros in [200_000, 7_812, 8_300, 9_000, 11_000, 0] {
-        for leg in 0..=7 {
+        // Include each faction's town approach as well as the old saved positions.
+        for (leg, origin, first) in (0..=7).map(|leg| (leg, 0, 0)).chain(
+            (1..=4).flat_map(|town| [0, SMUGGLER].map(move |start| ((town - 1) * 2, town, start)))
+        ) {
             let nav = app.world().resource::<Navmesh>();
-            let start = point(leg, 0).unwrap();
+            let start = spawn_point(origin, leg, first).unwrap();
             let mut pos = start.with_y(nav.walkable_height(start).unwrap());
             let e = app
                 .world_mut()
@@ -477,7 +525,7 @@ fn caravan_route_check() {
                         departure: 0,
                         side: 1,
                         leg,
-                        point: 0,
+                        point: first,
                         stopped: false,
                         passed_bend: false,
                         retry_at: Duration::ZERO,
@@ -485,7 +533,7 @@ fn caravan_route_check() {
                 ))
                 .id();
             let mut exposed = false;
-            let mut index = 0;
+            let mut index = first;
             let mut passed = false;
             while let Some((next, bend)) = destination(leg, index, passed) {
                 let nav = app.world().resource::<Navmesh>();
@@ -526,7 +574,7 @@ fn caravan_route_check() {
                 pos = actual.position();
                 passed = bend;
                 if !bend {
-                    index += 1;
+                    index = next_point(leg, index).unwrap();
                 }
             }
             assert_eq!(index as usize + 1, ROAD[leg as usize].len());

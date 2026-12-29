@@ -168,10 +168,12 @@ pub(super) fn dash(pos: &Position, end: silkroad_game_base::GlobalLocation, nav:
     if pos.location().region().is_dungeon() {
         return nav.walk(pos, end, |_| true).map(|height| end.with_y(height));
     }
-    if super::arena::forbidden(pos.location(), end) || !nav.clear_segment(pos.location(), end, |_| true) {
+    if super::arena::forbidden(pos.location(), end) {
         return None;
     }
-    Some(end.with_y(nav.walkable_height_near(end, pos.position().0.y)?))
+    // Keep the floor traced along the route. Looking up the endpoint again
+    // at the takeoff height puts a long uphill dash underneath Hotan's stairs.
+    nav.walk(pos, end, |_| true).map(|height| end.with_y(height))
 }
 
 /// The charge of the warrior (`tel3`) ends this far from its target.

@@ -1,6 +1,8 @@
 # Server notices
 
-The [local SMC](../tools/smc/README.md#server-notices) checks the cluster for an agent, then submits a message to the authenticated shard notice route. The agent drains the bounded notice queue on its world update and broadcasts to each connected player. A configured join notice also uses this chat source. Player chat requests cannot originate the notice channel.
+The [local SMC](../tools/smc/README.md#server-notices) checks the cluster for an agent, then submits a message to the authenticated shard notice route. The agent drains the bounded notice queue on its world update. Server, shutdown and caravan broadcasts go to characters who have finished loading. A configured join notice also uses this chat source. Player chat requests cannot originate the notice channel.
+
+During a map change the official client can still process a notice while the chat window is absent. A reverse return crash entered the notice handler at `00D9B373` and failed during its window lookup at `0088B14E`. Skip timed broadcasts for that recipient until FinishLoading. Replaying an old warning or caravan phase could give the player incorrect information.
 
 ## Official client evidence
 

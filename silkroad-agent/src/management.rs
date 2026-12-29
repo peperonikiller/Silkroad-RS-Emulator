@@ -8,7 +8,6 @@ use crate::persistence::ProgressionWrites;
 use crate::population::LoginQueue;
 use crate::tasks::TaskCreator;
 use bevy::prelude::*;
-use silkroad_protocol::chat::{ChatSource, ChatUpdate};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -78,7 +77,7 @@ pub(crate) fn stop_when_idle(
     mut writes: ResMut<ProgressionWrites>,
     mut countdown: Local<Countdown>,
     sessions: Query<Entity, With<Playing>>,
-    clients: Query<&Client>,
+    clients: Query<(&Client, &crate::comp::player::Player)>,
     mut disconnect: MessageWriter<ClientDisconnectedEvent>,
     mut exit: MessageWriter<AppExit>,
 ) {
@@ -89,8 +88,8 @@ pub(crate) fn stop_when_idle(
     let grace = Duration::from_secs(settings.shutdown_grace);
     let warn = |left: Duration| {
         let text = format!("The server is shutting down in {} seconds. Please log out.", left.as_secs());
-        for client in &clients {
-            client.send(ChatUpdate::new(ChatSource::Notice, text.clone()));
+        for (client, player) in &clients {
+            client.broadcast_notice(player, &text);
         }
     };
     // From here on the queue refuses new reservations.
