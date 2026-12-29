@@ -18,8 +18,8 @@ Claude (RobinNoop) · Handoff · Official-client compatibility, priority 6, assi
 
 ## Verification
 
-- Full check on `205f3b45`: all that ran passed, 1,917 and 369 tests, 12 play scenarios and the mall test. Not run, because files or packages are missing here: two winter boss tests, the GM slot test and seven portal test files.
-- The recovery scenario `-MonsterSync` failed in that run, because the branch did not have the correction of #227 yet. After the merge of main at `ae7bcdd4` it passed, and so did the tests of #227.
+- Full check on `205f3b45`: 1,917 and 369 tests, the mall test and 11 of 12 play scenarios passed. Not run, because files or packages are missing here: two winter boss tests, the GM slot test and seven portal test files.
+- The twelfth, `-MonsterSync`, failed in that run, because the branch did not have the correction of #227 yet. After the merge of main at `ae7bcdd4` it passed, and so did the tests of #227.
 - **Official client, 29 December, local server:**
   - Quest 559 in Alexandria: the window showed 2,801,540 EXP, 14,043 gold and 250 SP. Closing it paid nothing. In the first build the button brought "The reward was not given due to an unknown error", because of the `704B`. With the fix a double click paid once: gold and SP were right, also after signing in again.
   - Quest 39 at a shop NPC in Hotan, from the list of quests: 3,325,000 EXP and 12,500 SP EXP. Without the 20 collected items it was refused and nothing changed. With them it paid 31 SP and took the items. The shop of the NPC opened afterwards.
