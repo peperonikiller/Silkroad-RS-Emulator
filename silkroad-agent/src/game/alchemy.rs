@@ -318,21 +318,7 @@ fn prepare(draft: &mut checkout::Draft, op: Operation, method: u8, slots: &[u8],
                     }),
                 )
             } else {
-                let (new, success) = stone(target, method, &items[1..]).ok_or(INVALID)?;
-                // The integrated wheel takes mode 1. The feather pen also
-                // displays the original and resulting values of one option.
-                let changed = (success && method == 25 && items[1].1.reference.params[2] == 3)
-                    .then(|| {
-                        target
-                            .magic_options()
-                            .iter()
-                            .zip(new.magic_options())
-                            .find_map(|(&old, &now)| {
-                                (old != now && old as u32 == now as u32)
-                                    .then_some([(old >> 32) as u32, (now >> 32) as u32])
-                            })
-                    })
-                    .flatten();
+                let (new, success, changed) = stone(target, method, &items[1..]).ok_or(INVALID)?;
                 let effect = if changed.is_some() {
                     2
                 } else {
@@ -502,7 +488,7 @@ fn upgrade(target: Item, method: u8, inputs: &[Input], bonus: u8) -> Option<rein
     }
 }
 
-fn stone(mut target: Item, method: u8, inputs: &[Input]) -> Option<(Item, bool)> {
+fn stone(mut target: Item, method: u8, inputs: &[Input]) -> Option<(Item, bool, Option<StoneChange>)> {
     let material = inputs.first()?.1;
     let TypeId(3, 3, 11, kind) = material.reference.common.type_id else {
         return None;
@@ -530,5 +516,64 @@ fn stone(mut target: Item, method: u8, inputs: &[Input]) -> Option<(Item, bool)>
             }
         }
     }
-    Some((target, result.success))
+    Some((target, result.success, result.changed))
+}
+
+#[tokio::test]
+#[ignore = "requires SILKROAD_TEST_DATABASE_URL and SILKROAD_MEDIA_PK2, temporary tables only"]
+async fn feather_pen_saved_option_matches_the_result_and_spends_one_pen() -> Result<(), sqlx::Error> {
+    use silkroad_game_base::ChangeTracked;
+
+    let pool = checkout::merchant_test_pool().await?;
+    sqlx::query("INSERT INTO characters VALUES (1,5,NULL,0)").execute(&pool).await?;
+    stones::load_test_catalog();
+    let items = crate::world::packed_test_items();
+    for pen in [42747, 42756, 42757, 42766] {
+        let mut bag = PlayerInventory::for_test(45);
+        let mut spear = Item {
+            reference: items.find_id(42864).unwrap(),
+            type_data: ItemTypeData::Equipment { upgrade_level: 0, durability: Some(24) },
+            variance: Some(0),
+            magic: [0; 11],
+            advanced: 0,
+            sockets: [-1; 3],
+        };
+        assert_eq!(spear.reference.common.id, "ITEM_CH_SPEAR_21_C_RARE");
+        spear.set_magic(&[(1u64 << 32) | 593]);
+        let material = Item {
+            reference: items.find_id(pen).unwrap(),
+            type_data: ItemTypeData::Consumable { amount: 2 },
+            variance: None,
+            magic: [0; 11],
+            advanced: 0,
+            sockets: [-1; 3],
+        };
+        bag.put_item_at(MainInventorySlot::from_raw(17).unwrap(), spear).unwrap();
+        bag.put_item_at(MainInventorySlot::from_raw(18).unwrap(), material).unwrap();
+        sqlx::query("DELETE FROM pg_temp.character_items").execute(&pool).await?;
+        crate::comp::inventory::save_inventory(&pool, 1, &bag.changes(), None).await?;
+        let mut draft = checkout::Draft::new(&bag, GoldPouch::new(0));
+        assert!(prepare(&mut draft, Operation::Stone, 25, &[17, 18, 18], 0).is_err());
+        assert!(draft.inventory.changes().is_empty());
+        let Reply::Stone(StoneResult::Finished { success: 1, slot: 17, effect, changed, item }) =
+            prepare(&mut draft, Operation::Stone, 25, &[17, 18], 0).unwrap()
+        else { panic!("expected a completed pen roll") };
+        assert_eq!(item.res_id, 42864);
+        let packed = item.equipment.magic[0].packed;
+        assert_eq!(packed as u32, 593);
+        let value = (packed >> 32) as u32;
+        if value == 1 {
+            assert_eq!((effect, changed), (1, None));
+        } else {
+            assert_eq!(effect, 2);
+            assert_eq!(changed, Some(StoneChange { option_code: "MATTR_STR".into(), before: 1, after: value }));
+        }
+        checkout::persist_test_draft(&pool, &bag, &mut draft).await?;
+        let saved: (i64, i16) = sqlx::query_as(
+            "SELECT spear.magic[1], pen.amount FROM character_items spear JOIN character_items pen
+             USING (character_id) WHERE spear.slot=17 AND pen.slot=18",
+        ).fetch_one(&pool).await?;
+        assert_eq!(saved, (packed as i64, 1));
+    }
+    Ok(())
 }

@@ -149,6 +149,7 @@ pub(crate) struct Outcome {
     pub success: bool,
     pub variance: u64,
     pub magic: Vec<u64>,
+    pub changed: Option<super::StoneChange>,
 }
 
 // Order follows RefItemData::bonuses and the 1.696 equipment display.
@@ -304,6 +305,7 @@ impl Catalog {
             success: false,
             variance,
             magic: magic.to_vec(),
+            changed: None,
         };
         let mut target_attr = None;
         let mut target_blue = None;

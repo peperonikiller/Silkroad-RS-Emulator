@@ -6,6 +6,12 @@ Roadmap priority 4. The agent handles the six request families below. Local veri
 
 The 1.701 Y window sends the selected targets only. For example, processing two Straw in a single stack sent 7155 method 1 with one slot. Confirming a Copper Sword sent 7157 with just the sword slot. The server charges Void Rondos for the material quantity or Destroyer Rondos for the equipment degree, scanning bag slots in ascending order. It checks the costs and space for all rewards before committing. Explicit Rondo requests still use the selected stack. Advanced dismantling still needs an explicit advanced Rondo.
 
+## Feather Pen of Fortune
+
+When a pen changes one blue option, B151 effect 02 carries a 16-bit byte length and the ASCII option code before the old and new 32-bit values. The 1.696 reader at 00D9B5A0 calls the string reader at 00D97DE0, which consumes at most 127 bytes of text. Omitting the string shifts the slot and equipment fields. The agent uses the selected MagicOption code, for example `MATTR_STR`. The precise option label displayed by the client remains unverified. An unchanged roll keeps effect 01 without these extra fields.
+
+To repeat the local 1.706 playtest, use a level 140 character with a D21 rare spear (`ITEM_CH_SPEAR_21_C_RARE`). Open Alchemy with Y and use a Wheel of Fate to roll several blue options. Fuse the spear with a Feather Pen of Fortune until a value changes. Check that the window stays open, the new value matches the tooltip and one pen is spent per attempt. Reconnect and check the saved value and stack. The opt-in server test `feather_pen_saved_option_matches_the_result_and_spends_one_pen` covers all four pen variants with temporary tables.
+
 ## Native paths
 
 REA identified the local executable. The focused Ghidra 12.2 analysis used the x86 build with SHA-256 `52118aaf075877851483d400b6b2905943e47b97b971d85b6cf59c3032c32d34`. Locations are virtual addresses in that build. All numbers in the table are hexadecimal. Slot values already include the 17 equipment positions.
@@ -13,7 +19,7 @@ REA identified the local executable. The focused Ghidra 12.2 analysis used the x
 | Request / reply | Native sites | Fields and behavior |
 | --- | --- | --- |
 | 7150 / B150 | 00D47A90 → 00DA3320 | 02, method, count, slots. Ordinary 03, advanced 08, job 11, enhancer 13 or 16, great enhancer 18, relic 20. Reply carries success, method and slot. Only failures have a destruction flag. Surviving equipment follows. |
-| 7151 / B151 | 00D3E570 → 00D9B5A0 | Same request layout. Magic or protection 04, attribute 05, job 12, wheel or feather 19. Reply carries success, effect, optional old/new values for effect 02, slot and equipment. |
+| 7151 / B151 | 00D3E570 → 00D9B5A0 | Same request layout. Magic or protection 04, attribute 05, job 12, wheel or feather 19. Reply carries success, effect, option code and old/new values only for effect 02, slot and equipment. |
 | 7155 / B155 | 00D426B0, 00D42C30 → 00DA2870 | 02, method, count, slots. Process materials 01 or combine a tablet 02. Reply identifies the method and product. |
 | 7157 / B157 | 00D42940 → 00DA29E0 | Count and slots. Dismantling uses a status reply. B034 reports bag changes. |
 | 716A / B16A | 00D48E20, 00D48C40, 00D483C0, 00D482B0 → 00DA5FF0 | Stop 01/09. Insert 02/09 with gear, stone and index. Make 03/08 or remove 04/0A with gear and index. Return the action, slot and changed equipment. |

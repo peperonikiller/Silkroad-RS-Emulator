@@ -59,6 +59,26 @@ fn sword() -> RefItemData {
 }
 
 #[test]
+fn feather_pen_reports_only_the_option_that_changed() {
+    let mut table = catalog();
+    table.special = special::Special::parse("", "1\t6\t2\t1\tMATTR_STR\t100", "");
+    table.options.get_mut(&11).unwrap().values = vec![3];
+    let mut pen = reference(TypeId(3, 3, 11, 18), "", 100);
+    pen.params = [1, 100, 3, -1];
+    let mut rng = StdRng::seed_from_u64(42);
+    let original = [pack(47, 1), pack(11, 2)];
+    let roll = table.apply(&sword(), 77, &original, &pen, 0, None, &mut rng).unwrap();
+    assert_eq!(roll.magic, [original[0], pack(11, 3)]);
+    let changed = roll.changed.unwrap();
+    assert_eq!(changed.option_code, "MATTR_STR");
+    assert_eq!((changed.before, changed.after), (2, 3));
+    let again = table.apply(&sword(), 77, &roll.magic, &pen, 0, None, &mut rng).unwrap();
+    assert_eq!(again.magic, roll.magic);
+    assert!(again.changed.is_none());
+    assert!(table.apply(&sword(), 77, &original[..1], &pen, 0, None, &mut rng).is_none());
+}
+
+#[test]
 fn protection_requires_immortal_spends_one_charge_and_stops_at_six() {
     let table = catalog();
     let mut rng = StdRng::seed_from_u64(2);
