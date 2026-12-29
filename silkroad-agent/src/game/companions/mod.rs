@@ -79,6 +79,10 @@ pub(crate) const NO_VEHICLE_IN_DUNGEON: u16 = 0x1879;
 /// UIIT_MSG_COS_CAN_NOT_CREATE_BATTLE (00CDECCF). The Korean text names animals to ride,
 /// transports and pets.
 pub(crate) const SUMMON_AFTER_FIGHT: u16 = 0x1878;
+/// "Cannot restore a pet during battle." (00CD7B53). In the error list of B116 and B0C6.
+pub(crate) const DISMISS_IN_FIGHT: u16 = 0x440d;
+/// "You cannot summon/unsummon when your character is dead." (00CD7C93), in the same list.
+const DISMISS_WHILE_DEAD: u16 = 0x4411;
 
 pub(crate) fn install(app: &mut App) {
     let enabled = |settings: Res<GameConfig>| settings.systems.companions;

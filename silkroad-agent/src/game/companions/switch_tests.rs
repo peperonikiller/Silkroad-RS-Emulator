@@ -156,6 +156,18 @@ fn twenty_seconds_after_a_fight_only_the_fighter_calls_no_horse() {
     assert_eq!(use_one(&mut game, other, &two, 17), Ok(0));
     game.wait(2);
     assert_eq!(use_one(&mut game, fighter, &one, 17), Ok(0));
+
+    // The horse is out now. Its window cannot send it away after a blow, getting off works.
+    let horse = game.app.world().resource::<crate::game::mounts::Rides>().actor(fighter, *game.app.world().get(fighter).unwrap()).unique_id;
+    while one.sent().is_some() {}
+    game.last_blow(fighter);
+    game.send(fighter, PetReleaseRequest { pet: horse });
+    let codes: Vec<_> = std::iter::from_fn(|| one.sent()).filter_map(|packet| packet.into_packet().ok()).collect();
+    assert!(matches!(codes[..], [PetReleaseResponse::Failure { reason: 0x440d }]), "{codes:?}");
+    assert!(game.app.world().resource::<crate::game::mounts::Rides>().mounted(fighter));
+    game.send(fighter, silkroad_protocol::mounts::RideRequest { mounted: false, vehicle: horse });
+    game.app.update();
+    assert!(!game.app.world().resource::<crate::game::mounts::Rides>().mounted(fighter));
 }
 
 #[test]
