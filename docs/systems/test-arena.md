@@ -25,7 +25,7 @@ No quest gives 5 or 6, but `hwanleveldata.txt` has names for six ranks.
 
 `30DF` goes to the player and to everybody who sees the player. The server keeps the level in the component `crate::game::hwan::BerserkLevel`.
 
-**The look.** `009DC2F0` chooses it. Above level 0 the client takes the second berserk look by itself. The second byte of the berserk state (`BodyState::Berserk { enhanced }`) is something else: 1 gives the third look, "United Martial Berserk" of several players. So the server keeps sending 0 there.
+**The look.** `009DC2F0` chooses it. Above level 0 the client takes the second berserk look by itself. The second byte of the berserk state (`BodyState::Berserk { enhanced }`) is something else: 1 gives the third look, "United Martial Berserk" of several players. So the server keeps sending 0 there. Only `30BF` has this byte (`00DDA3E0`). In a spawn (`3013`, `3015`, `3019`) every body state is one byte, and the client sets 0 itself (`009DF1F0`, `009DE8D0`).
 
 **The macro** for the berserk mode does nothing at level 0 (`006DBBD0`).
 
