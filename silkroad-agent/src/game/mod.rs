@@ -63,6 +63,7 @@ pub(crate) mod events;
 pub(crate) mod boosters;
 pub(crate) mod hwan;
 mod hotbar;
+mod last_page;
 pub(crate) mod devil;
 mod equipment;
 pub(crate) mod inventory;

@@ -440,7 +440,7 @@ mod tests {
                 .insert_resource(Goods(items()))
                 .add_message::<PlayerInputEvent<NpcTalkRequest>>()
                 .add_message::<PlayerInputEvent<QuestDialogueSelection>>()
-                .add_systems(Update, (open, choose).chain());
+                .add_systems(Update, (crate::game::last_page::dismiss, open, choose).chain());
             let option_mask = if case == 1 { 0 } else { menu("NPC_CH_COMMERCE1") };
             let npc = NPC { raw_heading: 0, menu: crate::comp::npc::NpcMenu::Shop, option_mask, travel: None };
             let npc = app.world_mut().spawn((npc, place(1010.0), GameEntity { unique_id: 7, ref_id: 35148 })).id();
@@ -480,6 +480,14 @@ mod tests {
             assert_eq!(submitted, case == 0, "case {case}");
             assert_eq!(count(app.world().get::<PlayerInventory>(entity).unwrap(), "STATEMENT"), 3, "case {case}");
             assert!(app.world().get::<Offer>(entity).is_none());
+            if case == 2 {
+                let page = peer.sent().unwrap();
+                assert_eq!(page.as_packet::<QuestDialogue>().unwrap().text_key, "SN_TALK_TRADE_E");
+                let answer = QuestDialogueSelection { selection: crate::game::last_page::CONFIRM };
+                app.world_mut().write_message(PlayerInputEvent::new(entity, answer));
+                app.update();
+                assert!(peer.sent().unwrap().as_packet::<UnTargetEntityResponse>().is_some() && peer.sent().is_none());
+            }
         }
     }
 }
