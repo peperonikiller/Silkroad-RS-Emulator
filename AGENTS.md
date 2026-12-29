@@ -20,7 +20,7 @@ If GitHub is unavailable, record the claim and status in the local task note. Re
 1. **Make the server work with the official iSRO 1.696 client first.** Start with the smallest reproducible interaction on the local test server. Record the client version, starting state, player action, expected response, observed response and any change after reconnecting.
 2. **Fix the server and shared protocol.** Trace the request from decoding through validation, state changes, persistence and outgoing messages. Cover success, rejection and interrupted or duplicate requests. Include messages to other players when relevant.
 3. **Verify with the official client.** Check the visible result and server state. Reconnect for durable changes. For multiplayer mechanics check both participants. If a live test cannot run, report it as pending. A passing packet test alone does not establish official compatibility.
-4. **Connect the Rust client to that same behavior.** Use the shared Rust crates, existing wire format and server acknowledgements. Test the same scenario and record any differences. If a feature already works officially, start from that evidence and address the Rust gap directly.
+4. **Defer Rust client work.** Rust client development is paused until the owner explicitly resumes it. Use the official iSRO 1.696 client and server, protocol and database tests. Record any Rust client follow-up in the handoff. A Rust client build failure alone does not block a server PR. Leave the Rust client checkout, builds and PRs untouched. Contributor notes remain available for read-only coordination.
 
 The current development priority is official-client compatibility. Leave the F10 Item Mall for the final phase, after the owner provides a reference walkthrough. Preserve existing handling while it is deferred.
 
@@ -41,19 +41,15 @@ The current development priority is official-client compatibility. Leave the F10
 
 ## Verification and handoff
 
-Run the relevant checks from the repository root. Server builds use checked-in SQLx metadata. For query or schema changes, [refresh and check the metadata](README.md#testing-and-contributions) against a migrated development database. Test against the server and database before opening a PR. The client needs the sibling server checkout. Tests that require assets, accounts or a running host are separate from the default checks.
+Run the relevant checks from the repository root. Server builds use checked-in SQLx metadata. For query or schema changes, [refresh and check the metadata](README.md#testing-and-contributions) against a migrated development database. Test against the server and database before opening a PR. Tests that require assets, accounts or a running host are separate from the default checks.
 
 ```powershell
 # Server
 cargo check --locked --workspace
 cargo test --locked -p silkroad-agent -p silkroad-protocol -p silkroad-agent-persistence --lib --bins
-
-# Client
-cargo check --locked --all-targets
-cargo test --locked --bin silkroad-rust-client
 ```
 
-For every handoff, use the task's note to state what changed, how to reproduce it, which checks ran, official-client results, Rust-client results and remaining unknowns. Call out any migration, restart, matched revision or manual test that is still required.
+For every handoff, use the task's note to state what changed, how to reproduce it, which checks ran, official-client results, deferred Rust client follow-ups and remaining unknowns. Call out any migration, restart, matched revision or manual test that is still required.
 
 ## Optional RustyRoad artwork direction
 
