@@ -1,6 +1,8 @@
 #![windows_subsystem = "windows"]
 mod instances;
 mod startup;
+#[cfg(all(test, feature = "integrated"))]
+mod updates;
 use startup::acquire_startup;
 mod journal;
 #[path = "../../launcher-patcher/src/shop_tls.rs"]

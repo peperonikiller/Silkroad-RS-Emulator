@@ -1,4 +1,4 @@
-RustyRoad 3.1.0  |  Windows x64  |  Global 1.696
+RustyRoad 3.2.0  |  Windows x64  |  Global 1.696
 
 FULL CLIENT ZIP
 Extract all files into a new writable NTFS folder. Keep the original backup
@@ -18,6 +18,12 @@ LAUNCHER-ONLY ZIP
    Use a dedicated RustyRoad installation. This updates the game files in
    that folder. Keep a separate original if you want to play elsewhere.
 4. Open Silkroad.exe. Let updates finish and press Start.
+
+UPDATING
+Keep the RustyRoad strip open. The update window can close and reopen
+between versions. You do not need to launch Silkroad.exe again. Wait for
+Start to become available. If an update reports an error, let it finish
+closing, check the error and use Open updater to try again.
 
 MULTIPLE WINDOWS
 Use Start another client on the strip. Check Localhost (next only) before
