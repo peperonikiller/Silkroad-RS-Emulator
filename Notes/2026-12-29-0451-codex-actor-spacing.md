@@ -18,4 +18,4 @@ Stage 3 remains open. On an isolated official 1.696 pair, pull several melee mon
 
 ## Combined release
 
-Owner assigned. Server feature/rusty-fountain on aeee918a, stage 2. Combined suite passed 1,490 tests plus 11 separate pack and database tests, 35 web checks and desktop and mobile browser fixtures. The spawn test verifies the plaza heading. Official visual and reconnect checks remain open. Deploy the paired agent and website with the existing 1.710 data.
+Owner assigned. Server [PR #225](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/225) on aeee918a, stage 2. Combined suite passed 1,490 tests plus 11 separate pack and database tests, 35 web checks and desktop and mobile browser fixtures. The spawn test verifies the plaza heading. Official visual and reconnect checks remain open. Deploy the paired agent and website with the existing 1.710 data.
