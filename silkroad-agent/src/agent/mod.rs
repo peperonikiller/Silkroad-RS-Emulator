@@ -11,6 +11,7 @@ pub(crate) mod system;
 pub(crate) mod chain;
 pub(crate) mod area;
 pub(crate) mod lost;
+pub(crate) mod spacing;
 #[cfg(test)]
 mod tests;
 
@@ -36,7 +37,11 @@ impl Plugin for AgentPlugin {
                     .chain()
                     .in_set(AgentSet::Transition),
             )
-            .add_systems(Update, (pickup, movement, action).in_set(AgentSet::Execute));
+            .add_systems(Update, (
+                pickup,
+                movement.after(crate::world::spawning::spawn_monsters).after(crate::game::spawn::do_spawn_mobs),
+                action,
+            ).in_set(AgentSet::Execute));
         app.add_message::<StateTransitionEvent>()
             .add_message::<AgentGoalReachedEvent>()
             .add_observer(system::cancel_draw);

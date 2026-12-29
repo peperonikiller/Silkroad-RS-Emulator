@@ -27,6 +27,9 @@ type OwnerView<'a> = (
 /// its world first, and the pet follows once loading is finished.
 pub(in crate::game) fn replicate(
     mut companions: ResMut<Companions>,
+    nav: Option<Res<crate::ext::Navmesh>>,
+    time: Res<Time>,
+    mut spots: Local<crate::agent::spacing::Space>,
     mut ids: ResMut<EntityIdPool>,
     mut owners: Query<OwnerView>,
     clients: Viewers,
@@ -34,6 +37,15 @@ pub(in crate::game) fn replicate(
     tasks: Res<crate::tasks::TaskCreator>,
     pool: Res<crate::ext::DbPool>,
 ) {
+    if companions.0.is_empty() {
+        return;
+    }
+    // Hold the places of settled followers first. A player in a crowd
+    // needs a place for their own pet even when surrounded by other players.
+    spots.clear();
+    for pet in companions.0.values().filter(|p| !p.hidden && !p.ending && !p.lost && !p.wrecked() && p.destination.is_none()) {
+        spots.reserve(u64::from(pet.object.unique_id), &pet.position, pet.position.position());
+    }
     companions.0.retain(|&(entity, kind), active| {
         let owner = owners.get_mut(entity).ok().filter(|(_, object, ..)| **object == active.owner);
         let Some((position, _, player, inventory, mut keeper, recovering, dress)) = owner else {
@@ -109,9 +121,14 @@ pub(in crate::game) fn replicate(
             let _ = ids.return_id(active.object.unique_id);
             active.object.unique_id = unique_id;
             active.position = *position;
+            active.before_step = None;
             active.spawn_region = position.location().region();
             (active.hidden, active.lost) = (false, false);
         }
+        if let Some(nav) = nav.as_deref() {
+            active.space_follower(position, &spots, nav, &clients, time.elapsed());
+        }
+        spots.reserve(u64::from(active.object.unique_id), &active.position, active.position.position());
         let reference = EntityReference(entity, active.owner);
         let mut visible = HashSet::new();
         for (viewer, client, view, viewing) in &clients {
@@ -141,6 +158,62 @@ type Viewers<'w, 's> =
     Query<'w, 's, (Entity, &'static Client, &'static Visibility, &'static Player), Without<Recovery>>;
 
 impl Active {
+    // Run after player movement and before publishing a spawn or recall.
+    // Leave ridden animals, roots, combat and pickup interactions alone.
+    fn space_follower(&mut self, owner: &Position, spots: &crate::agent::spacing::Space,
+        nav: &crate::ext::Navmesh, clients: &Viewers, now: std::time::Duration) {
+        if self.fellow.ridden || self.wrecked() || self.body.rooted() || self.job.is_some() || self.fight.prey.is_some() {
+            self.way.clear_crowd();
+            return;
+        }
+        let id = u64::from(self.object.unique_id);
+        let here = self.position.position();
+        let distance = self.position.distance_to(owner);
+        if distance <= super::world::FOLLOW_FROM.powi(2) {
+            self.way.clear_crowd();
+        }
+        if distance >= 12. * 12. && spots.free(id, &self.position, here) {
+            return;
+        }
+        let near = distance <= super::world::FOLLOW_FROM.powi(2) && !nav.separated(&self.position, owner);
+        if !near && self.in_dungeon() && self.kind != Kind::Transport
+            && self.way.crowded(owner.position(), distance.sqrt(), now) {
+            // Reuse the normal recall and ID renewal. Never move cargo.
+            self.lost = true;
+            return;
+        }
+        let start = self.before_step.as_ref().unwrap_or(&self.position);
+        let allowed = |p| !self.blocks_town(self.position.location(), p);
+        // On arrival, search around the owner so each side step still
+        // finishes inside the follow radius. Otherwise stay on the leg.
+        let beside = if near {
+            spots.nearby(id, start, owner.position(), 3, nav, allowed)
+        } else if let Some(leg) = self.destination {
+            // At choke points choose a free spot further along this leg.
+            // A fixed lateral shove can push a queue back forever.
+            let forward = leg.to_location().0 - here.to_location().0;
+            spots.along(id, start, here, forward, nav, allowed)
+        } else {
+            spots.nearby(id, start, here, 2, nav, allowed)
+        };
+        let Some(end) = beside else { return };
+        let onward = self.destination.filter(|goal| !near && nav.clear_segment(end, *goal, allowed));
+        let source = if onward.is_some() { end } else { start.position() };
+        self.position.step(source, self.position.rotation());
+        if !self.viewers.is_empty() {
+            let movement = self.head_to(onward.unwrap_or(end));
+            for viewer in &self.viewers {
+                if let Ok((_, client, ..)) = clients.get(*viewer) {
+                    client.send(movement.clone());
+                }
+            }
+        } else {
+            self.spawn_region = end.region();
+        }
+        self.position.step(end, self.position.rotation());
+        self.destination = onward;
+    }
+
     fn hide(&mut self, clients: &Viewers) {
         for viewer in self.viewers.drain() {
             if let Ok((_, client, ..)) = clients.get(viewer) {

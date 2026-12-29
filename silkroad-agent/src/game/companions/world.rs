@@ -7,6 +7,7 @@ use super::raid::Raid;
 use super::way::{Searches, Step, Way};
 use super::*;
 use crate::agent::component::Agent;
+use crate::agent::spacing::Space;
 use crate::agent::system::{may_pick_up, receive_pickup};
 use crate::comp::drop::Drop;
 use crate::comp::gold::GoldPouch;
@@ -73,6 +74,8 @@ pub(super) struct Active {
     pub owner: GameEntity,
     pub object: GameEntity,
     pub position: Position,
+    /// Start of this tick's walk. Validate a detour as one client-visible step.
+    pub before_step: Option<Position>,
     /// Outdoor tile where the current client model was created.
     pub spawn_region: silkroad_definitions::Region,
     blocked_until: Duration,
@@ -292,6 +295,7 @@ impl Companions {
             owner: entity,
             object: GameEntity { unique_id, ref_id: pet.model.ref_id() },
             position,
+            before_step: None,
             spawn_region: position.location().region(),
             blocked_until: Duration::ZERO,
             destination: None,
@@ -326,7 +330,7 @@ impl Companions {
 }
 
 impl Active {
-    fn blocks_town(&self, from: GlobalLocation, to: GlobalLocation) -> bool {
+    pub(super) fn blocks_town(&self, from: GlobalLocation, to: GlobalLocation) -> bool {
         if self.kind != Kind::Transport || self.side != Some(JobType::Thief) || from.region() == to.region() {
             return false;
         }
@@ -448,6 +452,7 @@ pub(super) struct Collector {
 pub(super) fn advance(
     mut requests: MessageReader<PlayerInputEvent<CompanionRequest>>,
     nav: Option<Res<crate::ext::Navmesh>>,
+    mut spots: Local<Space>,
     mut companions: ResMut<Companions>,
     #[cfg(feature = "riding-horses")] rides: Option<Res<crate::game::mounts::Rides>>,
     mut players: Query<Collector, Without<Recovery>>,
@@ -501,6 +506,19 @@ pub(super) fn advance(
 
     let Companions(active, searches) = &mut *companions;
     searches.deal(active.values_mut());
+    spots.clear();
+    if !active.is_empty() {
+        for player in players.iter() {
+            spots.reserve(u64::MAX, player.position, player.position.position());
+        }
+        for pet in active.values().filter(|p| !p.ending && !p.hidden && !p.wrecked()) {
+            let id = u64::from(pet.object.unique_id);
+            spots.reserve(id, &pet.position, pet.position.position());
+            if let Some(end) = pet.destination {
+                spots.reserve(id, &pet.position, end);
+            }
+        }
+    }
     for (&(entity, _), active) in active {
         if active.ending || active.hidden || active.wrecked() {
             continue;
@@ -556,6 +574,7 @@ pub(super) fn advance(
             pet.kind != Kind::Transport && pet.position.distance_to(&owner_position) >= leash * leash
         };
         if !beyond_limit(active) {
+            active.before_step = active.destination.map(|_| active.position);
             active.step(time.delta_secs(), nav.as_deref());
         }
         // Global 1.696 can retain a follower's old navigation cell after a
@@ -639,6 +658,16 @@ pub(super) fn advance(
                 continue;
             }
             target = active.follow(&owner_position);
+            if let (Some(end), Some(nav)) = (target, nav.as_deref()) {
+                let id = u64::from(active.object.unique_id);
+                if !spots.free(id, &active.position, end) {
+                    target = spots.nearby(id, &active.position, end, 2, nav,
+                        |p| !active.blocks_town(active.position.location(), p));
+                }
+                if let Some(end) = target {
+                    spots.reserve(id, &active.position, end);
+                }
+            }
         }
         if let Some(mut target) = target {
             // A straight line through a wall leaves the client model behind

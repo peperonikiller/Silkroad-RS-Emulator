@@ -169,7 +169,9 @@ fn a_pet_without_a_way_appears_beside_its_owner() {
         walk(&mut game, owner, Kind::Attack, 20, |_| false);
         assert_eq!(game.wolf(owner), Some(id), "not at once");
         assert!(walk(&mut game, owner, Kind::Attack, 40, |game| game.wolf(owner).is_some_and(|new| new != id)));
-        assert!(pet_at(&game, owner, Kind::Attack).position() == goal.position());
+        let pet = pet_at(&game, owner, Kind::Attack);
+        assert!((100.0..=225.0).contains(&pet.distance_to(&goal)));
+        assert!(!game.app.world().resource::<Navmesh>().separated(&pet, &goal));
         assert_eq!(received(&others), [Seen::Spawn { moving: false }]);
         received(&peer);
         walk(&mut game, owner, Kind::Attack, 100, |_| false);
@@ -189,7 +191,13 @@ fn another_room_copy_or_the_way_out_takes_the_pet_along() {
         go(&mut game, owner, goal);
         game.wait(50);
         let pet = pet_at(&game, owner, Kind::Attack);
-        assert!(pet.position() == goal.position() && pet.copy_number() == goal.copy_number());
+        assert_eq!(pet.copy_number(), goal.copy_number());
+        if goal.location().region().id() == CAVE {
+            assert!((100.0..=225.0).contains(&pet.distance_to(&goal)));
+        } else {
+            // No mesh for those two destinations in this fixture. Never invent a floor.
+            assert!(pet.position() == goal.position());
+        }
         assert!(game.app.world().resource::<Companions>().0[&(owner, Kind::Attack)].destination.is_none());
     }
 }
@@ -311,7 +319,8 @@ fn many_pets_share_a_few_searches_and_each_gets_its_turn() {
     let nav = game.app.world().resource::<Navmesh>();
     for &owner in &owners {
         let (pet, place) = (pet_at(&game, owner, Kind::Pickup), *game.app.world().get::<Position>(owner).unwrap());
-        assert!(pet.distance_to(&place) <= 50. * 50. && !nav.separated(&pet, &place));
+        assert!(pet.distance_to(&place) <= 50. * 50. && !nav.separated(&pet, &place),
+            "pet {:?}, owner {:?}", pet.position().to_local().1, place.position().to_local().1);
     }
 }
 
@@ -407,7 +416,8 @@ fn pets_in_the_real_caves_stay_out_of_the_walls() {
         let pet = &game.app.world().resource::<Companions>().0[&(owner, Kind::Pickup)];
         placed += u32::from(pet.object.unique_id != *id);
         let place = game.app.world().get::<Position>(owner).unwrap();
-        assert!(pet.position.distance_to(place) <= 50.5 * 50.5, "arrived");
+        assert!(pet.position.distance_to(place) <= 50.5 * 50.5, "pet {:?}, owner {:?}, leg {:?}",
+            pet.position.position().to_local().1, place.position().to_local().1, pet.destination.map(|p| p.to_local().1));
     }
     println!("{placed} of 200 were placed beside their owner");
 }

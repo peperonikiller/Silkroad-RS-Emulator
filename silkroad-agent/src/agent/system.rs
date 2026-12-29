@@ -10,7 +10,7 @@ use crate::comp::gold::GoldPouch;
 use crate::comp::inventory::PlayerInventory;
 use crate::comp::mastery::MasteryKnowledge;
 use crate::comp::net::Client;
-use crate::comp::monster::Monster;
+use crate::comp::monster::{Monster, RandomStroll};
 use crate::comp::player::{Player, StatPoints};
 use crate::comp::pos::Position;
 use crate::comp::status::ActiveStatusEffects;
@@ -1294,16 +1294,44 @@ pub(crate) fn movement(
         (Entity, &mut Position, &Agent, &mut Moving, &MovementState, Has<Monster>, Has<crate::game::companions::ambush::Raider>,
             Has<crate::game::jobs::caravans::Convoy>,
             Option<&Health>, Option<&mut GoalTracker>,
-            Option<&ActiveStatusEffects>, Has<Player>, Option<&mut Refusals>),
+            Option<&ActiveStatusEffects>, Has<Player>, Option<&mut Refusals>, Option<&RandomStroll>),
         Without<Dead>,
     >,
+    mut standing: Query<
+        (Entity, &mut Position, &RandomStroll, Option<&Health>, Option<&ActiveStatusEffects>),
+        (With<Monster>, Without<Dead>, Without<Moving>, Without<crate::game::jobs::caravans::Convoy>),
+    >,
+    mut space: Local<super::spacing::Space>,
     time: Res<Time>,
     mut cmd: Commands,
     navmesh: Res<Navmesh>,
     mut transitions: MessageWriter<StateTransitionEvent>,
 ) {
     let delta = time.delta_secs();
-    for (entity, mut pos, agent, mut movement, speed_state, monster, raider, convoy, health, goal, status, is_player, mut refusals) in query.iter_mut() {
+    // Keep original footprints for this tick as well as accepted steps. Two
+    // mobs cannot swap through each other or claim the same gap in one tick.
+    space.clear();
+    for (entity, pos, _, _, _, monster, _, convoy, health, _, _, _, _, stroll) in query.iter() {
+        if monster && !convoy && stroll.is_some() && !health.is_some_and(Health::is_dead) {
+            space.reserve(entity.to_bits(), pos, pos.position());
+        }
+    }
+    let enabled = |p: GlobalLocation| !settings.disabled_regions.contains(&p.region().id());
+    for (entity, mut pos, stroll, health, status) in &mut standing {
+        if health.is_some_and(Health::is_dead) {
+            continue;
+        }
+        let id = entity.to_bits();
+        // Shared spawn points, summons and external displacements. Do not
+        // interrupt a skill, release a root, or change the monster's goal.
+        if !space.free(id, &pos, pos.position()) && !status.is_some_and(ActiveStatusEffects::is_movement_blocked) {
+            if let Some(end) = space.nearby(id, &pos, pos.position(), 6, &navmesh, |p| enabled(p) && stroll.in_pursuit_area(p)) {
+                pos.move_to(end);
+            }
+        }
+        space.reserve(id, &pos, pos.position());
+    }
+    for (entity, mut pos, agent, mut movement, speed_state, monster, raider, convoy, health, mut goal, status, is_player, mut refusals, stroll) in query.iter_mut() {
         if health.is_some_and(Health::is_dead) {
             cmd.entity(entity).try_remove::<Moving>();
             continue;
@@ -1327,7 +1355,26 @@ pub(crate) fn movement(
         let speed = agent.get_speed_value(*speed_state.deref());
         #[cfg(feature = "riding-horses")]
         let speed = if monster { speed } else { rides.speed(entity).unwrap_or(speed) };
-        let (next_location, target_y, heading, finished) = match movement.parameter {
+        let crowd = stroll.filter(|_| monster && !convoy && !is_player);
+        let id = entity.to_bits();
+        if let (Some(stroll), AgentMovementTarget::Location(end)) = (crowd, movement.parameter) {
+            // Reserve close approach points. Leave distant pathfinding
+            // waypoints (especially narrow dungeon doors) alone.
+            if (pos.location().0 - end.to_location().0).magnitude2() <= 220. * 220. {
+                let mut aim = end;
+                if movement.is_changed() && !space.free(id, &pos, end) {
+                    if let Some(free) = space.nearby(id, &pos, end, 2, &navmesh, |p| enabled(p) && stroll.in_pursuit_area(p)) {
+                        if let Some(goal) = goal.as_deref_mut() {
+                            goal.redirect_walk(end, free);
+                        }
+                        movement.parameter = AgentMovementTarget::Location(free);
+                        aim = free;
+                    }
+                }
+                space.destination(id, &pos, aim);
+            }
+        }
+        let (mut next_location, mut target_y, mut heading, mut finished) = match movement.parameter {
             AgentMovementTarget::Location(location) => {
                 let (next_loc, angle, done) = get_next_step(delta, pos.location(), speed, location.to_location());
                 let cur_y = pos.position().0.y;
@@ -1362,6 +1409,31 @@ pub(crate) fn movement(
                 (GlobalLocation(current_location_2d + movement_vec), None, direction, false)
             },
         };
+
+        if let Some(stroll) = crowd {
+            let proposed = next_location.with_y(target_y.unwrap_or(pos.position().0.y));
+            if !space.passable(id, &pos, proposed) {
+                // Take a short side leg at normal speed. A packed front
+                // rank is temporary, so waiting must not clear aggro.
+                let aside = space.nearby(id, &pos, proposed, 1, &navmesh, |p| enabled(p) && stroll.in_pursuit_area(p));
+                let step = aside.and_then(|end| {
+                    let (next, angle, done) = get_next_step(delta, pos.location(), speed, end.to_location());
+                    space.passable(id, &pos, next.with_y(end.0.y)).then_some((end, next, angle, done))
+                });
+                if let Some((end, next, angle, done)) = step {
+                    movement.parameter = AgentMovementTarget::Location(end);
+                    (next_location, target_y, heading, finished) = (next, Some(end.0.y), angle, done);
+                } else {
+                    let here = pos.position();
+                    pos.move_to(here);
+                    transitions.write(StateTransitionEvent {
+                        entity, from: AgentState::Moving(movement.parameter), to: AgentState::Idle,
+                    });
+                    cmd.entity(entity).remove::<Moving>().try_insert(Idle);
+                    continue;
+                }
+            }
+        }
 
         if is_player && movement.is_added() && navmesh.trapped(pos.position()) {
             // An older fault or a saved place. The client cannot leave either, so both start anew.
@@ -1471,6 +1543,9 @@ pub(crate) fn movement(
             }
         }
 
+        if crowd.is_some() && !blocked {
+            space.reserve(id, &pos, pos.position());
+        }
         if edge.is_some() && !blocked {
             // The client already predicted the longer leg. Correct the owner too.
             pos.interrupt_route();

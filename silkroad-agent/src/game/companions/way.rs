@@ -33,11 +33,29 @@ pub(super) struct Way {
     rest_until: Duration,
     /// Since when no search found a way.
     stuck: Option<Duration>,
+    /// Last owner goal, best distance and time of progress through a crowd.
+    crowd: Option<(GlobalPosition, f32, Duration)>,
     legs: u8,
     stops: u8,
 }
 
 impl Way {
+    /// A valid path can still be sealed by a crowd of parked pets. Use the
+    /// same timeout as a closed door, only while trying to reach a fixed owner.
+    pub(super) fn crowded(&mut self, owner: GlobalPosition, distance: f32, now: Duration) -> bool {
+        if let Some((goal, best, since)) = self.crowd {
+            if flat(goal, owner) < 12. && same_floor(goal, owner) && distance + 12. > best {
+                return now >= since + HOPELESS;
+            }
+        }
+        self.crowd = Some((owner, distance, now));
+        false
+    }
+
+    pub(super) fn clear_crowd(&mut self) {
+        self.crowd = None;
+    }
+
     pub(super) fn is_hopeless(&self, now: Duration) -> bool {
         self.stuck.is_some_and(|since| now >= since + HOPELESS)
     }
