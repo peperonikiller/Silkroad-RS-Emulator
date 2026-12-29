@@ -61,7 +61,15 @@ pub enum ReinforceResult {
     },
 }
 
-// 00D9B5A0 consumes two extra 32-bit fields only for assimilation mode 2.
+// B151 effect 2 reads a length-prefixed option code (00D97DE0) before
+// the two values, bag slot and equipment record (00D9B5A0).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ByteSize)]
+pub struct StoneChange {
+    pub option_code: String,
+    pub before: u32,
+    pub after: u32,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, ByteSize)]
 pub enum StoneResult {
     #[silkroad(value = 1)]
@@ -71,7 +79,7 @@ pub enum StoneResult {
         success: u8,
         effect: u8,
         #[silkroad(when = "effect == 2")]
-        changed: Option<[u32; 2]>,
+        changed: Option<StoneChange>,
         slot: u8,
         item: AlchemyItem,
     },
@@ -286,6 +294,41 @@ mod tests {
         );
         for short in [&[2u8, 3, 2, 17][..], &[3], &[2, 1]] {
             assert!(ReinforceRequest::read_from(&mut &short[..], &SerdeContext::default()).is_err());
+        }
+    }
+
+    #[test]
+    fn feather_pen_name_precedes_values_slot_and_equipment() {
+        let binding = |kind| InventoryItemBindingData::new(kind, 0);
+        let item = AlchemyItem {
+            rent: RentInfo::Empty,
+            res_id: 71,
+            equipment: EquipmentItemContentData::new(
+                0, 0, 24, vec![InventoryItemMagicData { packed: (3u64 << 32) | 11 }],
+                binding(1), binding(2), binding(3), binding(4),
+            ),
+        };
+        let response = |effect, changed| StoneResponse::Accepted(StoneResult::Finished {
+            success: 1, effect, changed, slot: 17, item: item.clone(),
+        });
+        let change = StoneChange { option_code: "MATTR_STR".into(), before: 1, after: 3 };
+        let result = response(2, Some(change.clone()));
+        let wire = bytes(&result);
+        assert_eq!(wire.len(), result.byte_size());
+        assert_eq!(&wire[..6], &[1, 2, 1, 2, 9, 0]);
+        assert_eq!(&wire[6..15], b"MATTR_STR");
+        assert_eq!(&wire[15..24], &[1, 0, 0, 0, 3, 0, 0, 0, 17]);
+        assert_eq!(&wire[24..], bytes(&item));
+        let mut input = wire.as_slice();
+        let decoded = StoneResponse::read_from(&mut input, &SerdeContext::default()).unwrap();
+        assert!(input.is_empty());
+        assert!(matches!(decoded, StoneResponse::Accepted(StoneResult::Finished {
+            changed: Some(c), slot: 17, item, ..
+        }) if c == change && item.res_id == 71 && item.equipment.magic[0].packed == (3u64 << 32) | 11));
+        for effect in [0, 1] {
+            let ordinary = bytes(&response(effect, None));
+            assert_eq!(&ordinary[..5], &[1, 2, 1, effect, 17]);
+            assert_eq!(&ordinary[5..], &wire[24..]);
         }
     }
 

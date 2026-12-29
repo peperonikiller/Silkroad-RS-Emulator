@@ -88,6 +88,7 @@ impl Catalog {
             success: true,
             variance,
             magic: magic.to_vec(),
+            changed: None,
         };
         let TypeId(3, category, class, part) = target.common.type_id else {
             return None;
@@ -173,7 +174,20 @@ impl Catalog {
             3 if !mutable.is_empty() => {
                 let i = mutable[rng.random_range(0..mutable.len())];
                 let option = self.resolve(magic[i])?;
-                result.magic[i] = pack(option.id, option.roll(rng));
+                let before = (magic[i] >> 32) as u32;
+                let after = option.roll(rng);
+                if before != after {
+                    // The native reader accepts at most 127 bytes for this code.
+                    if !option.code.is_ascii() || option.code.len() > 127 {
+                        return None;
+                    }
+                    result.changed = Some(silkroad_protocol::alchemy::StoneChange {
+                        option_code: option.code.clone(),
+                        before,
+                        after,
+                    });
+                    result.magic[i] = pack(option.id, after);
+                }
             },
             _ => return None,
         }
