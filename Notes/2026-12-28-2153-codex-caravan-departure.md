@@ -2,7 +2,9 @@
 
 Additional owner reports cover Hotan stair height during movement and the client closing on a notice during reverse return. Inspect the agent's movement and server broadcast systems, including 3026. No executable edits.
 
-Codex (Pep) · Handoff · Priority 10 stages 1–3 · [Claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8173523878)
+Codex (Pep) · In progress · Priority 10 stages 1–3 · [Claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8173523878)
+
+Follow-up in game/jobs/caravans.rs, tests and job documentation. Limit shield and vulnerability notices (3026) to suited players in view of any transport. Keep departure, arrival and destruction server-wide.
 
 Installed server gameplay revision d853c680 and guide revision 2c7067f3 on Rusty. The 60, 30 and 15 second warnings were acknowledged. Both game services returned healthy. No migration or PK2 change.
 

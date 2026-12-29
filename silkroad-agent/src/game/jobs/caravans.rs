@@ -14,7 +14,7 @@ use crate::{
         pos::Position,
         status::ActiveStatusEffects,
         visibility::Visibility,
-        Despawn, GameEntity, Health,
+        Despawn, EntityReference, GameEntity, Health,
     },
     config::GameConfig,
     ext::{DbPool, EntityIdPool, Navmesh},
@@ -272,6 +272,27 @@ fn spill(count: i32, place: Position, drops: &mut MessageWriter<SpawnDrop>) {
     }
 }
 
+type Audience<'w, 's> = Query<'w, 's, (
+    &'static Client,
+    &'static crate::comp::player::Player,
+    Option<&'static Visibility>,
+    super::Dress,
+)>;
+
+fn announce(players: &Audience, text: &str, nearby: Option<&[EntityReference]>) {
+    for (client, player, view, dress) in players {
+        if let Some(carts) = nearby {
+            let Some(view) = view else { continue };
+            if dress.side().is_none() || !carts.iter().any(|cart| {
+                view.entities_in_radius.contains(cart) && !view.unannounced.contains(cart)
+            }) {
+                continue;
+            }
+        }
+        client.broadcast_notice(player, text);
+    }
+}
+
 fn travel(
     time: Res<Time>,
     server: Res<ServerId>,
@@ -280,8 +301,8 @@ fn travel(
     mut road: ResMut<Road>,
     nav: Res<Navmesh>,
     mut ids: ResMut<EntityIdPool>,
-    mut bodies: Query<(Entity, &mut Convoy, &Position, &Health, &mut GoalTracker, Has<Moving>)>,
-    players: Query<(&Client, &crate::comp::player::Player)>,
+    mut bodies: Query<(Entity, &mut Convoy, &Position, &Health, &mut GoalTracker, Has<Moving>, &GameEntity)>,
+    players: Audience,
     mut drops: MessageWriter<SpawnDrop>,
     mut cmd: Commands,
 ) {
@@ -292,21 +313,16 @@ fn travel(
         .as_secs() as i64;
     let rates = super::rates();
     let mut changes = HashSet::new();
-    let notice = |text: String| {
-        for (client, player) in &players {
-            client.broadcast_notice(player, &text);
-        }
-    };
+    let notice = |text: String| announce(&players, &text, None);
     // Check for death even while a previous checkpoint is saving. Keep a terminal
     // record after despawn so that a database retry never creates another cart.
-    for (entity, mut c, pos, hp, mut goal, moving) in &mut bodies {
+    for (entity, mut c, pos, hp, mut goal, moving, _) in &mut bodies {
         if c.stopped {
             continue;
         }
         let shield = !c.legacy && protected(epoch - c.departure, rates);
-        if shield != c.protected && changes.insert(c.id) {
-            let state = if shield { "shielded" } else { "vulnerable outside town" };
-            notice(format!("The {} caravan is now {state}.", title(c.side)));
+        if shield != c.protected && !hp.is_dead() {
+            changes.insert((c.id, c.side, shield));
         }
         c.protected = shield;
         let mut phase = "moving";
@@ -367,6 +383,15 @@ fn travel(
                 at: *pos,
             },
         );
+    }
+    // A player may see only the tail of the convoy, or several animals at once.
+    for (id, side, shield) in changes {
+        let carts: Vec<_> = bodies.iter()
+            .filter(|(_, c, ..)| c.id == id && !c.stopped)
+            .map(|(entity, _, _, _, _, _, identity)| EntityReference(entity, *identity))
+            .collect();
+        let state = if shield { "shielded" } else { "vulnerable outside town" };
+        announce(&players, &format!("The {} caravan is now {state}.", title(side)), Some(&carts));
     }
     if let Some(rx) = &mut road.pending {
         let result = match rx.try_recv() {
@@ -491,6 +516,65 @@ fn cart(t: &Trip, epoch: i64, rates: super::Rates, model: &silkroad_data::charac
             status: ActiveStatusEffects::default(),
         },
     )
+}
+
+#[cfg(test)]
+#[test]
+fn phase_notices_require_a_visible_cart_and_a_job_outfit() {
+    use bevy::ecs::system::RunSystemOnce;
+    use crate::comp::player::Player;
+    use crate::game::companions::tests::main_bag;
+    use silkroad_game_base::SpawningState;
+    use silkroad_protocol::chat::ChatUpdate;
+    use skrillax_server::Connection;
+
+    let mut world = World::new();
+    let carts = [11, 12, 13].map(|unique_id| {
+        EntityReference(world.spawn_empty().id(), GameEntity { ref_id: 35161, unique_id })
+    });
+    let mut viewers = Vec::new();
+    for (name, outfit, visible, pending, loading, local) in [
+        ("Hunter", 3, &carts[..], false, false, true),
+        ("Thief", 2, &carts[2..], false, false, true),
+        ("Distant", 3, &carts[..0], false, false, false),
+        ("Unsuited", 0, &carts[..], false, false, false),
+        ("Hidden", 2, &carts[..], true, false, false),
+        ("Loading", 3, &carts[..], false, true, false),
+    ] {
+        let (connection, peer) = Connection::detached();
+        let mut player = Player::for_test(name);
+        player.user.job = if outfit == 2 { 2 } else { 1 };
+        player.character.state = if loading { SpawningState::Loading } else { SpawningState::Finished };
+        let bag = if outfit == 0 { main_bag(&[]) } else { main_bag(&[(8, super::tests::outfit(outfit))]) };
+        let mut view = Visibility::with_radius(500.);
+        view.entities_in_radius.extend(visible.iter().copied());
+        if pending {
+            view.unannounced.extend(visible.iter().copied());
+        }
+        world.spawn((Client(connection), player, super::tests::career(Some(name)), bag, view));
+        viewers.push((name, peer, loading, local));
+    }
+    world.run_system_once(move |players: Audience| {
+        announce(&players, "departure", None);
+        announce(&players, "vulnerable", Some(&carts));
+        announce(&players, "shielded", Some(&carts));
+        announce(&players, "arrival", None);
+        announce(&players, "destruction", None);
+    }).unwrap();
+    for (name, peer, loading, local) in viewers {
+        let mut received = Vec::new();
+        while let Some(packet) = peer.sent() {
+            received.push(packet.as_packet::<ChatUpdate>().unwrap().message.clone());
+        }
+        let expected = if loading {
+            vec![]
+        } else if local {
+            vec!["departure", "vulnerable", "shielded", "arrival", "destruction"]
+        } else {
+            vec!["departure", "arrival", "destruction"]
+        };
+        assert_eq!(received, expected, "{name}");
+    }
 }
 
 #[cfg(test)]
