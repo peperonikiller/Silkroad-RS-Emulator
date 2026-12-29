@@ -50,6 +50,7 @@ fn jangan_services_match_the_packed_town() {
         let code = WorldData::character_code(id).unwrap();
         if id == 60002 {
             assert_eq!(code, "NPC_RUSTY_RAT");
+            assert_eq!(npc.raw_heading, 32768); // Half turn from the railing toward the plaza.
             assert_eq!(npc.option_mask, 5);
             assert_eq!(pos, GlobalPosition::from_ingame_position(6425.5, -32.5, 1053.5).0);
         }
