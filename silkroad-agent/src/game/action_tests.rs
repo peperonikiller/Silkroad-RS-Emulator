@@ -300,6 +300,20 @@ fn packed_curses_on_a_player_land_at_the_release_or_not_at_all() {
     assert!(landings > 0);
 }
 
+/// The heart of Jangan (84) lies in 17991 at 849,1065. Its square ends 62 units east of that.
+#[test]
+fn a_teleport_skill_never_ends_on_the_place_of_a_heart() {
+    use silkroad_game_base::LocalPosition;
+    let nav = Navmesh::flat_for_test(17991u16.into());
+    let at = |x| Position::new(LocalPosition(17991u16.into(), cgmath::Vector3::new(x, 0., 1065.)).to_global(), Heading(0.));
+    let blink = |from: f32, to: i32| {
+        let point = SkillPoint { region: 17991, x: to, y: 0, z: 1065 };
+        blink_destination(&at(from), &ActionTarget::Area(point), 250, &nav).map(|end| end.to_local().1.x.round())
+    };
+    assert_eq!([blink(1000., 850), blink(1000., 905)], [None, None]);
+    assert_eq!([blink(1000., 920), blink(860., 1000)], [Some(920.), Some(1000.)]);
+}
+
 #[test]
 #[ignore = "requires local Data.pk2"]
 fn hotan_dash_lands_on_stairs_and_can_walk_up_to_the_plaza() {

@@ -282,7 +282,7 @@ pub(crate) fn handle_damage(
                 _ => None,
             });
             let landing = nav.as_deref().zip(distance)
-                .and_then(|(nav, distance)| knockback_end(&source_pos, target_pos, distance, nav))
+                .and_then(|(nav, distance)| knockback_end(&source_pos, target_pos, distance, player, nav))
                 .filter(|end| !player || pets.push_in_range(damage_event.target.0, target_pos, end.to_location()));
             if let Some(end) = landing {
                 if player {
@@ -646,7 +646,7 @@ pub(super) fn advance_pushbacks(
 
 // Skill and field distances are in decimetres. Normalize horizontally so
 // neither range nor elevation multiplies the push.
-fn knockback_end(from: &Position, to: &Position, distance: u16, nav: &crate::ext::Navmesh)
+fn knockback_end(from: &Position, to: &Position, distance: u16, player: bool, nav: &crate::ext::Navmesh)
     -> Option<silkroad_game_base::GlobalPosition> {
     let delta = to.location().0 - from.location().0;
     let length = delta.x.hypot(delta.y);
@@ -654,7 +654,7 @@ fn knockback_end(from: &Position, to: &Position, distance: u16, nav: &crate::ext
         return None;
     }
     let end = to.location() + delta * (f32::from(distance) / length);
-    super::action::dash(to, end, nav)
+    if player { super::action::player_dash(to, end, nav) } else { super::action::dash(to, end, nav) }
 }
 
 fn hit_result(hit: &crate::event::DamageHitInstance, amount: u32, dead: bool) -> SkillPartDamage {
@@ -860,12 +860,24 @@ mod tests {
         let nav = Navmesh::flat_for_test(region);
         for scale in [1., 50.] {
             let from = at(10000. - 3. * scale, 10000. - 4. * scale);
-            let end = knockback_end(&from, &target, 50, &nav).unwrap();
+            let end = knockback_end(&from, &target, 50, true, &nav).unwrap();
             assert_eq!(end.0, cgmath::Vector3::new(10030., 0., 10040.));
         }
-        assert!(knockback_end(&target, &target, 50, &nav).is_none());
+        assert!(knockback_end(&target, &target, 50, true, &nav).is_none());
         let wall = Navmesh::walled_for_test(region, Some(target.as_protocol().pos_x + 20.));
-        assert!(knockback_end(&at(9990., 10000.), &target, 50, &wall).is_none());
+        assert!(knockback_end(&at(9990., 10000.), &target, 50, true, &wall).is_none());
+    }
+
+    /// The heart of Jangan (84) lies in 17991 at 849,1065. Its square ends 62 units east of that.
+    #[test]
+    fn nobody_is_pushed_onto_the_place_of_a_heart() {
+        use silkroad_game_base::LocalPosition;
+        let nav = crate::ext::Navmesh::flat_for_test(17991u16.into());
+        let at = |x| Position::new(LocalPosition(17991u16.into(), cgmath::Vector3::new(x, 0., 1065.)).to_global(), Heading(0.));
+        assert!(knockback_end(&at(960.), &at(930.), 50, true, &nav).is_none());
+        assert!(knockback_end(&at(960.), &at(930.), 50, false, &nav).is_some(), "monsters as before");
+        assert!(knockback_end(&at(930.), &at(960.), 50, true, &nav).is_some(), "away from it");
+        assert!(knockback_end(&at(860.), &at(880.), 50, true, &nav).is_some(), "out of it");
     }
 
     #[test]
