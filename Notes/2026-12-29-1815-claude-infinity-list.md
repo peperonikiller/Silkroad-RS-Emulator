@@ -1,6 +1,6 @@
 # The list of the Battlefields of Infinity
 
-Claude (RobinNoop) · In progress · Official-client compatibility, priority 12.
+Claude (RobinNoop) · Handoff · Official-client compatibility, priority 12.
 
 **Branch and pull request:** `feature/infinity-fights`, https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/233
 
@@ -15,7 +15,7 @@ Claude (RobinNoop) · In progress · Official-client compatibility, priority 12.
 
 ## Verification
 
-- The tests for the change are in the branch. The full check has not run yet.
+- Full check on `353329c1`: all that ran passed, 1927 and 372 tests, 12 play scenarios and the mall test. Not run, because files or packages are missing here: two winter boss tests, the GM slot test and seven portal test files.
 - **Official client:** played on the local server with the proposed fights. Before: an empty list. After: all eight battlefields. FoxTempt (level 110) registered for "Personal Dungeon (Lv. 101-110)", entered, was told that one entry is left today, began the battle at the manager and got "Stage 1" with its monsters.
 
 ## Next
