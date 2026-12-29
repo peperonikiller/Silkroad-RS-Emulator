@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
 import pg from "pg";
+import {runInNewContext} from "node:vm";
 import {botting,defaults,validate,mapOwner,characterRequest,checkGoods,outdoorTile,checkChat,dungeonTile} from "./botting.mjs";
 
 test("training actions derive ownership from the session and reject forged values",()=>{
@@ -88,7 +89,9 @@ test("botting owner, agent and PLUS contract", {skip:!process.env.BOTTING_TEST_U
         const start={revision:1,session:key,command:0};
         await assert.rejects(request("start",start));
         assert.equal((await report(0,null,12)).length,0);
-        await report(0,null);
+        const progress={level:11,current:25,required:100,capped:false,etaSeconds:null};
+        await report(0,null,10,{stats:{xp:200,progress}});
+        assert.deepEqual((await request("view")).status.stats,{xp:200,progress});
         await assert.rejects(request("offline",start));
         await assert.rejects(request("start",{...start,session:"b".repeat(32)}));
         await request("start",start);
@@ -187,4 +190,28 @@ test("dungeon centers stay separate from outdoor settings and command metadata",
     for(const patch of [{region:25000},{region:32800},{point:[0]},{point:[5000,2]},{height:NaN},{copy:1}])
         assert.throws(()=>validate({dungeonTraining:{...d,...patch}}));
     assert.throws(()=>validate({webDungeon:"32775:1"}));
+});
+
+test("level XP stays distinct from session gains and stale estimates disappear",async()=>{
+    const script=await readFile(new URL("./botting.js",import.meta.url),"utf8");
+    const progress=runInNewContext(script+"\nroadBot.levelProgress");
+    const p={level:72,current:250,required:1000,capped:false,etaSeconds:3600};
+    const s={active:true,offline:true,stats:{xp:9000,progress:p}};
+    assert.equal(progress(s,String).percent,25);
+    assert.equal(progress(s,String).detail,"250 / 1000 XP");
+    assert.equal(progress(s,String).eta,"Time to level ≈ 1h 0m");
+    p.etaSeconds=45;
+    assert.equal(progress(s,String).eta,"Time to level ≈ <1 min");
+    s.active=false;
+    assert.equal(progress(s,String).eta,"");
+    s.active=true;
+    p.etaSeconds=null;
+    assert.equal(progress(s,String).eta,"Time to level —");
+    p.required=null;
+    assert.equal(progress(s,String).text,"—");
+    p.capped=true;
+    assert.equal(progress(s,String).text,"MAX");
+    assert.equal(progress(s,String).eta,"");
+    assert.equal(progress(null,String).eta,"");
+    assert.equal(progress({stats:{xp:1}},String).text,"—");
 });

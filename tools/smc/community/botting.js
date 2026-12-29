@@ -9,6 +9,25 @@ const roadBot=(()=>{
         "M9 5H5v16h14V5h-4M9 3h6v4H9zM8 12l2 2 5-5M8 17h8");
     icons.push("M4 4h16v12H9l-5 4zM8 8h8M8 12h5");
     const icon=i=>'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="'+icons[i]+'"/></svg>';
+    function levelProgress(status, num){
+        const p=status?.stats?.progress;
+        const unavailable={percent:0,text:"—",detail:"Level XP unavailable",eta:""};
+        if(!p)return unavailable;
+        if(p.capped)return {percent:100,text:"MAX",detail:"Level cap reached",eta:""};
+        if(!(p.required>0)||!Number.isFinite(p.current))return unavailable;
+        const percent=Math.min(100,Math.max(0,100*p.current/p.required));
+        const text=(Math.floor(percent*100)/100).toFixed(2)+"%";
+        const detail=num(p.current)+" / "+num(p.required)+" XP";
+        let eta="";
+        if(status.active){
+            const seconds=p.etaSeconds;
+            const m=Math.ceil(seconds/60);
+            const duration=seconds<60?"<1 min":m<60?m+"m":m<1440?
+                Math.floor(m/60)+"h "+m%60+"m":Math.floor(m/1440)+"d "+Math.floor(m%1440/60)+"h";
+            eta="Time to level "+(seconds>0?"≈ "+duration:"—");
+        }
+        return {percent,text,detail,eta};
+    }
     async function view(id,helpers){
         if(!Number.isSafeInteger(id)||id<=0)throw Error("Select a character in Account.");
         const {api,e,btn}=helpers;
@@ -36,8 +55,11 @@ const roadBot=(()=>{
         return `<div id="bt" data-character="${id}">
         <header class="spread"><div><small>CHARACTER CONTROLS</small><h1>Botting</h1></div>${btn("My characters","#account")}</header>
         <section class="card btHero">
-        <div class="btWho"><img src="/community/portrait?id=${Number(data.model)}" alt=""><div><h2 translate="no">${e(data.name)}</h2><small>Level ${e(data.level)} · <b id="btState" role="status">Checking</b></small></div></div>
-        <div class="btVitals">${["HP","MP"].map(k=>`<label>${k}<progress id="bt${k}" max="100" value="0"></progress><span id="bt${k}Text">—</span></label>`).join("")}</div>
+        <div class="btWho"><img src="/community/portrait?id=${Number(data.model)}" alt=""><div><h2 translate="no">${e(data.name)}</h2><small>Level <span id="btLevel">${e(data.level)}</span> · <b id="btState" role="status">Checking</b></small></div></div>
+        <div class="btVitals">${["HP","MP"].map(k=>`<label>${k}<progress id="bt${k}" max="100" value="0"></progress><span id="bt${k}Text">—</span></label>`).join("")}
+            <label>XP<progress id="btLevelXP" max="100" value="0" aria-label="Level XP"></progress><span id="btLevelXPText">—</span></label>
+            <small id="btEta" title="Based on up to five minutes of recent hunt XP. Needs 30 seconds of activity and XP in the last two minutes."></small>
+        </div>
         <div class="btControls"><button data-do="start" disabled>▷ Start hunt</button><button class="outline" data-do="offline" disabled>Hunt offline</button><button data-do="stop" class="outline" disabled>■ Stop</button></div>
         <div class="btStats"><span>Session XP <b id="btXP">0</b></span><span>Kills <b id="btKills">0</b></span><span>Rare pickups <b id="btRares">None</b></span></div>
         </section>
@@ -832,6 +854,13 @@ const roadBot=(()=>{
                 q("#bt"+k).value=max?v*100/max:0;
                 set(k+"Text",max?num(v)+" / "+num(max):"—");
             }
+            const xp=levelProgress(s,num), bar=q("#btLevelXP");
+            set("Level",String(s?.stats?.progress?.level??r.level));
+            bar.value=xp.percent;
+            bar.title=xp.detail;
+            bar.setAttribute("aria-valuetext",xp.detail);
+            set("LevelXPText",xp.text);
+            set("Eta",xp.eta);
             const ids=a=>a?.map(pair=>pair[1]).filter(Boolean).join(", ")||"—";
             choices("monsters",s?.nearby,"nearby monsters");choices("exclude",s?.nearby,"nearby monsters");
             choices("skills",(s?.learned||sheet?.learned)?.filter(a=>a[2]==="Attack"),"learned attacks");
@@ -950,5 +979,5 @@ const roadBot=(()=>{
         }
         render();readSheet();setTimeout(sync,2400);
     }
-    return {view,mount};
+    return {view,mount,levelProgress};
 })();
