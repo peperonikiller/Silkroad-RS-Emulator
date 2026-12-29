@@ -662,3 +662,22 @@ fn the_films_are_as_long_as_the_server_thinks() {
         assert_eq!((seconds, said.as_slice()), (scene.film.seconds, lines), "{}", scene.film.name);
     }
 }
+
+/// On 28 December 2026 the official client kept both where they had appeared.
+#[test]
+fn the_client_hears_that_the_companion_walks() {
+    for (quest, rows) in [
+        (LETTER, vec![(LETTER, QuestState::Completed), (ESCAPE, QuestState::Hunting)]),
+        (VISIT, vec![(VISIT, QuestState::Hunting)]),
+    ] {
+        let mut game = Game::with_scenes();
+        let (a, peer) = game.guest(1, &rows);
+        assert!(game.visit(a, quest));
+        game.step(1);
+        let (_, _, companion) = game.escorts()[0];
+        let uid = game.app.world().get::<GameEntity>(companion).unwrap().unique_id;
+        let shown = crate::sync::follower_steps(&mut game.app, a, &peer, uid);
+        assert!((1..20).contains(&shown.messages), "{quest}: {} messages in three seconds", shown.messages);
+        assert!(shown.gap < 5., "{quest}: {} units away from the shown way", shown.gap);
+    }
+}

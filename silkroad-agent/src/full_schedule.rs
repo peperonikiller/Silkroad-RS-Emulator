@@ -103,6 +103,7 @@ fn run(systems: bool, winter: bool) {
     assert!(app.should_exit().is_none());
     if systems {
         the_ghosts_of_the_ritual_leave_their_fragment(&mut app);
+        the_client_sees_the_companions_keep_up(&mut app);
     }
     if winter {
         use crate::comp::{monster::SpawnedBy, GameEntity};
@@ -212,6 +213,77 @@ fn the_ghosts_of_the_ritual_leave_their_fragment(app: &mut App) {
         let sent: Vec<_> = std::iter::from_fn(|| peer.sent()).map(|packet| packet.opcode()).collect();
         assert!(sent.contains(&0x3019), "{sent:x?}");
         world.despawn(hunter);
+    }
+    app.world_mut().resource_mut::<crate::config::GameConfig>().systems.scenes = films;
+}
+
+/// ShinMoo in 308 and WalYoung in 310 on the map of the client, from their first appearance on.
+/// Follows the messages like the client: the spawn says where somebody stands, B021 where they go.
+fn the_client_sees_the_companions_keep_up(app: &mut App) {
+    use crate::agent::component::{Agent, MovementState};
+    use crate::agent::{goal::GoalTracker, state::{AgentStateQueue, Idle}};
+    use crate::comp::{damage::DamageReceiver, exp::Leveled, inventory::PlayerInventory, net::Client, player::Player};
+    use crate::comp::{pos::Position, status::ActiveStatusEffects, visibility::Visibility, GameEntity, Health, Mana};
+    use crate::game::{instance::{EnterTrial, Escort}, quest::{QuestJournal, QuestSession}, recovery::Recovery};
+    use crate::input::PlayerInputEvent;
+    use silkroad_agent_persistence::{QuestState, StoredQuest};
+    use silkroad_game_base::{Heading, LocalPosition, SpawningState};
+    use silkroad_protocol::movement::{MovementTarget, PlayerMovementRequest};
+    let films = std::mem::take(&mut app.world_mut().resource_mut::<crate::config::GameConfig>().systems.scenes);
+    // The way in, the quest of the way, the companion and where the player goes.
+    for (door, quest, model, goal) in [(307, 308, 22657, (-1335., 642.)), (310, 310, 22658, (-1215., -950.))] {
+        let (connection, peer) = skrillax_server::Connection::detached();
+        let mut player = Player::for_test("companion");
+        player.character.state = SpawningState::Finished;
+        (player.user.id, player.character.id) = (910_000 + quest as i32, 910_000 + quest);
+        let town = LocalPosition(25000.into(), cgmath::Vector3::new(1000., 0., 1000.)).to_global();
+        let me = GameEntity { unique_id: 910_000 + quest, ref_id: 1907 };
+        let mut journal = QuestJournal::for_test(StoredQuest::new(door, QuestState::Completed));
+        journal.note_for_test(StoredQuest::new(quest, QuestState::Hunting));
+        let leader = app.world_mut().spawn((
+            (Client(connection), player, me, Position::new(town, Heading(0.)), Health::new(1_000_000), Mana::with_max(100)),
+            (Leveled::new(100, 100), PlayerInventory::for_test(45), Visibility::with_radius(500.)),
+            (GoalTracker::default(), AgentStateQueue::default(), Agent::new(16., 50., 100.), MovementState::default_player(), Idle),
+            (ActiveStatusEffects::default(), DamageReceiver::default(), QuestSession::default(), journal),
+        )).id();
+        app.world_mut().write_message(EnterTrial { player: leader, quest: door });
+        app.update();
+        let mut entity = app.world_mut().entity_mut(leader);
+        let place = entity.get::<Recovery>().and_then(Recovery::destination).expect("the way in is open");
+        entity.insert(place).remove::<Recovery>();
+        entity.get_mut::<Player>().unwrap().character.state = SpawningState::Finished;
+        for _ in 0..10 {
+            app.update();
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let world = app.world_mut();
+        let (body, companion, first) = world.query::<(Entity, &GameEntity, &Escort, &Position)>().iter(world)
+            .find(|(_, body, escort, _)| body.ref_id == model && escort.owner.0 == leader)
+            .map(|(entity, body, _, at)| (entity, body.unique_id, *at)).expect("the companion has come");
+        while peer.sent().is_some() {}
+        let mut shown = crate::sync::Shown::new(&first);
+        let goal = LocalPosition(32771.into(), cgmath::Vector3::new(goal.0, 0., goal.1)).to_global().to_location();
+        for _ in 0..80 {
+            let here = *app.world().get::<Position>(leader).unwrap();
+            let next = app.world().resource::<crate::ext::Navmesh>().next_waypoint(&here, goal.with_y(here.position().0.y), |_| true);
+            let next = next.expect("the way is open").with_y(here.position().0.y).to_local();
+            let kind = MovementTarget::targetlocation(next.0.id(), next.1.x as i32, next.1.y as i32, next.1.z as i32);
+            app.world_mut().write_message(PlayerInputEvent::new(leader, PlayerMovementRequest { kind }));
+            for _ in 0..5 {
+                app.update();
+                shown.hear(&peer, companion, app.world().get(body).expect("still the same body"));
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        }
+        let world = app.world_mut();
+        let [here, there] = [leader, body].map(|who| *world.get::<Position>(who).unwrap());
+        println!("{quest}: the player walked {} units, the companion ends {} behind after {} messages, at most {} beside the shown way",
+            first.distance_to(&here).sqrt(), there.distance_to(&here).sqrt(), shown.messages, shown.gap);
+        assert!(first.distance_to(&here) > 200. * 200., "{quest}: the player walks");
+        assert!(there.distance_to(&here) < 60. * 60., "{quest}: the companion keeps up");
+        assert!((1..100).contains(&shown.messages), "{quest}: {} messages in eight seconds", shown.messages);
+        assert!(shown.gap < 10., "{quest}: {} units beside the shown way", shown.gap);
+        world.despawn(leader);
     }
     app.world_mut().resource_mut::<crate::config::GameConfig>().systems.scenes = films;
 }
