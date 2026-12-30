@@ -93,7 +93,7 @@ pwsh -File tools/smc/Start-SMC.ps1
 
 ## Parity tracker
 
-Sign in as an administrator and open **Parity tracker** at `/admin#parity`. Select a status count for Level 110 checks, or filter all scopes by phase, status, file, contributor or PR. Open a row for source and reference links. Record an owner, the next action and the PR number. Use the [roadmap](../../ROADMAP.md) definitions before marking a comparison verified.
+Sign in as an administrator and open **Parity tracker** at `/admin#parity`. Select a status count for Level 140 checks, or filter all scopes by phase, status, file, contributor or PR. Open a row for source and reference links. Record an owner, the next action and the PR number. Use the [roadmap](../../ROADMAP.md) definitions before marking a comparison verified.
 
 The local console stores reviews in `%LOCALAPPDATA%\SilkyRoad\SMC\parity-reviews.json` under its Windows service account. Include it in private backups. Only one console should write this file. If someone else saves first, copy your draft, reload the list and reconcile the changes. Reviews stay on the host. Use sanitized summaries and keep credentials, player data and recordings out of reviews.
 

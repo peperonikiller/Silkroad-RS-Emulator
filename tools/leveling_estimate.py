@@ -17,7 +17,7 @@ from npc_shops import rows
 
 ROOT = Path(__file__).resolve().parents[1]
 DOCS = ROOT / "docs"
-CAP = 110
+CAP = 140
 BANDS = [(1, 10)] + [(low, low + 10) for low in range(10, CAP, 10)]
 # Assumptions, all of them on the page.
 PAUSE = 3.0  # seconds between two kills: walking, picking up, potions
@@ -47,10 +47,18 @@ class World:
             # Ordinary monsters in the open world. Regions from 32768 on are caves.
             if row[0].isdigit() and int(row[0]) in monsters and int(row[1]) < 32768:
                 nests[int(row[0])] += 1
+        # The older nest export predates Shambhala. Count its Ice and Fire
+        # Temple positions directly, without double counting a newer export.
+        sky = collections.Counter(int(r[0]) for r in rows(text, "npcpos.txt")
+                                  if r[0].isdigit() and int(r[1]) < 32768
+                                  and int(r[0]) in monsters
+                                  and monsters[int(r[0])][0].startswith(("MOB_SKYTEMPLE_A_", "MOB_SKYTEMPLE_B_")))
+        nests.update({key: count for key, count in sky.items() if key not in nests})
         self.fields = collections.defaultdict(list)
         for monster, places in nests.items():
             code, level, exp, hp = monsters[monster]
-            if 0 < exp < 30000 and hp / exp < 6 and not re.search("_GOD_|JUPITER|_QT_", code):
+            limit = 60000 if monster in sky else 30000
+            if 0 < exp < limit and hp / exp < 6 and not re.search("_GOD_|_QT_", code):
                 self.fields[level].append((places, exp, hp))
         self.quests = [
             {**quest, **{key: int(quest[key]) for key in ("level", "kills", "boss_kills", "exp", "quest")},
@@ -118,16 +126,16 @@ def play(world, race, quests=None, bosses=False, own_share=1.0, rate=1.0, build=
             if build:
                 band["seconds"] += count * (world.seconds(build, level) + pause)
 
-        def finish(quest):
+        def finish(quest, runs=1):
             nonlocal exp
-            kill(quest["kills"])
-            exp += quest["exp"]
+            kill(quest["kills"] * runs)
+            exp += quest["exp"] * runs
             completed.add(quest["quest"])
-            band["quests"] += 1
-            band["bosses"] += quest["boss_kills"]
-            band["quest_exp"] += quest["exp"]
-            band["quest_kills"] += quest["kills"]
-            band["seconds"] += QUEST_MINUTES * 60 if build else 0
+            band["quests"] += runs
+            band["bosses"] += quest["boss_kills"] * runs
+            band["quest_exp"] += quest["exp"] * runs
+            band["quest_kills"] += quest["kills"] * runs
+            band["seconds"] += QUEST_MINUTES * 60 * runs if build else 0
 
         while exp < need:
             open_quests = [quest for quest in allowed if quest["level"] <= level and quest["quest"] not in done and unlocked(quest)
@@ -143,7 +151,12 @@ def play(world, race, quests=None, bosses=False, own_share=1.0, rate=1.0, build=
             again = [quest for quest in allowed if quest["limit"] == "Unlimited" and quest["level"] <= level
                      and unlocked(quest) and quest["exp"] and quest["kills"] >= 100 and not quest["boss_kills"]] if quests == "repeat" else []
             if again:
-                finish(max(again, key=lambda quest: quest["exp"] / quest["kills"]))
+                best = max(again, key=lambda quest: quest["exp"] / quest["kills"])
+                # A first turn-in may unlock a different quest. Once completed,
+                # the choices stay fixed until the next level, even at level 139.
+                reward = best["exp"] + best["kills"] * gain
+                runs = math.ceil((need - exp) / reward) if best["quest"] in completed else 1
+                finish(best, runs)
                 continue
             kill((need - exp) / gain)
             exp = need
@@ -177,7 +190,9 @@ def page(world):
     say(f"How many kills, quests and hours a character needs to reach level {CAP} on this server. Written by "
         "`tools/leveling_estimate.py`, so change the tool and not this page.\n")
     say("These are estimates. The experience rules, monsters and quests are those of the server. The kill times are measured "
-        "with its combat code, not in the official client. The [assumptions](#assumptions) matter most for the hours.\n")
+        "with its combat code. The [assumptions](#assumptions) matter most for the hours.\n")
+    say(f"**Check the last ten levels against live iSRO.** The local level table requires {number(world.need[CAP - 1])} EXP "
+        f"for {CAP - 1} to {CAP}. This dominates the results. The model excludes event boosts and other sources outside the listed scenarios.\n")
     say("## Short answer\n")
     say(f"At the rates of the default configuration (`experience = 1.0`), a lone player needs {number(sum(world.need[level] for level in range(1, CAP)))} EXP. "
         "Kills are ordinary monsters of the own level.\n")
@@ -236,7 +251,7 @@ def page(world):
         "experience of a lone player.\n")
 
     say("## Quests that are left out\n")
-    say("| Quests | Chinese | European | EXP in one round, up to level 109 |\n| --- | ---: | ---: | ---: |")
+    say(f"| Quests | Chinese | European | EXP in one round, up to level {CAP - 1} |\n| --- | ---: | ---: | ---: |")
     groups = [("Daily, can be done every day", lambda quest: quest["limit"] == "Daily"),
               ("With a boss, once", lambda quest: quest["boss_kills"] and quest["limit"] == "Once" and not quest["job"]),
               ("With a boss, again and again", lambda quest: quest["boss_kills"] and quest["limit"] == "Unlimited" and not quest["job"]),
@@ -250,7 +265,7 @@ def page(world):
     say(f"""- **Kill times:** [leveling-kill-times.tsv](leveling-kill-times.tsv) names the gear, skills and conditions of each line. Best ordinary gear of the level without upgrades or blue options, no timed buffs, one monster at a time, MP never runs out.
 - **Between two kills:** {PAUSE:g} seconds to walk, pick up and drink. This is a guess. The Auto-Hunt of the official client alone waits 1 to 1.5 seconds before it picks something up.
 - **Each quest:** {QUEST_MINUTES} minutes to walk and talk. Also a guess.
-- **Monsters:** ordinary field monsters closest to the own level, by the number of their nests. Champions and giants give more for more HP, so they change the number of kills more than the time.
+- **Monsters:** ordinary monsters near the player’s level, weighted by spawn count. This includes Jupiter and the Ice and Fire Temples. Champions and giants give more for more HP, so they change the number of kills more than the time.
 - **Masteries** are kept at the level. With lower masteries monsters give less EXP and more SP.
 - **Not counted:** deaths (2 percent of the level each), rest, wars and trade, premium bonuses, upgraded gear, buffs of others, attacks on several monsters.
 

@@ -1,18 +1,19 @@
 // Stable keys identify saved reviews. A path points to the surface to inspect,
 // including the closest implemented service for a missing action.
+export const milestone = "Level 140";
 export const phases = [
     "Core gameplay and stability", "Economy and items", "World and quests",
     "Multiplayer and competition", "Events and services", "Full progression"
 ];
 export const statuses = ["Missing", "Partial", "Implemented", "Tested", "Verified", "Custom"];
-export const baseline = "8aaa6dcd41a9fee3637db1751ba6180d88451750";
+export const baseline = "19f933ff4142e3dab7583a804b0d16a640e4fa42";
 export const rows = [];
 function phase(number, checks) {
     for (const [id, name, status, source, guide, next, info = {}] of checks) {
         const path = source.includes(".") ? source : "silkroad-agent/src/game/" + source + ".rs";
         const ref = guide.includes(".") ? guide : "docs/" + (guide.startsWith("/") ? guide.slice(1) : "systems/" + guide) + ".md";
         rows.push({id, phase:number, name, status, path, ref, next,
-            scope:status === "Custom" ? "Custom" : "Level 110", ...info});
+            scope:status === "Custom" ? "Custom" : milestone, ...info});
     }
 }
 const observed = "Live international server, Dec 30, 2026. Client build unconfirmed. ";
@@ -68,9 +69,9 @@ phase(3, [
     ["tomb","Pharaoh’s Tomb","Implemented","instance/tomb","pharaoh-tomb","Replay each difficulty. Check gates, boss order and independent party rewards."],
     ["shadows","Dungeon of Vicious Shadows","Implemented","instance/shadows","vicious-shadows","Check the minimum party, ticket consumption and expiry during a fight."],
     ["viper","White Viper finale","Implemented","white_viper_tests","white-viper","Replay the final encounter and check quest completion after reconnect."],
-    ["jupiter","Jupiter Temple","Partial","instance/temple","jupiter-temple","Check hall and hideout doors, portal notices, extra tickets and drops above 110.",{scope:"Above 110"}],
-    ["arabia","Arabia and Baghdad","Partial","instance/arabia","arabia-dungeon","Check field access, instance gates and Kalia progression on a higher cap.",{scope:"Above 110"}],
-    ["sky","Sky Temple","Implemented","late_areas","sky-temple","Check entry and upper-level quest requirements on a higher cap.",{scope:"Above 110"}]
+    ["jupiter","Jupiter Temple","Partial","instance/temple","jupiter-temple","Check hall and hideout doors, portal notices, extra tickets and drops at levels 111–120."],
+    ["arabia","Arabia and Baghdad","Partial","instance/arabia","arabia-dungeon","Check field access, instance gates and Kalia progression through levels 121–130."],
+    ["sky","Sky Temple","Implemented","late_areas","sky-temple","Check the Ice Temple gate at 125, the other gates at 131 and quest progression through 140."]
 ]);
 phase(4, [
     ["matching","Party matching","Implemented","party","party-basics","Check level filters, invite expiry and leader disconnect with two clients."],
@@ -109,7 +110,7 @@ phase(5, [
     ["admin","Administration and scheduling","Custom","tools/smc/server.mjs","admin-operations","Verify operator access, audit logs and restart safety in isolation."]
 ]);
 phase(6, [
-    ["china","Chinese progression to 110","Partial","starter_gear","/leveling-estimate","Play from creation through level 110 at reference rates. Record blocked quests and gear gaps without GM help."],
-    ["europe","European progression to 110","Partial","race_quest_tests","/leveling-estimate","Repeat on a European character including group play, class equipment and promotion gates."],
-    ["higher","Progression above 110","Partial","late_areas","jupiter","Test each subsequent bracket with its own reference build and record level-dependent loot gaps.",{scope:"Above 110"}]
+    ["china-140","Chinese progression to 140","Partial","starter_gear","/leveling-estimate","Play from creation through level 140 at reference rates. Record blocked quests and gear gaps without GM help."],
+    ["europe-140","European progression to 140","Partial","race_quest_tests","/leveling-estimate","Repeat on a European character including group play, class equipment and promotion gates."],
+    ["higher-140","Endgame progression and level cap","Partial","late_areas","jupiter","Check the 110→111, 120→121 and 130→131 transitions. Compare the local 255,015,336,983,235 XP requirement at 139→140 with live iSRO. Test XP, SP and stat points after a kill and quest hand-in at cap. Reconnect and check the saved values."]
 ]);

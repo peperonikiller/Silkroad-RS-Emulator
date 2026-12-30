@@ -26,7 +26,8 @@
         if(label||list.includes(before))el.value=before;
     }
     function summary(){
-        const base=data.rows.filter(row=>row.scope==="Level 110");
+        text("parityMilestone","Verified "+data.milestone);
+        const base=data.rows.filter(row=>row.scope===data.milestone);
         const count=s=>base.filter(row=>row.status===s).length;
         text("parityTotal",count("Verified")+" of "+base.length+" checks");
         text("parityBaseline","Source snapshot · "+data.baseline.slice(0,8));
@@ -37,7 +38,7 @@
             button.append(node("strong",count(s)),node("span",s));
             button.onclick=()=>{
                 clearFilters();
-                scope.value="Level 110";
+                scope.value=data.milestone;
                 status.value=s;
                 filter();
             };

@@ -18,7 +18,7 @@ export const fields = [
     { key: "game.drop.experience", label: "EXP Rate", description: "مضاعف خبرة قتل الوحوش", default: 1, min: 0, max: 10000, step: "any" },
     { key: "game.drop.sp-experience", label: "SP Rate", description: "مضاعف خبرة الـ Skill Points من الوحوش", default: 1, min: 0, max: 10000, step: "any" },
     { key: "game.loot.rate", label: "Loot Rate", description: "مضاعف فرص الاختيار من جداول الـ Loot", default: 1, min: 0, max: 100, step: "any" },
-    { key: "game.max-level", label: "Max Level", description: "سقف الترقية للشخصيات", default: 110, min: 1, max: 255, step: 1 },
+    { key: "game.max-level", label: "Max Level", description: "سقف الترقية للشخصيات", default: 140, min: 1, max: 255, step: 1 },
     { key: "max-player-count", label: "Session Limit", description: "الحد الأقصى للجلسات والحجوزات", default: 10, min: 1, max: 65535, step: 1 },
     { key: "game.spawner.amount", label: "Monster Spawn Limit", description: "حد الوحوش لكل نقطة سباون عادية", default: 10, min: 0, max: 100, step: 1 },
     { key: "game.spawner.radius", label: "Spawn Radius", description: "نطاق السباون حول نقطة الظهور", default: 500, min: 1, max: 1920, step: "any" },

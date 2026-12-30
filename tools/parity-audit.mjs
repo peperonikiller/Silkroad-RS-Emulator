@@ -2,7 +2,7 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import assert from "node:assert/strict";
-import { baseline, rows, statuses, phases } from "./smc/parity-catalog.mjs";
+import { baseline, milestone, rows, statuses, phases } from "./smc/parity-catalog.mjs";
 
 const git = (...args) => execFileSync("git", args, {encoding:"utf8",maxBuffer:32*1024*1024}).trimEnd();
 const files = new Set(git("ls-tree","-r","--name-only",baseline).split("\n"));
@@ -38,12 +38,14 @@ for(const [kind,pattern,paths] of [
     }
 }
 const quest = git("show",baseline+":docs/quest-coverage.tsv").split("\n").slice(1);
+const cap = git("show",baseline+":silkroad-agent/conf/default.toml").match(/^max-level = (\d+)$/m)?.[1];
+assert.equal(milestone,"Level "+cap,"Update the milestone and inventory snapshot together");
 const available = quest.filter(line=>line.split("\t")[4]==="AVAILABLE").length;
 const root="https://github.com/peperonikiller/Silkroad-RS-Emulator/blob/"+baseline+"/";
 const lines = [
     "# Server parity inventory", "",
     "Source snapshot ["+baseline.slice(0,8)+"]("+root+"ROADMAP.md). The scan counts all "+files.size+" tracked files, including migrations, data and notes. It found "+flags.length+" review markers. The "+rows.length+" scenarios below are a first manual selection. File counts, keyword hits and test declarations do not establish gameplay coverage.", "",
-    "The quest index marks "+available+" of "+quest.length+" records available. Live completion, rewards and eligibility still require comparison.", "",
+    "At level "+cap+", the quest index marks "+available+" of "+quest.length+" records available. Live completion, rewards and eligibility still require comparison.", "",
     "Rebuild with `node tools/parity-audit.mjs` after advancing the baseline in `tools/smc/parity-catalog.mjs`. Use `--check` to check this report. Saved admin reviews stay on the host.", "",
     "## Scenarios", "", "Source links point to the nearest service even for missing actions. The admin panel tracks subsequent tests, evidence and assignments.", ""
 ];

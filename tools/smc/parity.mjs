@@ -1,7 +1,7 @@
 import {readFileSync, renameSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
 import {randomUUID} from "node:crypto";
-import {baseline, phases, rows, statuses} from "./parity-catalog.mjs";
+import {baseline, milestone, phases, rows, statuses} from "./parity-catalog.mjs";
 import {RequestError} from "./request.mjs";
 
 // One operator process per settings directory, like the scheduler. Keep reviews
@@ -48,7 +48,7 @@ export function parityTracker(dir){
         return saved;
     }
     function view(state=read()){
-        return {version:baseline+"-"+state.version,baseline,phases,statuses,rows:rows.map(row=>({
+        return {version:baseline+"-"+state.version,baseline,milestone,phases,statuses,rows:rows.map(row=>({
             ...row,...state.edits[row.id],original:row.status
         }))};
     }

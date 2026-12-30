@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {mkdtempSync, rmSync, readFileSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
+import {fields} from "./settings.mjs";
 import {parityTracker} from "./parity.mjs";
 
 function setup(t){
@@ -23,7 +24,14 @@ test("scopes and baseline references are consistent",t=>{
         assert(r.path && r.ref && r.next);
     }
     assert(view.rows.some(r=>r.scope==="Deferred"&&r.id==="mall"));
-    assert(view.rows.some(r=>r.scope==="Above 110"));
+    const cap=fields.find(field=>field.key==="game.max-level").default;
+    const defaults=readFileSync(new URL("../../silkroad-agent/conf/default.toml",import.meta.url),"utf8");
+    assert.equal(cap,140);
+    assert.match(defaults,/^max-level = 140$/m);
+    assert.equal(view.milestone,"Level "+cap);
+    for (const id of ["jupiter","arabia","sky","china-140","europe-140","higher-140"])
+        assert.equal(view.rows.find(r=>r.id===id)?.scope,view.milestone);
+    assert(view.rows.every(r=>[view.milestone,"Custom","Deferred"].includes(r.scope)));
 });
 test("only complete comparisons can be verified and stale edits cannot overwrite",t=>{
     const {dir,tracker,body}=setup(t);

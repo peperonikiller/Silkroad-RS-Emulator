@@ -556,7 +556,7 @@ fn the_quests_for_the_levelling_estimate() {
     let rules = StarterQuests::from_world(&npcs, &mesh, true);
     let mut table = String::from("quest\tcode\tlevel\trace\tjob\tlimit\tprevious\tkills\tboss_kills\texp\tsp\n");
     let mut written = 0;
-    for quest in rules.0.iter().filter(|quest| quest.can_offer(LEVEL) && audited(quest.id())) {
+    for quest in rules.0.iter().filter(|quest| quest.can_offer(140) && audited(quest.id())) {
         let definition = quest.definition;
         // The kills until every objective is full, with the chance of each item.
         let (mut kills, mut bosses) = (0., 0.);
