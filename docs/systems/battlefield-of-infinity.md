@@ -36,7 +36,7 @@ The data has 101 monsters made for these battlefields, `MOB_MUHAN_AM_CRAB_CLON` 
 - the time limit
 - the place of the Guardian Stone
 - the places of the Morph Stones (NPC 40427 to 40442). What they do is in the data, see below
-- the rewards. Only the setting `REF_STRUCT_GUARD_REWARD_EXP_RATIO` is there, without what it multiplies
+- the rewards. Only the setting `REF_STRUCT_GUARD_REWARD_EXP_RATIO` is there, without what it multiplies. The text after a victory (`UIIT_MSG_WAVE_CLEAR`) says "Please get the items around the box", so a treasure box (40459, `NPC_MUHAN_TREASUREBOX_SOLO_95`) with items around it belongs to the end. No file says which items
 
 The rewards are not built. Monsters give their normal experience and drops.
 
@@ -127,7 +127,9 @@ A yes to the question of a stone turns the player into its monster for 15 minute
 
 Item 39746 (`ITEM_ETC_MUHAN_ALL_SPOTION`, type 3/3/1/13) restores 70% of maximum HP and MP, capped at each maximum. The 1.696 item parameters and the description `SN_ITEM_ETC_ALL_SPOTION_MUHAN_TT_DESC` agree on the amounts and the battlefield restriction.
 
-The agent accepts a normal `704C` only for an admitted, living character in a waiting or fighting copy before its deadline. It uses the existing potion recovery rules, `B04C` stack count and `3057` bar update. Allowing use while waiting and the existing one-second reuse interval for this subtype are local choices pending a live comparison. This change opens no fights.
+The agent accepts a normal `704C` only for an admitted, living character in a waiting or fighting copy before its deadline. It uses the existing potion recovery rules, `B04C` stack count and `3057` bar update. Allowing use while waiting and the existing one-second reuse interval for this subtype are local choices pending a live comparison.
+
+Tried in the official client on 29 December 2026: inside the battlefield one dose filled about 70% of both bars at once, and one item was gone.
 
 With a configured test fight, try two doses from town and from inside the battlefield. Starting at 10/100 HP and 90/200 MP, the town attempt should leave both doses intact. One successful use inside should leave 80/100 HP, 200/200 MP and one dose. Retry immediately, then reconnect to check the remaining stack. Compare official iSRO 1.696 with Rust. The automated test `battle_nostrum_only_restores_both_bars_in_the_admitted_copy` needs local Media.
 
