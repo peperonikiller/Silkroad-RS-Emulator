@@ -973,7 +973,7 @@ fn shipped_seals_replace_gear_instead_of_adding_a_second_roll() {
                     .find(|r| r.pool == "elixirs-reinforce")
                     .unwrap()
                     .chance,
-                0.0036
+                0.005
             );
         }
     }
