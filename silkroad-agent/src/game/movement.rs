@@ -44,13 +44,18 @@ pub(crate) fn movement_monster(
     views: Query<&crate::comp::visibility::Visibility>,
     mut commands: Commands,
     mut scan_elapsed: Local<Duration>,
+    mut slots: Local<super::target_limit::Slots>,
 ) {
     *scan_elapsed += delta.delta();
     let scan = *scan_elapsed >= Duration::from_millis(250);
     if scan {
         *scan_elapsed = Duration::ZERO;
     }
+    slots.rebuild(monsters.iter().filter_map(|((mob, ..), _, goal, _, _, _, hp, ..)| {
+        Some((mob, goal.attack_target().filter(|_| !hp.is_dead())?))
+    }));
     for ((entity, pos, identity, raid, guard), mut stroll, mut goal, mut states, mut speed, mut monster, mut health, mut damage_receiver, idle, status) in &mut monsters {
+        if health.is_dead() { continue; }
         // It is after other monsters, see `hostility::tempted`.
         if status.is_some_and(|status| status.bad_status.has(BadStatusType::Confusion)) {
             continue;
@@ -72,15 +77,30 @@ pub(crate) fn movement_monster(
                 {
                     return None;
                 }
-                let target = match goal.attack_target().or(monster.target) {
-                    Some(id) if id == raid.cart && pos.distance_to(transport) <= radius * radius => id,
-                    _ => raid.owner,
+                let cart_near = pos.distance_to(transport) <= radius * radius;
+                let choices = if goal.attack_target().or(monster.target) == Some(raid.cart) {
+                    [raid.cart, raid.owner]
+                } else {
+                    [raid.owner, raid.cart]
                 };
+                let target = choices.into_iter().find(|&id| {
+                    (id != raid.cart || cart_near) && slots.available(entity, id)
+                });
                 Some((target, radius))
             };
             let Some((target, radius)) = pursuit() else {
+                slots.change(entity, goal.attack_target(), None);
                 goal.reset();
                 commands.entity(entity).try_despawn();
+                continue;
+            };
+            slots.change(entity, goal.attack_target(), target);
+            let Some(target) = target else {
+                if goal.has_goal() {
+                    goal.reset();
+                    if !idle { states.push(Transition::force(AgentState::Idle)); }
+                }
+                monster.target = None;
                 continue;
             };
             stroll.center = pos.location();
@@ -112,25 +132,54 @@ pub(crate) fn movement_monster(
         // no new hit. Periodic reevaluation also picks up damage-over-time ticks.
         let current = goal.attack_target();
         let previous = current.or(monster.target);
-        if !stroll.returning && previous.is_some() && stroll.in_pursuit_area(pos.location())
-            && (scan || !current.is_some_and(eligible))
+        // A crowded-out attacker keeps its damage and retries even if passive.
+        let waiting_for_slot = previous.is_none() && scan && damage_receiver.has_threat()
+            && damage_receiver.waiting_since.is_none();
+        let mut lost_waiting_target = false;
+        if !stroll.returning && stroll.in_pursuit_area(pos.location())
+            && (waiting_for_slot || previous.is_some() && (scan || !current.is_some_and(eligible)))
         {
+            let mut crowded = false;
+            let mut candidate = |actor| {
+                if !eligible(actor) { return None; }
+                if slots.available(entity, actor) { return Some(actor); }
+                crowded = true;
+                None
+            };
             let next = damage_receiver.preferred(current, |uid| {
-                let actor = lookup.as_ref()?.get_entity_for_id(uid)?;
-                eligible(actor).then_some(actor)
+                candidate(lookup.as_ref()?.get_entity_for_id(uid)?)
             }).or_else(|| {
                 let owner = previous?;
                 if eligible(owner) || guard.is_some() { return None; }
-                pets.iter().find(|(entity, body, ..)| body.0 == owner && eligible(*entity)).map(|row| row.0)
+                pets.iter().filter(|(_, body, ..)| body.0 == owner)
+                    .find_map(|(pet, ..)| candidate(pet))
             });
+            if next.is_none() && crowded && previous.is_some() && !current.is_some_and(eligible) {
+                // A full replacement target is not a reason to heal and
+                // erase the fight. Retry while it stays within the leash.
+                slots.change(entity, current, None);
+                if goal.has_goal() {
+                    goal.reset();
+                    if !idle { states.push(Transition::force(AgentState::Idle)); }
+                }
+                monster.target = None;
+                continue;
+            }
+            if waiting_for_slot && !crowded && next.is_none() && lookup.is_some() {
+                // Even a passive monster waiting its turn must reset if
+                // everybody has since left, died or disappeared.
+                lost_waiting_target = true;
+                goal.reset();
+            }
             if let Some(next) = next.filter(|&next| Some(next) != current) {
                 goal.switch_goal(AgentGoal::attacking(next));
                 if !idle { states.push(Transition::force(AgentState::Idle)); }
             }
         }
         let target = goal.attack_target();
+        slots.change(entity, current, target);
         let valid = target.is_some_and(eligible);
-        if monster.target.is_some() && target.is_none() {
+        if lost_waiting_target || (monster.target.is_some() && target.is_none()) {
             stroll.returning = true;
         }
         if monster.target != target {
@@ -152,6 +201,7 @@ pub(crate) fn movement_monster(
                 }
                 continue;
             }
+            slots.change(entity, Some(target), None);
             stroll.returning = true;
             monster.target = None;
             goal.reset();
@@ -196,8 +246,10 @@ pub(crate) fn movement_monster(
         }
 
         if scan && stroll.sight > 0.0 && stroll.in_pursuit_area(pos.location()) {
+            let mob = entity;
             let target = players
                 .iter()
+                .filter(|(id, ..)| slots.available(mob, *id))
                 .filter_map(|(entity, player, health, p, status, contests)| {
                     if player.copy_number() != pos.copy_number()
                         || p.character.state != silkroad_game_base::SpawningState::Finished
@@ -217,7 +269,7 @@ pub(crate) fn movement_monster(
                     .then_some((entity, distance))
                 })
                 .chain(pets.iter().filter_map(|(entity, _, at, hp)| {
-                    if guard.is_some() || hp.is_dead() || pos.copy_number() != at.copy_number() { return None; }
+                    if !slots.available(mob, entity) || guard.is_some() || hp.is_dead() || pos.copy_number() != at.copy_number() { return None; }
                     let distance = pos.distance_to(at);
                     (distance <= stroll.sight * stroll.sight && stroll.in_pursuit_area(at.location())
                         && navmesh.clear_segment(pos, at, |point| stroll.in_pursuit_area(point)))
@@ -225,6 +277,7 @@ pub(crate) fn movement_monster(
                 }))
                 .min_by(|a, b| a.1.total_cmp(&b.1));
             if let Some((entity, _)) = target {
+                slots.change(mob, None, Some(entity));
                 if **speed != MovementSpeed::Running {
                     **speed = MovementSpeed::Running;
                 }
@@ -381,4 +434,45 @@ fn a_monster_stunned_in_mid_swing_keeps_its_target_and_does_not_walk_home() {
         assert!(!monster.get::<RandomStroll>().unwrap().returning, "mid_swing={mid_swing}");
         assert_eq!(monster.get::<GoalTracker>().unwrap().attack_target(), Some(player), "mid_swing={mid_swing}");
     }
+}
+
+#[test]
+fn raiders_reserve_six_per_shipment_and_six_per_carrier() {
+    use crate::comp::visibility::Visibility;
+    use super::companions::{ambush::Raider, raid::Cart};
+    use silkroad_definitions::rarity::EntityRarityType;
+    use silkroad_game_base::{GlobalPosition, Heading, SpawningState};
+    let at = Position::new(GlobalPosition(cgmath::Vector3::new(10_000., 0., 10_000.)), Heading(0.));
+    let mut app = App::new();
+    app.init_resource::<Time>()
+        .init_resource::<crate::config::GameConfig>()
+        .insert_resource(Navmesh::from(silkroad_navmesh::GlobalNavmesh::default()))
+        .add_systems(Update, (movement_monster, super::target_limit::admit).chain());
+    let mut player = Player::for_test("carrier");
+    player.character.state = SpawningState::Finished;
+    let owner = app.world_mut().spawn((player, at, Health::new(100), Visibility::with_radius(550.))).id();
+    let cart = app.world_mut().spawn((Cart { owner, in_town: false }, at, Health::new(100))).id();
+    let mut mobs = Vec::new();
+    for unique_id in 10..26 {
+        let mut goal = GoalTracker::default();
+        goal.switch_goal(AgentGoal::attacking(cart));
+        mobs.push(app.world_mut().spawn((
+            GameEntity { unique_id, ref_id: 3324 }, at, Health::new(100),
+            RandomStroll::new(at.location(), 300., 1..2),
+            goal, AgentStateQueue::default(), MovementState::default_monster(),
+            Monster { target: None, rarity: EntityRarityType::Normal.into() },
+            DamageReceiver::default(), Raider { owner, cart },
+        )).id());
+    }
+    let count = |app: &App, target| mobs.iter().filter(|&&id| {
+        app.world().get::<GoalTracker>(id).is_some_and(|goal| goal.attack_target() == Some(target))
+    }).count();
+    for _ in 0..3 {
+        app.update();
+        assert_eq!((count(&app, cart), count(&app, owner)), (6, 6));
+    }
+    let first = mobs.iter().find(|&&id| app.world().get::<GoalTracker>(id).unwrap().attack_target() == Some(cart)).unwrap();
+    app.world_mut().despawn(*first);
+    app.update();
+    assert_eq!((count(&app, cart), count(&app, owner)), (6, 6));
 }

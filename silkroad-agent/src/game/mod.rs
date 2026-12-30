@@ -9,6 +9,7 @@ use crate::game::action::handle_action;
 use crate::game::combat_stats::sync_combat_stats_on_change;
 use crate::game::damage::{attack_player, handle_damage, handle_monster_death};
 mod credit;
+pub(crate) mod target_limit;
 use crate::game::status::tick_status_and_buffs;
 use crate::game::daylight::{advance_daylight, DaylightCycle};
 use crate::game::drop::{create_drops, tick_drop, SpawnDrop};

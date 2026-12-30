@@ -595,8 +595,10 @@ pub(crate) fn handle_damage(
 }
 
 pub(crate) fn attack_player(
+    mut slots: Local<super::target_limit::Slots>,
     mut query: Query<
         (
+            Entity,
             &Health,
             &DamageReceiver,
             &mut GoalTracker,
@@ -614,8 +616,12 @@ pub(crate) fn attack_player(
     lookup: Res<EntityLookup>,
     mut events: MessageReader<DamageReceiveEvent>,
 ) {
+    if events.is_empty() { return; }
+    slots.rebuild(query.iter().filter_map(|(mob, hp, _, goal, ..)| {
+        Some((mob, goal.attack_target().filter(|_| !hp.is_dead())?))
+    }));
     for event in events.read() {
-        let Ok((health, receiver, mut goal, mut state, stroll, place, status)) = query.get_mut(event.target.0) else {
+        let Ok((mob, health, receiver, mut goal, mut state, stroll, place, status)) = query.get_mut(event.target.0) else {
             continue;
         };
         if health.is_dead() || stroll.returning || status.is_some_and(|status| status.bad_status.has(BadStatusType::Confusion)) {
@@ -624,7 +630,7 @@ pub(crate) fn attack_player(
 
         let current_target_entity = goal.attack_target();
         let calm = event.hits.is_empty() && super::hostility::calms(event.attack.skill);
-        let eligible = |ent| players.get(ent).ok().filter(|(_, pos, hp)| !hp.is_dead()
+        let eligible = |ent| players.get(ent).ok().filter(|(_, pos, hp)| slots.available(mob, ent) && !hp.is_dead()
             && pos.copy_number() == place.copy_number() && stroll.in_pursuit_area(pos.location()));
         let preferred_entity = receiver.preferred(current_target_entity, |uid| {
             let ent = lookup.get_entity_for_id(uid)?;
@@ -641,6 +647,7 @@ pub(crate) fn attack_player(
         let Some(chosen) = preferred_entity else {
             // Nobody is hated any more. The monster lets go and walks home.
             if calm && current_target_entity.is_some() {
+                slots.change(mob, current_target_entity, None);
                 goal.reset();
                 state.push(Transition::force(AgentState::Idle));
             }
@@ -648,6 +655,7 @@ pub(crate) fn attack_player(
         };
 
         if current_target_entity != Some(chosen) {
+            slots.change(mob, current_target_entity, Some(chosen));
             goal.switch_goal(AgentGoal::attacking(chosen));
             state.push(Transition::force(AgentState::Idle));
         }

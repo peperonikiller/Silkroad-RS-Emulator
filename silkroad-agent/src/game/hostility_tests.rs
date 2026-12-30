@@ -608,3 +608,51 @@ fn changing_party_drops_only_the_changing_players_contribution_and_pet_threat() 
     assert_eq!(ledger.total_damage_of(1), 100);
     assert_eq!(ledger.highest_threat_attacker(None), Some(1));
 }
+
+#[test]
+fn six_per_body_even_for_a_burst_of_hits_and_replacement_after_a_death() {
+    use crate::agent::{component::MovementState, state::Idle};
+    let mut field = Ground::new();
+    field.0.init_resource::<crate::config::GameConfig>()
+        .add_systems(PreUpdate, (crate::game::movement::movement_monster, crate::game::target_limit::admit).chain());
+    let owner = field.player(1, 0.);
+    let pet = field.spawn(2, 5.);
+    field.0.world_mut().entity_mut(pet.0).insert(crate::game::companions::CombatPet(owner.0));
+    let mobs: Vec<_> = (11..24).map(|id| {
+        let mob = field.mob(id, 20.);
+        let mut actor = field.0.world_mut().entity_mut(mob.0);
+        actor.insert((Idle, MovementState::default_monster()));
+        actor.get_mut::<RandomStroll>().unwrap().sight = 0.;
+        mob
+    }).collect();
+    for &mob in &mobs {
+        field.0.world_mut().write_message(DamageReceiveEvent {
+            primary: mob, source: owner, target: mob, threat_pct: 100,
+            attack: SkillDefinition { origin: DamageOrigin::Direct, skill: skill(vec![]), instance: 4, prepared: false },
+            hits: vec![DamageHitInstance { amount: 10, is_crit: false, is_blocked: false, is_knockdown: false, is_knockback: false }],
+        });
+    }
+    field.0.update();
+    let count = |field: &Ground, target| mobs.iter().filter(|mob| {
+        field.0.world().get::<Health>(mob.0).is_some_and(|hp| !hp.is_dead()) && field.chases(**mob) == Some(target)
+    }).count();
+    assert_eq!(count(&field, owner.0), 6);
+    assert_eq!(count(&field, pet.0), 0);
+    let tick = |field: &mut Ground| {
+        field.0.world_mut().resource_mut::<Time>().advance_by(std::time::Duration::from_millis(251));
+        field.0.update();
+    };
+    let first = mobs.iter().find(|&&mob| field.chases(mob) == Some(owner.0)).unwrap();
+    field.0.world_mut().get_mut::<Health>(first.0).unwrap().current_health = 0;
+    tick(&mut field);
+    assert_eq!(count(&field, owner.0), 6, "passive mobs retry without a new hit");
+    for mob in &mobs {
+        field.0.world_mut().get_mut::<RandomStroll>(mob.0).unwrap().sight = 100.;
+    }
+    tick(&mut field);
+    assert_eq!(count(&field, owner.0), 6);
+    assert_eq!(count(&field, pet.0), 6);
+    for &mob in &mobs {
+        assert_eq!(field.0.world().get::<DamageReceiver>(mob.0).unwrap().total_damage_of(1), 10);
+    }
+}

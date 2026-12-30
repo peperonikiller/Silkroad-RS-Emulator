@@ -99,6 +99,10 @@ impl DamageReceiver {
         });
     }
 
+    pub(crate) fn has_threat(&self) -> bool {
+        self.threat_scores.values().any(|&score| score > 0)
+    }
+
     pub(crate) fn preferred<T: Copy + Eq>(&self, current: Option<T>, mut eligible: impl FnMut(u32) -> Option<T>) -> Option<T> {
         self.threat_scores.iter().filter_map(|(&uid, &score)| {
             if score == 0 { return None; }
