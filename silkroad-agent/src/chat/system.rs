@@ -303,11 +303,7 @@ pub(crate) fn handle_gm_commands(
     mut reader: MessageReader<PlayerInputEvent<GmCommand>>,
     selected: Query<(&crate::game::target::Target, &Visibility)>,
     mobs: Query<&SpawnedBy, With<crate::comp::monster::Monster>>,
-    blocked: Query<(),Or<(With<crate::agent::state::Dead>,With<crate::game::recovery::Recovery>,With<crate::game::jobs::Career>)>>,
-    pets: Query<&crate::game::companions::PetKeeper>,
     lookup: Option<Res<EntityLookup>>,
-    nav: Option<Res<crate::ext::Navmesh>>,
-    settings: Option<Res<crate::config::GameConfig>>,
     time: Res<Time>,
     mut limit: Local<Option<Throttle>>,
     mut journal: crate::cmd::history::Journal,
@@ -319,6 +315,17 @@ pub(crate) fn handle_gm_commands(
         };
         let command_id = event.input.command_id();
         let action = match &event.input {
+            GmCommand::SetTime { .. } => "Set daylight",
+            GmCommand::Zoe { .. } => "Zoe",
+            GmCommand::BlockLogout { .. } => "Block logout",
+            GmCommand::AllowLogout { .. } => "Allow logout",
+            GmCommand::InitQuest { .. } => "Start quest",
+            GmCommand::ResetQuest { .. } => "Reset quest",
+            GmCommand::CompleteQuest { .. } => "Complete quest",
+            GmCommand::RemoveQuest { .. } => "Remove quest",
+            GmCommand::SpawnUniqueAll => "Spawn uniques",
+            GmCommand::AllReturn => "Return all",
+            GmCommand::ResetCooldown => "Reset skill cooldowns",
             GmCommand::Ping => "Ping",
             GmCommand::WorldStatus => "World status",
             GmCommand::FindUser { .. } => "Find player",
@@ -339,7 +346,10 @@ pub(crate) fn handle_gm_commands(
             GmCommand::Unsupported { .. } => "Unsupported command",
         };
         let mut audit = |result, target: &str, review| journal.record(entity, action, result, target, review);
-        if !matches!(command_id, 1..=8 | 13..=18 | 20 | 31 | 72) || !player.user.permissions.can_execute(command_id as i16) {
+        if matches!(event.input, GmCommand::Unsupported { .. }) || !player.user.permissions.can_execute(command_id as i16) {
+            if let GmCommand::Unsupported { payload, .. } = &event.input {
+                debug!(command_id, bytes = payload.len(), "Unimplemented GM control");
+            }
             audit("Rejected", &format!("Command #{command_id}"), true);
             warn!(user_id = player.user.id, command_id, "Rejected GM command: unauthorized or unsupported");
             client.send(GmResponse::success_message(format!(
@@ -364,45 +374,18 @@ pub(crate) fn handle_gm_commands(
                 audit("OK", "", false);
                 client.send(GmResponse::success_message(format!("{} players in world", query.iter().count())));
             }
-            GmCommand::FindUser { .. } | GmCommand::MoveToUser { .. } | GmCommand::GoTown => {
-                let target = match &event.input {
-                    GmCommand::FindUser { name } | GmCommand::MoveToUser { name } => name.as_str(),
-                    _ => "",
-                };
-                let destination = match &event.input {
-                    GmCommand::GoTown => nav.as_ref().and_then(|mesh| crate::game::recovery::player_return_point(
-                        player.character.race, player.return_teleport_id, mesh,
-                    )).map(|p|p.position()),
-                    GmCommand::FindUser { name } | GmCommand::MoveToUser { name } => {
-                        lookup.as_ref().and_then(|l| l.get_entity_for_name(name))
-                            .and_then(|other|query.get(other).ok()).map(|(_,_,p,_,_,_)| p.position())
-                    },
-                    _ => None,
-                };
-                let Some(dest) = destination else {
+            GmCommand::FindUser { name } => {
+                if let Some((_, _, pos, ..)) = lookup.as_ref().and_then(|l| l.get_entity_for_name(name))
+                    .and_then(|other| query.get(other).ok())
+                {
+                    let local = pos.position().to_local();
+                    audit("OK", name, false);
+                    client.send(GmResponse::success_message(format!("Region {} local X {:.1} Y {:.1} Z {:.1}",
+                        local.0.id(), local.1.x, local.1.z, local.1.y)));
+                } else {
                     audit("Unavailable", "", false);
                     client.send(GmResponse::success_message("Destination unavailable.".into()));
-                    continue;
-                };
-                let local = dest.to_local();
-                if matches!(&event.input,GmCommand::FindUser{..}) {
-                    audit("OK", target, false);
-                    client.send(GmResponse::success_message(format!("Region {} local X {:.1} Y {:.1} Z {:.1}",
-                        local.0.id(),local.1.x,local.1.z,local.1.y)));
-                    continue;
                 }
-                if position.location().region().is_dungeon() || local.0.is_dungeon() ||
-                    settings.as_ref().is_none_or(|s|s.disabled_regions.contains(&local.0.id())) ||
-                    blocked.get(entity).is_ok() || pets.get(entity).is_ok_and(|k|k.has_cargo()) {
-                    audit("Blocked", target, false);
-                    client.send(GmResponse::success_message("Cannot move from here or with cargo.".into()));
-                    continue;
-                }
-                commands.entity(entity).queue(move |mut e: EntityWorldMut| {
-                    if let Some(mut pos)=e.get_mut::<Position>() { pos.move_to(dest); }
-                });
-                audit("Queued", target, false);
-                client.send(GmResponse::success_message("Moving.".into()));
             },
             GmCommand::KillMonster { unique_id, unknown } => {
                 let target = selected.get(entity).ok().and_then(|(target,view)| {
@@ -418,7 +401,7 @@ pub(crate) fn handle_gm_commands(
                     client.send(GmResponse::success_message("Select your own visible test monster.".into()));
                 }
             },
-            GmCommand::SpawnMonster { ref_id, amount, rarity } => {
+            GmCommand::SpawnMonster { ref_id, amount, rarity } | GmCommand::Zoe { ref_id, amount, rarity } => {
                 let valid = WorldData::characters().find_id(*ref_id).is_some_and(|entry| {
                     entry.common.service
                         && matches!(ObjectType::from_type_id(&entry.common.type_id),
@@ -549,7 +532,12 @@ pub(crate) fn handle_gm_commands(
                 };
                 client.send(GmResponse::success_message(text.to_owned()));
             },
-            GmCommand::Kick { .. } | GmCommand::ToTown { .. } | GmCommand::Stat { .. } | GmCommand::MoveTo { .. }
+            GmCommand::SpawnUniqueAll | GmCommand::AllReturn | GmCommand::ResetCooldown
+            | GmCommand::BlockLogout { .. } | GmCommand::AllowLogout { .. }
+            | GmCommand::GoTown | GmCommand::MoveToUser { .. }
+            | GmCommand::InitQuest { .. } | GmCommand::ResetQuest { .. }
+            | GmCommand::CompleteQuest { .. } | GmCommand::RemoveQuest { .. }
+            | GmCommand::SetTime { .. } | GmCommand::Kick { .. } | GmCommand::ToTown { .. } | GmCommand::Stat { .. } | GmCommand::MoveTo { .. }
             | GmCommand::Summon { .. } | GmCommand::SummonGuild { .. } | GmCommand::MoveToNpc { .. } => {
                 orders.write(super::staff::Order { staff: entity, command: event.input.clone() });
             },

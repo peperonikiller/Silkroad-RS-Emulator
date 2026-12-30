@@ -34,6 +34,11 @@ pub(crate) struct Timers {
     swing_until: Duration,
 }
 impl Timers {
+    pub(crate) fn reset_skills(&mut self) {
+        self.skills.clear();
+        self.next = Duration::ZERO;
+    }
+
     pub fn swing(&mut self, recovery: Duration, now: Duration) {
         self.swing_until = now + recovery;
     }

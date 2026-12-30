@@ -126,6 +126,35 @@ fn credited(quest: u32, rarity: EntityRarity, killer_model: u32) -> usize {
 }
 
 #[test]
+fn gm_controls_queue_only_one_active_hunt_change() {
+    use crate::chat::staff::Order;
+    use silkroad_protocol::gm::GmCommand;
+    let mut hunt = Hunt::new(1129);
+    let code = hunt.definition.code.to_owned();
+    let actor = hunt.player(1, true);
+    let (client, _peer) = skrillax_server::Connection::detached();
+    hunt.app.world_mut().entity_mut(actor).insert((
+        Client(client), Leveled::new(20, 20), PlayerInventory::for_test(49), GoldPouch::new(0),
+    ));
+    hunt.app.world_mut().get_mut::<Player>(actor).unwrap().character.race = Race::Chinese;
+    hunt.app.add_message::<Order>().add_plugins(crate::cmd::history::test_journal)
+        .add_systems(Update, staff_quests);
+    let world = hunt.app.world_mut();
+    for command in [
+        GmCommand::CompleteQuest { code: code.clone() },
+        GmCommand::RemoveQuest { code: "UNKNOWN".into() },
+        GmCommand::ResetQuest { code: code.clone() },
+        GmCommand::RemoveQuest { code },
+    ] {
+        world.write_message(Order { staff: actor, command });
+    }
+    hunt.app.update();
+    let session = hunt.app.world().get::<QuestSession>(actor).unwrap();
+    assert_eq!(session.pending.len(), 1);
+    assert_eq!(session.pending[0].action, QuestTransition::ResetHunt);
+}
+
+#[test]
 fn a_sharing_party_shares_kills_with_everybody_near() {
     let mut hunt = Hunt::new(1129);
     let [helper, near, dead, far, loading, stranger, other] = [1, 2, 3, 4, 5, 6, 7].map(|id| hunt.player(id, id != 1));
