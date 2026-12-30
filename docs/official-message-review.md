@@ -8,6 +8,9 @@ The layouts come from the handler at the given address in the client named in [s
 
 | ID | What | Page |
 | --- | --- | --- |
+| `B259` | Guild soldier ability refusals | [Mercenaries](systems/mercenaries.md) |
+| `B25A` | Guild troop dismissal | [Companions](systems/companions.md) |
+| `B4F8` | Full skill recall refusals | [Skill recall](systems/skill-recall.md) |
 | `3592` | Waves, victory and defeat | [Battlefield of Infinity](systems/battlefield-of-infinity.md) |
 | `320D`, `320E` | Skill bar of a transformation, and its end | [Transformations](systems/transformations.md) |
 | `366D`, `3120`, `3124`, `3611`, `305C`, `330F`, `3426` | News, effects and returned skill points | [News of the server](systems/announcements.md) |
@@ -52,14 +55,13 @@ The layouts come from the handler at the given address in the client named in [s
 | `30DC` | `00DD9E30` | u32 unused, u8. 1 starts action `80000020` of the own character | Unknown whether it ends, see [gathering](systems/gathering.md) |
 | `315A`, `315C`, `315D`, `315E`, `3161`, `B160` | `00DF9D70`, `00DF9A90`, `00DF9B90`, `00DF9B20`, `00DF9E00`, `00DF94A0` | More about lent items | Only the use of one (`715F`) is known |
 | `325C`, `325D`, `325E` | `00DF9510`, `00DF9930`, `00DF96F0` | Items with a time in the bag of a pet | No such items in the bag of a pet |
-| `B259`, `B25A` | `00DE30A0`, `00DE6CF0` | Replies to `7259` and `725A` | Both requests are not accepted |
 | `B0C0`, `B0C7` | `00DB8990`, `00DD4B60` | Replies to `70C0` and `70C7` | The same |
 | `B03F`, `B0F6` | `00DC6230`, `00DB9630` | Replies to `703F` and `70F6` | The same |
 | `B121`, `3154` | `00E0A5B0`, `00DBEF30` | Item Mall, results of buying silk | Left for the last phase |
 | `B451` | `00DE6DE0` | Storage of a former server | One server never merges |
 | `B580`, `B581`, `B583` | `00DFD890`, `00E05C20`, `00DFA040` | Item lock | Not wanted by the owner |
 | `3587`, `B586` | `00E08F20`, `00E08C20` | Web pages and surveys | No such pages |
-| `B4F8`, `B58A` | `00DE4DE0`, `00DB97D0` | Replies to `74F8` and `758A` | Both requests are not accepted |
+| `B58A` | `00DB97D0` | Reply to `758A`, one status byte and a u16 reason on failure | [Gori appraisal](systems/item-exchange.md) requires a verified payout table and daily limits |
 | `B620` | `00E0B260` | u8 1, 2 or 3, after some a u8 level: an item as support for a level | No such support. The rewards are a decision of the owner |
 | `34F2`, `3603`, `B4E3` | `00E067C0`, `00DFC5E0`, `00DFC570` | Moon event | Seasonal |
 | `34F3`, `34F4` | `00DFB980`, `00DFBE80` | Halloween | Seasonal |

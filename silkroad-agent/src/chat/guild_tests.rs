@@ -517,6 +517,16 @@ fn members_receive_differences_and_a_roster_only_when_they_need_one() {
     finish_job(&mut app, Entity::PLACEHOLDER, SYNC, states(&sheet));
     assert_eq!(opcodes(&two_peer), [0x34b3, 0x3101, 0x34b4, 0x3102]);
     opcodes(&one_peer);
+    // After leaving, both online members need a fresh roster without the old
+    // alliance. This checks the wire sequence, not the open tab's repaint.
+    sheet.alliance = None;
+    finish_job(&mut app, Entity::PLACEHOLDER, SYNC, states(&sheet));
+    for (entity, peer) in [(one, &one_peer), (two, &two_peer)] {
+        assert_eq!(opcodes(peer), [0x34b3, 0x3101, 0x34b4]);
+        assert!(app.world().resource::<Queue>().sheets[&entity].alliance.is_none());
+    }
+    finish_job(&mut app, Entity::PLACEHOLDER, SYNC, states(&sheet));
+    assert!(opcodes(&one_peer).is_empty() && opcodes(&two_peer).is_empty());
     app.world_mut().despawn(two);
     app.update();
     let gone = received::<GuildChange>(&one_peer);
