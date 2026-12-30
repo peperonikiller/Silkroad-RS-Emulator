@@ -1,4 +1,4 @@
-# Silkroad RS Emulator
+# Silkroad RS Emulator - RustyRoad Version
 
 RustyRoad is a Silkroad Online server written in Rust. We test gameplay with the **official iSRO 1.696 client** first. The companion [Rust client](https://github.com/peperonikiller/Silkroad-Rust-Client) shares the server’s protocol and game data.
 
