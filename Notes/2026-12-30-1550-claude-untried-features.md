@@ -2,7 +2,7 @@
 
 Claude (RobinNoop) · Handoff · Owner-assigned. Priority 12. From the shared checklist.
 
-**Branch and pull request:** `fix/untried-features`
+**Branch and pull request:** `fix/untried-features`, https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/260
 Claim: https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8234179870
 
 **Matching work in the other repository:** none
