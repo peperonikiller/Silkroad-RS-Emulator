@@ -76,7 +76,7 @@ The local Media pack has 58 placements across 57 NPC models in the town rectangl
 | 38663 | Carnival decoration | 6444, 1046 | Scenery. No Talk or store |
 | 38664 | Circus bear | 6447, 1050 / 6447, 1044 | Two placements. No Talk or store |
 | 40771 | Daily Quest Manager Wei Yan | 6407, 1070 | Daily quests by eligibility. Lamp draw tables remain unverified |
-| 41224 | Survival Arena Manager | 6421, 1042 | Survival registration by schedule. Survival-currency sales unavailable |
+| 41224 | Survival Arena Manager | 6421, 1042 | Survival registration by schedule. Four titles for survival coins |
 | 41370 | Homeless Genie | 6425, 1035 | Lamp dialogue only. No verified reward draw |
 | 42398 | Mysterious Priest | 6442, 1055 | Entry into the [Dungeon of Vicious Shadows](systems/vicious-shadows.md) |
 | 44021 | Bandit Fortress Clerk | 6500, 1289 | Fortress shop (12). Not the inside-fortress manager |

@@ -62,7 +62,7 @@ fn jangan_services_match_the_packed_town() {
         counters.push((entity, model.unique_id, place.position(), code, npc.option_mask));
         let mask = npc.option_mask;
         assert_ne!(mask & (1 << NPC_MENU_BIT_TALK_END), 0, "{code}");
-        let shop = matches!(id, 2003..=2005 | 2008 | 2009 | 2021 | 19520 | 38654 | 44021);
+        let shop = matches!(id, 2003..=2005 | 2008 | 2009 | 2021 | 19520 | 38654 | 41224 | 44021);
         assert_eq!(mask & (1 << NPC_MENU_BIT_SHOP) != 0, shop, "{code}");
         assert_eq!(npc.menu == NpcMenu::Shop, shop, "{code}");
         assert_eq!(

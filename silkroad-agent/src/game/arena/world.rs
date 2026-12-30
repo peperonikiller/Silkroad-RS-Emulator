@@ -2,7 +2,7 @@
 use super::matches::{Act, Match, Member, Outcome};
 use super::teams::Game;
 use super::config::{CAPTURE_CLAIM, CLAIM};
-use super::{desk, field, maps, records, Arena};
+use super::{desk, field, maps, payout, records, Arena};
 use crate::agent::goal::GoalTracker;
 use crate::agent::state::AgentStateQueue;
 use crate::comp::exp::Leveled;
@@ -227,10 +227,13 @@ fn entry(game: Game, member: &Member, outcome: Outcome, quit: bool, settings: &G
         _ => (&arena.win_rewards, &arena.other_rewards, arena.daily_rewards, CLAIM),
     };
     let list = if outcome == Outcome::Win { win } else { other };
-    let reward = (!quit && limit > 0).then(|| list.draw(&mut rand::rng())).flatten();
-    let prize = reward
-        .and_then(records::Prize::of)
-        .map(|prize| (prize, Claim::daily(claim, limit, schedule::now())));
+    let rewarded = !quit && limit > 0;
+    let mut prizes: Vec<_> =
+        rewarded.then(|| list.draw(&mut rand::rng())).flatten().and_then(records::Prize::of).into_iter().collect();
+    if rewarded && arena.coins {
+        prizes.extend(payout::coins(game, outcome).and_then(|(code, amount)| records::Prize::coins(code, amount)));
+    }
+    let prize = (!prizes.is_empty()).then(|| (prizes, Claim::daily(claim, limit, schedule::now())));
     (game.wire().is_some() || prize.is_some()).then(|| records::Entry {
         account: member.account,
         character: member.character,
@@ -436,10 +439,18 @@ fn perform(
                     commands.write_message(Achieved { player: member.player, deed: Deed::BattleArenaWin });
                 }
                 results.waiting.extend(entry(current.game, &member, outcome, quit, settings).map(|e| (member.player, e)));
-                if current.game.wire().is_some() && !quit {
-                    let result = records::Shown { solo: current.game.is_solo(), outcome, rounds, place };
-                    results.shown.push((member.player, result));
+                if quit || current.game == Game::Capture {
+                    continue;
                 }
+                let window = match current.game {
+                    Game::Battle(kind, _) => {
+                        let kills = payout::kills(current.game, current.size, outcome);
+                        records::Window::Battle { kind, kills: if settings.arena.experience { kills } else { 0. } }
+                    },
+                    Game::Solo(_) => records::Window::Solo { place },
+                    _ => records::Window::Party { rounds },
+                };
+                results.shown.push((member.player, records::Shown { outcome, window }));
             },
         }
     }

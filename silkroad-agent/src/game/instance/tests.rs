@@ -23,6 +23,7 @@ use crate::tasks::TaskCreator;
 use crate::world::EntityLookup;
 use silkroad_game_base::{Heading, LocalPosition, SpawningState};
 use silkroad_protocol::dungeon::*;
+use silkroad_protocol::item_chest::ItemChestNotify;
 use silkroad_protocol::world::{GameNotification, GateTravelResult, WorldReset};
 use skrillax_server::{Connection, DetachedPeer};
 use tokio::runtime::Runtime;
@@ -89,7 +90,7 @@ pub(super) fn open_battlefield(app: &mut App, arena: &'static Arena) -> u32 {
 fn short_fight() -> Fight {
     let place = data::entrance().location();
     let wave = || Wave { time: Duration::from_secs(60), monsters: vec![(1, place)] };
-    Fight { lifetime: Duration::from_secs(600), waves: vec![wave(), wave()], morph_stones: vec![], stone: data::Stone { ref_id: 39_628, health: 500, place: data::entrance().position() } }
+    Fight { lifetime: Duration::from_secs(600), waves: vec![wave(), wave()], prey: vec![], morph_stones: vec![], stone: data::Stone { ref_id: 39_628, health: 500, place: data::entrance().position() } }
 }
 
 impl Game {
@@ -709,6 +710,25 @@ fn the_battle_is_lost_when_the_guardian_stone_falls() {
 }
 
 #[test]
+fn a_victory_gives_everybody_inside_one_coin() {
+    let mut game = Game::new();
+    let [(leader, pl), (member, pm), (_outside, po)] = [1, 2, 3].map(|id| game.join(id, 75));
+    game.party(&[leader, member]);
+    game.enter(leader, PARTY);
+    game.enter(member, PARTY);
+    game.send(leader, BattlefieldRequest::Begin);
+    for wave in 0..2 {
+        let mob = game.monsters()[0];
+        game.step(10);
+        assert!([&pl, &pm].iter().all(|peer| sent::<ItemChestNotify>(peer).is_empty()), "{wave}");
+        game.app.world_mut().despawn(mob);
+        game.step(1);
+    }
+    game.step(5);
+    assert_eq!([&pl, &pm, &po].map(|peer| sent::<ItemChestNotify>(peer).len()), [1, 1, 0]);
+}
+
+#[test]
 fn a_battle_that_nobody_begins_ends_after_five_minutes() {
     let mut game = Game::new();
     let (a, peer) = game.join(1, 75);
@@ -944,7 +964,7 @@ fn the_client_data_agrees_and_a_fight_can_be_filled_in() {
         (39_628, 2_250_000), (40_780, 3_000_000), (40_781, 2_625_000), (40_782, 5_250_000),
         (40_783, 6_075_000), (40_784, 4_500_000), (40_785, 10_125_000), (40_786, 7_875_000),
     ]);
-    // The ready fights for the owner open all eight, and every monster can walk to the stone.
+    // The fights of the server open all eight, and every monster can walk to the stone.
     #[derive(serde::Deserialize)]
     struct Ready {
         game: ReadyGame,
@@ -957,10 +977,29 @@ fn the_client_data_agrees_and_a_fight_can_be_filled_in() {
     let ready: Ready = ::config::Config::builder().add_source(source).build().unwrap().try_deserialize().unwrap();
     let ready = fights(&ready.game.dungeons, &navmesh);
     assert_eq!(ready.keys().copied().collect::<Vec<_>>(), (228..=235).collect::<Vec<u16>>());
+    assert!(ready.values().all(|fight| fight.waves.len() == 20));
     for (_, place) in ready.values().flat_map(|fight| &fight.waves).flat_map(|wave| &wave.monsters) {
         let start = Position::new(place.with_y(navmesh.walkable_height(*place).unwrap()), Heading(0.));
         assert!(navmesh.clear_segment(&start, ready[&228].stone.place.to_location(), |_| true), "{:?}", start.position().to_local().1);
     }
+    // The victory pays what the monsters would have given, and they give nothing themselves.
+    let mut game = Game::new();
+    game.app.world_mut().resource_mut::<Instances>().fights = Some(ready.into_iter().map(|(gate, fight)| (gate, Arc::new(fight))).collect());
+    let mut settings = game.app.world_mut().resource_mut::<GameConfig>();
+    (settings.drop.experience, settings.drop.sp_experience) = (1., 1.);
+    let (winner, _peer) = game.join(1, 75);
+    let copy = game.enter(winner, SOLO);
+    let instances = game.app.world().resource::<Instances>();
+    assert!(instances.withholds(copy) && !instances.withholds(0));
+    let prey = instances.copies[&copy].fight.as_ref().unwrap().prey.len();
+    assert_eq!(prey, 152);
+    game.app.world_mut().resource_mut::<Instances>().copies.get_mut(&copy).unwrap().news.unpaid = true;
+    game.app.update();
+    game.app.update();
+    let paid: Vec<_> = game.app.world_mut().resource_mut::<Messages<crate::game::exp::ReceiveExperienceEvent>>().drain().collect();
+    let [gain] = &paid[..] else { panic!("one payment for one player") };
+    assert_eq!(gain.target.0, winner);
+    assert!(gain.exp > 152 && gain.sp > 152 * 100, "{} {}", gain.exp, gain.sp);
     for bad in [config("MOB_NO_SUCH", 800.), config("NPC_CH_SMITH", 800.), config("MOB_CH_TIGERWOMAN", 800.), config("MOB_MUHAN_AM_CRAB", 5000.)] {
         assert!(fights(&bad, &navmesh).is_empty());
     }

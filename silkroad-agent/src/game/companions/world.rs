@@ -457,7 +457,7 @@ pub(super) fn advance(
     #[cfg(feature = "riding-horses")] rides: Option<Res<crate::game::mounts::Rides>>,
     mut players: Query<Collector, Without<Recovery>>,
     viewers: Query<&Client, Without<Recovery>>,
-    mut drops: Query<(&mut Drop, &Position, Has<crate::game::drop::MonsterGold>)>,
+    mut drops: Query<(&mut Drop, &Position, Has<crate::game::drop::MonsterGold>, Has<crate::game::drop::Released>)>,
     lookup: Res<EntityLookup>,
     (mut parties, exchanges): (ResMut<Parties>, Res<Exchanges>),
     (mut writes, mut vitals): (ResMut<ProgressionWrites>, ResMut<VitalWrites>),
@@ -492,7 +492,7 @@ pub(super) fn advance(
             refuse(GONE);
             continue;
         };
-        let near = drops.get(target).is_ok_and(|(drop, position, _)| {
+        let near = drops.get(target).is_ok_and(|(drop, position, ..)| {
             owner.hunt.is_none_or(|h|h.pet_allows(drop,position,owner.position)) &&
             apart(position, &active.position) <= PICKUP_RANGE
                 && apart(position, owner.position) <= PICKUP_RANGE
@@ -598,8 +598,8 @@ pub(super) fn advance(
 
         let mut target = None;
         if let Some(job) = active.job.take() {
-            let place = drops.get(job.drop).ok().filter(|(_, position, _)| apart(position, &active.position).is_finite())
-                .map(|(_, position, _)| position.position());
+            let place = drops.get(job.drop).ok().filter(|(_, position, ..)| apart(position, &active.position).is_finite())
+                .map(|(_, position, ..)| position.position());
             let result = match place {
                 None => Some(Err(GONE)),
                 Some(_) if owner.health.is_dead() || time.elapsed() >= job.until => Some(Err(NOT_POSSIBLE)),
@@ -710,12 +710,12 @@ fn collect(
     active: &Active,
     job: &Job,
     players: &mut Query<Collector, Without<Recovery>>,
-    drops: &mut Query<(&mut Drop, &Position, Has<crate::game::drop::MonsterGold>)>,
+    drops: &mut Query<(&mut Drop, &Position, Has<crate::game::drop::MonsterGold>, Has<crate::game::drop::Released>)>,
     parties: &mut Parties,
     (writes, vitals, tasks, pool): Saves,
     commands: &mut Commands,
 ) -> Result<(), u16> {
-    let (mut drop, at, monster_gold) = drops.get_mut(job.drop).map_err(|_| GONE)?;
+    let (mut drop, at, monster_gold, released) = drops.get_mut(job.drop).map_err(|_| GONE)?;
     if drop.claimed {
         return Err(GONE);
     }
@@ -823,7 +823,7 @@ fn collect(
             return Err(PET_BAG_FULL);
         }
         let news = players.get(finder).ok()
-            .and_then(|row| crate::game::announcements::found(&drop, &row.player.character.name, at));
+            .and_then(|row| crate::game::announcements::found(&drop, released, &row.player.character.name, at));
         if let Some(news) = news {
             commands.write_message(news);
         }

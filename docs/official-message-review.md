@@ -16,7 +16,7 @@ The layouts come from the handler at the given address in the client named in [s
 | `304D` | u32 item on the ground: the owner lock ends (`00DDCEA0`). An item that the client does not know is ignored | Below |
 | `3607` | u8 kind: "Survival Arena is in progress" (`00E0D8F0`) | [Survival arena](systems/survival-arena.md) |
 
-`304D` goes to everybody who sees the item. Only the two coins `ITEM_ETC_SD_TOKEN_03` and `_04` become free here, after 30 seconds. All other loot stays with its owner until it disappears, which is a choice of this server.
+`304D` goes to everybody who sees the item. All loot becomes free for everybody after 30 seconds, except quest items. The client's guide (`SRO_GGW_EVE_GETITEM`) says that the priority of the owner disappears as time passes, without a number. The 30 seconds come from [SRO Codex](../Notes/SROCODEX-MECHANICS.md#loot-ownership), which reads other server files.
 
 ## The server already does it
 
@@ -46,7 +46,7 @@ The layouts come from the handler at the given address in the client named in [s
 
 | ID | Address | What | Missing |
 | --- | --- | --- | --- |
-| `30CC`, `30CD`, `30CE` | `00DC4AD0`, `00DC4B80`, `00DC4A20` | u16 murder level, u32 seconds of the penalty, u8 murders of the day | The server has no murderers. A rule for them is a decision of the owner |
+| `30CC`, `30CD`, `30CE` | `00DC4AD0`, `00DC4B80`, `00DC4A20` | u16 murder level, u32 seconds of the penalty, u8 murders of the day | The server has no murderers: players fight only when both agree, a decision of the owner. The guide of 1.696 has the chapters about them, but all are empty |
 | `3405` | `00D96020` | A block of chat or trade until a time | No such punishment, and the texts are Korean |
 | `30E7` | `00DC87A0` | u8. 1: more than 100 m from the transport. 2: more than 30 m from a captured monster | "You cannot move" is a rule that the server does not apply. A captive that cannot follow appears again next to its captor, see [quests](npc-quests.md) |
 | `30DC` | `00DD9E30` | u32 unused, u8. 1 starts action `80000020` of the own character | Unknown whether it ends, see [gathering](systems/gathering.md) |

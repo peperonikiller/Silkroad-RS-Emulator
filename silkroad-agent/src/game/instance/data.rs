@@ -6,6 +6,7 @@ use crate::ext::Navmesh;
 use crate::world::WorldData;
 use cgmath::Vector3;
 use serde::Deserialize;
+use silkroad_data::characterdata::RefCharacterData;
 use silkroad_data::DataEntry;
 use silkroad_definitions::rarity::EntityRarityType;
 use silkroad_definitions::Region;
@@ -146,7 +147,8 @@ pub(super) fn entrance() -> Position {
     Position::new(LocalPosition(Region::from(REGION), ENTRANCE).to_global(), Heading::from(0u16))
 }
 
-/// `[game.dungeons]`. Without it every battlefield is closed. The tomb needs no entry.
+/// `[game.dungeons]`. `config-templates/battlefields.toml` has the fights that the server starts with.
+/// The tomb needs no entry.
 #[derive(Deserialize, Clone, Debug, Default)]
 #[serde(rename_all = "kebab-case", default, deny_unknown_fields)]
 pub(crate) struct DungeonConfig {
@@ -223,6 +225,8 @@ const MOST_STONES: usize = 8;
 pub(super) struct Fight {
     pub(super) lifetime: Duration,
     pub(super) waves: Vec<Wave>,
+    /// Every monster of all waves, for the reward.
+    pub(super) prey: Vec<&'static RefCharacterData>,
     /// Reference and place of each Morph Stone.
     pub(super) morph_stones: Vec<(u32, GlobalPosition)>,
     pub(super) stone: Stone,
@@ -266,7 +270,9 @@ impl Fight {
         if !(1..=MOST_WAVES).contains(&config.waves.len()) {
             return Err(format!("it needs 1 to {MOST_WAVES} waves"));
         }
-        let waves = config.waves.iter().map(|wave| Wave::read(wave, navmesh)).collect::<Result<_, _>>()?;
+        let waves = config.waves.iter().map(|wave| Wave::read(wave, navmesh)).collect::<Result<Vec<_>, _>>()?;
+        let characters = WorldData::characters();
+        let prey = waves.iter().flat_map(|wave| &wave.monsters).filter_map(|&(id, _)| characters.find_id(id)).collect();
         if config.morph_stones.len() > MOST_STONES {
             return Err(format!("it has at most {MOST_STONES} Morph Stones"));
         }
@@ -282,7 +288,7 @@ impl Fight {
             Ok((reference.ref_id(), place.to_location().with_y(height)))
         }).collect::<Result<_, String>>()?;
         let stone = stone(name, navmesh)?;
-        Ok(Self { lifetime: Duration::from_secs(config.minutes * 60), waves, morph_stones, stone })
+        Ok(Self { lifetime: Duration::from_secs(config.minutes * 60), waves, prey, morph_stones, stone })
     }
 }
 

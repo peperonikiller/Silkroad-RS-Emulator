@@ -30,8 +30,8 @@ pub(super) const CAMP: Duration = Duration::from_secs(30);
 pub(super) const FAREWELL: Duration = Duration::from_secs(60);
 /// The timer that the client starts for `FF 0E` (007695D0).
 pub(super) const CAPTURE_TIMER: Duration = Duration::from_secs(20 * 60);
-/// Local choice. Best of three between parties, a single one in a solo match.
-const ROUNDS: u8 = 3;
+/// Best of five between parties, as the preview of March 2013 says. A single one in a solo match.
+const ROUNDS: u8 = 5;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Outcome {
@@ -755,19 +755,8 @@ impl Match {
         for member in &self.members {
             let outcome = self.outcome(member);
             match self.game {
-                Game::STYRIA => {}, // Send actual amounts only after checkout.
-                Game::Battle(kind, _) => {
-                    let result = outcome.battle();
-                    use silkroad_protocol::battle_arena::{ArenaPayout, ArenaType};
-                    let event = BattleArenaEvent::Finished(match kind {
-                        ArenaType::Random => ArenaPayout::Random { result, coins: 0, skill_exp: 0 },
-                        ArenaType::Party => ArenaPayout::Party { result, coins: 0, skill_exp: 0 },
-                        ArenaType::Guild => ArenaPayout::Guild { result, coins: 0, skill_exp: 0 },
-                        ArenaType::Job => ArenaPayout::Job { result, coins: 0, skill_exp: 0 },
-                        ArenaType::Styria => unreachable!("Styria settles through inventory checkout"),
-                    });
-                    acts.push(Act::Battle(member.player, event));
-                },
+                // The amounts are known once the reward is stored.
+                Game::Battle(..) => {},
                 Game::Capture => {
                     let text = match outcome {
                         Outcome::Win => FlagNotice::Won,

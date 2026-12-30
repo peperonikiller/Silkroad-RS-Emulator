@@ -1,6 +1,6 @@
 # Battlefield of Infinity
 
-Switch: `battlefield-of-infinity` under `[game.systems]`, on by default. All eight battlefields are closed until the owner fills in their fights. Then the arena manager in the towns shows no entry for them. Copies of the map are described in [dungeon calls](dungeon-calls.md).
+Switch: `battlefield-of-infinity` under `[game.systems]`, on by default. All eight battlefields are open. If none is, the arena manager in the towns shows no entry for them. Copies of the map are described in [dungeon calls](dungeon-calls.md).
 
 ## Messages
 
@@ -36,9 +36,18 @@ The data has 101 monsters made for these battlefields, `MOB_MUHAN_AM_CRAB_CLON` 
 - the time limit
 - the place of the Guardian Stone
 - the places of the Morph Stones (NPC 40427 to 40442). What they do is in the data, see below
-- the rewards. Only the setting `REF_STRUCT_GUARD_REWARD_EXP_RATIO` is there, without what it multiplies. The text after a victory (`UIIT_MSG_WAVE_CLEAR`) says "Please get the items around the box", so a treasure box (40459, `NPC_MUHAN_TREASUREBOX_SOLO_95`) with items around it belongs to the end. No file says which items
+- the rewards. Only the setting `REF_STRUCT_GUARD_REWARD_EXP_RATIO` is there, without what it multiplies. The window of the entrance says "Rewards not released during match" (`UIIT_MSG_MUHAN_JOIN_WINDOW_DESCRIPTION_*`). The text after a victory (`UIIT_MSG_WAVE_CLEAR`) says "Please get the items around the box", so a treasure box (40459, `NPC_MUHAN_TREASUREBOX_SOLO_95`) with items around it belongs to the end. No file says which items
 
-The rewards are not built. Monsters give their normal experience and drops.
+## The reward
+
+The monsters of a battlefield give no EXP and no loot. A victory pays, and only those who are inside when the last monster dies:
+
+- the EXP that all monsters of the fight are worth outside, times the reward ratio of the battlefield. A party shares it with the usual party bonus
+- the skill EXP in the same way, and twice as much, as the announcement says
+- the loot of all monsters on the ground, up to six metres around the stone. Everybody has a heap of gold of the same size, and the other items go around. After 30 seconds they are free for all, as everywhere
+- one arena coin (27465) in the item chest, see [the fights](#the-fights)
+
+The coin and the order (nothing before the victory) are from the client and the announcement. The amounts, the spread and what the ratio multiplies are local decisions. The treasure box itself does not appear. Pets grow from every kill, as elsewhere, and berserk points come as usual.
 
 ## The Guardian Stone
 
@@ -67,27 +76,31 @@ waves = [
 
 The region must be loaded: `MUHAN = 1` in `configs/cluster/region_bind_assoc.toml`, which is now in the shipped file. `x` and `z` are places in region 27091. A wave starts when nothing of the wave before lives, or when its seconds are over. The battle is won when the last wave is dead. A fight with an unknown monster code, a unique monster or a place where nothing can stand stays closed, and the log says why. A misspelled key stops the start.
 
-## Proposal for the fights
+## The fights
 
-This is a proposal for the owner. The server does not use it, and every battlefield stays closed until its fight is in the configuration. `config-templates/battlefields.toml` has all eight fights ready to copy. Only the monsters and their levels come from the data: each band of ten levels has exactly ten of them, one for each level. That suggests ten waves, but no file says so. Numbers and times are invented.
+`config-templates/battlefields.toml` has the fights that the server uses. A fight in `agent_server.toml` replaces the one with the same name, and `waves = []` closes it.
 
-Each wave has 120 seconds, and a fight 60 minutes. Put `MOB_MUHAN_` in front of the name.
+An [announcement of 28 February 2012](http://www.silkroadforums.com/viewtopic.php?f=1&t=131047), read as a copy in a forum, has these rules: 20 stages, the strongest monster in the last one, monsters from three levels below the player to five above, two entries for each player, and for the victory EXP, twice the skill EXP, gold and one arena coin. It recommends four players for a party.
 
-| Wave | `-75` | `-85` | `-95` | `-105` | Monsters solo | Monsters party |
+The game data has exactly ten monsters for each band of ten levels, one for each level. So each of them comes in two stages. Their numbers, their places and the times are invented.
+
+Each stage has 120 seconds, and a fight 60 minutes. Put `MOB_MUHAN_` in front of the name. The numbers are those of one stage.
+
+| Stages | `-75` | `-85` | `-95` | `-105` | Monsters solo | Monsters party |
 | ---: | --- | --- | --- | --- | ---: | ---: |
-| 1 | `TK_BONESOLDIER_CLON` | `TQ_TOMBSOLDIER_CLON2` | `TQ_SNAKESLAVE_CLON2` | `SD_WENEG` | 6 | 15 |
-| 2 | `RM_ROCKY_CLON` | `RM_ANTELOPE_CLON` | `TQ_SNAKEWOMAN_CLON2` | `SD_KEISAS` | 6 | 15 |
-| 3 | `RM_FEATHERMASK` | `TQ_QINSHITOMBSTONE_CLON` | `TQ_SNAKESLAVE_CLON` | `SD_SAND_HYENA` | 6 | 15 |
-| 4 | `TK_BONEHUNTER_CLON` | `TQ_TOMBARCHER_CLON2` | `TQ_SNAKEDEMON_CLON2` | `SD_RERET` | 6 | 15 |
-| 5 | `RM_GOAT_CLON` | `RM_WINGTRIBESPEAR_CLON` | `TQ_SNAKESLAVE` | `SD_MUMMY_RAGE` | 8 | 20 |
-| 6 | `TK_BONEHUNTER` | `TQ_TOMBSTONEGHOST_CLON2` | `TQ_SNAKEDEMON_CLON` | `SD_TELBASTA` | 8 | 20 |
-| 7 | `TK_BONEMAGE_CLON` | `RM_WINGTRIBESPEAR` | `TQ_SNAKEMAN_CLON2` | `SD_EVILBUG` | 8 | 20 |
-| 8 | `RM_WINGTRIBE_CLON` | `TQ_ROYALSOLDIER_CLON2` | `TQ_SNAKEMAN_CLON` | `SD_BLOODKHEPRI` | 8 | 20 |
-| 9 | `TK_BONEGENERAL_CLON` | `TQ_ROYALSOLDIER_CLON` | `TQ_SNAKEMAN` | `SD_AKERU` | 10 | 25 |
-| 10 | `RM_WINGTRIBE` | `TQ_TOMBBUGGHOST_CLON2` | `TQ_MANGNYANG` | `SD_SOPEDU` | 10 | 25 |
-| All HP of a solo fight | 0.8 million | 1.3 million | 2.1 million | 3.0 million | 76 | 190 |
+| 1, 2 | `TK_BONESOLDIER_CLON` | `TQ_TOMBSOLDIER_CLON2` | `TQ_SNAKESLAVE_CLON2` | `SD_WENEG` | 6 | 15 |
+| 3, 4 | `RM_ROCKY_CLON` | `RM_ANTELOPE_CLON` | `TQ_SNAKEWOMAN_CLON2` | `SD_KEISAS` | 6 | 15 |
+| 5, 6 | `RM_FEATHERMASK` | `TQ_QINSHITOMBSTONE_CLON` | `TQ_SNAKESLAVE_CLON` | `SD_SAND_HYENA` | 6 | 15 |
+| 7, 8 | `TK_BONEHUNTER_CLON` | `TQ_TOMBARCHER_CLON2` | `TQ_SNAKEDEMON_CLON2` | `SD_RERET` | 6 | 15 |
+| 9, 10 | `RM_GOAT_CLON` | `RM_WINGTRIBESPEAR_CLON` | `TQ_SNAKESLAVE` | `SD_MUMMY_RAGE` | 8 | 20 |
+| 11, 12 | `TK_BONEHUNTER` | `TQ_TOMBSTONEGHOST_CLON2` | `TQ_SNAKEDEMON_CLON` | `SD_TELBASTA` | 8 | 20 |
+| 13, 14 | `TK_BONEMAGE_CLON` | `RM_WINGTRIBESPEAR` | `TQ_SNAKEMAN_CLON2` | `SD_EVILBUG` | 8 | 20 |
+| 15, 16 | `RM_WINGTRIBE_CLON` | `TQ_ROYALSOLDIER_CLON2` | `TQ_SNAKEMAN_CLON` | `SD_BLOODKHEPRI` | 8 | 20 |
+| 17, 18 | `TK_BONEGENERAL_CLON` | `TQ_ROYALSOLDIER_CLON` | `TQ_SNAKEMAN` | `SD_AKERU` | 10 | 25 |
+| 19, 20 | `RM_WINGTRIBE` | `TQ_TOMBBUGGHOST_CLON2` | `TQ_MANGNYANG` | `SD_SOPEDU` | 10 | 25 |
+| All HP of a solo fight | 1.6 million | 2.6 million | 4.2 million | 6.0 million | 152 | 380 |
 
-The names have ten more monsters for levels 111 to 120, above the level cap of 110. Rewards stay the normal experience and drops of the monsters.
+The names have ten more monsters for levels 111 to 120, but the client has no battlefield for them.
 
 ## Morph Stones
 
@@ -118,6 +131,7 @@ A yes to the question of a stone turns the player into its monster for 15 minute
 
 - The Guardian Stone stands at 730, 960, in the middle of the round picture on the platform. The data names no place.
 - The day of the entry limit is the UTC day. The limit counts for each battlefield on its own.
+- The announcement turns every player into a monster when the battle begins. Here nobody has to, because the data has Morph Stones for it.
 - 60 minutes if the fight names no time. At most 180 minutes, 50 waves and 100 monsters in a wave.
 - The 5 minutes to begin count from the opening of the copy, not for each member. After they are over 10 seconds remain. The text only says "shortly".
 - When the 60 minutes are over during a battle, everybody goes home with the usual warnings before. No text for a defeat by time was found.
@@ -143,7 +157,7 @@ With a configured test fight, try two doses from town and from inside the battle
 
 ## Test with the official client
 
-1. Start without a fight. The menu of the arena manager looks as before.
+1. Close all eight fights with `waves = []` and restart. The menu of the arena manager has no entry for them.
 2. Fill in `solo-75` with two small waves and restart. The menu has "Battlefield of Infinity". Choose the first battlefield at level 75.
 3. Inside, the text about the entries that are left appears. Talk to the manager and begin the battle. "Battle began." and "STAGE 1" appear, and then the first wave. Begin again. It is refused with a text.
 4. Kill the first wave. "STAGE 2" comes after a few seconds. Kill it. "Mission Completed" appears, and after 3 minutes the player is back in the town.

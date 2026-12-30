@@ -54,6 +54,8 @@ impl World {
         // Rewards need the item data.
         config.arena.win_rewards = default();
         config.arena.other_rewards = default();
+        config.arena.coins = false;
+        config.arena.experience = false;
         config.capture_the_flag.win_rewards = default();
         config.capture_the_flag.other_rewards = default();
         let mut app = App::new();
@@ -80,6 +82,7 @@ impl World {
             .add_message::<crate::event::DamageReceiveEvent>()
             .add_message::<crate::game::titles::Achieved>()
             .add_message::<ClientDisconnectedEvent>()
+            .add_message::<crate::game::exp::ReceiveExperienceEvent>()
             .add_message::<PlayerInputEvent<BattleArenaRequest>>()
             .add_message::<PlayerInputEvent<SurvivalRequest>>()
             .add_message::<PlayerInputEvent<RankingRequest>>()

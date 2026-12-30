@@ -102,6 +102,22 @@ After a finished match one entry is drawn from a list. It uses the reward lists 
 
 The potions and scrolls are `ITEM_ETC_HP_POTION_03`, `ITEM_ETC_MP_POTION_03` and `ITEM_ETC_SCROLL_RETURN_02`. Items go to the item chest and gold to the purse. A list can only name gold and stackable items, so no equipment. An account gets five rewards a day, all its characters and both arenas together, counted in `account_event_claims` under the name `arena`. The database counts in the transaction of the reward, so two characters that finish at the same moment cannot get one too many. The [weekend gifts](../npc-quests.md#weekend-gifts-of-event-so-ok) count per account too. The limits of the other events stay per character. Leaving early brings nothing.
 
+With each of these rewards come arena coins, item 27465, to the item chest. The result window shows them.
+
+| Match | Win | Draw or loss |
+| --- | ---: | ---: |
+| Random, party | 5 | 1 |
+| Guild, job | 7 | 2 |
+
+Every finished match of the battle arena also gives EXP and skill EXP, without a daily limit. The client data has a number for each size (`BATTLE_ARENA_REWARD_WIN`, `_DRAW` and `_LOSE` in `gameworldconfigdata.txt`). The server takes it as so many kills of an ordinary monster of the own level.
+
+| Rule | Small | Middle | Large |
+| --- | --- | --- | --- |
+| Points (win, draw, loss) | 15, 5, 3 | 20, 7, 3 | 25, 8, 4 |
+| Flag | 20, 7, 3 | 25, 8, 4 | 30, 10, 5 |
+
+`coins = false` and `experience = false` under `[game.arena]` switch them off.
+
 Record, reward and count are stored in one transaction. If the database is away for a moment, the server tries again up to five times. It does not repeat a commit whose answer was lost, because that could pay twice. If gold was part of it, the player has to sign in again and then sees the stored purse. While another purchase or trade uses the purse, the reward waits for it.
 
 ## Settings
@@ -114,13 +130,15 @@ The server needs the migrations `20261229000017_event_claims` and `2026122900002
 
 ## Facts of the client data
 
-The start places are the `GATE_ARENA_SCORE_*` and `GATE_ARENA_FLAG_*` rows of the teleport data (188 to 193 in the worlds 45 to 47). 1000 points for a flag, 1 for a kill, 60 seconds for the carrier and 9 to 16 members of a guild come from texts, the 5 seconds from the bar of the client. 6 points for a kill, the party minimum of 4, the level of the flag event and the arena coin amounts come from texts and item data. Coins would be 15, 3 and 5 for win, loss and draw in the small arena, 20, 3, 7 and 25, 4, 8 in the others. With the flag rule 20, 3, 7, then 25, 4, 8 and 30, 5, 10.
+The start places are the `GATE_ARENA_SCORE_*` and `GATE_ARENA_FLAG_*` rows of the teleport data (188 to 193 in the worlds 45 to 47). 1000 points for a flag, 1 for a kill, 60 seconds for the carrier and 9 to 16 members of a guild come from texts, the 5 seconds from the bar of the client. 6 points for a kill, the party minimum of 4 and the level of the flag event come from texts and item data.
+
+The coin amounts are not in the client. Players of the official game named them in [2010](http://www.silkroadforums.com/viewtopic.php?f=2&t=123871), and [SRO Codex](../../Notes/SROCODEX-MECHANICS.md#battle-arena) has the same. It also reads the numbers of the world data as kills. An older version of this page took those for coins.
 
 ## Local choices
 
 - Length of registration and match, level 20 and the reward lists.
 - A match needs one player on each side, so two testers are enough.
-- Coins and skill EXP are shown as 0, and none are given.
+- Coins come with the five rewards of the day and not with every match. No official daily limit was found.
 - Revival after 10 seconds, results for 10 seconds.
 - The places of the poles and of the flag. The data has the starts only. The flag stands in the middle between both, and each pole outside the camp of its team, because nobody can climb back into a camp. A test walks there on the navigation data of the client, from both sides and back.
 - How long a dropped or planted flag stays, and that the master of a guild always plays.
@@ -129,7 +147,6 @@ The start places are the `GATE_ARENA_SCORE_*` and `GATE_ARENA_FLAG_*` rows of th
 
 ## Open decisions for the owner
 
-- **Arena coins.** They buy equipment from the coin merchant, so they are not small rewards. Recommended: none for now.
 - **Arranged matches.** Two groups that know each other can end matches quickly and collect the rewards of the day. The owner chose a daily limit per account. Several accounts can still do this. A minimum number of players or points would be a further answer. Recommended: keep the rewards small and watch it first.
 
 ## Not built
@@ -142,7 +159,7 @@ The start places are the `GATE_ARENA_SCORE_*` and `GATE_ARENA_FLAG_*` rows of th
 
 ## Unknown
 
-- The values of coins and skill EXP that the official server gave.
+- Whether the official server gave coins for every match.
 
 ## Test with the official client
 
