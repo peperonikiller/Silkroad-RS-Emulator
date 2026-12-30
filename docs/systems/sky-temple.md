@@ -16,7 +16,7 @@ Shambhala and the Temple of Destruction: three open areas with monsters from lev
 - **Read.** The links to the Temple of Destruction say level 125, but its world asks for 131 (`gameworldconfigdata.txt`). The server uses 131 and answers like at the field of Jupiter.
 - **Local.** The areas are 1 in `configs/cluster/region_bind_assoc.toml`. A server whose highest level is too low for an area does not load it, whatever the file says (`silkroad-agent/src/game/late_areas.rs`). Its quests are not offered either.
 
-- **Read.** 351 places of monsters, everyone on open ground.
+- **Read.** 351 places of monsters, all with ground below them. At 86 of them the height in the file is far from the ground. The server puts every monster on the ground.
 - **Local.** No file has rules for these places, so each has the usual number of monsters, and a fallen one is replaced after one to three seconds.
 
 ## Unique monsters
@@ -61,3 +61,15 @@ All four stand in the Temple of Destruction.
 5. Take quest 1780 from the Fortress Clerk in Hotan and hand it in to Commander Ru Long Hu. Quests 1781 and 1798 open.
 6. Defeat what 1781 asks for. The counters go up. For 1798 any monster of the Ice Temple leaves an ice shard.
 7. Sign out and in inside a temple. The character stands in the same place.
+
+## Tried with the official client
+
+December 30, 2026, on a server with `max-level = 140`:
+
+- With level 130 the Fire Temple is refused ("Cannot transport because your level is too low") and the Ice Temple opens. With 135 all three areas open.
+- Signing out and in inside the Ice Temple keeps the place.
+- The gem in the Temple of Destruction offers Hotan and Baghdad, and leads to Hotan.
+- Quest 1780 from the clerk to Ru Long Hu paid its 62,196,075 experience. After it 1781 and 1798 are offered.
+- A Frozen Royal Guard counted for 1781 and left an ice shard, which counted for 1798 after picking it up.
+
+Not tried: the four unique monsters, the gems of the two parts of Shambhala, handing in a hunting quest, fights in the Fire Temple and in the Temple of Destruction.
