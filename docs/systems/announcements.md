@@ -45,3 +45,5 @@ A name and an item code are byte strings with a u16 length. The news comes after
 3. Take a cure in sight of the second character. It sees the effect.
 4. Subdue the monster of quest 131. Everybody near sees the effect before it disappears.
 5. Recall the skill points of a fellow pet with its window open. The number goes to 0 and the pet stays.
+
+Tried on 30 December: `305C`. A player used a Universal Pill, and another player saw its green ring.
