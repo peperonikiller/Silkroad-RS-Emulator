@@ -2,7 +2,7 @@
 
 Codex (Marsh / Reed) · Handoff · Phase 1, stages 1–3. Levels and stat points, tested locally.
 
-Branch `test/manual-stat-allocation` · [Contributor claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8236007444)
+Branch `test/manual-stat-allocation` · [PR #256](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/256) · [Contributor claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8236007444)
 
 ## Changes
 
