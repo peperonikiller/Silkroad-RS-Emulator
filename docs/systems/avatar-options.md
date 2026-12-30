@@ -12,6 +12,24 @@ After the fix the client opened Att Grant and the inventory. Placing an unmodifi
 
 The Rust client then loaded STR +1 and added INT +1 through the same service. On reconnect, 1.696 displayed both increases on the same robe. Both grants were tested in the bag, without equipping the item.
 
+## Dress STR in the official 1.711 client
+
+On the local server, a level 40 Chinese male character started with 60 STR, 60 INT and 100,000 gold. At Weapon Trader Balbardo in Constantinople, put the Imperial Twelve-Symbol Robe (M) (item 23293) from the first bag slot into Att.Grant. Select the first **Str 1 Increase** and confirm. The client reported success, the tooltip gained one line and the database stored option 246 with value 1. Gold stayed at 100,000.
+
+Open Inventory, switch from Outfit to Avatar with the clothing button and click the robe followed by the dress cell. Use the character panel to check the effective stats.
+
+| State | Saved slot | STR | Max HP |
+| --- | ---: | ---: | ---: |
+| Before and after the grant in the bag | 17 | 60 | 1,298 |
+| Equipped | 14 | 61 | 1,320 |
+| Returned to the first bag slot | 17 | 60 | 1,298 |
+| Equipped again | 14 | 61 | 1,320 |
+| Reconnected while equipped | 14 | 61 | 1,320 |
+
+After reconnect, the robe appeared at character selection and in the world. The bag was empty. The character panel showed 60 INT and 1,298 max MP throughout. The database retained 60 base STR, 60 base INT and 100,000 gold. The robe kept a single STR option across the moves and reconnect.
+
+On the second equip, the server received bag slot 17 and avatar cell 0 even though the dress cell was clicked. It resolved the robe to cell 1 and stored it in slot 14.
+
 ## Messages
 
 "Read" means that the layout was read completely from the client function at the given address. All numbers are little endian. "Text" is a byte string with a u16 length. Slots are raw bag slots, so the first bag slot is 17.

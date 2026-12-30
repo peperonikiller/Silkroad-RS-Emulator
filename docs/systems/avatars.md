@@ -1,6 +1,6 @@
 # Avatar clothes
 
-Hats, dresses, attachments and other avatar clothes such as flags are worn in the avatar window, next to the [Devil's Spirit](../devil-spirit.md). There is no switch. The migration is `20261230041713_avatar_slots.sql`. It has not been tested with the official client yet.
+Hats, dresses, attachments and other avatar clothes such as flags are worn in the avatar window, next to the [Devil's Spirit](../devil-spirit.md). There is no switch. The migration is `20261230041713_avatar_slots.sql`. See the [official 1.711 dress STR check](avatar-options.md#dress-str-in-the-official-1711-client) for the tested equipment and stats.
 
 ## Cells
 

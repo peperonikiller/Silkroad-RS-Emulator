@@ -93,6 +93,45 @@ fn the_plan_changes_one_bag_slot_and_no_gold() {
 }
 
 #[test]
+#[ignore = "requires local Media.pk2 for the avatar and combat option tables"]
+fn smith_strength_counts_once_only_while_the_dress_is_worn() {
+    use crate::comp::player::StatPoints;
+    use crate::game::{avatars, combat_stats::build_character_stats_message, equipment::Wearer};
+    use silkroad_game_base::{Race, Stats};
+
+    let media = Pk2::open_readonly(std::env::var_os("SILKROAD_MEDIA_PK2").unwrap(), crate::world::BLOWFISH_KEY).unwrap();
+    let options = read(&media).unwrap();
+    crate::game::alchemy::stones::load(&media).unwrap();
+    let reference = crate::world::packed_test_items().find_id(23293).unwrap();
+    let mut bag = PlayerInventory::for_test(40);
+    let slot = bag.slot_from_raw(17).unwrap();
+    bag.set_item(slot, Item { reference, ..item(13, 2, 4) }).unwrap();
+    let points = StatPoints::new(Stats::new(60, 60), 0);
+    let stats = |bag: &PlayerInventory| build_character_stats_message(40, &points, Some(bag), None, None);
+    let bare = stats(&bag);
+    let request = AvatarOptionRequest { slot: 17, option: "MATTR_AVATAR_STR".into() };
+    let (draft, _) = plan(&options, &bag, GoldPouch::new(100_000), &request).ok().unwrap();
+    assert_eq!(draft.gold.amount(), 100_000);
+    bag = draft.inventory;
+    assert_eq!(stats(&bag).strength, 60);
+
+    let wearer = Wearer::from_model(40, Race::Chinese, "CHAR_CH_MAN_TEST", None);
+    // The client requested cell 0 on equip. Removal uses the dress cell.
+    for (equip, cell) in [(true, 0), (false, 1), (true, 0)] {
+        let mut next = bag.preview();
+        avatars::change(&mut next, wearer, 17, cell, equip).unwrap();
+        bag.apply_quest_inventory(next);
+        let shown = stats(&bag);
+        assert_eq!(shown.strength, if equip { 61 } else { 60 });
+        assert_eq!(shown.intelligence, bare.intelligence);
+        assert_eq!(shown.max_mp, bare.max_mp);
+        assert_eq!(shown.max_hp, Stats::new(shown.strength, 60).max_health(40));
+        let current = bag.slot_from_raw(if equip { 14 } else { 17 }).unwrap();
+        assert_eq!(bag.get_item_at(current).unwrap().magic_options(), [1 << 32 | 246]);
+    }
+}
+
+#[test]
 #[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 Media.pk2"]
 fn packed_tables_give_every_assigned_option_a_value() {
     let media = Pk2::open_readonly(std::env::var_os("SILKROAD_MEDIA_PK2").unwrap(), crate::world::BLOWFISH_KEY).unwrap();
