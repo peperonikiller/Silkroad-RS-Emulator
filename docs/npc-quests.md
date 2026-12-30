@@ -210,13 +210,13 @@ Run the ignored `packed_quest_routes` test from the server project with `--nocap
 | Index status | Count | Meaning |
 | --- | ---: | --- |
 | AVAILABLE | 991 | The configured world has the required route, subject to individual eligibility. 15 lamp quests of the levels 71 to 100 count here, although the test itself asks at level 110 |
-| ROUTE | 215 | Has a rule, but a target has no place at a highest level of 110, or it is a lamp quest above level 110. The last column has the reason |
+| ROUTE | 252 | Has a rule, but a target has no place at a highest level of 110, or it is a lamp quest above level 110. The last column has the reason |
 | REQUIRES | 0 | Has a rule, but the chain before it cannot be started. The last column has the reason |
-| NO_RULE | 42 | Catalogued without a server rule. The last column has the reason |
+| NO_RULE | 5 | Catalogued without a server rule. The last column has the reason |
 
 ## Quests that are not offered
 
-42 records have no rule. 39 of them are above level 110. The other 3 are the guide entry and two notices. With the highest level 110, two job quests are not offered either. The [index](quest-coverage.tsv) has the reason for each quest, taken from `tools/unoffered_quests.py`.
+5 records have no rule: the guide entry, two notices and two trade quests of level 115. With the highest level 110, two job quests are not offered either. The [index](quest-coverage.tsv) has the reason for each quest, taken from `tools/unoffered_quests.py`.
 
 | Quests up to level 110 | Offered | Not offered | Main reasons |
 | --- | ---: | ---: | --- |
