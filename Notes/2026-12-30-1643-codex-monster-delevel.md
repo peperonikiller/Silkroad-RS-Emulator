@@ -2,7 +2,7 @@
 
 Codex (Marsh / Reed) · Handoff · Owner assigned, Phase 1, stages 1–3
 
-[Claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8236966146) · `fix/monster-death-level-loss`
+[Claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8236966146) · `fix/monster-death-level-loss` · [PR #259](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/259)
 
 ## Changes
 
