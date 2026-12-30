@@ -481,7 +481,7 @@ pub fn advance(
             _ => Next::Rejected,
         },
         T::ResetHunt => match row.filter(|row| {
-            row.active() && !row.reward_pending && !row.overdue() && inventory.is_empty()
+            row.active() && !row.reward_pending && row.due_at.is_none() && inventory.is_empty()
         }) {
             Some(row) => Next::Stored(StoredQuest { state: QuestState::Hunting, objective_counts: vec![], ..row.clone() }),
             None => Next::Rejected,
@@ -768,6 +768,10 @@ mod tests {
         assert_eq!(after.state, QuestState::Hunting);
         assert!(after.objective_counts.is_empty());
         assert_eq!((after.completions, after.completed_day), (3, Some(TODAY - 1)));
+        assert_eq!(reset(Some(&after)), Next::Stored(after.clone()));
+        row.due_at = Some(i64::MAX);
+        assert_eq!(reset(Some(&row)), Next::Rejected);
+        row.due_at = None;
         row.reward_pending = true;
         assert_eq!(reset(Some(&row)), Next::Rejected);
         row.reward_pending = false;

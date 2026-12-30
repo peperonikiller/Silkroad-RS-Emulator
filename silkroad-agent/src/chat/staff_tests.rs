@@ -185,6 +185,7 @@ fn gm_controls_existing_grants_do_not_cover_zoe_or_quests() {
     for command in [
         GmCommand::Zoe { ref_id: 1934, amount: 1, rarity: default() },
         GmCommand::InitQuest { code: "QNO_N_CH_002".into() },
+        GmCommand::ResetActiveHunts,
         GmCommand::ResetQuest { code: "QNO_N_CH_002".into() },
         GmCommand::CompleteQuest { code: "QNO_N_CH_002".into() },
         GmCommand::RemoveQuest { code: "QNO_N_CH_002".into() },
