@@ -27,7 +27,8 @@ use silkroad_protocol::battle_arena::{
 };
 use silkroad_protocol::capture_flag::{FlagEvent, FlagNotice, FlagRegistration};
 use silkroad_protocol::survival_arena::{
-    codes, CancelResult, JoinResult, RankingRequest, SurvivalEvent, SurvivalReply, SurvivalRequest, PARTY, SOLO,
+    codes, CancelResult, JoinResult, RankingRequest, SurvivalEvent, SurvivalInProgress, SurvivalReply, SurvivalRequest, PARTY,
+    SOLO,
 };
 use std::time::Duration;
 
@@ -49,6 +50,35 @@ fn announce(audience: &Audience, level: u8, send: impl Fn(&Client)) {
         if player.character.state == SpawningState::Finished && reached.current_level() >= level {
             send(client);
         }
+    }
+}
+
+/// The player has been in the world since signing in. A trip keeps it.
+#[derive(Component)]
+pub(super) struct Arrived;
+
+/// Whoever signs in while the survival arena is open missed its announcement.
+/// Runs before [`open_and_close`], so that nobody hears of an opening twice.
+pub(super) fn tell_newcomers(
+    mut commands: Commands, arena: Res<Arena>, settings: Res<GameConfig>, clock: Option<Res<Clock>>,
+    newcomers: Query<(Entity, &Client, &Player, &Leveled), Without<Arrived>>,
+) {
+    let local = clock.map_or_else(|| schedule::now(), |clock| clock.0);
+    let open = arena.survival.filter(|(_, end)| local < *end).map(|(kind, _)| (kind, arena.survival_level(kind, &settings)));
+    for (entity, client, player, reached) in &newcomers {
+        if player.character.state != SpawningState::Finished {
+            continue;
+        }
+        commands.entity(entity).insert(Arrived);
+        if let Some((kind, _)) = open.filter(|(_, level)| reached.current_level() >= *level) {
+            client.send(SurvivalInProgress { kind });
+        }
+    }
+}
+
+impl Arena {
+    fn survival_level(&self, kind: u8, settings: &GameConfig) -> u8 {
+        self.control.live[if kind == SOLO { 6 } else { 7 }].custom().map_or(settings.arena.min_level, |p| p.level)
     }
 }
 
@@ -131,13 +161,9 @@ pub(super) fn open_and_close(
             }
         }
         if let Some((kind, _)) = survival {
-            announce(
-                &audience,
-                arena.control.live[if kind == SOLO { 6 } else { 7 }]
-                    .custom()
-                    .map_or(config.min_level, |p| p.level),
-                |client| client.send(SurvivalEvent::Opened { kind }),
-            );
+            announce(&audience, arena.survival_level(kind, &settings), |client| {
+                client.send(SurvivalEvent::Opened { kind })
+            });
         }
     }
     arena.survival = survival;

@@ -21,7 +21,7 @@ use silkroad_definitions::Region;
 use silkroad_game_base::{Heading, LocalPosition, SpawningState};
 use silkroad_protocol::battle_arena::{BattleArenaEvent, BattleArenaNotice, REGISTER_FLAG, REGISTER_SCORE};
 use silkroad_protocol::capture_flag::{FlagEvent, FlagNotice};
-use silkroad_protocol::survival_arena::{codes, CancelResult, JoinResult, SurvivalEvent, SurvivalReply};
+use silkroad_protocol::survival_arena::{codes, CancelResult, JoinResult, SurvivalEvent, SurvivalInProgress, SurvivalReply};
 use silkroad_protocol::world::WorldReset;
 use skrillax_server::{Connection, DetachedPeer};
 use std::sync::Arc;
@@ -92,6 +92,7 @@ impl World {
                 )
                     .chain(),
             )
+            .add_systems(Update, desk::tell_newcomers.before(desk::open_and_close))
             .add_systems(PostUpdate, world::leave_game);
         for ref_id in [BATTLE_MANAGER, SURVIVAL_MANAGER, SO_OK[0]] {
             let npc = NPC { raw_heading: 0, menu: NpcMenu::Standard, option_mask: 1, travel: None };
@@ -550,6 +551,51 @@ fn the_survival_kinds_take_turns_until_the_end() {
         ("21:59:59", PARTY, "22:00:00"),
     ] {
         assert_eq!(survival_turn(at(now), end), (kind, at(until)), "{now}");
+    }
+}
+
+#[test]
+fn whoever_signs_in_during_the_survival_arena_hears_of_it_once() {
+    let opened = |peer: &DetachedPeer| {
+        let (mut opened, mut running) = (vec![], vec![]);
+        while let Some(packet) = peer.sent() {
+            if let Some(SurvivalEvent::Opened { kind }) = packet.as_packet::<SurvivalEvent>() {
+                opened.push(*kind);
+            } else if let Some(notice) = packet.as_packet::<SurvivalInProgress>() {
+                running.push(notice.kind);
+            }
+        }
+        (opened, running)
+    };
+    let mut world = World::new("18:59:00");
+    let (early, early_peer) = world.player();
+    world.step(1);
+    assert_eq!(opened(&early_peer), (vec![], vec![]), "closed");
+    // One player signs in at the very moment of the opening.
+    let (_, exact_peer) = world.player();
+    world.app.insert_resource(Clock(at("19:00:00")));
+    world.step(1);
+    assert_eq!(opened(&early_peer), (vec![PARTY], vec![]));
+    assert_eq!(opened(&exact_peer), (vec![PARTY], vec![]));
+
+    let (late, late_peer) = world.player();
+    world.app.world_mut().get_mut::<Player>(late).unwrap().character.state = SpawningState::Loading;
+    let (young, young_peer) = world.player();
+    world.app.world_mut().entity_mut(young).insert(Leveled::new(1, 1));
+    world.step(1);
+    assert_eq!(opened(&late_peer), (vec![], vec![]), "still loading");
+    world.app.world_mut().get_mut::<Player>(late).unwrap().character.state = SpawningState::Finished;
+    world.step(1);
+    assert_eq!(opened(&late_peer), (vec![], vec![PARTY]));
+    // A trip loads the world again, and nobody hears it twice.
+    for state in [SpawningState::Loading, SpawningState::Finished] {
+        for player in [early, late] {
+            world.app.world_mut().get_mut::<Player>(player).unwrap().character.state = state;
+        }
+        world.step(1);
+    }
+    for peer in [&early_peer, &exact_peer, &late_peer, &young_peer] {
+        assert_eq!(opened(peer), (vec![], vec![]));
     }
 }
 
