@@ -13,7 +13,7 @@ The regional table uses the extracted Media data. Run `python tools/regional_que
 | Inventory expansions with monster drops | 6 |
 | Goods Supplier equipment gifts | 64 |
 | Egypt field quests | 116 |
-| Hunts, collections, deliveries and errands with limits, jobs or deeds | 693 |
+| Hunts, collections, deliveries and errands with limits, jobs or deeds | 695 |
 | Egypt temple | 27 |
 | Genie's Lamp, see [genie](systems/genie.md) | 35 |
 | Weekend gifts of Event So-Ok | 4 |
@@ -52,7 +52,7 @@ The server offers five Chinese or nine European weapons. It resolves a six-piece
 
 ## Further quests
 
-`tools/more_quests.py` generates 693 rules: the way to the berserk level (28, see [Test Arena](systems/test-arena.md)), Tomb of Qin-Shi (59), Roc Mountain (38, six of them for the [key of the peak](#the-key-of-mount-roc)), Taklamakan (9), Egypt (83), [Forgotten World](systems/forgotten-world.md) (98), beginner support (6), job quests (96), trade markets (3), potion merchants (3), first steps (4), daily quests (30), Jupiter (129), Arabia (82) and the Sky Temple (26). Its tables name the quests and the speeches. Targets, amounts, people, limits and rewards come from the client data. Run `python tools/more_quests.py PATH_TO_TEXTDATA --check`. None of these quests was tested with the official client yet.
+`tools/more_quests.py` generates 695 rules: the way to the berserk level (28, see [Test Arena](systems/test-arena.md)), Tomb of Qin-Shi (59), Roc Mountain (38, six of them for the [key of the peak](#the-key-of-mount-roc)), Taklamakan (9), Egypt (83), [Forgotten World](systems/forgotten-world.md) (98), beginner support (6), job quests (98), trade markets (3), potion merchants (3), first steps (4), daily quests (30), Jupiter (129), Arabia (82) and the Sky Temple (26). Its tables name the quests and the speeches. Targets, amounts, people, limits and rewards come from the client data. Run `python tools/more_quests.py PATH_TO_TEXTDATA --check`. A few of them were tried with the official client, see the pages of the areas.
 
 **Repeats.** The limit is the one in the client text: once, a number of times, without limit, or once a day. `character_quests` counts the completions. A quest can be taken again only after the reward of the last time was stored. Giving up a repeated quest keeps the count.
 
@@ -209,14 +209,14 @@ Run the ignored `packed_quest_routes` test from the server project with `--nocap
 
 | Index status | Count | Meaning |
 | --- | ---: | --- |
-| AVAILABLE | 991 | The configured world has the required route, subject to individual eligibility. 15 lamp quests of the levels 71 to 100 count here, although the test itself asks at level 110 |
-| ROUTE | 252 | Has a rule, but a target has no place at a highest level of 110, or it is a lamp quest above level 110. The last column has the reason |
+| AVAILABLE | 991 | The configured world has the required route, subject to individual eligibility. A lamp quest counts at the levels it is for |
+| ROUTE | 254 | Has a rule, but a target has no place at a highest level of 110, or the quest itself lies above level 110. The last column has the reason |
 | REQUIRES | 0 | Has a rule, but the chain before it cannot be started. The last column has the reason |
-| NO_RULE | 5 | Catalogued without a server rule. The last column has the reason |
+| NO_RULE | 3 | Catalogued without a server rule. The last column has the reason |
 
 ## Quests that are not offered
 
-5 records have no rule: the guide entry, two notices and two trade quests of level 115. With the highest level 110, two job quests are not offered either. The [index](quest-coverage.tsv) has the reason for each quest, taken from `tools/unoffered_quests.py`.
+3 records have no rule: the guide entry and two notices. With the highest level 140 all other 1245 quests are offered. With the highest level 110, two job quests are not offered either. The [index](quest-coverage.tsv) has the reason for each quest, taken from `tools/unoffered_quests.py`.
 
 | Quests up to level 110 | Offered | Not offered | Main reasons |
 | --- | ---: | ---: | --- |

@@ -87,7 +87,7 @@ SPEECHES = {
     '417': dict(turn=6, full=5, ready=9),
     '419': dict(turn=6, full=5, ready=7),
     '815-832 865-882': dict(accepted=2, refused=4, progress=5, turn=8, ready=9),
-    '833-853 855-864 883-903 905-914': dict(accepted=2, refused=4, progress=5, turn=7, ready=5),
+    '833-864 883-914': dict(accepted=2, refused=4, progress=5, turn=7, ready=5),
     '1528-1533 1661-1684': dict(turn=5, ready=6),
     # The Forgotten World. Speech 5 of the daily ones is only a word to whoever comes back too early.
     '720 722 724 727 729 730 732-737 759 761 762 765-769 786-788 801-804': {},

@@ -185,7 +185,7 @@ fn packed_quest_routes() {
             println!("MISSING {} {}", def.id, def.code);
             continue;
         };
-        if !q.can_offer(cap) {
+        if !q.can_offer_up_to(cap) {
             println!("ROUTE {} {} giver={} receiver={} targets={} level={}", def.id, def.code,
                 q.offer_marker.is_some(), q.turn_in_marker.is_some(),
                 q.objectives.iter().all(|o| o.marker.is_some()), q.data.level);
@@ -313,5 +313,24 @@ fn packed_quests_of_the_late_areas() {
         let wrong: Vec<u32> = ids.into_iter()
             .filter(|&id| rules.by_id(id).is_none_or(|rule| rule.can_offer(cap) != (cap >= rule.data.level.max(lowest)))).collect();
         assert!(wrong.is_empty(), "with the highest level {cap}: {wrong:?}");
+    }
+    // The deliveries of hunters and thieves at level 115.
+    for (id, giver, receiver) in [(854, 35152, 35151), (904, 35157, 35156)] {
+        let rule = rules.by_id(id).unwrap();
+        assert_eq!((rule.definition.giver, rule.definition.turn_in, rule.can_offer(cap)), (giver, receiver, cap >= 115));
+        assert!(!rule.can_offer(114));
+    }
+    // A lamp quest is there for its span of levels, as soon as the area of its monster is open.
+    let mut lamps = 0;
+    for &id in more::LAMP_IDS {
+        let range = more::lamp_range(id).unwrap();
+        let rule = rules.by_id(id).unwrap();
+        let open = (*range.start()..=cap.min(*range.end())).filter(|&level| rule.can_offer(level)).count();
+        assert_eq!(open, range.filter(|&level| level <= cap).count(), "lamp {id} with the highest level {cap}");
+        lamps += usize::from(rule.can_offer_up_to(cap));
+    }
+    assert_eq!(lamps, match cap { 110 => 20, 120 => 25, 128 | 140 => 35, _ => unreachable!() });
+    if cap == 140 {
+        assert_eq!(rules.available_count(cap), 1245);
     }
 }

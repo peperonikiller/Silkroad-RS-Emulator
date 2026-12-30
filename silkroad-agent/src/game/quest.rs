@@ -350,7 +350,7 @@ impl StarterQuests {
         // deliveries when an earlier quest lacks a reachable NPC or spawn.
         let mut reachable = std::collections::BTreeSet::new();
         for quest in &self.0 {
-            if quest.can_offer(level_cap) && (quest.definition.previous.is_empty() || quest.definition.previous.iter().any(|id| reachable.contains(id))) {
+            if quest.can_offer_up_to(level_cap) && (quest.definition.previous.is_empty() || quest.definition.previous.iter().any(|id| reachable.contains(id))) {
                 reachable.insert(quest.id());
             }
         }
@@ -602,6 +602,12 @@ impl StarterQuest {
             && (self.offer_marker.is_some() || matches!(self.id(), 1128 | 1237))
             && self.objectives.iter().all(|objective| objective.marker.is_some())
             && self.turn_in_marker.is_some()
+    }
+
+    /// Whether somebody could start the quest on a server with this highest level.
+    /// A lamp quest is only for a span of levels.
+    fn can_offer_up_to(&self, level_cap: u8) -> bool {
+        self.can_offer(more::lamp_range(self.id()).map_or(level_cap, |range| level_cap.min(*range.end())))
     }
 
     fn count(&self, row: &StoredQuest, index: usize) -> u16 {

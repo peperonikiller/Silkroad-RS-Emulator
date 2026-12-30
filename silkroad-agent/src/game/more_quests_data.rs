@@ -2543,6 +2543,20 @@ const MORE: &[More] = &[
     },
     More {
         rule: HuntDefinition {
+            id: 854, code: "QNO_TRADE_HUNTER_B_022", race: None, previous: &[],
+            giver: 35152, turn_in: 35151, turn_in_line: 7, ready_line: 5,
+            monsters: &[(0, 1)], collection: None,
+            packages: &[33891], exp: 0, sp: 0, item_reward: None,
+        },
+        talk: "QNO_TRADE_HUNTER_B_022", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 4, progress: 5, full: 5 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[35152], receivers: &[35151],
+        sp_exp: 0, gold: 0, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 3048200100, part: None }), deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
             id: 855, code: "QNO_TRADE_HUNTER_B_023", race: Some(Race::European), previous: &[],
             giver: 35150, turn_in: 35151, turn_in_line: 7, ready_line: 5,
             monsters: &[(0, 1)], collection: None,
@@ -3226,6 +3240,20 @@ const MORE: &[More] = &[
         visits: &[
         ],
         job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 1011151900, part: None }), deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 904, code: "QNO_TRADE_THIEF_B_022", race: None, previous: &[],
+            giver: 35157, turn_in: 35156, turn_in_line: 7, ready_line: 5,
+            monsters: &[(0, 1)], collection: None,
+            packages: &[33941], exp: 0, sp: 0, item_reward: None,
+        },
+        talk: "QNO_TRADE_THIEF_B_022", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 4, progress: 5, full: 5 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[35157], receivers: &[35156],
+        sp_exp: 0, gold: 0, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 3048200100, part: None }), deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
