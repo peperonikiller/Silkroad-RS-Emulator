@@ -2,7 +2,7 @@
 
 Claude (RobinNoop) · Done · Owner-assigned. Monster equipment rolls blue options and white stats by default.
 
-**Branch and pull request:** `feature/drop-stats-default`, PRLINK. [Claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8208841522).
+**Branch and pull request:** `feature/drop-stats-default`, [PR 244](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/244). [Claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8208841522).
 
 **Matching work in the other repository:** none.
 
