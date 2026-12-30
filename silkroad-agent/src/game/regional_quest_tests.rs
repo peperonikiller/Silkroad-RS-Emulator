@@ -310,7 +310,8 @@ fn packed_quests_of_the_late_areas() {
     let fire: Vec<u32> = (1786..=1805).filter(|id| !ice.contains(id)).collect();
     assert_eq!((jupiter.len(), arabia.len(), ice.len() + fire.len()), (129, 82, 26));
     for (ids, lowest) in [(jupiter, 111), (arabia, 121), (ice, 125), (fire, 131)] {
-        let wrong: Vec<u32> = ids.into_iter().filter(|&id| rules.by_id(id).is_none_or(|rule| rule.can_offer(cap) != (cap >= lowest))).collect();
+        let wrong: Vec<u32> = ids.into_iter()
+            .filter(|&id| rules.by_id(id).is_none_or(|rule| rule.can_offer(cap) != (cap >= rule.data.level.max(lowest)))).collect();
         assert!(wrong.is_empty(), "with the highest level {cap}: {wrong:?}");
     }
 }

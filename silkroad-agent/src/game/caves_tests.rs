@@ -906,7 +906,7 @@ fn the_sky_temple_has_gates_monsters_and_ground() {
     assert!(way(348, 350, 131, 140) && !way(348, 350, 130, 140) && !way(348, 350, 131, 130), "the Fire Temple");
     for (gate, prophet) in [(353, 43990), (359, 43996)] {
         assert_eq!(WorldData::teleports()[&gate].travel_npc(), Some(prophet));
-        assert!(open(gate, 131, 140) && !open(gate, 130, 140), "the Temple of Destruction from {gate}");
+        assert!(open(gate, 125, 140) && !open(gate, 124, 140) && !open(gate, 125, 124), "the Temple of Destruction from {gate}");
     }
     for gate in [349, 350, 351] {
         assert!(field(recovery::gate_position(gate, &navmesh).unwrap().position().region()), "{gate}");
@@ -915,8 +915,10 @@ fn the_sky_temple_has_gates_monsters_and_ground() {
     for gate in [348, 353, 359] {
         assert!(!field(recovery::gate_position(gate, &navmesh).unwrap().position().region()), "{gate}");
     }
+    // The link lets level 125 choose the way. The world turns everybody below 131 away.
+    assert_eq!(crate::game::late_areas::lowest_level(351), 131);
     let (people, nests, lost) = census(&media, &navmesh, field);
-    assert_eq!((people, nests), (0, 0));
+    assert_eq!((people, nests), (0, 351));
     assert!(lost.is_empty(), "{lost:?}");
     let bosses = crate::game::unique::placed_for_test(&navmesh);
     assert!((43991..=43994).all(|id| bosses.contains(&id)), "{bosses:?}");

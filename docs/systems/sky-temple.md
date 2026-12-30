@@ -16,6 +16,9 @@ Shambhala and the Temple of Destruction: three open areas with monsters from lev
 - **Read.** The links to the Temple of Destruction say level 125, but its world asks for 131 (`gameworldconfigdata.txt`). The server uses 131 and answers like at the field of Jupiter.
 - **Local.** The areas are 1 in `configs/cluster/region_bind_assoc.toml`. A server whose highest level is too low for an area does not load it, whatever the file says (`silkroad-agent/src/game/late_areas.rs`). Its quests are not offered either.
 
+- **Read.** 351 places of monsters, everyone on open ground.
+- **Local.** No file has rules for these places, so each has the usual number of monsters, and a fallen one is replaced after one to three seconds.
+
 ## Unique monsters
 
 All four stand in the Temple of Destruction.
@@ -39,7 +42,7 @@ All four stand in the Temple of Destruction.
 - **Read, but only from the texts.** `Quest.txt` has no monster codes for these quests, so the monsters come from the names in the task texts. Every name fits exactly one monster. "All monsters" means all kinds of that area, without the four unique ones. The rewards come from the texts too, because `RefQuestReward.txt` has no rows.
 - **Read.** The quest before is the one in brackets in the note, compared with the links of `QuestContentsData.txt`.
 - On a server with a highest level of 125 to 130 the quests of the Ice Temple are offered. The others need 131.
-- The texts have no notice of their own for a finished delivery, so the reminder is shown.
+- The texts have no notice of their own for a waiting delivery, so the reminder is shown.
 - **Local.** Every kill leaves a quest item, like in the other quests of the fields.
 
 ## Not built
@@ -47,7 +50,7 @@ All four stand in the Temple of Destruction.
 - The Shadow Temple (`OTHER_SKYTEMPLE_D`, world 135). It has a ticket from the item mall and no gate.
 - The secret tomb behind gates 354 to 356.
 - Drops: monsters above level 110 leave no equipment yet. The tables end at 110.
-- What the four unique monsters call for help or do in phases. They fight with their ordinary attacks.
+- Helpers or phases of the four unique monsters. They fight with their ordinary attacks.
 
 ## Test with the official client
 
