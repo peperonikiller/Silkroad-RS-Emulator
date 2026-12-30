@@ -1,5 +1,5 @@
-//! Companions have world IDs but are not player entities. Resolve a monster's
-//! existing swing here so a pet never creates extra swings or player deaths.
+//! Combat pets have a targetable position. Their owning scroll remains the
+//! authority for HP and persistence. Only the companion system replicates them.
 use super::{
     store,
     world::{apart, Active, Companions},
@@ -13,14 +13,51 @@ use crate::ext::DbPool;
 use crate::persistence::ProgressionWrites;
 use crate::tasks::TaskCreator;
 use bevy::{ecs::system::SystemParam, prelude::*};
-use silkroad_game_base::AttackSkill;
+use crate::comp::{GameEntity, Health};
 use silkroad_protocol::combat::{
-    ActionType, DamageContent, DamageKind, DamageValue, PerEntityDamage, PerformActionUpdate, SkillPartDamage,
+    DamageKind, DamageValue, PerEntityDamage, SkillPartDamage,
 };
 use silkroad_protocol::world::{AliveState, EntityBarUpdateSource, EntityBarsUpdate, EntityUpdateState};
 
+#[derive(Component)]
+pub(crate) struct CombatPet(pub Entity);
+
+/// Do not add Player, Monster or a second damage receiver. The ordinary AI
+/// follows this position and only monster strikes can hit this body.
+pub(super) fn bodies(
+    mut commands: Commands,
+    companions: Res<Companions>,
+    owners: Query<(&PetKeeper, &Position), (With<Player>, Without<CombatPet>)>,
+    mut bodies: Query<(Entity, &CombatPet, &GameEntity, &mut Position, &mut Health)>,
+) {
+    let mut present = std::collections::HashMap::new();
+    for (&(owner, kind), active) in &companions.0 {
+        if !kind.fights() || active.ending || active.lost || active.hidden || active.farewell
+            || !active.viewers.contains(&owner) { continue; }
+        let Ok((keeper, pos)) = owners.get(owner) else { continue };
+        let Some(pet) = keeper.get(active.pet) else { continue };
+        if pet.hp == 0 || pet.hunger == 0 || pet.expired() || pos.copy_number() != active.position.copy_number()
+            || crate::world::monster_data::is_town(active.position.location().region()) { continue; }
+        present.insert((owner, active.object.unique_id), (active, pet));
+    }
+    for (entity, body, id, mut pos, mut hp) in &mut bodies {
+        if let Some((active, pet)) = present.remove(&(body.0, id.unique_id)) {
+            *pos = active.position;
+            hp.current_health = pet.hp;
+            hp.max_health = pet.full_hp();
+        } else {
+            commands.entity(entity).try_despawn();
+        }
+    }
+    for ((owner, _), (active, pet)) in present {
+        commands.spawn((CombatPet(owner), active.object, active.position,
+            Health { current_health: pet.hp, max_health: pet.full_hp(), change: None }));
+    }
+}
+
 #[derive(SystemParam)]
 pub(crate) struct PetDefence<'w, 's> {
+    pub(in crate::game) bodies: Query<'w, 's, (&'static CombatPet, &'static GameEntity, &'static Position)>,
     active: Option<ResMut<'w, Companions>>,
     keepers: Query<'w, 's, &'static mut PetKeeper>,
     monsters: Query<'w, 's, (&'static Monster, &'static Position)>,
@@ -47,48 +84,25 @@ impl PetDefence<'_, '_> {
             && self.charge_in_range(owner, from, end)
     }
 
-    /// Local threat policy. A wolf trading blows with this monster can tank it.
-    /// If it disengages or the bag is locked the original target takes the hit.
-    pub fn retaliate(&mut self, event: &DamageReceiveEvent, owner: &Player) -> bool {
-        let (Some(active), Some(writes), Some(tasks), Some(pool)) =
-            (&mut self.active, &mut self.writes, &self.tasks, &self.pool)
-        else {
-            return false;
-        };
-        let entity = event.target.0;
-        let Some(active) = active.fighter(entity) else {
-            return false;
-        };
-        if active.ending
-            || active.hidden
-            || active.lost
-            || !active.viewers.contains(&entity)
-            || active.fight.prey != Some(event.source)
-            || active.fight.engaged != Some(event.source)
-            || event.hits.is_empty()
-        {
-            return false;
+    pub fn strike(&mut self, event: &DamageReceiveEvent, entity: Entity, owner: &Player) -> Option<PerEntityDamage> {
+        let active = self.active.as_mut()?.fighter(entity)?;
+        let (writes, tasks, pool) = (self.writes.as_mut()?, self.tasks.as_ref()?, self.pool.as_ref()?);
+        if active.object != event.target.1 || active.ending || active.hidden || active.lost
+            || active.farewell || !active.viewers.contains(&entity) || event.hits.is_empty() {
+            return None;
         }
-        let Ok((monster, position)) = self.monsters.get(event.source.0) else {
-            return false;
-        };
+        let (monster, position) = self.monsters.get(event.source.0).ok()?;
+        if position.copy_number() != active.position.copy_number() || !apart(position, &active.position).is_finite() {
+            return None;
+        }
         let skill = event.attack.skill;
-        if apart(position, &active.position) > AttackSkill::get_range_for_attack(skill, None) + 15.0
-        {
-            return false;
-        }
-        let Ok(mut keeper) = self.keepers.get_mut(entity) else {
-            return false;
+        let mut keeper = self.keepers.get_mut(entity).ok()?;
+        if keeper.locked { return None; }
+        let pet = keeper.get_mut(active.pet)?;
+        if pet.hp == 0 || pet.hunger == 0 { return None; }
+        let percent = if event.target == event.primary { 100 } else {
+            crate::agent::area::Area::from_params(&skill.params)?.multiplier
         };
-        if keeper.locked {
-            return false;
-        }
-        let Some(pet) = keeper.get_mut(active.pet) else {
-            return false;
-        };
-        if pet.hp == 0 || pet.hunger == 0 {
-            return false;
-        }
         let previous = pet.hp;
         let uid = active.object.unique_id;
         let mut damage = Vec::new();
@@ -106,8 +120,9 @@ impl PetDefence<'_, '_> {
             } else {
                 DamageKind::Standard
             };
-            pet.hp = pet.hp.saturating_sub(hit.amount);
-            let value = DamageValue::new(kind, hit.amount);
+            let amount = (u64::from(hit.amount) * u64::from(percent) / 100) as u32;
+            pet.hp = pet.hp.saturating_sub(amount);
+            let value = DamageValue::new(kind, amount);
             if pet.hp == 0 {
                 damage.push(SkillPartDamage::KillingBlow(value));
                 break;
@@ -123,28 +138,8 @@ impl PetDefence<'_, '_> {
                 active.body.suffer_from(skill, event.source.1.unique_id);
             }
         }
-        let action = ActionType::Attack {
-            damage: DamageContent {
-                damage_instances: damage.len() as u8,
-                entities: vec![PerEntityDamage { target: uid, damage }],
-            },
-        };
-        let packet = PerformActionUpdate::success(
-            skill.ref_id,
-            event.source.1.unique_id,
-            uid,
-            event.attack.instance,
-            action,
-        );
-        for client in active
-            .viewers
-            .iter()
-            .filter_map(|&viewer| self.clients.get(viewer).ok())
-        {
-            client.send(packet.clone());
-        }
         show_health(active, pet.hp, EntityBarUpdateSource::Damage, |viewer| self.clients.get(viewer).ok());
-        true
+        Some(PerEntityDamage { target: uid, damage })
     }
 }
 

@@ -126,7 +126,7 @@ fn taunts_count_points_weapon_and_stance() {
     let mob = field.mob(11, 20.);
     field.hit(mage, mob, 300, skill(vec![]));
     field.hit(warrior, mob, 10, skill(vec![taunt(300, 0)]));
-    assert_eq!(field.chases(mob), Some(mage.0), "310 is not 15% more than 300");
+    assert_eq!(field.chases(mob), Some(warrior.0), "310 threat beats 300 immediately");
     // 2000% of a weapon with 5 attack is another 100 points.
     field.status(warrior).weapon_attack = [5.0, 0.0];
     field.hit(warrior, mob, 1, skill(vec![ext("pwtt", &[2000])]));
@@ -488,4 +488,123 @@ fn stronger_monsters_are_not_tempted() {
     field.0.update();
     assert_eq!((field.chases(champion), field.chases(near)), (None, Some(champion.0)));
     assert!(field.status(champion).bad_status.is_empty());
+}
+
+#[test]
+fn owner_and_pet_compete_for_threat_but_pool_actual_damage() {
+    let mut field = Ground::new();
+    let owner = field.player(1, 0.);
+    let other = field.player(2, 10.);
+    let pet = field.spawn(3, 0.);
+    field.0.world_mut().entity_mut(pet.0).insert(crate::game::companions::CombatPet(owner.0));
+    let mob = field.mob(11, 20.);
+    let bite = |field: &mut Ground, amount| {
+        field.0.world_mut().write_message(DamageReceiveEvent {
+            primary: mob, source: owner, target: mob, threat_pct: 100,
+            attack: SkillDefinition { origin: DamageOrigin::Companion(3), skill: skill(vec![]), instance: 4, prepared: false },
+            hits: vec![DamageHitInstance { amount, is_crit: false, is_blocked: false, is_knockdown: false, is_knockback: false }],
+        });
+        field.0.update();
+    };
+    field.hit(owner, mob, 100, skill(vec![]));
+    bite(&mut field, 5);
+    assert_eq!(field.chases(mob), Some(owner.0));
+    bite(&mut field, 95);
+    assert_eq!(field.chases(mob), Some(owner.0));
+    bite(&mut field, 1);
+    assert_eq!(field.chases(mob), Some(pet.0));
+    field.hit(owner, mob, 2, skill(vec![]));
+    assert_eq!(field.chases(mob), Some(owner.0));
+    field.hit(other, mob, 103, skill(vec![]));
+    assert_eq!(field.chases(mob), Some(other.0));
+    let ledger = field.0.world().get::<DamageReceiver>(mob.0).unwrap();
+    assert_eq!((ledger.total_damage_of(1), ledger.total_damage_of(3)), (203, 0));
+}
+
+#[test]
+fn pooled_party_beats_the_solo_finisher_and_credits_the_strongest_member() {
+    let mut field = Ground::new();
+    let a = field.player(1, 0.);
+    let b = field.player(2, 10.);
+    let c = field.player(3, 10.);
+    let mob = field.mob(11, 20.);
+    field.0.insert_resource(crate::game::party::Parties::for_test(&[a.0, b.0], 0));
+    field.hit(a, mob, 200, skill(vec![]));
+    field.hit(b, mob, 350, skill(vec![]));
+    field.hit(c, mob, 10_000, skill(vec![]));
+    let mut deaths = field.0.world_mut().resource_mut::<Messages<EntityDeath>>();
+    let death = deaths.drain().next().unwrap();
+    assert!(death.killer == Some(b));
+}
+
+#[test]
+fn proximity_handoff_and_unique_reset_follow_living_bodies() {
+    use crate::agent::{component::MovementState, state::Idle};
+    use crate::comp::visibility::Invisible;
+    use std::time::Duration;
+    let mut field = Ground::new();
+    field.0.init_resource::<crate::config::GameConfig>()
+        .add_systems(PreUpdate, crate::game::movement::movement_monster);
+    let owner = field.player(1, 100.);
+    let pet = field.spawn(3, 10.);
+    field.0.world_mut().entity_mut(pet.0).insert(crate::game::companions::CombatPet(owner.0));
+    let mob = field.mob(11, 0.);
+    let mut actor = field.0.world_mut().entity_mut(mob.0);
+    actor.insert((Idle, MovementState::default_monster()));
+    actor.get_mut::<RandomStroll>().unwrap().sight = 70.;
+    actor.get_mut::<Monster>().unwrap().rarity = EntityRarity::new(false, EntityRarityType::Unique);
+    let tick = |field: &mut Ground, ms| {
+        field.0.world_mut().resource_mut::<Time>().advance_by(Duration::from_millis(ms));
+        field.0.update();
+    };
+    tick(&mut field, 251);
+    assert_eq!(field.chases(mob), Some(pet.0));
+    field.hit(owner, mob, 200, skill(vec![]));
+    assert_eq!(field.chases(mob), Some(owner.0));
+    field.0.world_mut().get_mut::<DamageReceiver>(mob.0).unwrap().record_attacker(1, 3, 1, 100);
+    field.0.world_mut().entity_mut(owner.0).insert(Invisible::from_command());
+    tick(&mut field, 1);
+    assert_eq!(field.chases(mob), Some(pet.0));
+    field.0.world_mut().entity_mut(owner.0).remove::<Invisible>();
+    tick(&mut field, 251);
+    assert_eq!(field.chases(mob), Some(owner.0));
+    field.0.world_mut().get_mut::<Health>(owner.0).unwrap().current_health = 0;
+    tick(&mut field, 1);
+    assert_eq!(field.chases(mob), Some(pet.0));
+    field.0.world_mut().despawn(pet.0);
+    tick(&mut field, 1);
+    assert_eq!(field.chases(mob), None);
+    tick(&mut field, 5_000);
+    assert_eq!(health(&field, mob), 800);
+    field.0.world_mut().get_mut::<Health>(owner.0).unwrap().current_health = 100;
+    field.hit(owner, mob, 100, skill(vec![]));
+    assert_eq!(field.0.world().get::<DamageReceiver>(mob.0).unwrap().total_damage_of(1), 301);
+    field.0.world_mut().entity_mut(owner.0).insert(Ground::at(2_000.));
+    tick(&mut field, 1);
+    tick(&mut field, 30_001);
+    assert_eq!(health(&field, mob), 1_000);
+    assert_eq!(field.0.world().get::<DamageReceiver>(mob.0).unwrap().total_damage(), 0);
+}
+
+#[test]
+fn changing_party_drops_only_the_changing_players_contribution_and_pet_threat() {
+    use crate::game::party::Parties;
+    let mut field = Ground::new();
+    let a = field.player(1, 0.);
+    let b = field.player(2, 10.);
+    let c = field.player(3, 10.);
+    let mob = field.mob(11, 20.);
+    field.0.insert_resource(Parties::for_test(&[a.0, b.0], 0))
+        .add_systems(PreUpdate, crate::game::credit::reset);
+    field.hit(a, mob, 100, skill(vec![]));
+    field.hit(c, mob, 200, skill(vec![]));
+    field.0.world_mut().get_mut::<DamageReceiver>(mob.0).unwrap().record_attacker(3, 4, 300, 100);
+    let mut parties = field.0.world_mut().resource_mut::<Parties>();
+    let id = parties.formed(a.0).unwrap().0;
+    parties.join_for_test(id, c.0);
+    field.0.update();
+    let ledger = field.0.world().get::<DamageReceiver>(mob.0).unwrap();
+    assert_eq!(ledger.total_damage_of(3), 0);
+    assert_eq!(ledger.total_damage_of(1), 100);
+    assert_eq!(ledger.highest_threat_attacker(None), Some(1));
 }

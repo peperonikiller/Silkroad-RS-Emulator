@@ -19,6 +19,8 @@ use silkroad_game_base::{BadStatusType, GlobalLocation, MovementSpeed, Vector2Ex
 use std::time::Duration;
 
 pub(crate) fn movement_monster(
+    lookup: Option<Res<crate::world::EntityLookup>>,
+    pets: Query<(Entity, &super::companions::CombatPet, &Position, &Health), Without<Monster>>,
     mut monsters: Query<
         (
             (Entity, &Position, &GameEntity, Option<&super::companions::ambush::Raider>, Option<&Guard>),
@@ -97,20 +99,44 @@ pub(crate) fn movement_monster(
             continue;
         }
 
+        let eligible = |target| {
+            players.get(target).is_ok_and(|(_, position, hp, p, _, contests)| {
+                guard.is_none_or(|guard| guard.fights(contests)) && position.copy_number() == pos.copy_number()
+                    && p.character.state == silkroad_game_base::SpawningState::Finished
+                    && !hp.is_dead() && stroll.in_pursuit_area(position.location())
+            }) || (guard.is_none() && pets.get(target).is_ok_and(|(_, _, at, hp)| {
+                !hp.is_dead() && at.copy_number() == pos.copy_number() && stroll.in_pursuit_area(at.location())
+            }))
+        };
+        // Retarget before starting a leash. Death, stealth and range changes need
+        // no new hit. Periodic reevaluation also picks up damage-over-time ticks.
+        let current = goal.attack_target();
+        let previous = current.or(monster.target);
+        if !stroll.returning && previous.is_some() && stroll.in_pursuit_area(pos.location())
+            && (scan || !current.is_some_and(eligible))
+        {
+            let next = damage_receiver.preferred(current, |uid| {
+                let actor = lookup.as_ref()?.get_entity_for_id(uid)?;
+                eligible(actor).then_some(actor)
+            }).or_else(|| {
+                let owner = previous?;
+                if eligible(owner) || guard.is_some() { return None; }
+                pets.iter().find(|(entity, body, ..)| body.0 == owner && eligible(*entity)).map(|row| row.0)
+            });
+            if let Some(next) = next.filter(|&next| Some(next) != current) {
+                goal.switch_goal(AgentGoal::attacking(next));
+                if !idle { states.push(Transition::force(AgentState::Idle)); }
+            }
+        }
         let target = goal.attack_target();
+        let valid = target.is_some_and(eligible);
         if monster.target.is_some() && target.is_none() {
             stroll.returning = true;
         }
         if monster.target != target {
             monster.target = target;
         }
-        if let Some(target) = goal.attack_target() {
-            let valid = players
-                .get(target)
-                .is_ok_and(|(_, position, health, p, _, contests)| {
-                    guard.is_none_or(|guard| guard.fights(contests)) && position.copy_number() == pos.copy_number() && p.character.state == silkroad_game_base::SpawningState::Finished
-                        && !health.is_dead() && stroll.in_pursuit_area(position.location())
-                });
+        if let Some(target) = target {
             // A road raider pursues the transport body, which has no Player.
             // Fighters still restricts damage to the assigned shipment.
             let valid = valid || carts.get(target).is_ok_and(|(cart, place, hp)| {
@@ -118,6 +144,9 @@ pub(crate) fn movement_monster(
                     && stroll.in_pursuit_area(place.location())
             });
             if valid && stroll.in_pursuit_area(pos.location()) {
+                if damage_receiver.waiting_since.is_some() {
+                    damage_receiver.waiting_since = None;
+                }
                 if **speed != MovementSpeed::Running {
                     **speed = MovementSpeed::Running;
                 }
@@ -131,7 +160,10 @@ pub(crate) fn movement_monster(
             }
         }
 
-        if stroll.returning {
+        // A solo death on the spawn point must not instantly erase a Unique
+        // fight. Allow re-engagement while idle and reset HP and credit together.
+        let waiting = damage_receiver.waiting_since;
+        if stroll.returning || waiting.is_some() {
             let distance = pos.location().0.distance2(stroll.home.0);
             // A reserved alternative can finish up to two rings away.
             // Never count an intervening dungeon wall or another floor.
@@ -140,6 +172,12 @@ pub(crate) fn movement_monster(
             if distance <= 4.0 || settled {
                 stroll.returning = false;
                 goal.reset();
+                if super::unique::has_timer(monster.rarity.kind()) && damage_receiver.total_damage() > 0 {
+                    let since = *damage_receiver.waiting_since.get_or_insert(delta.elapsed());
+                    if delta.elapsed().saturating_sub(since) < Duration::from_secs(30) {
+                        continue;
+                    }
+                }
                 // Restore full HP and clear threat when a leashed monster returns home.
                 if health.current_health < health.max_health {
                     let missing = health.max_health - health.current_health;
@@ -161,7 +199,8 @@ pub(crate) fn movement_monster(
             let target = players
                 .iter()
                 .filter_map(|(entity, player, health, p, status, contests)| {
-                    if p.character.state != silkroad_game_base::SpawningState::Finished
+                    if player.copy_number() != pos.copy_number()
+                        || p.character.state != silkroad_game_base::SpawningState::Finished
                         || guard.is_some_and(|guard| !guard.fights(contests))
                     {
                         return None;
@@ -177,6 +216,13 @@ pub(crate) fn movement_monster(
                             .clear_segment(pos, player, |point| stroll.in_pursuit_area(point)))
                     .then_some((entity, distance))
                 })
+                .chain(pets.iter().filter_map(|(entity, _, at, hp)| {
+                    if guard.is_some() || hp.is_dead() || pos.copy_number() != at.copy_number() { return None; }
+                    let distance = pos.distance_to(at);
+                    (distance <= stroll.sight * stroll.sight && stroll.in_pursuit_area(at.location())
+                        && navmesh.clear_segment(pos, at, |point| stroll.in_pursuit_area(point)))
+                        .then_some((entity, distance))
+                }))
                 .min_by(|a, b| a.1.total_cmp(&b.1));
             if let Some((entity, _)) = target {
                 if **speed != MovementSpeed::Running {

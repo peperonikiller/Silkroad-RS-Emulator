@@ -60,7 +60,7 @@ The client sends the ordinary item use `704C` with slot and type and nothing aft
 
 ## Rules
 
-- A kill counts for the player who struck the last blow, if that player has the level. Quests count kills the same way.
+- A monster kill counts for the top contributor in the highest-damage party or the winning solo player, subject to the level requirement. Pet damage counts for the owner. Quests use the same kill event.
 - A consignment counts when it is settled and a target trade when it is delivered, both after they were stored. Every arena type counts, for each member of the winning side who did not leave.
 - Progress and title are stored in one transaction. The client hears of them after the commit.
 - Only an owned title is worn or linked. The database refuses a foreign one too. A wrong request gets no reply.

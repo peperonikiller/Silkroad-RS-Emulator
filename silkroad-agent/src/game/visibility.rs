@@ -48,7 +48,7 @@ pub(crate) fn visibility_update(
     sides: Query<&super::contest::Contests>,
     parties: Option<Res<super::party::Parties>>,
     mut query: Query<(Entity, &GameEntity, &mut Visibility, &Position, Option<&Detector>), Without<Recovery>>,
-    lookup: Query<(Entity, &Position, &GameEntity, Option<&Hidden>), (Without<Invisible>, Without<Recovery>, Without<Cart>)>,
+    lookup: Query<(Entity, &Position, &GameEntity, Option<&Hidden>), (Without<Invisible>, Without<Recovery>, Without<Cart>, Without<super::companions::CombatPet>)>,
 ) {
     // All copies of a map share their regions, so each copy has its own groups.
     let grouped = lookup.iter().fold(

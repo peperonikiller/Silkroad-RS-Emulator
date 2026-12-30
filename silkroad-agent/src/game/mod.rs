@@ -8,6 +8,7 @@ use crate::ext::ActionIdCounter;
 use crate::game::action::handle_action;
 use crate::game::combat_stats::sync_combat_stats_on_change;
 use crate::game::damage::{attack_player, handle_damage, handle_monster_death};
+mod credit;
 use crate::game::status::tick_status_and_buffs;
 use crate::game::daylight::{advance_daylight, DaylightCycle};
 use crate::game::drop::{create_drops, tick_drop, SpawnDrop};
@@ -267,7 +268,7 @@ impl Plugin for GamePlugin {
                     player_update_target,
                     open_npc_shop.after(player_update_target),
                     deselect_despawned,
-                    attack_player,
+                    attack_player.after(handle_damage),
                     handle_mastery_levelup,
                     learn_skill,
                     do_spawn_mobs,
@@ -347,6 +348,8 @@ impl Plugin for GamePlugin {
 
             .track_component::<SkillBook>()
             .track_component::<Hotbar>()
-            .add_systems(Last, (clear_visibility, (party::departures, revival::keep).before(crate::net::despawn_disconnected)));
+            .add_systems(Update, credit::reset.after(party::matching_joins).before(tick_status_and_buffs))
+            .add_systems(Last, (clear_visibility, (party::departures, revival::keep).before(crate::net::despawn_disconnected),
+                credit::reset.after(party::departures).before(crate::net::despawn_disconnected)));
     }
 }

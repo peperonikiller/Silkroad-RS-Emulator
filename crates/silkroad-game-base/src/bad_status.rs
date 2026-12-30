@@ -237,6 +237,11 @@ impl BadStatusState {
 
     /// Advances active timers and returns accumulated DoT damage and mask-change flag.
     pub fn tick(&mut self, dt_ms: u32) -> BadStatusTickOutcome {
+        self.tick_with_damage(dt_ms, |_, _| {})
+    }
+
+    /// Report each tick separately so simultaneous curses keep their own damage credit.
+    pub fn tick_with_damage(&mut self, dt_ms: u32, mut hit: impl FnMut(u32, u32)) -> BadStatusTickOutcome {
         if self.active.is_empty() || dt_ms == 0 {
             return BadStatusTickOutcome::default();
         }
@@ -251,6 +256,7 @@ impl BadStatusState {
                     entry.tick_accum_ms -= entry.tick_interval_ms;
                     dot_damage = dot_damage.saturating_add(entry.tick_damage);
                     dot_source_uid = entry.source_unique_id;
+                    hit(dot_source_uid, entry.tick_damage);
                 }
             }
             if dt_ms >= entry.remaining_ms {
@@ -301,6 +307,18 @@ impl BadStatusState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn simultaneous_dots_report_both_sources() {
+        let mut bs = BadStatusState::default();
+        assert!(bs.apply(BadStatusType::Burn, 5000, 40, 2, 99));
+        assert!(bs.apply(BadStatusType::Poison, 5000, 20, 2, 88));
+        let mut hits = Vec::new();
+        let outcome = bs.tick_with_damage(2000, |id, amount| hits.push((id, amount)));
+        hits.sort();
+        assert_eq!(hits, [(88, 20), (99, 40)]);
+        assert_eq!(outcome.dot_damage, 60);
+    }
 
     #[test]
     fn dot_ticks_and_expires_cleanly() {
