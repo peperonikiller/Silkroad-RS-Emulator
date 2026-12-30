@@ -41,13 +41,13 @@ The battle arenas (182 to 199), the survival arenas (266 to 329), the Forgotten 
 | Place | Gates | Service from | Monsters |
 | --- | --- | ---: | --- |
 | Field of Jupiter | 207, 208. World 90 | 111, for players from 106 | 111 to 120. Open from a highest level of 111, see [Jupiter](jupiter.md) |
-| Temple of Jupiter | 209 to 224. Worlds 86 to 89, 93, 94 | 111 | 111 to 120 |
+| Temple of Jupiter | 209 to 224. Worlds 86 to 89, 93, 94 | 111 | 111 to 120. Open from a highest level of 111, see [its page](jupiter-temple.md) |
 | Baghdad, Kalia Hideout | 238 to 249. Worlds 112 to 115 | 111 | 116 to 125 |
 | Way from the storm desert to the later fields | second links of 175, 176 | 121 | |
 | Sky Temple (Shambhala) and its field | 348 to 351, 353, 359. Worlds 132 to 135 | 125 to 131 | 131 to 190 |
 | Secret tomb | 354 to 356. Worlds 136, 137 | 125 | 150 to 170 |
 
-Except for the field of Jupiter, their areas are 0 in `configs/cluster/region_bind_assoc.toml`. A gate whose link is in service above the highest level of the server offers no way.
+Except for Jupiter, their areas are 0 in `configs/cluster/region_bind_assoc.toml`. A gate whose link is in service above the highest level of the server offers no way.
 
 ## Dimensional desert
 

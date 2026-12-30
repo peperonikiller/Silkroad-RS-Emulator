@@ -143,8 +143,8 @@ SPEECHES = {
     '310': dict(accepted=5, refused=41, progress=40, full=20, turn=19, ready=10),
     '311': dict(full=5, turn=6, ready=16),
     '312': dict(full=5, turn=6, ready=7),
-    # The field of Jupiter. The quests that need the temple are not here yet.
-    '915-919 925 935-938 949-969 995-1005': {},
+    # Jupiter: the field and the temple.
+    '915-1041': {},
 }
 # The name of an earlier quest in brackets behind the repeat limit. Other
 # prerequisites are the links in QuestContentsData.
@@ -153,7 +153,11 @@ NAMED = {129: 128, 256: 254, 257: 256, 258: 255, 259: 258, 123: 89, 126: 125, 13
 # from the single quests, but backwards from those that repeat.
 JUPITER = range(915, 1042)
 # "Series (Supply Run)", like 963. Only 963 has the link.
-NO_LINK = {964}
+# The links to 939 and 942 come from the quests that lead to the same people through the other
+# entrance. The players see the notes.
+NO_LINK = {964, 939, 942}
+# "Hall of Worship Novice" is 946, which has the link.
+OTHER_TITLE = {920: 946}
 # Codes in Quest.txt that do not exist. The objectives have the names of these monsters.
 MISSPELLED = {'MOB_JUPITER_GUARD': 'MOB_JUPITER_TEMPLE_GUARD', 'MOB_JUPITER_WATCH': 'MOB_JUPITER_TEMPLE_WATCH',
               'MOB_JUPITER_BAAL_MODIFY_ WATCH': 'MOB_JUPITER_BAAL_MODIFY_WATCH'}
@@ -239,6 +243,50 @@ ARENA_PEOPLE = {'NPC_CH_SHAMAN': 'NPC_EU_WITCH', 'SN_NPC_EU_HUNTER': 'NPC_EU_HUN
 # The quest table does not say who the Slave Watchers of the text are. The Korean name of this
 # monster is the same words.
 HUNTED = {162: ['MOB_QT_01_WINGTRIBE']}
+# The quest table has no monsters for most quests of the temple of Jupiter. The objectives and the
+# speeches have their names, in this order. All the statues of 970, both kinds of minotaurs for 975
+# and both kinds of demons for 987 are choices of this server: their texts name only the kind.
+HUNTED |= {i: ['MOB_JUPITER_' + name for name in names.split()] for i, names in {
+    924: 'THE_EARTH1 THE_EARTH2',
+    926: 'ANATU_LION ASHERAH_LION',
+    927: 'IMMOTAL_PROTECTION IMMOTAL_GUARD IMMOTAL_WATCH',
+    928: 'IMMOTAL_GRIFFIN IMMOTAL_GRIFFIN_GUARD IMMOTAL_GRIFFIN_CONQUEROR',
+    930: 'YUNO',
+    932: 'JUPITER',
+    941: 'DARK_DOG DARK_DOG2',
+    944: 'BAAL',
+    970: 'SOUL_CUTER SOUL_BREAKER SOUL_WATCHER',
+    971: 'APOLLO_LION NIKE_LION',
+    972: 'SOUL_CUTER SOUL_BREAKER SOUL_WATCHER',
+    973: 'GRIFFIN GRIFFIN_GUARD GRIFFIN_IMMOTAL',
+    974: 'SOUL_CUTER',
+    975: 'MINO DESPAIR_MINO',
+    976: 'IMMOTAL_PROTECTION IMMOTAL_GUARD IMMOTAL_WATCH',
+    977: 'IMMOTAL_PROTECTION IMMOTAL_GUARD IMMOTAL_WATCH',
+    978: 'YUNO',
+    979: 'IMMOTAL_GUARD IMMOTAL_WATCH',
+    980: 'IMMOTAL_GRIFFIN IMMOTAL_GRIFFIN_GUARD IMMOTAL_GRIFFIN_CONQUEROR',
+    981: 'CURSING_FANATICISM ANGER_FANATICISM MEANNESS_FANATICISM',
+    982: 'CURSING_FANATICISM ANGER_FANATICISM MEANNESS_FANATICISM',
+    983: 'BLOOD_WITCH2 CHARM_WITCH2',
+    984: 'VAMPIRE_DEVILDOG VAMPIRE_WATCHDOG',
+    985: 'METAMORPHOSIS_CT METAMORPHOSIS_INFECTION',
+    986: 'DARK_DOG DARK_DOG2',
+    987: 'DEVIL_DARK DEVIL_HELL',
+    988: 'NIGHTMARE_SERPENT FEAR_SERPENT',
+    989: 'BLOOD_WITCH CHARM_WITCH',
+    990: 'METAMORPHOSIS_FANATICISM TRANSFORMATION_FANATICISM',
+    991: 'BABILION',
+    992: 'NIKE_LION',
+    993: 'METAMORPHOSIS_FANATICISM TRANSFORMATION_FANATICISM DESPAIR_FANATICISM',
+    994: 'BAAL_DEVILDOG BAAL_WATCHDOG',
+    # The quest table has the Gorgon as well. The only objective is about the prophets.
+    1032: 'BAAL_CURSING_WATCH_CLONE',
+    # The quest table has these in another order than the objectives.
+    995: 'TEMPLE_PROTECTION TEMPLE_WATCH TEMPLE_GUARD',
+}.items()}
+# "Defeat Jupiter" has no number.
+ONE_BOSS = (924, 932, 944)
 # Any ordinary monster leaves these. How many to collect.
 FROM_ANYTHING = {29: 10, 224: 500, 398: 500}
 # People on the way: who, items taken, items given, objectives fulfilled, and
@@ -289,7 +337,9 @@ ROC = {
 OBJECTIVES = {91: 3, 96: 7, 138: 1, 140: 7}
 # The quest table names these with one more number, and those have no text.
 OBJECTIVE_KEYS = {1116: 'SN_CON_TUTORIAL_2011_EU_1', 1117: 'SN_CON_TUTORIAL_2011_EU_2',
-                  1122: 'SN_CON_TUTORIAL_2011_CH_1', 1123: 'SN_CON_TUTORIAL_2011_CH_2'}
+                  1122: 'SN_CON_TUTORIAL_2011_CH_1', 1123: 'SN_CON_TUTORIAL_2011_CH_2',
+                  # These have a second objective without a text. Their notes do not mention it either.
+                  1030: 'SN_CON_QNO_JUPITER_SUB_078_1', 1031: 'SN_CON_QNO_JUPITER_SUB_079_1'}
 # "After completing Preparation of material 2, may attempt from Test of Village Chief."
 ROUND = [91, 92, 96]
 # The first item is the usual reward, the others come on top.
@@ -336,8 +386,9 @@ JOB_ONLY = {605: 'Hunter', 606: 'Thief', 211: 'Hunter', 212: 'Hunter', 213: 'Hun
 SAME_PEOPLE = {29: 224}
 # The texts of 29 are for both races, and the twin for Europeans is not in the quest table.
 FOR_EVERYBODY = {29}
-# Places that players can reach: the fields, the tomb up to its fourth floor and the temple.
-OPEN_CAVES = {-32767, -32761, -32762, -32763, -32764, -32752}
+# Places that players can reach: the fields, the tomb up to its fourth floor, the temple in Egypt and
+# the one of Jupiter.
+OPEN_CAVES = {-32767, -32761, -32762, -32763, -32764, -32752, -32749, -32748, -32747, -32746}
 # Areas in RefRegion.txt that players cannot reach, or only in a copy of their own.
 CLOSED_AREAS = ('ARABIA', 'JUPITER_A', 'JUPITER_B', 'OTHER_SKYTEMPLE')
 
@@ -412,7 +463,7 @@ def jupiter_before(data, i):
         return []
     def key(name):
         return re.sub(r'\W+', '', name).lower()
-    before, = [n for n in JUPITER if key(data.texts[data.quests[n][5]]) == key(match[1])]
+    before, = [OTHER_TITLE[i]] if i in OTHER_TITLE else [n for n in JUPITER if key(data.texts[data.quests[n][5]]) == key(match[1])]
     codes = data.quests[i][2], data.quests[before][2]
     linked = [data.contents[a][3].split(',') for a in codes]
     require((codes[0] in linked[1] or codes[1] in linked[0]) != (i in NO_LINK), (codes, linked))
@@ -585,7 +636,10 @@ def quest(data, i, lines, previous, bands, daily):
         sp = int(re.search(r'Skill Points ([\d,]+) \(Reward grows', note)[1].replace(',', ''))
     talk = talk.replace('BAEKRYOUNG', 'BAEKRYEONG').replace('TUTORIAL_2011_', '2011_TUTORIAL_')
 
+    if i in ONE_BOSS:
+        texts = [text.replace('Defeat ', 'Defeat 1 ') for text in texts]
     counts = [re.match(r'(\w+) +(\d+) ', text) for text in texts]
+    require(any(counts) or not any(text.startswith('Defeat ') for text in texts), (code, texts))
     if i in ARENA_QUESTS:
         require(len(texts) == 1 and not texts[0], code)
         item, names = ARENA.get(i, (None, []))

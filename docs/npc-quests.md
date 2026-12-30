@@ -52,7 +52,7 @@ The server offers five Chinese or nine European weapons. It resolves a six-piece
 
 ## Further quests
 
-`tools/more_quests.py` generates 456 rules: the way to the berserk level (28, see [Test Arena](systems/test-arena.md)), Tomb of Qin-Shi (59), Roc Mountain (38, six of them for the [key of the peak](#the-key-of-mount-roc)), Taklamakan (9), Egypt (83), [Forgotten World](systems/forgotten-world.md) (98), beginner support (6), job quests (96), trade markets (3), potion merchants (3), first steps (4) and daily quests (30). Its tables name the quests and the speeches. Targets, amounts, people, limits and rewards come from the client data. Run `python tools/more_quests.py PATH_TO_TEXTDATA --check`. None of these quests was tested with the official client yet.
+`tools/more_quests.py` generates 585 rules: the way to the berserk level (28, see [Test Arena](systems/test-arena.md)), Tomb of Qin-Shi (59), Roc Mountain (38, six of them for the [key of the peak](#the-key-of-mount-roc)), Taklamakan (9), Egypt (83), [Forgotten World](systems/forgotten-world.md) (98), beginner support (6), job quests (96), trade markets (3), potion merchants (3), first steps (4), daily quests (30) and Jupiter (129). Its tables name the quests and the speeches. Targets, amounts, people, limits and rewards come from the client data. Run `python tools/more_quests.py PATH_TO_TEXTDATA --check`. None of these quests was tested with the official client yet.
 
 **Repeats.** The limit is the one in the client text: once, a number of times, without limit, or once a day. `character_quests` counts the completions. A quest can be taken again only after the reward of the last time was stored. Giving up a repeated quest keeps the count.
 
@@ -195,9 +195,9 @@ The skill points for seeds and fruits are the numbers of the client. The next qu
 
 1116 and 1122 are talks without a reward, as the client says. 1121 and 1127 are notices without a receiver and are not offered.
 
-**826 and 876** ask for goods of monsters from level 111 to 120. They are offered on a server with a highest level of 111 or more, with the monsters of the [field of Jupiter](systems/jupiter.md). Arabia, the Sky Temple and the temple of Jupiter are closed, so their monsters do not count.
+**826 and 876** ask for goods of monsters from level 111 to 120. They are offered on a server with a highest level of 111 or more, with the monsters of the [field of Jupiter](systems/jupiter.md). Arabia and the Sky Temple are closed, and the [temple of Jupiter](systems/jupiter-temple.md) has copies, so their monsters do not count.
 
-**915 to 1005, Jupiter.** 42 quests of the field, under the same condition. See [Jupiter](systems/jupiter.md).
+**915 to 1041, Jupiter.** 42 quests of the field and 85 of the temple, under the same condition. See [Jupiter](systems/jupiter.md) and its [temple](systems/jupiter-temple.md).
 
 ## Reproducing the live coverage count
 
@@ -206,13 +206,13 @@ Run the ignored `packed_quest_routes` test from the server project with `--nocap
 | Index status | Count | Meaning |
 | --- | ---: | --- |
 | AVAILABLE | 991 | The configured world has the required route, subject to individual eligibility. 15 lamp quests of the levels 71 to 100 count here, although the test itself asks at level 110 |
-| ROUTE | 59 | Has a rule, but a target has no place at a highest level of 110, or it is a lamp quest above level 110. The last column has the reason |
+| ROUTE | 144 | Has a rule, but a target has no place at a highest level of 110, or it is a lamp quest above level 110. The last column has the reason |
 | REQUIRES | 0 | Has a rule, but the chain before it cannot be started. The last column has the reason |
-| NO_RULE | 198 | Catalogued without a server rule. The last column has the reason |
+| NO_RULE | 113 | Catalogued without a server rule. The last column has the reason |
 
 ## Quests that are not offered
 
-198 records have no rule. 195 of them are above level 110. The other 3 are the guide entry and two notices. With the highest level 110, two job quests are not offered either. The [index](quest-coverage.tsv) has the reason for each quest, taken from `tools/unoffered_quests.py`.
+113 records have no rule. 110 of them are above level 110. The other 3 are the guide entry and two notices. With the highest level 110, two job quests are not offered either. The [index](quest-coverage.tsv) has the reason for each quest, taken from `tools/unoffered_quests.py`.
 
 | Quests up to level 110 | Offered | Not offered | Main reasons |
 | --- | ---: | ---: | --- |

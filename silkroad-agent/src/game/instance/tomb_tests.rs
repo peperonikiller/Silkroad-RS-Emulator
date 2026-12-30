@@ -24,8 +24,8 @@ fn tomb_game() -> Game {
     game.app.world_mut().resource_mut::<GameConfig>().systems.pharaoh_tomb = true;
     let open = [NOVICE, EXPERT].map(|index| {
         let place = DEPTHS[index].entrance().position();
-        let exits = DEPTHS[index].tomb.as_ref().unwrap().exits.map(|(gate, building)| (gate, building, place)).to_vec();
-        let tomb = Tomb { lifetime: Duration::from_secs(120 * 60), exits, nests: vec![], gods: vec![(32752, place)] };
+        let exits = DEPTHS[index].tomb.as_ref().unwrap().exits.iter().map(|&(gate, building)| (gate, building, place)).collect();
+        let tomb = Tomb { lifetime: Duration::from_secs(120 * 60), exits, nests: vec![], gods: vec![(32752, place)], people: vec![], passages: vec![] };
         (DEPTHS[index].gate, Arc::new(tomb))
     });
     game.app.world_mut().resource_mut::<Instances>().tombs = Some(open.into());
@@ -275,7 +275,7 @@ fn the_lifetime_has_a_limit() {
         config::Config::builder().add_source(source).build().unwrap().try_deserialize::<DungeonConfig>()
     };
     for (text, minutes) in [("", 120), ("[pharaoh-tomb]\nminutes = 45", 45), ("[pharaoh-tomb]\nminutes = 999", 180)] {
-        assert_eq!(super::super::tomb::lifetime(&read(text).unwrap()).as_secs(), minutes * 60);
+        assert_eq!(super::super::tomb::tomb_lifetime(&read(text).unwrap()).as_secs(), minutes * 60);
     }
     assert!(read("[pharaoh-tomb]\nhours = 2").is_err());
 }
@@ -433,7 +433,7 @@ fn closing_the_window_ends_the_question() {
 }
 
 /// Walks over the map as a player does, in steps of 5, and gives back what stays out of reach.
-fn unreached(
+pub(super) fn unreached(
     navmesh: &Navmesh, start: silkroad_game_base::GlobalPosition, mut wanted: Vec<(u32, silkroad_game_base::GlobalPosition)>,
 ) -> Vec<(u32, silkroad_game_base::GlobalPosition)> {
     use silkroad_game_base::GlobalLocation;
@@ -454,6 +454,15 @@ fn unreached(
             let mut here = place;
             for _ in 0..4 {
                 let next = GlobalLocation(here.to_location().0 + cgmath::Vector2::new(x, z) * CELL / 4.);
+                if here.region().is_dungeon() {
+                    let Some(floor) = navmesh.dungeon_floor(next.with_y(here.0.y)) else { continue 'ways };
+                    let next = next.with_y(floor);
+                    if !navmesh.clear_segment(here, next, |_| true) {
+                        continue 'ways;
+                    }
+                    here = next;
+                    continue;
+                }
                 let height = match navmesh.player_stride(here, next) {
                     Stride::Object(height) => Some(height),
                     Stride::Ground => navmesh.ground_height(next),
@@ -498,7 +507,7 @@ fn packed_tomb_agrees_with_the_client_data() {
         assert_eq!((there.spawn_x as f32, there.spawn_y as f32, there.spawn_z as f32), (place.1.x, place.1.y, place.1.z));
         let link = |from, to| WorldData::gate_links().iter().any(|link| (link.source_id, link.target_id) == (from, to));
         assert!(link(TOMB_GATE, arena.gate) && depth.exits.iter().all(|&(exit, _)| link(exit, TOMB_GATE)));
-        for (exit, building) in depth.exits {
+        for &(exit, building) in depth.exits {
             assert_eq!(WorldData::teleports()[&exit].npc_id.map(|id| u32::from(id.get())), Some(building));
             assert!(crate::game::recovery::has_city_route(exit, 105, 110, &navmesh, &Default::default()), "{exit}");
         }

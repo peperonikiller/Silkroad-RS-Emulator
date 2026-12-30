@@ -29,6 +29,8 @@ use tokio::runtime::Runtime;
 
 #[path = "tomb_tests.rs"]
 mod tomb_tests;
+#[path = "temple_tests.rs"]
+mod temple_tests;
 #[path = "trial_tests.rs"]
 mod trial_tests;
 #[path = "vault_tests.rs"]

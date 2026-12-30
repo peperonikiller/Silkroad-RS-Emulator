@@ -1,6 +1,6 @@
 # Jupiter
 
-The field of Jupiter with its camp, 780 nests of monsters from level 111 to 120 and 42 quests. For servers whose highest level is 111 or more (`max-level` under `[game]`). The temple behind the field is still closed.
+The field of Jupiter with its camp, 780 nests of monsters from level 111 to 120 and 42 quests. For servers whose highest level is 111 or more (`max-level` under `[game]`). The [temple](jupiter-temple.md) behind the field has its own page.
 
 **Read** means: from the 1.696 client's files. **Local** means: our own choice.
 
@@ -16,7 +16,7 @@ The field of Jupiter with its camp, 780 nests of monsters from level 111 to 120 
 
 ## Quests
 
-42 of the 127 quests with the codes `QNO_JUPITER_`: 915 to 919, 925, 935 to 938, 949 to 969 and 995 to 1005. The rules come from `tools/more_quests.py`.
+42 of the 127 quests with the codes `QNO_JUPITER_`: 915 to 919, 925, 935 to 938, 949 to 969 and 995 to 1005. The other 85 belong to the [temple](jupiter-temple.md#quests). The rules come from `tools/more_quests.py`.
 
 - **Read.** Levels, objectives, counts, texts and rewards.
 - **Read.** The quest before is the one in brackets in the note, for example "Series (Lost in the Temple of Jupiter)". It is compared with the links of `QuestContentsData.txt`. The link is missing for 964 only. Its note names the same quest as that of 963.
@@ -28,7 +28,6 @@ The job quests 826 and 876 ask for goods of monsters from level 111 to 120. The 
 
 ## Not built
 
-- The temple: gates 209 to 224, worlds 86 to 89, 93 and 94, their bosses and 85 quests. Quest 919 and others lead there and then end for now.
 - Drops: monsters above level 110 leave no equipment yet. The tables end at 110.
 
 ## Tried with the official client

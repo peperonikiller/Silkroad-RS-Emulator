@@ -24,12 +24,12 @@ A dungeon is one region with bit 15 set in its number. `dungeon/dungeoninfo.txt`
 | 8009 | Event cave | `event` | 0 | | none | Closed, no gate and no monsters |
 | 8017, 8018 | GM room, prison | `gm_event`, `prison` | 0 | | none | Closed, no gate |
 | 801A | Vicious Shadows | `boss_dungeon` | 6 stones | | none | Only in copies, see [its page](vicious-shadows.md) |
-| 8013 to 8016 | Jupiter | | 1061 | 113 to 120 | | Off, above level 110 |
+| 8013 to 8016 | Jupiter | | 1061 | 113 to 120 | | Copies, on servers above level 110, see [the temple](jupiter-temple.md) |
 | 8019 | Kalia Hideout | `bagh_mong_boss` | 27 | 123 to 125 | | Off, above level 110 |
 | 801B, 801C | Secret tomb | | 46 | 150 to 170 | | Not enterable at the level cap of 110 |
 | 8008 | | `gngwc` | | | | Switched off in the client's own list |
 
-`configs/cluster/region_bind_assoc.toml` still decides which areas load. The areas above level 110 stay off there, except for the [field of Jupiter](jupiter.md). [Closed places](closed-places.md) lists every gate and world of the client that nobody can enter, with the reason.
+`configs/cluster/region_bind_assoc.toml` still decides which areas load. The areas above level 110 stay off there, except for [Jupiter](jupiter.md). [Closed places](closed-places.md) lists every gate and world of the client that nobody can enter, with the reason.
 
 ## Gates
 

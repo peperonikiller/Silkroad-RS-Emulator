@@ -1,8 +1,12 @@
 //! How often a character entered a battlefield today. The day is the UTC day
 //! of the database.
-use super::data::ENTRIES_PER_DAY;
+use super::data::{Arena, ENTRIES_PER_DAY};
 use sqlx::PgPool;
 use std::collections::HashMap;
+
+fn per_day(gate: u16) -> u8 {
+    Arena::of_gate(gate.into()).and_then(|arena| arena.tomb.as_ref()).map_or(ENTRIES_PER_DAY, |depth| depth.entries)
+}
 
 /// Takes one entry. False when none is left.
 pub(super) async fn take(pool: &PgPool, character: u32, gate: u16) -> Result<bool, sqlx::Error> {
@@ -15,7 +19,7 @@ pub(super) async fn take(pool: &PgPool, character: u32, gate: u16) -> Result<boo
     )
     .bind(character as i32)
     .bind(gate as i16)
-    .bind(i16::from(ENTRIES_PER_DAY))
+    .bind(i16::from(per_day(gate)))
     .execute(pool)
     .await?;
     Ok(done.rows_affected() == 1)
@@ -48,7 +52,7 @@ pub(super) async fn left_at<const N: usize>(
     .await?;
     Ok(gates.map(|gate| {
         let used = used.iter().find(|row| row.0 == gate as i16).map_or(0, |row| row.1);
-        ENTRIES_PER_DAY.saturating_sub(used.clamp(0, 255) as u8)
+        per_day(gate).saturating_sub(used.clamp(0, 255) as u8)
     }))
 }
 
@@ -62,9 +66,9 @@ pub(super) async fn left(pool: &PgPool, characters: Vec<i32>, gate: u16) -> Resu
     .bind(gate as i16)
     .fetch_all(pool)
     .await?;
-    let mut left: HashMap<_, _> = characters.into_iter().map(|id| (id as u32, ENTRIES_PER_DAY)).collect();
+    let mut left: HashMap<_, _> = characters.into_iter().map(|id| (id as u32, per_day(gate))).collect();
     for (character, entries) in used {
-        left.insert(character as u32, ENTRIES_PER_DAY.saturating_sub(entries.clamp(0, 255) as u8));
+        left.insert(character as u32, per_day(gate).saturating_sub(entries.clamp(0, 255) as u8));
     }
     Ok(left)
 }
