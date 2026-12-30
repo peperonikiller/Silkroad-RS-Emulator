@@ -1,6 +1,6 @@
 # The field of Jupiter
 
-Claude (RobinNoop) · In progress · Assigned by the owner. Priority 12. The first part of Jupiter: the field, its gate and 42 quests, for servers with a highest level above 110.
+Claude (RobinNoop) · Handoff · Assigned by the owner. Priority 12. The first part of Jupiter: the field, its gate and 42 quests, for servers with a highest level above 110.
 
 **Branch and pull request:** `feature/jupiter`. Claim: https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8204471348
 
@@ -16,7 +16,7 @@ Claude (RobinNoop) · In progress · Assigned by the owner. Priority 12. The fir
 
 ## Verification
 
-- The tests for the change are in the branch. The full check has not run yet.
+- Full check on `42c06b31`: all that ran passed, 1952 and 376 tests, 12 play scenarios and the mall test. Not run, because files or packages are missing here: two winter boss tests, the GM slot test and seven portal test files.
 - The official client, 29 December on the local server: the gate in both directions and its refusal below level 106, three quests from the offer to the reward, a new sign-in, a death, and the camp as a return point. See the page for what was not tried.
 
 ## Next
