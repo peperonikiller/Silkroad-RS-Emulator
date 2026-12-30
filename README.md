@@ -18,11 +18,11 @@ RustyRoad is a Silkroad Online server written in Rust. We test gameplay with the
 | Events and rewards | Claim [attendance rewards](docs/attendance.md), complete [daily Genie quests](docs/systems/genie.md) and join [Freezing Winter, Lucky Boxes, Event Letters or Balloon Carnival](docs/systems/seasonal-events.md) when scheduled. |
 | Hunting | Use [Auto-Skills and Auto-Hunt](docs/automation.md) in game or manage online and offline hunts from the [web portal](docs/web-hunting.md). |
 
-**Quest coverage** · The [level 110 audit](docs/npc-quests.md) lists **991 of 1,248 records as available**. Of the remaining 257, 252 are above level 110. The other five are a guide entry, two tutorial notices and two trade quests that require level 111+ monsters. A server with a higher level limit offers 237 of these, see [Jupiter](docs/systems/jupiter.md), [Arabia](docs/systems/arabia.md) and the [Sky Temple](docs/systems/sky-temple.md). Check the [quest index](docs/quest-coverage.tsv) for individual requirements. Each character sees only the quests they qualify for.
+**Quest coverage** · With the default level cap of 140, [1,245 of 1,248 records](docs/npc-quests.md) have available routes across the two origins. The remaining three are a guide entry and two notices. Check the [quest index](docs/quest-coverage.tsv) for individual requirements, including [Jupiter](docs/systems/jupiter.md), [Arabia](docs/systems/arabia.md) and [Sky Temple](docs/systems/sky-temple.md).
 
 ### What needs testing next
 
-1. **Verified Level 110** starts with login, movement, combat and reconnect. Pick a check from the [server inventory](docs/parity-audit.md) using the [six phases](ROADMAP.md#development-order).
+1. **Verified Level 140** starts with login, movement, combat and reconnect. Pick a check from the [server inventory](docs/parity-audit.md) using the [six phases](ROADMAP.md#development-order).
 2. **Two-player interactions** need checks from both sides. Trade an item, ride across a region boundary and verify what each player sees after reconnecting.
 3. **Recent additions** need official-client playtests, especially [Fortress War](docs/systems/fortress-war.md), the White Viper finale and the [20-second restrictions after combat](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/200).
 

@@ -306,7 +306,7 @@ fn kill_times_for_every_tenth_level() {
         "race\tbuild\tlevel\tmonster\tmonster_level\texp_per_kill\tsp_exp_per_kill\thp\tdamage_per_second\tbasic_attack_dps\t\
          seconds_to_kill\tdamage_taken\tplayer_hp\tmp_per_kill\tplayer_mp\tgear\tattacks_used\tassumptions\n");
     for build in &BUILDS {
-        for level in std::iter::once(1).chain((10..=110).step_by(10)) {
+        for level in std::iter::once(1).chain((10..=140).step_by(10)) {
             let monster = quarry(&spawns, level, if build.race == "Chinese" { &["MOB_CH_", "MOB_WC_"] } else { &["MOB_EU_", "MOB_AM_", "MOB_CA_"] });
             let player = match Player::new(build, level) {
                 Ok(player) => player,

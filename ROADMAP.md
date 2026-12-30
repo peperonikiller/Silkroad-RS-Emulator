@@ -1,6 +1,6 @@
 # Official international Silkroad parity roadmap
 
-Our goal is to match how international Silkroad Online plays. **Verified Level 110** is the first milestone. Use the official 1.696 client on Rusty and compare the same actions on live iSRO. Record the reference date, version if known, conditions and any differences between eras. Keep the Rust client paused. Leave F10 for the owner's final walkthrough.
+Our goal is to match how international Silkroad Online plays. **Verified Level 140** is the first milestone. Use the official 1.696 client on Rusty and compare the same actions on live iSRO. Record the reference date, version if known, conditions and any differences between eras. Keep the Rust client paused. Leave F10 for the owner's final walkthrough.
 
 [Scenario inventory](docs/parity-audit.md) · [Admin parity tracker](https://pepmedia.duckdns.org/admin#parity) · [Contributor board](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54) · [Progress and history](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/1) · [Agent rules](AGENTS.md)
 
@@ -13,9 +13,9 @@ Our goal is to match how international Silkroad Online plays. **Verified Level 1
 | 3 | World and quests | Walk the routes, check gates, spawns, objectives and payouts, then repeat across a reset. |
 | 4 | Multiplayer and competition | Verify eligibility, credit, scoring and rewards from multiple accounts, including an interruption. |
 | 5 | Events and services | Check NPC menus, counters, exchanges and event windows against the applicable season. |
-| 6 | Full progression | Play Chinese and European characters from creation to 110 at reference rates without GM assistance. Log blockers, balance differences and saved progression. |
+| 6 | Full progression | Play Chinese and European characters from creation to 140 at reference rates without GM assistance. Log blockers, balance differences and saved progression. |
 
-Start in the earliest phase with an unclaimed check unless the owner assigns work. Claim one action on the board and link the note before editing. A contributor without admin access can use the [inventory](docs/parity-audit.md) and submit evidence in the PR for an admin to record. File new discoveries as separate checks with stable IDs. Keep higher levels, Rusty-specific features and deferred work separate from the milestone.
+Start in the earliest phase with an unclaimed check unless the owner assigns work. Claim one action on the board and link the note before editing. A contributor without admin access can use the [inventory](docs/parity-audit.md) and submit evidence in the PR for an admin to record. File new discoveries as separate checks with stable IDs. Include Jupiter, Arabia and Sky Temple. Compare the 110→111, 120→121, 130→131 and 139→140 transitions, including rewards at the cap. Keep content requiring a player above 140, Rusty-specific features and deferred work separate from the milestone.
 
 ## How to read progress
 
@@ -35,7 +35,7 @@ The following area numbers refer to the original checklist. Repair and buyback p
 | 3 · Mounts | The official client successfully summoned, rode and dismissed an Ironclad Horse. The Rust client renders riders. The agent feature `riding-horses` is on by default. | Verify a second observer, region crossings, reconnect, other horse tiers and remaining pet interactions. |
 | 4 · Alchemy | The agent handles [six request families](https://github.com/peperonikiller/Silkroad-RS-Emulator/blob/main/docs/alchemy.md). The official window submitted enhancement and stone requests. | Check that the result waits for the yellow progress bar and verify saved item changes. The [Rust alchemy window](https://github.com/peperonikiller/Silkroad-Rust-Client/blob/main/docs/alchemy-1696.md) supports reinforcement, stones, material processing and classic dismantling. |
 | 5 · Combat | HP, MP and Vigor use independent [cooldown groups](https://github.com/peperonikiller/Silkroad-RS-Emulator/blob/main/docs/auto-potion.md#recovery-item-cooldowns). Flat recovery uses level and effective STR/INT over five installments. Percentage grains act immediately. See [amounts and timing](docs/auto-potion.md#recovery-amounts). | Compare amounts and time grain and potion swaps on both origins, including Panic and Combustion, with the official client first. |
-| 6 · Quests | The last audit counted 991 of 1,248 records available. | Re-run the audit after changes and test a blocked chain through turn-in. |
+| 6 · Quests | The last audit counted 1,245 of 1,248 records available. | Re-run the audit after changes and test a blocked chain through turn-in. |
 
 [Gameplay checks to add or complete](#gameplay-checks-to-add-or-complete) · [Development order](#development-order)
 
@@ -105,7 +105,7 @@ The following baseline comes from the initial team snapshot. Update the linked a
 
 - The [request review](https://github.com/peperonikiller/Silkroad-RS-Emulator/blob/main/docs/official-request-review.md) found 181 candidate request IDs, with 109 needing manual routing review. These counts measure the scan's coverage. Check the [triage notes](https://github.com/peperonikiller/Silkroad-RS-Emulator/blob/main/docs/official-request-triage.md) and the current handler before concluding that a feature is missing.
 - The [merchant audit](https://github.com/peperonikiller/Silkroad-RS-Emulator/blob/main/docs/npc-merchants.md) covers repairs and buyback. Pet and summon purchases and some currency rules remain open. The [consignment market](docs/systems/consignment.md) needs fee, expiry and settlement comparisons.
-- The [quest audit](https://github.com/peperonikiller/Silkroad-RS-Emulator/blob/main/docs/npc-quests.md) found **991 of 1,248 quests available (79.4%)**. Of the other 257, 252 are above level 110, and the index has the reason for each. Use the [quest index](https://github.com/peperonikiller/Silkroad-RS-Emulator/blob/main/docs/quest-coverage.tsv) to choose a chain.
+- The [quest audit](https://github.com/peperonikiller/Silkroad-RS-Emulator/blob/main/docs/npc-quests.md) found **1,245 of 1,248 records available at level 140**. The other three are a guide entry and two notices. Use the [quest index](https://github.com/peperonikiller/Silkroad-RS-Emulator/blob/main/docs/quest-coverage.tsv) to choose a chain.
 - The [skill report](https://github.com/peperonikiller/Silkroad-RS-Emulator/blob/main/docs/skill-parity.md) separates packed-data coverage from observed behavior. Verify timing, damage, effects, audio and affected players during play.
 
 ## Tracking an individual feature

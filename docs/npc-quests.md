@@ -1,6 +1,6 @@
 # NPC quest coverage in 1.696
 
-The [quest index](quest-coverage.tsv) lists all 1,248 records by ID, title, level, NPCs and availability. The level 110 server offers **991 quests** across the two origins. A character sees a subset based on origin, prerequisites, level and completion history.
+The [quest index](quest-coverage.tsv) lists all 1,248 records by ID, title, level, NPCs and availability. The level 140 server offers **1,245 quests** across the two origins. A character sees a subset based on origin, prerequisites, level and completion history.
 
 The regional table uses the extracted Media data. Run `python tools/regional_quests.py PATH_TO_TEXTDATA --check` to validate the checked-in rules and print a route audit. Omit `--check` to regenerate after updating the extraction. The generator reads QuestData, QuestContentsData, Quest, CharacterData, ItemData, RefQuestReward, RefQuestRewardItems, NpcPos and the English quest text tables. The published client catalogue contains 1,248 active quest records.
 
@@ -46,7 +46,7 @@ Both origin routes feed into Hotan. The price in `SN_TALK_QSP_KT_EXINVENTORY_3_0
 
 ## Goods Suppliers
 
-The local level 110 route test found all 64 supplier quests available. The towns are Jangan and Donwhang for Chinese characters, Constantinople and Samarkand for European characters, and Hotan for both. Each origin has one-time weapon, shield, armor and accessory quests at levels 1, 8, 16, 24, 32, 42, 52 and 64. The minimum level comes from QuestData. The implementation leaves earlier unclaimed tiers available. The client tables do not establish an upper cutoff.
+The local route test found all 64 supplier quests available. The towns are Jangan and Donwhang for Chinese characters, Constantinople and Samarkand for European characters, and Hotan for both. Each origin has one-time weapon, shield, armor and accessory quests at levels 1, 8, 16, 24, 32, 42, 52 and 64. The minimum level comes from QuestData. The implementation leaves earlier unclaimed tiers available. The client tables do not establish an upper cutoff.
 
 The server offers five Chinese or nine European weapons. It resolves a six-piece defense set for the character model, or a necklace, earrings and two separate rings for the accessory reward. Armor set expansion uses the matching region, gender, grade, equipment family and rarity from the local item table. Choosing the helm instead of the alternate head cover is a local decision. The server checks the entire bundle on a copy of the bag, then saves the one-time claim and the inventory changes in one transaction. No player-supplied item IDs are inserted directly.
 
@@ -205,30 +205,30 @@ The skill points for seeds and fruits are the numbers of the client. The next qu
 
 ## Reproducing the live coverage count
 
-Run the ignored `packed_quest_routes` test from the server project with `--nocapture` and save its output to `target/npc-routes.log`. Run `python tools/goods_supplier.py PATH_TO_TEXTDATA --check` and `python tools/quest_coverage.py PATH_TO_TEXTDATA`. The packed test loads the server's region configuration. Skipping that configuration overstates the result by 12 quests on this installation.
+Run the ignored `packed_quest_routes` test from the server project with `--nocapture` and save its output to `target/npc-routes.log`. Run `python tools/goods_supplier.py PATH_TO_TEXTDATA --check` and `python tools/quest_coverage.py PATH_TO_TEXTDATA`. The packed test loads the server's region configuration. Use the default level cap of 140 when regenerating the index.
 
 | Index status | Count | Meaning |
 | --- | ---: | --- |
-| AVAILABLE | 991 | The configured world has the required route, subject to individual eligibility. A lamp quest counts at the levels it is for |
-| ROUTE | 254 | Has a rule, but a target has no place at a highest level of 110, or the quest itself lies above level 110. The last column has the reason |
+| AVAILABLE | 1,245 | The configured world has the required route, subject to individual eligibility. A lamp quest counts at the levels it is for |
+| ROUTE | 0 | The quest has a rule but a required route or level is unavailable |
 | REQUIRES | 0 | Has a rule, but the chain before it cannot be started. The last column has the reason |
 | NO_RULE | 3 | Catalogued without a server rule. The last column has the reason |
 
 ## Quests that are not offered
 
-3 records have no rule: the guide entry and two notices. With the highest level 140 all other 1245 quests are offered. With the highest level 110, two job quests are not offered either. The [index](quest-coverage.tsv) has the reason for each quest, taken from `tools/unoffered_quests.py`.
+The guide entry and two tutorial notices have no quest rule. The [index](quest-coverage.tsv) includes 254 more routes than the former level 110 configuration, including the two job quests requiring monsters at level 111 or higher. Availability still depends on individual eligibility.
 
-| Quests up to level 110 | Offered | Not offered | Main reasons |
+| Selected quest groups at cap 140 | Offered | Not offered | Main reasons |
 | --- | ---: | ---: | --- |
 | Forgotten World | 98 | 0 | |
 | Egypt | 226 | 0 | |
 | Hwan | 28 | 0 | |
 | Roc Mountain | 37 | 0 | |
 | Tomb of Qin-Shi | 59 | 0 | |
-| Genie's Lamp | 20 | 0 | |
+| Genie's Lamp | 35 | 0 | |
 | Tutorial | 4 | 2 | Notices without a receiver and a reward |
 | Taklamakan | 9 | 0 | |
-| Job quests | 99 | 2 | Monsters above level 110. Offered from a highest level of 111 |
+| Job quests through level 110 | 101 | 0 | Includes both quests requiring level 111+ monsters |
 | Beginner support | 10 | 0 | |
 | Potion merchants | 3 | 0 | |
 | Guide entry | 0 | 1 | Not a quest |

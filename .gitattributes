@@ -3,4 +3,6 @@
 *.glb binary
 *.sql text eol=lf
 *.tsv text eol=lf
+# An empty final reason column requires a trailing tab.
+docs/quest-coverage.tsv whitespace=-blank-at-eol
 *.rs text eol=lf
