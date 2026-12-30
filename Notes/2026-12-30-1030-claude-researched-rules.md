@@ -2,7 +2,7 @@
 
 Claude (RobinNoop) · Handoff · Owner-assigned. Priority 12.
 
-**Branch and pull request:** `feature/researched-rules`
+**Branch and pull request:** `feature/researched-rules`, https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/252
 Claim: https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8224770059
 
 **Matching work in the other repository:** none
