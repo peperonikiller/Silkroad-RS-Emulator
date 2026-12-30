@@ -1,8 +1,8 @@
-﻿# Official 1.696 request coverage and guild window follow-up
+# Official 1.696 request coverage and guild window follow-up
 
-Codex (court) · Handoff · Owner assigned, server priority 12, stages 2–3. Server branch `test/incoming-routes`.
+Codex (court) · In progress · Owner assigned, server priority 12, stages 2–3. Server branch `test/incoming-routes`.
 
-[Contributor claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8225018346) · Implementation `825a013c` · Merged `origin/main` at `baf433ea` into this branch in `fa8b4dc7`. No PR or deployment. Rust client out of scope.
+[Contributor claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8225018346) · Merged `origin/main` at `fd619a95` in `2a1fc6c0`. Reviewing the remaining 13 fixed requests for safe server handling. Official gameplay pending. No deployment or Rust client changes.
 
 ## Four of the previous 17 unmatched requests
 
@@ -12,6 +12,8 @@ Codex (court) · Handoff · Owner assigned, server priority 12, stages 2–3. Se
 | 725A | Dismiss the current guild master's visible troop using normal expiration and removal. Group dismissal is inferred from the empty payload. | Confirm the summon source first. Previous official attempts blocked the scroll locally. Check the owner and an observer and repeat dismissal. |
 | 7259 | Validate guild membership, state and NPC range. Refuse abilities and resets without spending. | The den menu opens other actions too. Leave hidden until effect strengths and conflicting reset costs are verified. |
 | 74F8 | Validate the skill restore scroll and slot. Refuse a valid request with no invested points using 184C. No skill changes, consumption or refund. | Use 40557 in bag slot 17, first with no skills and then with one learned skill. Compare inventory, points and masteries after reconnect. Full reset synchronization remains open. |
+| 70ED | Christmas exchange stays closed without explicit test configuration. | Select Event So-Ok with sock 3657 and try the red sock exchange if offered. Expect no consumption while closed. With the documented test window and gift configured, repeat with one sock and verify only one gift after reconnect. |
+| 70C7 | Refuse transport sale. | With an empty summoned transport at its seller, open the sale menu and confirm if offered. Verify the transport, scroll and gold remain unchanged. |
 
 The reference scan still finds 506 fixed sites across 215 IDs. 199 have static routing evidence, including refusal paths. 3555 is console-only. Pep's Temple 74DF and 74E0 dispatch remains outside this branch. The remaining 13 are as follows.
 
@@ -26,7 +28,7 @@ The locked offline workspace check passed with warnings.
 
 The official client reached the isolated 1.696 server list. No in-game action was verified. Desktop control remained paused following Escape. The test fixture is separate from the existing services. Rebuild the merged agent and apply `20270101000200_berserk_look.sql` before testing a separate installation. The migration already ran on the disposable database.
 
-- Library and binary tests passed for 1,553 agent, 243 protocol and 18 persistence cases. The default run skipped 374 agent cases.
+- Library and binary tests passed for 1,556 agent, 243 protocol, 30 data, 51 loot and 18 persistence cases. The default run skipped 375 agent and one data case.
 - Thirteen wire tests passed with the server feature v657 across berserk_look, event_and_transport, guild_extras and withdrawal.
 - Five separately selected tests passed using disposable PostgreSQL or local 1.696 tables. These covered guild transactions, timed scroll persistence and cancellation, duplicate sock checkout, mercenary references and withdrawal data.
 - Three Python routing tests passed. Run `python tools/check_request_routes.py` from the server root for the current list.
