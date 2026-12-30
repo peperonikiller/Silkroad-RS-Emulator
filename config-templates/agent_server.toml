@@ -36,7 +36,9 @@ data-location = "./Silkroad"
 # "configs/loot"); see docs/loot-tables.md for the full schema.
 # [game.loot]
 # rate = 1.0
-# local-drop-stats = false
+# Blue options and varied white stats on the equipment of monsters. The odds are
+# local, see docs/loot-tables.md.
+# local-drop-stats = true
 # Starter gear definitions default to "configs/starter-gear"; see
 # docs/starter-gear.md.
 # [game.starter-gear]
