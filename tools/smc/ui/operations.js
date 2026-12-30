@@ -209,6 +209,7 @@
     let page,loading=false;
     async function refreshOps(reset=false){
         if(!admin||document.hidden||page==="overview")return;
+        if(page==="swarm"){window.loadSwarm();return}
         if(page==="parity"){window.loadParity();return}
         if(loading)return;
         loading=true;
@@ -234,7 +235,7 @@
         }
     }
     function route(){
-        page=["#pvp","#health","#parity"].includes(location.hash)?location.hash.slice(1):"overview";
+        page=["#pvp","#health","#parity","#swarm"].includes(location.hash)?location.hash.slice(1):"overview";
         for(const link of document.querySelectorAll(".opsLinks a")){
             const key=link.hash.slice(1);
             $(key+"Page").hidden=key!==page;

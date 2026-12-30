@@ -76,7 +76,13 @@ test("local dashboard separates status, admin controls and cross-origin requests
     assert.equal(String(output[0]).includes(key) || html.includes(key), false);
     const headers = { Authorization: "Bearer " + key, Origin: base, "Content-Type": "application/json" };
     const pvpUrl = base + "/api/pvp";
-    for (const path of ["/api/pvp", "/api/server-health", "/api/parity"]) {
+    const swarm=base+"/api/swarm";
+    assert.match(html,/href="#swarm"/);
+    assert.equal((await fetch(base+"/swarm.js")).status,200);
+    assert.equal((await fetch(swarm,{method:"POST",body:"{}"})).status,401);
+    assert.equal((await fetch(swarm,{method:"POST",headers:{...headers,Origin:"https://example.invalid"},body:"{}"})).status,403);
+    assert.equal((await (await fetch(swarm,{headers})).json()).settings.enabled,false);
+    for (const path of ["/api/pvp", "/api/server-health", "/api/parity", "/api/swarm"]) {
         assert.equal((await fetch(base + path)).status, 401);
     }
     assert.equal((await fetch(pvpUrl, {method:"PUT", body:"{}"})).status, 401);
