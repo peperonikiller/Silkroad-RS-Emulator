@@ -334,6 +334,20 @@ pub(crate) fn receive_experience(
     }
 }
 
+// Include the last level's bar, even when a single award crosses into it.
+// Limit the award before receive() so 0x3056 reports only the EXP actually kept.
+fn exp_within_cap(level: u8, cap: u8, current: u64, award: u64, required: impl Fn(u8) -> Option<u64>) -> u64 {
+    let mut limit = 0u64;
+    for next in level..=cap {
+        if award <= limit.saturating_sub(current) {
+            break;
+        }
+        let Some(cost) = required(next) else { break };
+        limit = limit.saturating_add(cost);
+    }
+    award.min(limit.saturating_sub(current))
+}
+
 pub(crate) fn apply_gain(
     level: &mut Leveled,
     experienced: &mut Experienced,
@@ -344,7 +358,7 @@ pub(crate) fn apply_gain(
     source: Option<EntityReference>,
     mut on_level: impl FnMut(u8),
 ) {
-    let exp = if level.current_level() < cap { exp } else { 0 };
+    let exp = exp_within_cap(level.current_level(), cap, experienced.experience(), exp, WorldData::level_exp);
     if exp == 0 && sp_exp == 0 {
         return;
     }
@@ -354,7 +368,7 @@ pub(crate) fn apply_gain(
         sp.gain(received_sp);
     }
     while level.current_level() < cap {
-        let Some(required) = WorldData::levels().get_exp_for_level(level.current_level()) else {
+        let Some(required) = WorldData::level_exp(level.current_level()) else {
             break;
         };
         if !experienced.try_level_up(required) {
@@ -408,6 +422,58 @@ pub(crate) mod tests {
     use super::*;
     use silkroad_data::common::{RefCommon, RefOrigin};
     use silkroad_definitions::TypeId;
+
+    #[test]
+    fn the_final_bar_accepts_only_the_remaining_exp() {
+        let gain = |level, current, award| exp_within_cap(level, 140, current, award, |_| Some(100));
+        assert_eq!(gain(139, 90, 10), 10);
+        assert_eq!(gain(138, 90, 500), 210);
+        assert_eq!(gain(140, 44, 45), 45);
+        assert_eq!(gain(140, 93, 45), 7);
+        assert_eq!(gain(140, 100, 45), 0);
+        assert_eq!(gain(141, 0, 45), 0);
+    }
+
+    #[test]
+    #[ignore = "set SILKROAD_MEDIA_PK2 to a local Media.pk2 with levels through 140"]
+    fn reaching_the_cap_fills_the_bar_once_and_keeps_skill_exp() {
+        let media = pk2_sync::sync::readonly::Pk2::open_readonly(
+            std::env::var_os("SILKROAD_MEDIA_PK2").unwrap(),
+            crate::world::BLOWFISH_KEY,
+        )
+        .unwrap();
+        WorldData::load_data_from(&media).unwrap();
+
+        for cap in [110, 140] {
+            let required = WorldData::levels().get_exp_for_level(cap - 1).unwrap();
+            let full = WorldData::levels().get_exp_for_level(cap).unwrap();
+            let mut level = Leveled::new(cap - 1, cap - 1);
+            let mut xp = Experienced::new(required - 1, 397);
+            let mut sp = SP::new(11);
+            let mut levels = Vec::new();
+            let mob = EntityReference(Entity::PLACEHOLDER, GameEntity { unique_id: 1, ref_id: 3803 });
+
+            apply_gain(&mut level, &mut xp, &mut sp, cap, 45, 2, Some(mob), |l| levels.push(l));
+            assert_eq!((xp.experience(), xp.sp_experience()), (44, 399));
+            apply_gain(&mut level, &mut xp, &mut sp, cap, 45, 2, Some(mob), |l| levels.push(l));
+            assert_eq!((xp.experience(), xp.sp_experience(), sp.current()), (89, 1, 12));
+            apply_gain(&mut level, &mut xp, &mut sp, cap, full, 0, None, |l| levels.push(l));
+            assert_eq!(xp.experience(), full);
+            assert_eq!(xp.experience_gains()[2].exp, (full - 89) as i64);
+
+            apply_gain(&mut level, &mut xp, &mut sp, cap, 45, 2, Some(mob), |l| levels.push(l));
+            let gain = xp.experience_gains().last().unwrap();
+            assert_eq!((gain.exp, gain.sp_exp, gain.trigged_level_up), (0, 2, false));
+            assert_eq!((xp.experience(), xp.sp_experience()), (full, 3));
+
+            xp.lose(7, Some(mob));
+            apply_gain(&mut level, &mut xp, &mut sp, cap, 45, 2, Some(mob), |l| levels.push(l));
+            assert_eq!(xp.experience_gains().last().unwrap().exp, 7);
+            assert_eq!(xp.experience(), full);
+            assert_eq!((level.current_level(), level.max_level_reached()), (cap, cap));
+            assert_eq!(levels, [cap]);
+        }
+    }
 
     #[test]
     fn beginner_mark_respects_saved_preference_and_highest_level() {
