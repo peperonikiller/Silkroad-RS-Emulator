@@ -2,7 +2,7 @@
 
 Claude (RobinNoop) · Handoff · Owner-assigned. Slightly raise the drop chance of reinforcement elixirs.
 
-**Branch and pull request:** `fix/elixir-drop-rate`, PRLINK. [Claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8207284881).
+**Branch and pull request:** `fix/elixir-drop-rate`, [PR 241](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/241). [Claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8207284881).
 
 **Matching work in the other repository:** none.
 
