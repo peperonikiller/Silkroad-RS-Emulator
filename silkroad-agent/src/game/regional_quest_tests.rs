@@ -280,7 +280,7 @@ fn loaded_character() -> WorldJoinCharacter {
 }
 
 /// Jupiter: 127 quests of the field and the temple, and two for goods of monsters from level 111 on.
-/// Arabia: 82 quests from level 121 on. The Sky Temple: eight for the Ice Temple, and the others need level 131.
+/// Arabia: 82 quests from level 121 on. The Sky Temple: 26, all from level 131 on.
 #[test]
 #[ignore = "requires configured Media.pk2 and Data.pk2"]
 fn packed_quests_of_the_late_areas() {
