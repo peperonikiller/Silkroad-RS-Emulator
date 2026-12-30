@@ -3,7 +3,7 @@ mod system;
 mod channels;
 pub(crate) mod global_chat;
 mod mail;
-mod staff;
+pub(crate) mod staff;
 mod attachment;
 pub(crate) mod limits;
 pub(crate) mod links;
@@ -27,6 +27,8 @@ pub(crate) fn install_for_test(app: &mut App) {
 
 impl Plugin for ChatPlugin {
     fn build(&self, app: &mut App) {
+        app.add_systems(Update, crate::game::quest::staff_quests.after(handle_gm_commands)
+            .before(crate::game::quest::abandon).run_if(on_message::<staff::Order>));
         guild_extras::install(app);
         guild_wars::install(app);
         guild_crests::install(app);

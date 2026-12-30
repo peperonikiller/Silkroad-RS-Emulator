@@ -96,6 +96,126 @@ fn answers(peer: &DetachedPeer) -> Vec<String> {
 const ALL: [i16; 7] = [3, 5, 13, 16, 17, 18, 31];
 
 #[test]
+fn gm_controls_reset_only_the_casters_skill_delays() {
+    let mut game = Game::new();
+    let (staff, screen) = game.staff(&[71]);
+    let (other, _) = game.join("Other", field(300., 100.));
+    let now = Duration::ZERO;
+    let delay = Duration::from_secs(5);
+    for entity in [staff, other] {
+        let mut player = game.app.world_mut().get_mut::<Player>(entity).unwrap();
+        player.timers.cast(7, 9000, 3000, now);
+        player.timers.items.insert(8, delay);
+        player.timers.alchemy_until = delay;
+        player.timers.swing(delay, now);
+    }
+    game.give(staff, GmCommand::ResetCooldown);
+    assert_eq!(answers(&screen), ["Server skill cooldowns cleared."]);
+    let timers = &game.app.world().get::<Player>(staff).unwrap().timers;
+    assert!(!timers.blocked(7, now));
+    assert_eq!(timers.items[&8], delay);
+    assert_eq!(timers.alchemy_until, delay);
+    assert_eq!(timers.swing_remaining(now), Some(delay));
+    assert!(game.app.world().get::<Player>(other).unwrap().timers.blocked(7, now));
+}
+
+#[test]
+fn gm_controls_world_actions_require_separate_grants_and_eligible_targets() {
+    let mut game = Game::new();
+    let (staff, screen) = game.staff(&[43, 67]);
+    let (other, denied) = game.join("Other", field(300., 100.));
+    game.give(other, GmCommand::AllReturn);
+    game.give(other, GmCommand::SpawnUniqueAll);
+    assert_eq!(answers(&denied).iter().filter(|s| s.contains("not authorized")).count(), 2);
+    game.app.world_mut().get_mut::<Health>(other).unwrap().current_health = 0;
+    game.app.world_mut().get_mut::<Player>(staff).unwrap().character.state = SpawningState::Loading;
+    game.give(staff, GmCommand::AllReturn);
+    game.give(staff, GmCommand::SpawnUniqueAll);
+    assert_eq!(answers(&screen), ["Returning 0 of 2 to their own towns.", "No unique spawns configured."]);
+    assert!(!game.travels(staff) && !game.travels(other));
+}
+
+#[test]
+fn gm_controls_logout_hold_can_be_released_without_changing_other_players() {
+    use crate::game::logout::StaffHold;
+    let mut game = Game::new();
+    let (staff, _screen) = game.staff(&[23, 24]);
+    let (other, _) = game.join("Scout", field(300., 100.));
+    game.give(staff, GmCommand::BlockLogout { name: "Scout".into(), seconds: 0 });
+    assert!(game.app.world().get::<StaffHold>(other).is_none());
+    game.give(staff, GmCommand::BlockLogout { name: "Scout".into(), seconds: 25 });
+    assert_eq!(game.app.world().get::<StaffHold>(other).unwrap().0, Duration::from_secs(25));
+    assert!(game.app.world().get::<StaffHold>(staff).is_none());
+    game.give(staff, GmCommand::AllowLogout { name: "Scout".into() });
+    assert!(game.app.world().get::<StaffHold>(other).is_none());
+}
+
+#[test]
+fn gm_controls_a_career_without_an_outfit_allows_travel_and_reports_no_suit() {
+    let mut game = Game::new();
+    let (staff, screen) = game.staff(&[5, 8]);
+    let (other, _other_screen) = game.join("Scout", field(1200., 200.));
+    game.app.world_mut().entity_mut(staff).insert(crate::game::jobs::Career::default());
+    game.give(staff, GmCommand::Stat { name: "Staff".into() });
+    assert_eq!(answers(&screen), ["Staff: level 20, HP 100, region 25000 X 100.0 Y 100.0"]);
+    game.give(staff, GmCommand::MoveToUser { name: "Scout".into() });
+    assert!(game.travels(staff) && !game.travels(other));
+    assert_eq!(received::<WorldReset>(&screen).len(), 1);
+}
+
+#[test]
+fn gm_controls_move_to_player_resets_the_world_and_rejects_a_second_trip() {
+    let mut game = Game::new();
+    let (staff, screen) = game.staff(&[8, 16]);
+    let (other, _) = game.join("Scout", field(1200., 200.));
+    game.give(staff, GmCommand::MoveTo { place: GmPlace { world: 2, ..at(FIELD) } });
+    assert!(!game.travels(staff));
+    assert_eq!(answers(&screen), ["Nobody can stand there."]);
+    game.give(staff, GmCommand::MoveToUser { name: "Scout".into() });
+    assert!(game.travels(staff) && !game.travels(other));
+    assert_eq!(received::<WorldReset>(&screen).len(), 1);
+    game.give(staff, GmCommand::MoveToUser { name: "Scout".into() });
+    assert!(received::<WorldReset>(&screen).is_empty());
+}
+
+#[test]
+fn gm_controls_existing_grants_do_not_cover_zoe_or_quests() {
+    let mut game = Game::new();
+    let (staff, screen) = game.staff(&[1, 2, 4, 6, 7, 8, 14, 15, 20, 72]);
+    for command in [
+        GmCommand::Zoe { ref_id: 1934, amount: 1, rarity: default() },
+        GmCommand::InitQuest { code: "QNO_N_CH_002".into() },
+        GmCommand::ResetQuest { code: "QNO_N_CH_002".into() },
+        GmCommand::CompleteQuest { code: "QNO_N_CH_002".into() },
+        GmCommand::RemoveQuest { code: "QNO_N_CH_002".into() },
+    ] {
+        game.give(staff, command);
+        assert!(answers(&screen)[0].contains("not authorized"));
+    }
+    assert!(game.app.world().resource::<Messages<crate::event::SpawnMonster>>().is_empty());
+    assert!(game.app.world().resource::<Messages<Order>>().is_empty());
+}
+
+#[test]
+fn daylight_control_requires_its_own_grant_and_a_valid_hour() {
+    use crate::game::daylight::DaylightCycle;
+    let mut game = Game::new();
+    game.app.insert_resource(DaylightCycle::now());
+    let before = game.app.world().resource::<DaylightCycle>().snapshot();
+    let (staff, screen) = game.staff(&[10]);
+    let (other, denied) = game.join("Other", field(250., 250.));
+    game.give(other, GmCommand::SetTime { hour: 3 });
+    game.give(staff, GmCommand::SetTime { hour: 24 });
+    assert_eq!(before, game.app.world().resource::<DaylightCycle>().snapshot());
+    assert!(answers(&denied)[0].contains("not authorized"));
+    assert!(answers(&screen)[0].contains("0 to 23"));
+    game.give(staff, GmCommand::SetTime { hour: 19 });
+    let now = game.app.world().resource::<DaylightCycle>().snapshot();
+    assert_eq!((now.day, now.hour, now.minute), (before.day, 19, 0));
+    assert_eq!(answers(&screen), ["World time set to 19:00."]);
+}
+
+#[test]
 fn nobody_does_anything_without_the_grant() {
     let mut game = Game::new();
     let (staff, screen) = game.staff(&[1, 8]);

@@ -906,7 +906,11 @@ fn a_fellow_pet_fights_grows_and_dies() {
             (active.position, active.destination) = (field, None);
             (active.fight.prey, active.fight.engaged) = (Some(next), Some(next));
         }
-        strike_at(&mut game, next, owner, 1000, instance);
+        game.wait(10);
+        let world = game.app.world_mut();
+        let body = world.query::<(Entity, &crate::game::companions::CombatPet)>()
+            .iter(world).find(|(_, body)| body.0 == owner).unwrap().0;
+        strike_at(&mut game, next, body, 1000, instance);
         if game.out(owner).is_none() {
             break;
         }

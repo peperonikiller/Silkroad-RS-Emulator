@@ -144,6 +144,8 @@ pub enum QuestTransition {
     Supply,
     /// What the player had to bring is gone. The hunt starts again.
     Lose,
+    /// Staff can restart the counters of an active hunt, never its reward history.
+    ResetHunt,
     /// The time that the player had to wait is over. Fulfils the quest.
     Waited { index: u8 },
     /// The time limit is over. Ends the quest like `Abandon`.
@@ -478,6 +480,12 @@ pub fn advance(
             },
             _ => Next::Rejected,
         },
+        T::ResetHunt => match row.filter(|row| {
+            row.active() && !row.reward_pending && !row.overdue() && inventory.is_empty()
+        }) {
+            Some(row) => Next::Stored(StoredQuest { state: QuestState::Hunting, objective_counts: vec![], ..row.clone() }),
+            None => Next::Rejected,
+        },
         T::Lose => match row.filter(|row| row.state == QuestState::Ready) {
             Some(row) => Next::Stored(StoredQuest { state: QuestState::Hunting, objective_counts: vec![], ..row.clone() }),
             None => Next::Rejected,
@@ -746,6 +754,25 @@ mod tests {
             Next::Stored(row) => row,
             other => panic!("{action:?}: {other:?}"),
         }
+    }
+
+    #[test]
+    fn gm_controls_reset_only_active_hunts_and_keep_lockouts() {
+        let reset = |row: Option<&StoredQuest>| advance(700, row, T::ResetHunt, &QuestTerms::default(), TODAY, &[]);
+        assert_eq!(reset(None), Next::Rejected);
+        let mut row = StoredQuest::new(700, QuestState::Ready);
+        row.completions = 3;
+        row.completed_day = Some(TODAY - 1);
+        row.objective_counts = vec![3, 7];
+        let Next::Stored(after) = reset(Some(&row)) else { panic!() };
+        assert_eq!(after.state, QuestState::Hunting);
+        assert!(after.objective_counts.is_empty());
+        assert_eq!((after.completions, after.completed_day), (3, Some(TODAY - 1)));
+        row.reward_pending = true;
+        assert_eq!(reset(Some(&row)), Next::Rejected);
+        row.reward_pending = false;
+        row.state = QuestState::Completed;
+        assert_eq!(reset(Some(&row)), Next::Rejected);
     }
 
     /// Accept, one kill, turn in.
