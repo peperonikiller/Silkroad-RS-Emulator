@@ -1,6 +1,6 @@
 # The temple of Jupiter
 
-Claude (RobinNoop) · In progress · Assigned by the owner. Priority 12. The second part of Jupiter: the Hall of Worship and the Zealots Hideout in three difficulties, their bosses and 85 quests, for servers with a highest level above 110.
+Claude (RobinNoop) · Handoff · Assigned by the owner. Priority 12. The second part of Jupiter: the Hall of Worship and the Zealots Hideout in three difficulties, their bosses and 85 quests, for servers with a highest level above 110.
 
 **Branch and pull request:** `feature/jupiter-temple`. Claim: https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8204471348
 
@@ -18,7 +18,7 @@ Claude (RobinNoop) · In progress · Assigned by the owner. Priority 12. The sec
 
 ## Verification
 
-- The tests for the change are in the branch. The full check has not run yet.
+- Full check on `4eeeb619`: all that ran passed, 1961 and 377 tests, 12 play scenarios and the mall test. Not run, because files or packages are missing here: two winter boss tests, the GM slot test and seven portal test files.
 
 ## Next
 
