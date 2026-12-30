@@ -88,3 +88,8 @@ On 2026-12-30, with two characters of level 121, later 125, and `max-level = 140
 - With level 121 Kerim offers no quest. They begin at level 123 to 125.
 - With level 125 Sirun offers "Off with His Head!" and both took it.
 - The Hideout Portal leads to Kalia's Hideout. 21 thieves stood there. After the last one the client said "[Thief Boss Kalia] has appeared", and she stood in the middle with five others behind her. She strikes back and stuns.
+- She fell after about a quarter of an hour. The last blow is not in the log of the attacks, so it was probably a burn. It counted for the quest of the character who had fought. The other member, who only stood by, got nothing for theirs.
+- The Hideout Portal inside leads back to the Phantom Desert, not far from Sirun.
+- Sirun took the quest: "Quest completed", 234,173,558 experience and 242,500 gold, like the task text.
+
+Not tried: the quests of Kerim, the bosses of the dungeon, quest 1507, the way out at the end of the dungeon, the time limit.

@@ -20,6 +20,7 @@ Claim: https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecom
 ## Verification
 
 - Full check on `4769a82d`: all that ran passed, 1964 and 380 tests, 12 play scenarios and the mall test. Not run, because files or packages are missing here: two winter boss tests, the GM slot test and seven portal test files.
+- Official client: both entrances, the hideout, Kalia, the way out and quest 1506. Details at the end of `docs/systems/arabia-dungeon.md`.
 
 ## Next
 
