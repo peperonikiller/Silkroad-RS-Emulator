@@ -270,6 +270,8 @@ fn dispatch_events(packet: DynamicPacket, cmd: &mut Commands, entity: Entity) ->
             silkroad_protocol::mounts::CompanionRequest,
             silkroad_protocol::mounts::DismissPet,
             silkroad_protocol::companions::PetReleaseRequest,
+            silkroad_protocol::companions::SellTransport,
+            silkroad_protocol::christmas::SockRequest,
             silkroad_protocol::companions::PetRenameRequest,
             silkroad_protocol::companions::PetSettingsRequest,
             silkroad_protocol::fellow::FellowSkillSwitch,
@@ -409,6 +411,30 @@ mod tests {
     use silkroad_protocol::auth::LogoutMode;
     use skrillax_server::{Connection, DetachedPeer};
     use std::time::Duration;
+
+    #[test]
+    fn shop_and_event_requests_reach_their_player_from_wire_bytes() {
+        use silkroad_protocol::{christmas::SockRequest, companions::SellTransport};
+        let registry = crate::net::agent_packet_registry();
+        let mut app = App::new();
+        app.add_message::<PlayerInputEvent<SellTransport>>()
+            .add_message::<PlayerInputEvent<SockRequest>>();
+        let world = app.world_mut();
+        let player = world.spawn_empty().id();
+        for (opcode, body) in [(0x70c7, &[4, 3, 2, 1, 3][..]), (0x70ed, &[][..])] {
+            let (read, packet) = registry.decode(opcode, body, &Default::default()).unwrap();
+            assert_eq!(read, body.len());
+            assert!(dispatch_events(packet, &mut world.commands(), player).is_ok());
+        }
+        world.flush();
+        let mut sales = world.resource_mut::<Messages<PlayerInputEvent<SellTransport>>>();
+        let sale = sales.drain().next().unwrap();
+        assert_eq!(sale.player, player);
+        assert_eq!(sale.input, SellTransport { npc: 0x01020304, mode: 3 });
+        let mut socks = world.resource_mut::<Messages<PlayerInputEvent<SockRequest>>>();
+        assert_eq!(socks.drain().next().unwrap().player, player);
+        assert!(registry.decode(0x70c7, &[4, 3, 2, 1], &Default::default()).is_err());
+    }
 
     #[derive(Resource, Default)]
     struct Seen {

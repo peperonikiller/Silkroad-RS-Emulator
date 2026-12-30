@@ -9,6 +9,7 @@ pub mod block_list;
 pub mod capture_flag;
 pub mod character;
 pub mod chat;
+pub mod christmas;
 pub mod guild_crest;
 pub mod guild_events;
 pub mod guild_extras;

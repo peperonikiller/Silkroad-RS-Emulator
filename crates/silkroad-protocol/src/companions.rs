@@ -63,6 +63,24 @@ pub enum CompanionChange {
     Model(u32),
 }
 
+/// Drag the transport onto a shop (00D3BFC1). The native action sends mode 3.
+#[derive(Clone, Copy, Debug, Packet, Serialize, Deserialize, ByteSize, PartialEq, Eq)]
+#[packet(opcode = 0x70C7)]
+pub struct SellTransport {
+    pub npc: u32,
+    pub mode: u8,
+}
+
+/// Reader 00DD4B60 consumes a padding byte on success.
+#[derive(Clone, Copy, Debug, Packet, Serialize, Deserialize, ByteSize, PartialEq, Eq)]
+#[packet(opcode = 0xB0C7)]
+pub enum SellTransportReply {
+    #[silkroad(value = 1)]
+    Success(u8),
+    #[silkroad(value = 2)]
+    Refused(u16),
+}
+
 /// Send a horse or a transport away (sender 00D3E1F0, called by the pet window
 /// at 00AC7F89 and 00AC7ED7 and by its question at 0087BED2).
 #[derive(Clone, Copy, Debug, Packet, Serialize, Deserialize, ByteSize)]
@@ -206,6 +224,8 @@ pub fn register_agent_packets(
         .register_incoming::<CompanionRequest>()
         .register_incoming::<DismissPet>()
         .register_incoming::<PetReleaseRequest>()
+        .register_incoming::<SellTransport>()
+        .register_outgoing::<SellTransportReply>()
         .register_incoming::<PetRenameRequest>()
         .register_incoming::<PetSettingsRequest>()
         .register_outgoing::<CompanionResponse>()
