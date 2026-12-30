@@ -86,7 +86,7 @@ impl Target {
 /// The levels that may use the ways of a gate.
 fn gate_levels(gate: u16, max_level: u8) -> (u32, u32) {
     let links = || crate::world::WorldData::gate_links().iter().filter(|link| link.source_id == gate);
-    let world = links().map(|link| super::jupiter::lowest_level(link.target_id)).min().unwrap_or(1);
+    let world = links().map(|link| super::late_areas::lowest_level(link.target_id)).min().unwrap_or(1);
     let (lowest, highest) = links().find_map(|link| link.levels()).unwrap_or((world.into(), max_level.into()));
     let level = |level: i32| level.clamp(1, max_level.into()) as u32;
     (level(lowest), level(highest))

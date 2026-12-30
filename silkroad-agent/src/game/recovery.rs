@@ -321,7 +321,7 @@ struct Traveller {
 fn gate_refusal(link: &TeleportLink, needed: Option<JobType>, traveller: &Traveller) -> Option<u16> {
     if !link.fits_level(traveller.level) {
         Some(super::caves::LEVEL_TOO_LOW)
-    } else if traveller.level < super::jupiter::lowest_level(link.target_id) {
+    } else if traveller.level < super::late_areas::lowest_level(link.target_id) {
         Some(gate_codes::WORLD_LEVEL)
     } else if !traveller.key || (link.forbids_suit() && traveller.suit.is_some()) {
         Some(gate_codes::ROC_GATE)

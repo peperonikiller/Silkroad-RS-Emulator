@@ -31,9 +31,9 @@ mod white_viper;
 
 const LEVEL: u8 = 110;
 
-/// The highest level of a server that offers this quest. Those of Jupiter need more than 110.
+/// The highest level of a server that offers this quest. Those of Jupiter and Arabia need more than 110.
 fn cap(id: u32) -> u8 {
-    if (915..=1041).contains(&id) { 140 } else { LEVEL }
+    if (915..=1041).contains(&id) || (1448..=1764).contains(&id) && !(1517..=1751).contains(&id) { 140 } else { LEVEL }
 }
 const GOLD: u64 = 1_000_000;
 

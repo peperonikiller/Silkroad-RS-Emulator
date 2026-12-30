@@ -18,7 +18,7 @@ RustyRoad is a Silkroad Online server written in Rust. We test gameplay with the
 | Events and rewards | Claim [attendance rewards](docs/attendance.md), complete [daily Genie quests](docs/systems/genie.md) and join [Freezing Winter, Lucky Boxes, Event Letters or Balloon Carnival](docs/systems/seasonal-events.md) when scheduled. |
 | Hunting | Use [Auto-Skills and Auto-Hunt](docs/automation.md) in game or manage online and offline hunts from the [web portal](docs/web-hunting.md). |
 
-**Quest coverage** · The [level 110 audit](docs/npc-quests.md) lists **991 of 1,248 records as available**. Of the remaining 257, 252 are above level 110. The other five are a guide entry, two tutorial notices and two trade quests that require level 111+ monsters. A server with a higher level limit offers 129 of these, see [Jupiter](docs/systems/jupiter.md). Check the [quest index](docs/quest-coverage.tsv) for individual requirements. Each character sees only the quests they qualify for.
+**Quest coverage** · The [level 110 audit](docs/npc-quests.md) lists **991 of 1,248 records as available**. Of the remaining 257, 252 are above level 110. The other five are a guide entry, two tutorial notices and two trade quests that require level 111+ monsters. A server with a higher level limit offers 200 of these, see [Jupiter](docs/systems/jupiter.md) and [Arabia](docs/systems/arabia.md). Check the [quest index](docs/quest-coverage.tsv) for individual requirements. Each character sees only the quests they qualify for.
 
 ### What needs testing next
 
