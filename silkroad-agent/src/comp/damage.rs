@@ -6,6 +6,9 @@ use std::collections::HashMap;
 pub(crate) struct DamageReceiver {
     damage_counts: HashMap<u32, u64>,
     threat_scores: HashMap<u32, u64>,
+    // Only threat is split. XP and kills use the owner's actual HP contribution.
+    pet_owners: HashMap<u32, u32>,
+    pub(crate) waiting_since: Option<std::time::Duration>,
 }
 
 impl DamageReceiver {
@@ -15,17 +18,26 @@ impl DamageReceiver {
 
     /// Records damage and threat contribution (`threat_pct = 100` normal, `>100` for taunt skills).
     pub(crate) fn record_damage_with_threat(&mut self, source: u32, amount: u64, threat_pct: u64) {
+        self.record_attacker(source, source, amount, threat_pct);
+    }
+
+    pub(crate) fn record_attacker(&mut self, source: u32, actor: u32, amount: u64, threat_pct: u64) {
+        if source != actor {
+            self.pet_owners.insert(actor, source);
+        }
         match self.damage_counts.entry(source) {
             Entry::Occupied(mut previous) => {
-                previous.insert(*previous.get() + amount);
+                previous.insert(previous.get().saturating_add(amount));
             },
             Entry::Vacant(empty) => {
                 empty.insert(amount);
             },
         }
         let threat_gain = amount.saturating_mul(threat_pct.max(100)) / 100;
-        let threat_gain = threat_gain.max(1);
-        match self.threat_scores.entry(source) {
+        if threat_gain == 0 {
+            return;
+        }
+        match self.threat_scores.entry(actor) {
             Entry::Occupied(mut previous) => {
                 previous.insert(previous.get().saturating_add(threat_gain));
             },
@@ -75,27 +87,33 @@ impl DamageReceiver {
         self.damage_counts.keys().copied()
     }
 
-    /// Mirrors SR_GameServer.exe `0x0066C790` aggro selection with 1.15x threat hysteresis:
-    /// switches away from `current_target` only when a challenger strictly exceeds `1.15 * current_threat`.
-    pub(crate) fn highest_threat_attacker(&self, current_target: Option<u32>) -> Option<u32> {
-        let best = self
-            .threat_scores
-            .iter()
-            .max_by_key(|&(&uid, &score)| (score, uid))
-            .map(|(&uid, &score)| (uid, score))?;
-
-        if let Some(current_uid) = current_target {
-            if let Some(&current_score) = self.threat_scores.get(&current_uid) {
-                if best.0 == current_uid {
-                    return Some(current_uid);
-                }
-                let threshold = current_score.saturating_mul(115) / 100;
-                if best.1 <= threshold {
-                    return Some(current_uid);
-                }
+    pub(crate) fn forget(&mut self, uid: u32) {
+        self.damage_counts.remove(&uid);
+        self.threat_scores.remove(&uid);
+        self.pet_owners.retain(|pet, owner| {
+            if *owner == uid {
+                self.threat_scores.remove(pet);
+                return false;
             }
-        }
-        Some(best.0)
+            true
+        });
+    }
+
+    pub(crate) fn has_threat(&self) -> bool {
+        self.threat_scores.values().any(|&score| score > 0)
+    }
+
+    pub(crate) fn preferred<T: Copy + Eq>(&self, current: Option<T>, mut eligible: impl FnMut(u32) -> Option<T>) -> Option<T> {
+        self.threat_scores.iter().filter_map(|(&uid, &score)| {
+            if score == 0 { return None; }
+            let target = eligible(uid)?;
+            Some(((score, Some(target) == current, std::cmp::Reverse(uid)), target))
+        }).max_by_key(|(rank, _)| *rank).map(|(_, target)| target)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn highest_threat_attacker(&self, current: Option<u32>) -> Option<u32> {
+        self.preferred(current, Some)
     }
 }
 

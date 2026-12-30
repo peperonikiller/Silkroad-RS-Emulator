@@ -33,7 +33,7 @@ impl Plugin for AgentPlugin {
             .add_systems(PreUpdate, (movement_input, movement_mode, turning).in_set(AgentSet::Input))
             .add_systems(
                 Update,
-                (apply_goal, run_transitions, handle_state_reached_notification)
+                (crate::game::target_limit::admit, apply_goal, run_transitions, handle_state_reached_notification)
                     .chain()
                     .in_set(AgentSet::Transition),
             )

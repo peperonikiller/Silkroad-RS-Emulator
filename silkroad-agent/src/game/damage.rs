@@ -49,6 +49,7 @@ pub(super) fn wear_hit(inventory: &mut PlayerInventory, attacking: bool) -> Opti
 }
 
 pub(crate) fn handle_damage(
+    credit: super::credit::Credit,
     mut pets: super::companions::PetDefence,
     mut equipment: Query<(&mut PlayerInventory, &Client)>,
     mut pulses:ResMut<super::pulses::Pulses>,
@@ -90,7 +91,8 @@ pub(crate) fn handle_damage(
         use crate::event::DamageOrigin;
         let indirect = damage_event.attack.origin != DamageOrigin::Direct;
         let secondary = damage_event.target != damage_event.primary;
-        if secondary && !entities.get(damage_event.primary.0).is_ok_and(|(hp,_,_,_,_,id,..)| {
+        if secondary && !pets.bodies.get(damage_event.primary.0).is_ok_and(|(_, id, _)| *id == damage_event.primary.1)
+            && !entities.get(damage_event.primary.0).is_ok_and(|(hp,_,_,_,_,id,..)| {
             *id == damage_event.primary.1 && !hp.is_dead()
         }) { continue; }
         // 1. Snapshot attacker metadata & active weapon imbue without aliasing target borrow.
@@ -115,10 +117,39 @@ pub(crate) fn handle_damage(
             )
         };
 
+        if let Ok((body, identity, _)) = pets.bodies.get(damage_event.target.0) {
+            let owner = body.0;
+            if indirect || attacker_is_player || *identity != damage_event.target.1
+                || attacker_entity != damage_event.source.1 || !fighters.allowed(damage_event.source.0, damage_event.target.0)
+            { continue; }
+            let Ok((_, _, _, _, _, _, _, _, Some(player), ..)) = entities.get(owner) else { continue };
+            let Some(part) = pets.strike(damage_event, owner, player) else { continue };
+            if secondary {
+                splash.push(part);
+            } else {
+                let mut parts = vec![part];
+                parts.append(&mut splash);
+                let kind = ActionType::Attack { damage: DamageContent {
+                    damage_instances: parts[0].damage.len().clamp(1, 255) as u8, entities: parts,
+                }};
+                let instance = damage_event.attack.instance;
+                let target = damage_event.target.1.unique_id;
+                if damage_event.attack.prepared {
+                    collector.send_update(Update::update_all(damage_event.source.0, SkillRelease::Success { instance, target, kind }));
+                } else {
+                    let packet = PerformActionUpdate::success(damage_event.attack.skill.ref_id, attacker_entity.unique_id, target, instance, kind);
+                    collector.send_update(Update::update_all(damage_event.source.0, packet));
+                }
+            }
+            continue;
+        }
+
         // A calming skill takes hostility from whoever the monster is after.
         let hated = (temper.calm > 0).then(|| {
             let goal = entities.get(damage_event.target.0).ok()?.7?;
-            Some(entities.get(goal.attack_target()?).ok()?.5.unique_id)
+            let target = goal.attack_target()?;
+            entities.get(target).ok().map(|row| row.5.unique_id)
+                .or_else(|| pets.bodies.get(target).ok().map(|row| row.1.unique_id))
         }).flatten();
         let magical = damage_event.attack.skill.is_magical_attack();
         let source_distance = match (entities.get(damage_event.source.0), entities.get(damage_event.target.0)) {
@@ -194,14 +225,6 @@ pub(crate) fn handle_damage(
                     .try_remove::<PerformingSkill>()
                     .try_insert(Idle);
             }
-            continue;
-        }
-
-        // Redirect a single monster swing only after the usual combat checks.
-        if !attacker_is_player && !indirect && !secondary && splash.is_empty()
-            && invincible.is_none() && !damage_event.attack.prepared
-            && target_player.as_deref().is_some_and(|owner| pets.retaliate(damage_event, owner))
-        {
             continue;
         }
 
@@ -327,7 +350,7 @@ pub(crate) fn handle_damage(
                 if !indirect && any_non_blocked && source_distance <= (reach as f32).powi(2) => Some((level, chance, duration_ms, target.unique_id)),
             _ => None,
         });
-        // 3. Record total damage + threat (for 1.15x aggro switching and EXP share)
+        // 3. Attribute HP loss and threat separately.
         // A fight between players costs neither side any item condition.
         if !indirect && !duel && landed != 0 && damage_event.source.0 != damage_event.target.0 {
             for (entity, attacking) in [(damage_event.source.0, true), (damage_event.target.0, false)] {
@@ -352,9 +375,13 @@ pub(crate) fn handle_damage(
             // Nothing but calming: this is no attack and draws no hostility.
             continue;
         }
-        receiver.record_damage_with_threat(attacker_entity.unique_id, u64::from(removed), temper.threat_pct);
+        let actor = match damage_event.attack.origin {
+            DamageOrigin::Companion(uid) => uid,
+            _ => attacker_entity.unique_id,
+        };
+        receiver.record_attacker(attacker_entity.unique_id, actor, u64::from(removed), temper.threat_pct);
         if target_player.is_none() {
-            receiver.provoke(attacker_entity.unique_id, temper.taunt);
+            receiver.provoke(actor, temper.taunt);
         }
 
         super::toggles::end_broken_wall(damage_event.target.0, &mut target_status, &collector);
@@ -362,7 +389,7 @@ pub(crate) fn handle_damage(
             super::toggles::was_hit(damage_event.target.0, &mut target_status, &collector);
         }
 
-        if removed > 0 && target_player.is_none() {
+        if removed > 0 && target_player.is_none() && actor == attacker_entity.unique_id {
             use super::links::Effect;
             for &(_, guard, effect) in &attacker_links {
                 if let Effect::Hostility(percent) = effect {
@@ -440,7 +467,7 @@ pub(crate) fn handle_damage(
                     },
                 ));
             } else {
-                // Only the displayed attacker changes. Threat, loot and XP stay with the owner.
+                // A companion has its own identity for display and targeting.
                 let attacker = match damage_event.attack.origin {
                     DamageOrigin::Companion(uid) | DamageOrigin::Engine(uid) => uid,
                     _ => attacker_entity.unique_id,
@@ -502,7 +529,7 @@ pub(crate) fn handle_damage(
             if !lifeless {
                 entity_died.write(EntityDeath {
                     died: damage_event.target,
-                    killer: Some(damage_event.source),
+                    killer: credit.killer(damage_event.target.0, &receiver, Some(damage_event.source)),
                 });
             }
             controller.clear();
@@ -570,8 +597,10 @@ pub(crate) fn handle_damage(
 }
 
 pub(crate) fn attack_player(
+    mut slots: Local<super::target_limit::Slots>,
     mut query: Query<
         (
+            Entity,
             &Health,
             &DamageReceiver,
             &mut GoalTracker,
@@ -582,48 +611,45 @@ pub(crate) fn attack_player(
         ),
         (With<Monster>, Without<Dead>),
     >,
-    // On a battlefield the Guardian Stone is hated as well.
-    players: Query<(&GameEntity, &Position), (Or<(With<Player>, With<super::instance::stone::GuardianStone>)>, Without<Dead>, Without<Recovery>, Without<super::stealth::Hidden>)>,
+    players: Query<(&GameEntity, &Position, &Health, Has<super::instance::stone::GuardianStone>), (
+        Or<(With<Player>, With<super::companions::CombatPet>, With<super::instance::stone::GuardianStone>)>, Without<Dead>, Without<Recovery>,
+        Without<super::stealth::Hidden>, Without<crate::comp::visibility::Invisible>,
+    )>,
     lookup: Res<EntityLookup>,
     mut events: MessageReader<DamageReceiveEvent>,
 ) {
+    if events.is_empty() { return; }
+    slots.rebuild(query.iter().filter_map(|(mob, hp, _, goal, ..)| {
+        Some((mob, goal.attack_target().filter(|_| !hp.is_dead())?))
+    }));
     for event in events.read() {
-        let Ok((health, receiver, mut goal, mut state, stroll, place, status)) = query.get_mut(event.target.0) else {
+        let Ok((mob, health, receiver, mut goal, mut state, stroll, place, status)) = query.get_mut(event.target.0) else {
             continue;
         };
         if health.is_dead() || stroll.returning || status.is_some_and(|status| status.bad_status.has(BadStatusType::Confusion)) {
             continue;
         }
 
-        // Resolve current target's unique_id (if any) for 1.15x threat hysteresis (0x0066C790)
         let current_target_entity = goal.attack_target();
-        let current_target_uid = current_target_entity
-            .and_then(|ent| players.get(ent).ok())
-            .map(|(ge, _)| ge.unique_id);
-
         let calm = event.hits.is_empty() && super::hostility::calms(event.attack.skill);
-        let preferred_entity = receiver
-            .highest_threat_attacker(current_target_uid)
-            .and_then(|uid| lookup.get_entity_for_id(uid))
-            .filter(|&ent| {
-                players
-                    .get(ent)
-                    .is_ok_and(|(_, pos)| pos.copy_number() == place.copy_number() && stroll.in_pursuit_area(pos.location()))
-            })
-            .or_else(|| {
-                if calm {
-                    return None;
-                }
-                players
-                    .get(event.source.0)
-                    .ok()
-                    .filter(|(_, pos)| pos.copy_number() == place.copy_number() && stroll.in_pursuit_area(pos.location()))
-                    .map(|_| event.source.0)
-            });
+        let eligible = |ent| players.get(ent).ok().filter(|(_, pos, hp, stone)| (*stone || slots.available(mob, ent)) && !hp.is_dead()
+            && pos.copy_number() == place.copy_number() && stroll.in_pursuit_area(pos.location()));
+        let preferred_entity = receiver.preferred(current_target_entity, |uid| {
+            let ent = lookup.get_entity_for_id(uid)?;
+            eligible(ent).filter(|(id, ..)| id.unique_id == uid).map(|_| ent)
+        }).or_else(|| {
+            if calm { return None; }
+            let source = match event.attack.origin {
+                crate::event::DamageOrigin::Companion(uid) => lookup.get_entity_for_id(uid)?,
+                _ => event.source.0,
+            };
+            eligible(source).map(|_| source)
+        });
 
         let Some(chosen) = preferred_entity else {
             // Nobody is hated any more. The monster lets go and walks home.
             if calm && current_target_entity.is_some() {
+                slots.change(mob, current_target_entity, None);
                 goal.reset();
                 state.push(Transition::force(AgentState::Idle));
             }
@@ -631,6 +657,7 @@ pub(crate) fn attack_player(
         };
 
         if current_target_entity != Some(chosen) {
+            slots.change(mob, current_target_entity, Some(chosen));
             goal.switch_goal(AgentGoal::attacking(chosen));
             state.push(Transition::force(AgentState::Idle));
         }

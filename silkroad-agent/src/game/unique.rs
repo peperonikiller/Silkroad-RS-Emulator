@@ -1,5 +1,6 @@
 pub(crate) mod report;
 use crate::agent::state::Dead;
+#[cfg(test)]
 use crate::comp::damage::DamageReceiver;
 use crate::comp::monster::{Monster, SpawnedBy};
 use crate::comp::net::Client;
@@ -277,29 +278,17 @@ const NOBODY: &str = "???";
 /// Announce the same uniques whose spawn was announced.
 pub(super) fn record_unique_kills(
     mut deaths: MessageReader<EntityDeath>,
-    monsters: Query<(&Monster, Option<&Position>, Option<&DamageReceiver>)>,
+    monsters: Query<(&Monster, Option<&Position>)>,
     players: Query<(Entity, &GameEntity, &Player, super::jobs::Dress)>,
     mut kills: MessageWriter<UniqueKilledEvent>,
 ) {
     for death in deaths.read() {
-        let Ok((monster, place, damage)) = monsters.get(death.died.0) else { continue };
+        let Ok((monster, place)) = monsters.get(death.died.0) else { continue };
         if !has_timer(monster.rarity.kind()) {
             continue;
         }
-        // Consider all player contributions, including damage ticks. Threat and proximity
-        // do not decide credit. Break ties by final hit, then by the lower world ID.
-        let finisher = death.killer.map(|k| k.0);
-        let winner = damage.and_then(|ledger| {
-            players.iter()
-                .filter_map(|(entity, id, _, _)| {
-                    let amount = ledger.total_damage_of(id.unique_id);
-                    (amount > 0).then_some(((amount, Some(entity) == finisher, std::cmp::Reverse(id.unique_id)), entity))
-                })
-                .max_by_key(|(score, _)| *score)
-                .map(|(_, entity)| entity)
-        });
-        // Scripted deaths can lack damage records. Only expose a player's public name.
-        let player = winner.or(finisher)
+        // Damage resolution already selected the winning party and its strongest member.
+        let player = death.killer.map(|killer| killer.0)
             .and_then(|entity| players.get(entity).ok())
             .map_or_else(|| NOBODY.to_owned(), |(_, _, player, dress)| dress.public_name(&player.character.name));
         kills.write(UniqueKilledEvent { player, unique: death.died.1, copy: place.map_or(0, Position::copy_number) });
@@ -542,6 +531,9 @@ fn unique_credit_counts_damage_not_threat_or_last_hit() {
         damage.record_damage(99, 500); // unrelated non-player
         let id = GameEntity { unique_id: 5, ref_id: 1954 };
         let monster = Monster { target: None, rarity: EntityRarity::new(false, EntityRarityType::Unique) };
+        let killer = super::credit::winner(&damage, killer, None, |uid| match uid {
+            1 => Some(leader), 2 => Some(last), _ => None,
+        });
         let boss = app.world_mut().spawn((id, monster, damage)).id();
         app.world_mut().write_message(EntityDeath { died: EntityReference(boss, id), killer });
         app.update();

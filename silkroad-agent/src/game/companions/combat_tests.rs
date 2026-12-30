@@ -72,6 +72,7 @@ impl Game {
     pub(super) fn arena() -> Self {
         let mut game = Self::new();
         game.app
+            .add_systems(PreUpdate, super::defence::bodies)
             .init_resource::<ActionIdCounter>()
             .init_resource::<SynchronizationCollector>()
             .init_resource::<crate::game::pulses::Pulses>()
@@ -336,8 +337,6 @@ fn an_attack_pet_of_the_client_data_fights_and_grows() {
     let uid = game.wolf(owner).unwrap();
     let opponent = game.prey(owner, 9002, monster.ref_id(), home, 100_000);
     game.app.world_mut().get_mut::<PetKeeper>(owner).unwrap().get_mut(WOLF).unwrap().hp = 1;
-    let owner_entity = *game.app.world().get::<GameEntity>(owner).unwrap();
-    let target = EntityReference(owner, owner_entity);
     let skill = crate::game::attack::Attack::find_attack_for_monster(opponent.1).unwrap();
     let mut companions = game.app.world_mut().resource_mut::<Companions>();
     let active = companions.get_mut(owner, Kind::Attack).unwrap();
@@ -345,6 +344,24 @@ fn an_attack_pet_of_the_client_data_fights_and_grows() {
     active.destination = None;
     active.fight.prey = Some(opponent);
     active.fight.engaged = Some(opponent);
+    game.wait(10);
+    let world = game.app.world_mut();
+    let (body, object) = world.query_filtered::<(Entity, &GameEntity), With<super::CombatPet>>()
+        .iter(world).find(|(_, id)| id.unique_id == uid).unwrap();
+    let target = EntityReference(body, *object);
+    let player = EntityReference(owner, *world.get::<GameEntity>(owner).unwrap());
+    world.write_message(DamageReceiveEvent {
+        source: opponent, target: player, primary: player, threat_pct: 100,
+        attack: crate::event::SkillDefinition {
+            origin: crate::event::DamageOrigin::Direct, skill, instance: 42, prepared: false,
+        },
+        hits: vec![crate::event::DamageHitInstance {
+            amount: 5, is_crit: false, is_blocked: false, is_knockdown: false, is_knockback: false,
+        }],
+    });
+    game.wait(10);
+    assert_eq!(game.app.world().get::<Health>(owner).unwrap().current_health, 95);
+    assert_eq!(game.keeper(owner).get(WOLF).unwrap().hp, 1);
     sent(&peer);
     for instance in 1..=10 {
         game.app.world_mut().write_message(DamageReceiveEvent {
@@ -359,7 +376,7 @@ fn an_attack_pet_of_the_client_data_fights_and_grows() {
         game.wait(10);
         if game.wolf(owner).is_none() { break; }
     }
-    assert_eq!(game.app.world().get::<Health>(owner).unwrap().current_health, 100);
+    assert_eq!(game.app.world().get::<Health>(owner).unwrap().current_health, 95);
     assert!(game.wolf(owner).is_none());
     assert_eq!(game.keeper(owner).get(WOLF).unwrap().hp, 0);
     assert!(sent(&peer).iter().any(|m| matches!(m, Sent::Closed(id) if *id == uid)));

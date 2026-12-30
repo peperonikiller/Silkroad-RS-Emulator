@@ -70,17 +70,27 @@ pub(super) struct Temper {
 impl Temper {
     pub fn of(event: &DamageReceiveEvent, attacker: &ActiveStatusEffects) -> Self {
         let skill = event.attack.skill;
-        let stance = attacker.aggregate_modifiers().threat_pct.max(0.0) as u64;
+        let companion = matches!(event.attack.origin, DamageOrigin::Companion(_));
+        let stance = if companion { 0 } else { attacker.aggregate_modifiers().threat_pct.max(0.0) as u64 };
         let mut temper = Self { threat_pct: event.threat_pct.saturating_mul(100 + stance) / 100, ..default() };
         // Later ticks of a poison do not taunt again. A pure debuff has no hits.
-        if event.attack.origin != DamageOrigin::Direct && !event.hits.is_empty() {
+        if !companion && event.attack.origin != DamageOrigin::Direct && !event.hits.is_empty() {
             return temper;
         }
         let taunt = skill.params.iter().map(|param| match *param {
             SkillParam::IncreaseTaunt { taunt_value: points, .. } | SkillParam::TantUnkn { unknown: points, .. } => u64::from(points),
             _ => 0,
         }).sum::<u64>();
-        temper.taunt = taunt + share(extension(skill, "pwtt"), attacker.weapon_attack[0]);
+        temper.taunt = taunt;
+        if companion {
+            for param in &skill.params {
+                if let SkillParam::IncreaseTaunt { aggro_percent, .. } = *param {
+                    temper.threat_pct = temper.threat_pct.max(100 + u64::from(aggro_percent));
+                }
+            }
+            return temper;
+        }
+        temper.taunt += share(extension(skill, "pwtt"), attacker.weapon_attack[0]);
         if let Some(points) = extension(skill, "dtnt") {
             temper.calm = u64::from(points) + share(extension(skill, "mwdt"), attacker.weapon_attack[1]);
         }

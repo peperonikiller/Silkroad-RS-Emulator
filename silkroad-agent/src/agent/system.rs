@@ -447,6 +447,10 @@ pub(crate) fn cancel_draw(
 }
 
 pub(crate) fn action(
+    combatants: Query<(Entity, &GameEntity, &Position), (
+        Or<(With<crate::comp::player::Player>, With<crate::game::companions::CombatPet>)>,
+        Without<Dead>, Without<Recovery>, With<Health>,
+    )>,
     mut players: Query<&mut crate::comp::player::Player>,
     mut query: Query<
         (
@@ -796,6 +800,21 @@ pub(crate) fn action(
                             if let Some(score) = area.score(position.location().0, target_pos.location().0, pos.location().0) {
                                 if nav.clear_segment(position, pos, |_| true) {
                                     victims.push((score,*reference,area.multiplier));
+                                }
+                            }
+                        }
+                        victims.sort_by(|x,y| x.0.total_cmp(&y.0).then(x.1.1.unique_id.cmp(&y.1.1.unique_id)));
+                        victims.truncate(area.limit);
+                    }
+                }
+                if monster && (fighters.is_player(target) || combatants.contains(target)) {
+                    if let Some(area) = super::area::Area::from_params(&skill.params) {
+                        for (other, id, pos) in &combatants {
+                            if other == target || pos.copy_number() != position.copy_number()
+                                || is_town(pos.location().region()) || !fighters.allowed(entity, other) { continue; }
+                            if let Some(score) = area.score(position.location().0, target_pos.location().0, pos.location().0) {
+                                if nav.clear_segment(position, pos, |_| true) {
+                                    victims.push((score, EntityReference(other, *id), area.multiplier));
                                 }
                             }
                         }

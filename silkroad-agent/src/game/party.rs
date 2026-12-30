@@ -107,6 +107,7 @@ const MATCH_NO_REPLY: u16 = 2;
 
 #[derive(Resource, Default)]
 pub(crate) struct Parties {
+    pub(super) reset_credit: HashSet<Entity>,
     next_id: u32,
     groups: HashMap<u32, Party>,
     memberships: HashMap<Entity, u32>,
@@ -246,6 +247,10 @@ impl Parties {
 
     #[cfg(test)]
     pub(super) fn join_for_test(&mut self, id: u32, member: Entity) {
+        self.reset_credit.insert(member);
+        if !self.groups[&id].formed() {
+            self.reset_credit.insert(self.groups[&id].members[0]);
+        }
         self.memberships.insert(member, id);
         self.groups.get_mut(&id).unwrap().members.push(member);
     }
@@ -687,6 +692,10 @@ fn attach_member(
     let party = parties.groups.get_mut(&id).unwrap();
     let leader = players.get(party.members[0]).unwrap();
     let becoming_formed = !party.formed();
+    parties.reset_credit.insert(entity);
+    if becoming_formed {
+        parties.reset_credit.insert(party.members[0]);
+    }
     if becoming_formed {
         leader.client.send(PartyJoinResponse::Success { own_uid: leader.object.unique_id });
     }
@@ -1082,6 +1091,9 @@ pub(super) fn remove(parties: &mut Parties, players: &Query<PartyPeer>, removed:
     let party = parties.groups.get_mut(&id).unwrap();
     let was_formed = party.formed();
     if was_formed {
+        parties.reset_credit.insert(removed);
+    }
+    if was_formed {
         if let Ok(player) = players.get(removed) {
             let packet = GroupUpdate::from(PartyUpdate::Remove {
                 uid: player.object.unique_id,
@@ -1109,6 +1121,7 @@ pub(super) fn remove(parties: &mut Parties, players: &Query<PartyPeer>, removed:
         for member in party.members.iter().copied().chain([removed]) {
             parties.memberships.remove(&member);
             if was_formed {
+                parties.reset_credit.insert(member);
                 if let Ok(player) = players.get(member) {
                     if player.player.character.state == SpawningState::Finished {
                         player.client.send(GroupUpdate::from(PartyUpdate::Disband { reason: 0 }));
@@ -1180,6 +1193,7 @@ pub(crate) fn departures(
     }
     for event in disconnects.read() {
         let entity = event.0;
+        parties.reset_credit.insert(entity);
         if let Some(invite) = parties.pending.remove(&entity) {
             if let Ok(inviter) = players.get(invite.inviter) {
                 reject(inviter.client, !invite.creates, refusal::NO_TARGET);
