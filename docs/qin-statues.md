@@ -25,3 +25,5 @@ The fifteen-minute interval follows the server owner's rule. Uniform variant and
 ## Verification
 
 Run the agent's statue tests and run the ignored `packed_qin_statues` test separately with `SILKROAD_MEDIA_PK2` and `SILKROAD_DATA_PK2` set. Check in the official client with two characters in Military Camp 2. One can do most of the damage and the other can land the last hit. Check the recipient, area attacks, map changes, a return to the room before 15 minutes and a fresh statue at the same point after 15 minutes. Web hunts should ignore the statues unless the target list includes their IDs.
+
+Tried on 30 December with one character on the first level: the statue has a name, takes damage and breaks, an item falls, and the blessing appears with its text and 300 seconds.

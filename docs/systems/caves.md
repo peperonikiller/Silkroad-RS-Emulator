@@ -2,7 +2,7 @@
 
 Switch: `caves` under `[game.systems]`, on by default. With `caves = false` the server loads no dungeon at all. Every gate into one is then closed, and a player whose saved place is in a dungeon starts in the return town. No migration is needed. A restart of the agent is.
 
-Nothing on this page has been tested with the official client. The layouts were read from its code, and the floors, gates and monsters come from its files.
+Tried with the official client on 30 December: the first level of the Tomb of Qin-Shi. The gate in region 26284 leads in, walking works, two players see each other, and a player who signs out inside comes back at the same place. The other caves are still to try. The layouts were read from its code, and the floors, gates and monsters come from its files.
 
 ## Regions
 

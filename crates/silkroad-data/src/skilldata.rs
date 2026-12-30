@@ -76,6 +76,15 @@ pub struct SkillTimings {
     pub next_delay: u32,
 }
 
+impl SkillTimings {
+    /// An attack that is drawn with B070 and released with B071. With only a cast time the client
+    /// swings at once (skillaniset.txt has no waiting pose) and wants the hit in B070. If the hit
+    /// comes with B071, its number is lost as soon as the next blow begins.
+    pub fn is_drawn(&self) -> bool {
+        self.preparation_time > 0
+    }
+}
+
 pub struct RefSkillData {
     pub ref_id: u32,
     pub group: u32,
