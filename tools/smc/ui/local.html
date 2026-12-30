@@ -185,7 +185,9 @@
 <section class="card"><div class="row"><h2>Run settings</h2><button id="swarmReload" type="button" class="secondary">Reload</button></div>
 <form id="swarmForm">
 <label><input type="checkbox" id="swarmEnabled"> Enable Swarm</label>
+<label><input type="checkbox" id="swarmMcp"> Allow local MCP to start and direct this workload</label>
 <label>Scenario<select id="swarmScenario">
+<option value="population">Population · distributed across towns</option>
 <option value="crowd">Jangan · moving crowd</option>
 <option value="score">Battle Arena · random score</option>
 <option value="flag">Battle Arena · random flag</option>
@@ -196,7 +198,7 @@
 <div class="grid">
 <label>Players<input id="swarmPlayers" type="number" min="1" max="64" required></label>
 <label>Duration (seconds)<input id="swarmSeconds" type="number" min="10" max="10800" required></label>
-<label>Sign-ins per second<input id="swarmRate" type="number" min="1" max="4" required></label>
+<label>Sign-ins per second<input id="swarmRate" type="number" min="1" max="8" required></label>
 <label>Action interval (ms)<input id="swarmInterval" type="number" min="1000" max="10000" required></label>
 </div>
 <div class="buttons"><button id="swarmSave" disabled class="secondary">Save settings</button>
@@ -205,10 +207,15 @@
 <section class="card"><div class="opsTitle"><h2 id="swarmState">Idle</h2><small id="swarmTimer"></small></div>
 <p id="swarmReport">No runs since the console started.</p>
 <p id="swarmResult"></p>
+<p id="swarmLoad"></p>
+<p id="swarmOrder"></p>
+<div class="parityActions"><button class="secondary" id="swarmPause" disabled>Pause sign-ins</button>
+<button class="secondary" id="swarmResume" disabled>Resume sign-ins</button></div>
 <hr><h2>Before you start</h2>
 <p id="swarmHint"></p>
 <p>Test characters and guilds persist on Rusty. Live matches can change rewards, standings, fortress ownership and taxes. Stopping disconnects test characters. It leaves results and paid applications in place.</p>
-<p>Each run needs a manual start. Saving with Swarm disabled also stops the current run.</p>
+<p>Every bot occupies a normal player slot. On Rusty, Swarm leaves 25 of the 1,000 slots free. Use the population scenario for more than 64 sessions.</p>
+<p>Local MCP can start saved settings, give orders or stop the bots. Disable Swarm and save to end the run and prevent new starts.</p>
 <a class="secondary" href="#pvp">View event schedule</a>
 </section></div></section>
 <section id="parityPage" hidden aria-labelledby="parityHeading">

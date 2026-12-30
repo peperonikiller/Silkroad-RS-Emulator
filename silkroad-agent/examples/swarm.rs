@@ -20,6 +20,7 @@ use tokio::time::{sleep, timeout, Instant};
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Mode {
     Crowd,
+    Population,
     Score,
     Flag,
     Capture,
@@ -31,6 +32,9 @@ impl Mode {
         matches!(self, Self::Apply | Self::Siege)
     }
 }
+// Count ordinary sessions, offline hunts and pending reservations toward this ceiling.
+const POPULATION_LIMIT: usize = 1000 - 25;
+
 #[derive(Clone, Copy)]
 struct Plan {
     mode: Mode,
@@ -45,6 +49,7 @@ fn parse(args: &[String]) -> Result<Plan, Failure> {
     };
     let mode = match scenario.as_str() {
         "crowd" => Mode::Crowd,
+        "population" => Mode::Population,
         "score" => Mode::Score,
         "flag" => Mode::Flag,
         "capture" => Mode::Capture,
@@ -58,9 +63,10 @@ fn parse(args: &[String]) -> Result<Plan, Failure> {
         rate.parse::<u64>()?,
         ms.parse::<u64>()?,
     );
-    if !(1..=64).contains(&count)
+    let max = if mode == Mode::Population { POPULATION_LIMIT } else { 64 };
+    if !(1..=max).contains(&count)
         || !(10..=10800).contains(&duration)
-        || !(1..=4).contains(&rate)
+        || !(1..=8).contains(&rate)
         || !(1000..=10000).contains(&interval)
         || count as u64 > (duration - 5) * rate
         || (mode.fortress() && (count < 2 || count % 2 != 0))
@@ -92,13 +98,14 @@ pub struct World {
     spot: Spot,
     plan: Plan,
     active: Vec<usize>,
+    sites: Vec<Spot>,
 }
 impl World {
     fn character(i: usize) -> String {
         format!("Swarm{i:03}")
     }
 }
-fn locations(media: std::path::PathBuf, mode: Mode) -> Result<(Spot, Option<Spot>), Failure> {
+fn locations(media: std::path::PathBuf, mode: Mode) -> Result<(Spot, Option<Spot>, Vec<Spot>), Failure> {
     let pk2 = Pk2::open_readonly(media, "169841")?;
     let items = load_item_map(&pk2)?;
     silkroad_protocol::runtime::initialize_stone_ids(
@@ -143,6 +150,20 @@ fn locations(media: std::path::PathBuf, mode: Mode) -> Result<(Spot, Option<Spot
             .collect(),
     );
     let positions = NpcPosition::from(&pk2)?;
+    // Spread observers between town managers to limit fan-out.
+    let mut sites: Vec<_> = positions
+        .iter()
+        .filter(|p| p.npc_id == 26790)
+        .map(|p| Spot {
+            reference: p.npc_id,
+            region: p.region,
+            x: p.x + 8.,
+            y: p.y,
+            z: p.z + 8.,
+        })
+        .collect();
+    sites.sort_by_key(|p| p.region);
+    sites.dedup_by_key(|p| p.region);
     let npc = |refs: &[u32]| {
         positions
             .iter()
@@ -178,6 +199,7 @@ fn locations(media: std::path::PathBuf, mode: Mode) -> Result<(Spot, Option<Spot
                 y: b.y as f32,
                 z: b.z as f32 + 5.,
             }),
+            sites,
         ));
     }
     Ok((
@@ -187,6 +209,7 @@ fn locations(media: std::path::PathBuf, mode: Mode) -> Result<(Spot, Option<Spot
             _ => npc(&[26790])?,
         },
         None,
+        sites,
     ))
 }
 const MARK: &str = "!disabled-swarm-fixture-v1";
@@ -221,7 +244,10 @@ async fn prepare(plan: Plan) -> Result<(World, PgConnection), Failure> {
             .bind(i32::from(rpc))
             .fetch_one(&mut db)
             .await?;
-    let (desk, gate) = locations(media, plan.mode)?;
+    let (desk, gate, sites) = locations(media, plan.mode)?;
+    if sites.is_empty() {
+        return Err("missing towns".into());
+    }
     // Only the fixture roster is placed here. No server event state is edited.
     let mut tx = db.begin().await?;
     let mut users = Vec::new();
@@ -229,6 +255,7 @@ async fn prepare(plan: Plan) -> Result<(World, PgConnection), Failure> {
     // Roster 0..63 is the crowd, 64..127 Arena, 128..191 CTF. Guild masters are 192/193.
     let first = match plan.mode {
         Mode::Crowd => 0,
+        Mode::Population => 1000,
         Mode::Capture => 128,
         Mode::Apply | Mode::Siege => 192,
         _ => 64,
@@ -241,7 +268,13 @@ async fn prepare(plan: Plan) -> Result<(World, PgConnection), Failure> {
     };
     for i in first..first + roster {
         let master = gate.is_some() && i < 194;
-        let spot = if master { desk } else { gate.unwrap_or(desk) };
+        let spot = if plan.mode == Mode::Population {
+            sites[i % sites.len()]
+        } else if master {
+            desk
+        } else {
+            gate.unwrap_or(desk)
+        };
         let username = format!("rrswarm{i:03}");
         let name = World::character(i);
         let existing =
@@ -325,13 +358,34 @@ async fn prepare(plan: Plan) -> Result<(World, PgConnection), Failure> {
             spot: if plan.mode == Mode::Siege { gate.unwrap() } else { desk },
             plan,
             active,
+            sites,
         },
         db,
     ))
 }
 
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum Order {
+    #[default]
+    Normal,
+    Hold,
+    Patrol,
+    Leave,
+    Logout,
+    Focus(usize),
+}
+
 #[derive(Default)]
 struct Stats {
+    orders: std::collections::HashMap<usize, Order>,
+    paused: bool,
+    peak: usize,
+    left: usize,
+    sessions: u64,
+    reservations: u64,
+    latency: Vec<u64>,
+    frames: u64,
+    hold_for_capacity: bool,
     online: std::collections::HashMap<usize, u32>,
     teams: std::collections::HashMap<usize, u8>,
     joined: u64,
@@ -347,9 +401,16 @@ struct Stats {
 type Shared = Arc<Mutex<Stats>>;
 fn report(stats: &Shared, stage: &str) {
     let s = stats.lock().unwrap();
+    let mut times = s.latency.clone();
+    times.sort_unstable();
+    let p95 = times
+        .get((times.len() * 95).div_ceil(100).saturating_sub(1))
+        .copied()
+        .unwrap_or(0);
     println!(
         "{}",
-        json!({"stage":stage,"online":s.online.len(),"joined":s.joined,"failed":s.failed,"actions":s.actions,
+        json!({"stage":stage,"peak":s.peak,"p95":p95,"paused":s.paused,"capacityHold":s.hold_for_capacity,
+        "left":s.left,"sessions":s.sessions,"reservations":s.reservations,"frames":s.frames,"online":s.online.len(),"joined":s.joined,"failed":s.failed,"actions":s.actions,
  "accepted":s.accepted,"rejected":s.rejected,"transfers":s.transfers,"moves":s.moves,
  "loginMs":s.login_ms/s.joined.max(1),"attempts":s.attempts})
     );
@@ -406,13 +467,16 @@ async fn play(w: Arc<World>, i: usize, s: Shared) -> Result<(), Failure> {
     {
         let mut state = s.lock().unwrap();
         state.joined += 1;
-        state.login_ms += start.elapsed().as_millis() as u64;
+        let ms = start.elapsed().as_millis() as u64;
+        state.login_ms += ms;
+        state.latency.push(ms);
         state.online.insert(i, p.uid());
+        state.peak = state.peak.max(state.online.len());
     }
     let mode = w.plan.mode;
     let mut resets = p.count(peer::RESET);
     let mut moves = 0;
-    if mode != Mode::Crowd {
+    if !matches!(mode, Mode::Crowd | Mode::Population) {
         sleep(Duration::from_millis(700)).await;
         if register(&mut p, &w).await? {
             s.lock().unwrap().accepted += 1
@@ -425,6 +489,12 @@ async fn play(w: Arc<World>, i: usize, s: Shared) -> Result<(), Failure> {
         }
     }
     let mut step = i;
+    let mut frames = 0u64;
+    let site = if mode == Mode::Population {
+        w.sites[i % w.sites.len()]
+    } else {
+        w.spot
+    };
     let mut entered = false;
     let mut heartbeat = Instant::now();
     loop {
@@ -443,10 +513,37 @@ async fn play(w: Arc<World>, i: usize, s: Shared) -> Result<(), Failure> {
             p.send(0x2002, &[]).await?;
             heartbeat = Instant::now();
         }
-        if mode == Mode::Crowd {
+        let order = {
+            let total: u64 = p.view.lock().unwrap().seen.values().map(|v| u64::from(*v)).sum();
+            let mut state = s.lock().unwrap();
+            state.frames += total.saturating_sub(frames);
+            frames = total;
+            state.orders.get(&i).copied().unwrap_or_default()
+        };
+        if order == Order::Logout {
+            // Give the agent time to save and close the connection normally.
+            p.send(0x7005, &[1]).await?;
+            for _ in 0..150 {
+                if p.closed() {
+                    break;
+                }
+                sleep(Duration::from_millis(100)).await;
+            }
+            s.lock().unwrap().left += 1;
+            return Ok(());
+        }
+        if order == Order::Leave {
+            s.lock().unwrap().left += 1;
+            return Ok(());
+        }
+        if order == Order::Hold || (mode == Mode::Population && order != Order::Patrol) {
+            sleep(Duration::from_millis(500)).await;
+            continue;
+        }
+        if matches!(mode, Mode::Crowd | Mode::Population) {
             let angle = step as f32 * 1.7;
             let mut req = vec![1];
-            let pt = w.spot;
+            let pt = site;
             req.extend(pt.region.to_le_bytes());
             for coord in [pt.x + angle.cos() * 32., pt.y, pt.z + angle.sin() * 32.] {
                 req.extend((coord as i16).to_le_bytes())
@@ -470,6 +567,7 @@ async fn play(w: Arc<World>, i: usize, s: Shared) -> Result<(), Failure> {
                     .iter()
                     .filter(|(n, id)| {
                         **n != i
+                            && !matches!(order,Order::Focus(t) if t!=**n)
                             && view.players.contains(*id)
                             && match mode {
                                 Mode::Siege => **n % 2 != i % 2,
@@ -496,7 +594,125 @@ async fn play(w: Arc<World>, i: usize, s: Shared) -> Result<(), Failure> {
         sleep(Duration::from_millis(w.plan.interval)).await;
     }
 }
-async fn run(plan: Plan) -> Result<(), Failure> {
+// The console addresses one-based roster positions, never arbitrary character IDs.
+fn steer(state: &mut Stats, w: &World, cmd: &serde_json::Value) {
+    let action = cmd["order"].as_str().unwrap_or("");
+    match action {
+        "pause" | "resume" => {
+            state.paused = action == "pause";
+            return;
+        },
+        _ => {},
+    }
+    let index = |key: &str| {
+        cmd[key]
+            .as_u64()
+            .and_then(|v| usize::try_from(v).ok())
+            .and_then(|v| v.checked_sub(1))
+    };
+    let (Some(first), Some(last)) = (index("first"), index("last")) else {
+        return;
+    };
+    let Some(ids) = w.active.get(first..=last) else { return };
+    let order = match action {
+        "hold" => Order::Hold,
+        "patrol" if matches!(w.plan.mode, Mode::Population | Mode::Crowd) => Order::Patrol,
+        "normal" => Order::Normal,
+        "leave" => Order::Leave,
+        "focus" => match index("target").and_then(|t| w.active.get(t)) {
+            Some(t) => Order::Focus(*t),
+            None => return,
+        },
+        _ => return,
+    };
+    for id in ids {
+        if order == Order::Patrol && state.orders.values().filter(|&&o| o == Order::Patrol).count() >= 64 {
+            break;
+        }
+        if state.online.contains_key(id) {
+            state.orders.insert(*id, order);
+        }
+    }
+}
+
+async fn refresh_sessions(w: &World, stats: &Shared) -> Result<(), Failure> {
+    let request = "GET /status HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n";
+    let raw = timeout(Duration::from_secs(4), peer::http(w.rpc, request.into())).await??;
+    let v: serde_json::Value = serde_json::from_str(&raw)?;
+    if v["healthy"] != true || v["accepting"] != true {
+        return Err("agent draining".into());
+    }
+    let mut state = stats.lock().unwrap();
+    state.sessions = v["sessions"].as_u64().ok_or("missing sessions")?;
+    state.reservations = v["reservations"].as_u64().ok_or("missing reservations")?;
+    Ok(())
+}
+
+fn admission_budget(state: &mut Stats) -> Result<usize, Failure> {
+    let used = state.sessions.saturating_add(state.reservations);
+    let cap = POPULATION_LIMIT as u64;
+    if used > cap {
+        let mut ids: Vec<_> = state.online.keys().copied().collect();
+        ids.sort_unstable();
+        for id in ids.into_iter().rev().take((used - cap) as usize) {
+            state.orders.insert(id, Order::Leave);
+        }
+    }
+    let pending = state.attempts.saturating_sub(state.joined + state.failed);
+    let budget = cap.saturating_sub(used.saturating_add(pending));
+    state.hold_for_capacity = budget == 0;
+    if state.failed >= 5 {
+        return Err("too many failures".into());
+    }
+    Ok(if state.paused {
+        0
+    } else {
+        budget.min(12u64.saturating_sub(pending)) as usize
+    })
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn account_for_reservations_in_flight_logins_and_pause() {
+        let mut s = Stats {
+            sessions: 970,
+            reservations: 2,
+            attempts: 2,
+            ..Stats::default()
+        };
+        assert_eq!(admission_budget(&mut s).unwrap(), 1);
+        s.paused = true;
+        assert_eq!(admission_budget(&mut s).unwrap(), 0);
+        s.paused = false;
+        s.sessions += 1;
+        assert_eq!(admission_budget(&mut s).unwrap(), 0);
+        assert!(s.hold_for_capacity);
+    }
+
+    #[test]
+    fn release_only_swarm_players_when_humans_join() {
+        let mut s = Stats {
+            sessions: 976,
+            ..Stats::default()
+        };
+        s.online.insert(8, 501);
+        s.online.insert(9, 502);
+        assert_eq!(admission_budget(&mut s).unwrap(), 0);
+        assert_eq!(s.orders.len(), 1);
+        assert!(matches!(s.orders.get(&9), Some(Order::Leave)));
+    }
+
+    #[test]
+    fn runner_itself_protects_the_reserve() {
+        let args = |n: &str| ["population", n, "205", "8", "2000"].map(String::from);
+        assert!(parse(&args("975")).is_ok());
+        assert!(parse(&args("976")).is_err());
+    }
+}
+
+async fn run(plan: Plan, mut commands: tokio::sync::mpsc::Receiver<serde_json::Value>) -> Result<(), Failure> {
     let stats = Shared::default();
     report(&stats, "preparing");
     let (world, mut db) = prepare(plan).await?;
@@ -506,15 +722,24 @@ async fn run(plan: Plan) -> Result<(), Failure> {
     let mut next = Instant::now();
     let mut index = 0;
     let end = next + Duration::from_secs(plan.duration);
+    let mut budget = 0;
     report(&stats, "running");
     loop {
         tokio::select! {
             _ = tokio::time::sleep_until(end) => break,
             _ = tick.tick() => {
                 timeout(Duration::from_secs(3), db.ping()).await??;
+                refresh_sessions(&world,&stats).await?;
+                budget=admission_budget(&mut stats.lock().unwrap())?;
                 report(&stats, "running");
             },
-            _ = tokio::time::sleep_until(next), if index < world.active.len() => {
+            Some(cmd)=commands.recv()=>{
+                let mut state=stats.lock().unwrap();
+                steer(&mut state,&world,&cmd);
+                if state.paused{budget=0}
+            },
+            _ = tokio::time::sleep_until(next), if index < world.active.len() && budget>0 => {
+                budget-=1;
                 let i = world.active[index];
                 index += 1;
                 next = Instant::now() + Duration::from_millis(plan.stagger);
@@ -523,6 +748,7 @@ async fn run(plan: Plan) -> Result<(), Failure> {
                     let result = play(w, i, s.clone()).await;
                     let mut state = s.lock().unwrap();
                     state.online.remove(&i);
+                    state.orders.remove(&i);
                     if result.is_err() { state.failed += 1; }
                 });
             },
@@ -532,8 +758,37 @@ async fn run(plan: Plan) -> Result<(), Failure> {
             }
         }
     }
+    if plan.mode == Mode::Population {
+        // Wind down at most forty per second. Closing stdin remains the emergency stop.
+        stats.lock().unwrap().hold_for_capacity = false;
+        stats.lock().unwrap().paused = false;
+        let mut last_sample = Instant::now();
+        for batch in world.active[..index].chunks(20) {
+            if last_sample.elapsed() >= Duration::from_secs(1) {
+                let _ = refresh_sessions(&world, &stats).await;
+                last_sample = Instant::now();
+            }
+            {
+                let mut state = stats.lock().unwrap();
+                for id in batch {
+                    state.orders.insert(*id, Order::Logout);
+                }
+            }
+            report(&stats, "draining");
+            sleep(Duration::from_millis(500)).await;
+        }
+        for _ in 0..16 {
+            if stats.lock().unwrap().online.is_empty() {
+                break;
+            }
+            let _ = refresh_sessions(&world, &stats).await;
+            report(&stats, "draining");
+            sleep(Duration::from_secs(1)).await;
+        }
+    }
     tasks.shutdown().await;
     stats.lock().unwrap().online.clear();
+    let _ = refresh_sessions(&world, &stats).await;
     report(&stats, "finished");
     Ok(())
 }
@@ -541,13 +796,21 @@ async fn run(plan: Plan) -> Result<(), Failure> {
 async fn main() {
     // The console holds this pipe open. Losing the parent must stop all sessions.
     let (tx, rx) = tokio::sync::oneshot::channel();
+    let (commands, input) = tokio::sync::mpsc::channel(32);
     std::thread::spawn(move || {
-        let _ = std::io::stdin().read_line(&mut String::new());
+        use std::io::BufRead;
+        for line in std::io::stdin().lock().lines().map_while(Result::ok) {
+            if let Ok(cmd) = serde_json::from_str(&line) {
+                if commands.blocking_send(cmd).is_err() {
+                    break;
+                }
+            }
+        }
         let _ = tx.send(());
     });
     let work = async {
         let plan = parse(&std::env::args().skip(1).collect::<Vec<_>>())?;
-        run(plan).await
+        run(plan, input).await
     };
     tokio::select! {
         _ = rx => (),
