@@ -211,8 +211,7 @@ fn every_gate_of_the_real_caves_works_and_nobody_is_locked_in() {
     let ways = ways_in(&mesh);
     let mut open: Vec<_> = ways.iter().map(|(region, way)| (region.id(), way.level, way.entrance.ref_id)).collect();
     open.sort();
-    let jupiter = |entry: &(u16, u8, u16)| (0x8013..=0x801C).contains(&entry.0);
-    open.retain(|entry| !jupiter(entry));
+    // The rooms of the temple of Jupiter are only there in copies.
     // The temple can be entered from two gates.
     assert_eq!(open.iter().map(|entry| (entry.0, entry.1)).collect::<Vec<_>>(), [
         (0x8001, 50), (0x8004, 70), (0x8005, 70), (0x8006, 70), (0x8007, 70), (0x8010, 105)

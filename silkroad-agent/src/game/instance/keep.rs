@@ -14,8 +14,8 @@ const EMPTY_TIME: Duration = Duration::from_secs(5 * 60);
 /// How long to look for late things and old calls after the last copy closed.
 const SWEEP_TIME: Duration = Duration::from_secs(60);
 /// GAMEWORLD_DISAPPEARANCE_TIME of these worlds in the game data.
-const BATTLEFIELD_WARNINGS: &[u8] = &[30, 20, 10, 5];
-const TOMB_WARNINGS: &[u8] = &[30, 10, 5];
+pub(super) const BATTLEFIELD_WARNINGS: &[u8] = &[30, 20, 10, 5];
+pub(super) const TOMB_WARNINGS: &[u8] = &[30, 10, 5];
 const FORGOTTEN_WARNINGS: &[u8] = &[60, 10, 5];
 const CAVE_WARNINGS: &[u8] = &[10, 5, 1];
 
@@ -27,8 +27,8 @@ impl MapCopy {
         }
         let left = self.closes_at.saturating_sub(now);
         // The shortest one that is due, so that nobody reads four at once.
-        let warnings = if self.arena.tomb.is_some() {
-            TOMB_WARNINGS
+        let warnings = if let Some(depth) = &self.arena.tomb {
+            depth.warnings
         } else if self.arena.hole.is_some() {
             FORGOTTEN_WARNINGS
         } else if self.arena.is_cave() {

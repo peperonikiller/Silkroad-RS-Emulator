@@ -68,7 +68,8 @@ pub(crate) fn spawn_return_gates(
     mut id_pool: ResMut<EntityIdPool>,
 ) {
     for (gate, building, has_tax) in WorldData::return_gates() {
-        if gate.ref_id == instance::TOMB_GATE && !settings.systems.pharaoh_tomb {
+        // It leads only into copies.
+        if instance::closed(gate.ref_id, &settings) {
             continue;
         }
         let other_use = gate.respawn_point || WorldData::city_gate(&gate.code);
@@ -134,7 +135,7 @@ pub(crate) fn spawn_npcs(
     // These maps are only there in copies.
     let copied = |region: u16| {
         let region = region.into();
-        instance::in_forgotten(region) || instance::in_shadows(region) || instance::in_cave(region)
+        instance::in_forgotten(region) || instance::in_temple(region) || instance::in_shadows(region) || instance::in_cave(region)
     };
     for spawn in npc_spawns.iter().filter(|spawn| !copied(spawn.region)) {
         let character_data = WorldData::characters()
@@ -325,7 +326,8 @@ fn spawn_n_monsters(
             let pos = position.beside(pos.position(), pos.rotation());
             // PARTYMONSTER_SPAWN is off in the Pharaoh's Tomb and the Forgotten World. The
             // monsters of the Cave of Discipline have ranks of their own.
-            let sharing = position.copy_number() == 0 && near_sharing_party(&pos, pairs);
+            let ranks = position.copy_number() == 0 || instance::has_party_monsters(spawner.reference);
+            let sharing = ranks && near_sharing_party(&pos, pairs);
             spawn_monster(
                 spawner_entity,
                 spawner.reference,

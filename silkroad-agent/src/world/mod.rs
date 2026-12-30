@@ -226,6 +226,9 @@ impl Plugin for WorldPlugin {
             // Without its monsters the quests of the tomb are not offered.
             npcs.retain(|spawn| !crate::game::instance::in_tomb(spawn.region.into()));
         }
+        if !systems.jupiter_temple {
+            npcs.retain(|spawn| !crate::game::instance::in_temple(spawn.region.into()));
+        }
         crate::game::egypt_temple::place_haroeris(app.world().resource::<GameConfig>(), &mut npcs, &navmesh);
         crate::game::quest_places::add(systems, &mut npcs);
         if !systems.forgotten_world {

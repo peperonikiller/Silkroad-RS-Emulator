@@ -223,13 +223,14 @@ impl StarterQuests {
         let available = |position: &&NpcPosition| {
             in_field(position)
                 || ways.contains_key(&position.region.into()) && (position.x, position.y, position.z) != (0., 0., 0.)
-                || super::instance::in_forgotten(position.region.into()) && navmesh.has_region(position.region.into())
+                || (super::instance::in_forgotten(position.region.into()) || super::instance::in_temple(position.region.into()))
+                    && navmesh.has_region(position.region.into())
         };
         // The marker of a hunt in a cave points at the entrance. Local choice.
         let place_marker = |id: u32, kind: u8, point: &NpcPosition| {
             let mut marker = map_marker(id, kind, point);
-            let gate = if super::instance::in_tomb(point.region.into()) {
-                WorldData::teleports().get(&super::instance::TOMB_GATE)
+            let gate = if let Some(front) = super::instance::front_gate(point.region.into()) {
+                WorldData::teleports().get(&front)
             } else {
                 ways.get(&point.region.into()).map(|way| way.entrance)
             };

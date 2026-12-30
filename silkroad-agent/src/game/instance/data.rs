@@ -17,7 +17,7 @@ use std::time::Duration;
 /// Pharaoh's Tomb, one part of the Test Arena, which has no gate, or one part of the Forgotten
 /// World, which has a gate for each Dimension Hole, or the fight of a quest for a party,
 /// or a scene of a quest for one player.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq)]
 pub(crate) struct Arena {
     /// The name in the config file.
     pub(super) name: &'static str,
@@ -78,7 +78,7 @@ impl Arena {
     }
 
     pub(super) fn of_gate(gate: u32) -> Option<&'static Self> {
-        ARENAS.iter().chain(&super::tomb::DEPTHS).chain([&super::shadows::DUNGEON]).find(|arena| u32::from(arena.gate) == gate)
+        ARENAS.iter().chain(&super::tomb::DEPTHS).chain(&super::temple::PARTS).chain([&super::shadows::DUNGEON]).find(|arena| u32::from(arena.gate) == gate)
     }
 
     pub(super) fn capacity(&self) -> usize {
@@ -152,6 +152,7 @@ pub(super) fn entrance() -> Position {
 pub(crate) struct DungeonConfig {
     pub(crate) battlefields: BTreeMap<String, FightConfig>,
     pub(crate) pharaoh_tomb: TombConfig,
+    pub(crate) jupiter_temple: TombConfig,
     pub(crate) test_arena: super::trial::TestArenaConfig,
     pub(crate) forgotten_world: super::forgotten::ForgottenConfig,
     pub(crate) cave_of_discipline: super::cave::CaveConfig,

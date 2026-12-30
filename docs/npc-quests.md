@@ -195,9 +195,9 @@ The skill points for seeds and fruits are the numbers of the client. The next qu
 
 1116 and 1122 are talks without a reward, as the client says. 1121 and 1127 are notices without a receiver and are not offered.
 
-**826 and 876** ask for goods of monsters from level 111 to 120. They are offered on a server with a highest level of 111 or more, with the monsters of the [field of Jupiter](systems/jupiter.md). Arabia, the Sky Temple and the temple of Jupiter are closed, so their monsters do not count.
+**826 and 876** ask for goods of monsters from level 111 to 120. They are offered on a server with a highest level of 111 or more, with the monsters of the [field of Jupiter](systems/jupiter.md). Arabia and the Sky Temple are closed, and the [temple of Jupiter](systems/jupiter-temple.md) has copies, so their monsters do not count.
 
-**915 to 1005, Jupiter.** 42 quests of the field, under the same condition. See [Jupiter](systems/jupiter.md).
+**915 to 1041, Jupiter.** 42 quests of the field and 85 of the temple, under the same condition. See [Jupiter](systems/jupiter.md) and its [temple](systems/jupiter-temple.md).
 
 ## Reproducing the live coverage count
 

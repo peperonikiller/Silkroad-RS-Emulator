@@ -2,7 +2,7 @@
 use super::data::{Arena, MAX_COPIES};
 use super::forgotten::HoleGate;
 use super::stone::StoneBundle;
-use super::{cave, entries, forgotten, shadows, trial, Instances, MapCopy, Stage, TOMB_GATE, TOWN_MANAGER};
+use super::{cave, entries, forgotten, shadows, trial, Instances, MapCopy, Stage, TOWN_MANAGER};
 use crate::agent::component::Agent;
 use crate::agent::goal::GoalTracker;
 use crate::agent::state::AgentStateQueue;
@@ -221,11 +221,11 @@ impl Door<'_, '_> {
         (self.players.get(player).ok()?.position.gap_to(place) < MAX_TARGET_DISTANCE).then_some(npc)
     }
 
-    /// Whether the player stands next to the building in front of the tomb.
-    fn tomb_gate_near(&self, player: Entity, uid: u32) -> bool {
+    /// Whether the player stands next to the building in front of the tomb or the temple.
+    fn front_gate_near(&self, player: Entity, uid: u32, front: u16) -> bool {
         let gate = self.lookup.get_entity_for_id(uid).and_then(|gate| self.gates.get(gate).ok());
         self.players.get(player).ok().zip(gate).is_some_and(|(row, (gate, place))| {
-            gate.teleport_id == TOMB_GATE && row.position.gap_to(place) < MAX_TARGET_DISTANCE
+            gate.teleport_id == front && row.position.gap_to(place) < MAX_TARGET_DISTANCE
         })
     }
 
@@ -270,6 +270,16 @@ impl Door<'_, '_> {
         }
     }
 
+    /// Whether another copy of this part of the tomb, the temple or the Vicious Shadows can open.
+    fn has_room(&self, arena: &Arena) -> bool {
+        let instances = &self.instances;
+        let (open, most) = match &arena.tomb {
+            Some(depth) => (instances.tombs.as_ref().is_some_and(|tombs| tombs.contains_key(&arena.gate)), depth.copies),
+            None => (matches!(instances.shadows, Some(Some(_))), shadows::MAX_COPIES),
+        };
+        open && instances.copies_of(arena) < most
+    }
+
     /// The open copy that this player would join, or None for a new one.
     pub(super) fn admit(&self, player: Entity, arena: &Arena) -> Result<Option<u32>, Refusal> {
         if let Some(refusal) = self.unfit(player, arena) {
@@ -281,9 +291,22 @@ impl Door<'_, '_> {
         }
         let party = self.parties.formed(player);
         if arena.tomb.is_some() || arena.shadows {
+            let front = |arena: &Arena| arena.tomb.as_ref().map(|depth| depth.front);
+            if party.is_none() && arena.tomb.as_ref().is_some_and(|depth| depth.alone) {
+                // Whoever goes without a party has a copy of their own, and may come back to it.
+                let character = self.players.get(player).map_err(|_| Refusal::Busy)?.player.character.id;
+                let own = instances.copies.iter().find(|(_, copy)| {
+                    copy.arena == arena && copy.party.is_none() && copy.entered.contains(&character) && copy.closes_at > self.now()
+                });
+                return match own {
+                    Some((&number, _)) => Ok(Some(number)),
+                    None if self.has_room(arena) => Ok(None),
+                    None => Err(Refusal::Closed),
+                };
+            }
             let (id, members, _) = party.ok_or(Refusal::NoParty)?;
             if let Some((&number, copy)) = instances.copies.iter().find(|(_, copy)| copy.party == Some(id)) {
-                return if (copy.arena.tomb.is_some(), copy.arena.shadows) != (arena.tomb.is_some(), arena.shadows) {
+                return if (front(copy.arena), copy.arena.shadows) != (front(arena), arena.shadows) {
                     Err(Refusal::Elsewhere)
                 } else if copy.arena != arena {
                     Err(Refusal::LeaderChooses)
@@ -299,12 +322,7 @@ impl Door<'_, '_> {
             if members.first() != Some(&player) {
                 return Err(Refusal::LeaderChooses);
             }
-            let (open, most) = if arena.shadows {
-                (matches!(instances.shadows, Some(Some(_))), shadows::MAX_COPIES)
-            } else {
-                (instances.tombs.as_ref().is_some_and(|tombs| tombs.contains_key(&arena.gate)), MAX_COPIES)
-            };
-            return if open && instances.copies_of(arena) < most { Ok(None) } else { Err(Refusal::Closed) };
+            return if self.has_room(arena) { Ok(None) } else { Err(Refusal::Closed) };
         }
         if let Some(hole) = &arena.hole {
             let (id, members, _) = party.ok_or(Refusal::HoleNeedsParty)?;
@@ -470,7 +488,11 @@ impl Door<'_, '_> {
 
     fn open_tomb(&mut self, player: Entity, arena: &'static Arena) -> Option<u32> {
         let tomb = self.instances.tombs.as_ref()?.get(&arena.gate)?.clone();
-        let (party, members, _) = self.parties.formed(player)?;
+        let depth = arena.tomb.as_ref()?;
+        let (party, members) = match self.parties.formed(player) {
+            Some((party, members, _)) => (Some(party), members),
+            None => (None, Default::default()),
+        };
         let number = NonZeroU32::new(self.instances.last_number.checked_add(1)?)?;
         let anchor = arena.entrance().inside(Copied::new(number, arena.entrance().position()));
         tomb.furnish(anchor, &self.settings, &mut self.ids, &mut self.commands)?;
@@ -478,7 +500,7 @@ impl Door<'_, '_> {
         self.instances.last_number = number.get();
         self.instances.copies.insert(number.get(), MapCopy {
             arena,
-            party: Some(party),
+            party,
             entered: BTreeSet::new(),
             anchor,
             stage: Stage::Waiting, news: Default::default(),
@@ -492,8 +514,8 @@ impl Door<'_, '_> {
             shadows: None,
         });
         // "Party master chooses %s difficulty."
-        let world = arena.tomb.as_ref()?.world;
-        for &member in members.iter().filter(|&&member| member != player) {
+        let world = depth.world;
+        for &member in members.iter().filter(|&&member| member != player && depth.named) {
             if let Ok(row) = self.players.get(member) {
                 row.client.send(GameNotification::TombDepthChosen { world });
             }
@@ -721,7 +743,7 @@ pub(super) fn enter(mut requests: MessageReader<PlayerInputEvent<GateTravel>>, m
         let uid = request.input.unique_id;
         let keeper = if arena.shadows { shadows::PRIEST } else { TOWN_MANAGER };
         let checked = if arena.tomb.is_some() {
-            if door.tomb_gate_near(request.player, uid) { Ok(()) } else { Err(Refusal::TooFar) }
+            if door.front_gate_near(request.player, uid, arena.tomb.as_ref().map_or(0, |depth| depth.front)) { Ok(()) } else { Err(Refusal::TooFar) }
         } else if door.npc_near(request.player, uid).is_some()
             && door.npcs.iter().any(|(object, ..)| (object.unique_id, object.ref_id) == (uid, keeper))
         {

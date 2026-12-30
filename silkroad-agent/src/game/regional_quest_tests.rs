@@ -279,7 +279,7 @@ fn loaded_character() -> WorldJoinCharacter {
     }
 }
 
-/// 42 quests of the field, and two for goods of monsters from level 111 on.
+/// 127 quests of the field and the temple, and two for goods of monsters from level 111 on.
 #[test]
 #[ignore = "requires configured Media.pk2 and Data.pk2"]
 fn packed_quests_of_jupiter() {
@@ -305,7 +305,8 @@ fn packed_quests_of_jupiter() {
     let open = cap > 110;
     let rules = app.world().resource::<StarterQuests>();
     let ids: Vec<u32> = (915..=1041).chain([826, 876]).filter(|&id| rules.by_id(id).is_some()).collect();
-    assert_eq!(ids.len(), 44);
+    let lost: Vec<u32> = (915..=1041).filter(|id| !ids.contains(id)).collect();
+    assert!(lost.is_empty() && ids.len() == 129, "not loaded: {lost:?}");
     for id in ids {
         assert_eq!(rules.by_id(id).unwrap().can_offer(cap), open, "{id} with the highest level {cap}");
     }

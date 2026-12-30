@@ -36,6 +36,7 @@ mod morph;
 mod scene;
 mod shadows;
 pub(crate) mod stone;
+mod temple;
 mod tomb;
 mod trial;
 mod vault;
@@ -57,7 +58,8 @@ pub(crate) use trial::{EnterTrial, TrialSurvived, Warded};
 pub(crate) use vault::FoeFell;
 pub(crate) use scene::{keep_pace, Escort};
 pub(in crate::game) use scene::SHINMOO;
-pub(crate) use tomb::{buildings, in_tomb, is_god, TOMB_GATE};
+pub(crate) use temple::{has_party_monsters, in_temple};
+pub(crate) use tomb::{buildings, front_gate, in_tomb, is_god, TOMB_GATE};
 
 /// The arena manager in the towns (NPC_BATTLE_ARENA_MANAGER, gate 227).
 const TOWN_MANAGER: u32 = 26790;
@@ -66,8 +68,9 @@ pub(super) fn install(app: &mut App) {
     let battlefields = |settings: Res<GameConfig>| settings.systems.battlefield_of_infinity;
     let entered = |settings: Res<GameConfig>| {
         let systems = &settings.systems;
-        systems.battlefield_of_infinity || systems.pharaoh_tomb || systems.vicious_shadows
+        systems.battlefield_of_infinity || systems.pharaoh_tomb || systems.jupiter_temple || systems.vicious_shadows
     };
+    let temple = |settings: Res<GameConfig>| settings.systems.jupiter_temple;
     let shadows = |settings: Res<GameConfig>| settings.systems.vicious_shadows;
     let forgotten = |settings: Res<GameConfig>| settings.systems.forgotten_world;
     let trials = |settings: Res<GameConfig>| settings.systems.test_arena;
@@ -116,7 +119,9 @@ pub(super) fn install(app: &mut App) {
         .add_message::<PlayerInputEvent<ItemUseRequest>>()
         .add_message::<crate::event::EntityDeath>()
         .add_message::<crate::game::drop::SpawnDrop>()
-        .add_systems(PostUpdate, (forgotten::haunt, forgotten::settle_pillars).run_if(forgotten));
+        .add_systems(PostUpdate, (forgotten::haunt, forgotten::settle_pillars).run_if(forgotten))
+        .add_systems(PostUpdate, temple::fall.run_if(temple))
+        .add_systems(Update, temple::pass.run_if(temple).after(keep::keep));
 }
 
 /// Whether this request belongs to `door::enter` or `forgotten::enter`, and not to the travel list.
@@ -133,8 +138,8 @@ impl Arena {
         let systems = &settings.systems;
         if self.shadows {
             systems.vicious_shadows
-        } else if self.tomb.is_some() {
-            systems.pharaoh_tomb
+        } else if let Some(depth) = &self.tomb {
+            if depth.tier.is_some() { systems.jupiter_temple } else { systems.pharaoh_tomb }
         } else {
             systems.battlefield_of_infinity
         }
@@ -148,7 +153,12 @@ pub(crate) fn one_map(from: Region, to: Region) -> bool {
 
 /// Whether this building in the field leads into copies, so that its menu shows the way.
 pub(crate) fn leads_inside(gate: u16, settings: &GameConfig) -> bool {
-    gate == TOMB_GATE && settings.systems.pharaoh_tomb
+    gate == TOMB_GATE && settings.systems.pharaoh_tomb || gate == temple::GATE && settings.systems.jupiter_temple
+}
+
+/// Whether the switch of the copies behind this gate is off.
+pub(crate) fn closed(gate: u16, settings: &GameConfig) -> bool {
+    [TOMB_GATE, temple::GATE].contains(&gate) && !leads_inside(gate, settings)
 }
 
 /// The same for a person in a town. The gate of the priest has its place inside the dungeon, so
@@ -161,7 +171,7 @@ pub(crate) fn guides_inside(npc: u32, settings: &GameConfig) -> bool {
 pub(crate) struct Instances {
     /// By gate. None until the config was read against the map.
     fights: Option<BTreeMap<u16, Arc<Fight>>>,
-    /// The same for the tomb.
+    /// The same for the tomb and the temple of Jupiter.
     tombs: Option<BTreeMap<u16, Arc<tomb::Tomb>>>,
     /// By Dimension Hole.
     grounds: Option<BTreeMap<u32, Arc<forgotten::Ground>>>,
