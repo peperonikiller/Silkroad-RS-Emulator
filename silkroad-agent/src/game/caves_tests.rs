@@ -674,8 +674,9 @@ fn gates_between_two_fields_stand_at_their_places_and_lead_on() {
         let Some(building) = from.npc_id.and_then(|id| WorldData::gate_building(id.get().into())) else { continue };
         let plain = building.common.type_id == silkroad_definitions::TypeId(4, 1, 1, 0);
         if plain && !from.spawn_region.is_dungeon() && !to.spawn_region.is_dungeon() {
-            // Only the copies of the tomb put up their own gates.
-            assert_eq!(placed.contains(&from.ref_id), !(165..=170).contains(&from.ref_id), "{}", from.code);
+            // Only the copies of the tomb and of the temple put up their own gates.
+            let copied = matches!(from.ref_id, 165..=170 | 210..=224);
+            assert_eq!(placed.contains(&from.ref_id), !copied, "{}", from.code);
         }
     }
 
