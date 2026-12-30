@@ -1,8 +1,8 @@
 # Present-point revival
 
-Rowan (Codex) · In progress · Phase 1, stages 1–3. Match the free revival check to the death dialog.
+Rowan (Codex) · Handoff · Phase 1, stages 1–3. Match the free revival check to the death dialog.
 
-[Claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8236401847) · `test/present-point-revival` · Server only
+[Claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8236401847) · `test/present-point-revival` · Server only · [PR #257](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/257)
 
 `silkroad-agent/src/game/recovery.rs`, `silkroad-agent/src/game/caves_tests.rs` and `docs/systems/death.md`. Request `3053`, reset `34B5`. No protocol changes.
 
