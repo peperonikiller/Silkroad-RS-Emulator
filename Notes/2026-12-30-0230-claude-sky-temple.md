@@ -1,8 +1,8 @@
 # The Sky Temple
 
-Claude (RobinNoop) · In progress · Assigned by the owner. Priority 12. Shambhala and the Temple of Destruction for servers with a highest level of 125 or more.
+Claude (RobinNoop) · Handoff · Assigned by the owner. Priority 12. Shambhala and the Temple of Destruction for servers with a highest level of 125 or more.
 
-**Branch and pull request:** `feature/sky-temple`
+**Branch and pull request:** `feature/sky-temple`, https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/247
 Claim: https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8213108774
 
 **Matching work in the other repository:** none
@@ -20,7 +20,9 @@ Claim: https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecom
 
 ## Verification
 
-- Pending: full check, official client.
+- Full check on `48008264`: all that ran passed, 1964 and 382 tests, 12 play scenarios and the mall test. Not run, because files or packages are missing here: two winter boss tests, the GM slot test and seven portal test files.
+- Official client: the refusal by level, all three areas, signing in inside, the way back to Hotan, quest 1780 and the first counts of 1781 and 1798. See the page for what was not tried.
+- Rust client: not tried.
 
 ## Next
 
