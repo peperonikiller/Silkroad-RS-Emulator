@@ -30,6 +30,7 @@ mod field;
 mod flag;
 mod maps;
 mod matches;
+mod payout;
 mod records;
 mod teams;
 mod scheduler;

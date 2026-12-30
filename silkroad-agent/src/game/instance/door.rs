@@ -407,6 +407,26 @@ impl Door<'_, '_> {
         self.instances.admissions.push(Admission { player, account, character, arena, origin, taken });
     }
 
+    /// One piece for the item chest of the account.
+    pub(super) fn send_item(&mut self, account: i32, (id, code): (i32, &'static str)) {
+        let pool = (**self.pool).clone();
+        let _ = self.writes.enqueue(&self.tasks, account, async move {
+            let stored = sqlx::query(
+                "INSERT INTO account_item_chest (user_id, item_ref_id, item_code, amount, source_type)
+                 VALUES ($1, $2, $3, 1, $4)",
+            )
+            .bind(account)
+            .bind(id)
+            .bind(code)
+            .bind(silkroad_protocol::item_chest::ITEM_CHEST_SOURCE_EVENT as i32)
+            .execute(&pool)
+            .await;
+            if let Err(error) = stored {
+                tracing::error!(account, code, %error, "Could not store an item for the item chest");
+            }
+        });
+    }
+
     /// Entries left today for these characters.
     pub(super) fn read_entries(
         &mut self, characters: Vec<i32>, arena: &Arena,

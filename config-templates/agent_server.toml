@@ -44,10 +44,10 @@ data-location = "./Silkroad"
 # [game.starter-gear]
 # directory = "configs/starter-gear"
 
-# The fights in the Battlefield of Infinity. The game data has no waves, so
-# every battlefield is closed until one is written here, see
-# docs/systems/battlefield-of-infinity.md. battlefields.toml next to this file
-# has eight ready fights. Names: solo-75, solo-85, solo-95,
+# The fights in the Battlefield of Infinity. All eight are open with the fights
+# of battlefields.toml next to this file. A fight written here takes the place of
+# the one with the same name, and `waves = []` closes it, see
+# docs/systems/battlefield-of-infinity.md. Names: solo-75, solo-85, solo-95,
 # solo-105, party-75, party-85, party-95, party-105.
 # [game.dungeons.battlefields.solo-75]
 # minutes = 60
@@ -88,6 +88,8 @@ data-location = "./Silkroad"
 # daily-rewards counts the finished matches a day that bring a reward, for all
 # characters of an account together. One entry of a list is drawn each time. Items go to the item chest,
 # gold to the purse. A wrong code, amount or chance stops the start.
+# coins adds arena coins to each reward, experience pays the EXP of the battle
+# arena after every match.
 # Styria Clash is off by default. For a one-hour registration window see docs/systems/styria.md.
 # [game.arena]
 # styria = []
@@ -102,6 +104,8 @@ data-location = "./Silkroad"
 # guild-size = 9
 # fill-seconds = 120
 # daily-rewards = 5
+# coins = true
+# experience = true
 # win-rewards = [
 #     { gold = 10000, chance = 0.3 },
 #     { item = "ITEM_ETC_HP_POTION_03", amount = 20, chance = 0.25 },

@@ -95,7 +95,7 @@ The new item keeps everything: its plus and advanced elixir, its stats in percen
 
 ### Still closed
 
-The same window appraises a gemstone (`758A`, item `40082`) for gold. The client and its tables name neither the amount nor the chances, so the server does not answer it.
+The same window appraises a gemstone (`758A`, item `40082`) for gold. The client and its tables name neither the amount nor the chances, so the server does not answer it. The row of the item has no value either, and guides, forums and patch notes gave nothing (searched on 30 December 2026).
 
 ## Test with the official client
 

@@ -61,7 +61,7 @@ The sizes and the number of winners are texts of the client. The places come fro
 - A match starts as soon as it is full. After two minutes it also starts with fewer players: party sides may differ by one, and solo needs twice as many players as can win.
 - One match at a time on each map. Party and solo share the maps.
 - 60 seconds in the safe place, then the fight.
-- Party: best of three rounds of at most 5 minutes. A round ends when one side has nobody left. When the time runs out, the side with more survivors wins it. Equal numbers give the round to nobody. All return to their start between rounds, alive.
+- Party: best of five rounds of at most 5 minutes. A round ends when one side has nobody left. When the time runs out, the side with more survivors wins it. Equal numbers give the round to nobody. All return to their start between rounds, alive.
 - Solo: one round. It ends when only the winners are left. If the time runs out first, the survivors draw.
 - Nobody comes back during a round. A return scroll does not work for the dead, so they wait until the end and see the fight.
 - In a party match the spawn carries the team, see [battle arena](battle-arena.md#messages). In a solo match it does not, and it is not verified that the client lets everybody attack each other there without the attack key.
@@ -71,16 +71,31 @@ The sizes and the number of winners are texts of the client. The places come fro
 
 The server needs the migrations `20261229000017_event_claims`, `20261229000021_survival_records` and `20261229000028_owner_rules`.
 
+## Coins
+
+`refsurvivalpvprewards.txt` has the coins of a match, the same for all sizes. They come to the item chest with each of the [daily rewards](battle-arena.md#rewards), and the result window shows them.
+
+| Match | Item | Win | Draw | Loss |
+| --- | --- | ---: | ---: | ---: |
+| Party | 41309 | 10 | 5 | 3 |
+| Solo | 41310 | 10 | 3 | 3 |
+
+The table has no draw for a solo match. The server counts it like a loss.
+
+"Purchase of Survival Arena rewards articles" at the manager opens the shop of the four crests, each a title for a time. Two are bought with party coins (280 for 41315, 340 for 41339) and two with solo coins (280 for 41340, 340 for 41341).
+
 ## Local choices
 
-- Three rounds, their length, the waiting time and the smallest number of players.
+- Coins come five times a day at most, counted for the whole account together with the battle arena. A [preview of March 2013](http://www.silkroadforums.com/viewtopic.php?f=1&t=133752) allows ten, without a period.
+- No entry fee. The dialogue of the client names 10,000 gold. The preview ties it to a late registration at the manager, and here that is the only way in.
+- The five rounds of a party match, won by the first side with three, come from the preview. It also has the levels 116 to 120 only. This server opens the arena from level 20.
+
+- The length of a solo match, the waiting time and the smallest number of players.
 - The kinds change every hour.
 - One season without an end. Asking for an older one answers "no result".
 
 ## Open decisions for the owner
 
-- **Entry fee.** Texts mention 10,000 gold. Recommended: none while the rewards are small.
-- **Coins** (items 41309 and 41310: 10, 5 and 3 for win, draw and loss). They buy equipment. Recommended: none for now.
 - **Seasons and prizes.** The window counts 40 games of a season. Recommended: none until the arena is in use.
 
 ## Unknown
@@ -98,6 +113,6 @@ Set `from`, `to` and `fill-seconds = 30`, and use characters of level 20 near th
 3. After the start kill one. The other wins. The fallen player sees second place.
 4. Both return to their old places. The ranking window shows one game for each.
 5. In a party hour let two parties register, each by its leader. A member who is no leader gets a refusal. Let one member play a solo match first, and check that names and survivors are shown correctly in the party match.
-6. Play two rounds. The standing shows the rounds, and the dead are alive again in the second one.
+6. Play three rounds. The standing shows the rounds, and the dead are alive again in the second one.
 7. Open the ranking of an older season. The client says that there is no result.
 8. Repeat step 2 and close one client. It logs in at its old place, and the game counts as a loss.

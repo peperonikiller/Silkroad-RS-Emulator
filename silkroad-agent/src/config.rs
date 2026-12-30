@@ -497,10 +497,15 @@ pub(crate) struct GameServerConfig {
 
 static DEFAULT_CONFIG: &str = include_str!("../conf/default.toml");
 
+/// The fights of the Battlefield of Infinity. A fight in the file of the server takes the place of
+/// the one with the same name.
+const BATTLEFIELDS: &str = include_str!("../../config-templates/battlefields.toml");
+
 impl GameServerConfig {
     pub(crate) fn load() -> Result<Self, ConfigError> {
         let mut builder = config::Config::builder()
             .add_source(config::File::from_str(DEFAULT_CONFIG, FileFormat::Toml))
+            .add_source(config::File::from_str(BATTLEFIELDS, FileFormat::Toml))
             .add_source(config::File::with_name("configs/agent_server"))
             .add_source(config::Environment::with_prefix("SKRILLAX_AGENT").separator("_"));
         if let Some(settings) = std::env::var_os("SKRILLAX_SMC_SETTINGS") {

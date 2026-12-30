@@ -57,12 +57,14 @@ pub(crate) fn generate_loot(
     tables: Res<LootResource>,
     parties: Res<Parties>,
     mut drops: MessageWriter<SpawnDrop>,
+    instances: Option<Res<super::instance::Instances>>,
 ) {
     for event in deaths.read() {
         let Ok((game_entity, monster, position, origin)) = monsters.get(event.died.0) else {
             continue;
         };
-        if !SpawnedBy::pays(origin) {
+        let withheld = instances.as_ref().is_some_and(|all| all.withholds(position.copy_number()));
+        if withheld || !SpawnedBy::pays(origin) {
             continue;
         }
 
