@@ -1,6 +1,6 @@
 # Try merged features that nobody had seen in the official client
 
-Claude (RobinNoop) · In progress · Owner-assigned. Priority 12. From the shared checklist.
+Claude (RobinNoop) · Handoff · Owner-assigned. Priority 12. From the shared checklist.
 
 **Branch and pull request:** `fix/untried-features`
 Claim: https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8234179870
@@ -20,12 +20,14 @@ Claim: https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecom
 
 ## Verification
 
-- Full check: pending.
+- Full check on `0a5cea28`: 1,971 tests of the normal suite, 384 database and packed tests and the played scenarios pass. Not run on this PC: two winter boss tests, one GM slot test and seven portal test files.
 - Official 1.696 client, two players, local server: poison from monsters, its icon, text and cure, the same seen by a player who arrives later, the effect of the medicine for others (`305C`); union: invitation, chat, letter, leaving; letters listed once; character creation, deletion with its seven days, restoring, and the end of the time; guild letters, guild recall, target support, achievements list, statue and first level of the Tomb of Qin-Shi.
-- Not tried: guild letters after the change to their time, deleting a letter with an item.
+- On `df3126d4`: damage numbers and the health bar while a cleric keeps attacking with a rod, a bow skill with only a cast time (976) and a drawn one (952). A guild letter of 60 days stays with "No time limit" and is counted. A letter with an item is deleted only with the option ticked. Tiger Girl: her skills, her tigers, the kill notice on both clients, a chest and an item.
+- Not tried: staff and crossbow after the change, and the 56 ranks that have a preparation time but no waiting pose, see skill-parity.md.
 - Rust client: not tried.
 
 ## Remaining
 
+- The server needs a restart. No migration, no matching client revision.
 - A guild window that is open while its guild leaves the union still shows the old union. After reopening it is right. Not changed, because `chat/guild_extras` is being edited in `test/incoming-routes`.
 - Monsters still do not use their strengthening and healing skills, and longer cooldowns of monsters are not kept.
