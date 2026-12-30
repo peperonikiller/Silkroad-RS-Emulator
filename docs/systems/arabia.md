@@ -41,7 +41,7 @@ The 82 quests with the codes `QNO_AR_`: 1448 to 1516 (level 121 to 125) and 1752
 
 ## Not built
 
-- Drops: monsters above level 110 leave no equipment yet. The tables end at 110.
+- Gear of its own degree: monsters from level 111 to 140 leave equipment of degree 11, like those from 101 to 110 (`configs/loot/level-tokens.ron`).
 
 ## Test with the official client
 

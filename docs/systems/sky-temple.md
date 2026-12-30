@@ -41,7 +41,7 @@ All four stand in the Temple of Destruction.
 - **Read.** Levels, counts, people, texts and repeat limits. The three collections can be done three times.
 - **Read, but only from the texts.** `Quest.txt` has no monster codes for these quests, so the monsters come from the names in the task texts. Every name fits exactly one monster. "All monsters" means all kinds of that area, without the four unique ones. The rewards come from the texts too, because `RefQuestReward.txt` has no rows.
 - **Read.** The quest before is the one in brackets in the note, compared with the links of `QuestContentsData.txt`.
-- On a server with a highest level of 125 to 130 the quests of the Ice Temple are offered. The others need 131.
+- They begin at level 131, 133 and 135. On a server with a highest level of 125 to 130 the Ice Temple is open, but there is no quest for it.
 - The texts have no notice of their own for a waiting delivery, so the reminder is shown.
 - **Local.** Every kill leaves a quest item, like in the other quests of the fields.
 
@@ -49,7 +49,7 @@ All four stand in the Temple of Destruction.
 
 - The Shadow Temple (`OTHER_SKYTEMPLE_D`, world 135). It has a ticket from the item mall and no gate.
 - The secret tomb behind gates 354 to 356.
-- Drops: monsters above level 110 leave no equipment yet. The tables end at 110.
+- Equipment from the Temple of Destruction. The tables end at monster level 140 (`configs/loot/level-tokens.ron`). The Ice and the Fire Temple lie below that and leave gear of degree 11.
 - Helpers or phases of the four unique monsters. They fight with their ordinary attacks.
 
 ## Test with the official client

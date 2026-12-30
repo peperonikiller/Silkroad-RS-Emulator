@@ -28,7 +28,7 @@ The job quests 826 and 876 ask for goods of monsters from level 111 to 120. The 
 
 ## Not built
 
-- Drops: monsters above level 110 leave no equipment yet. The tables end at 110.
+- Gear of its own degree: monsters from level 111 to 140 leave equipment of degree 11, like those from 101 to 110 (`configs/loot/level-tokens.ron`).
 
 ## Tried with the official client
 

@@ -24,4 +24,4 @@ Claim: https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecom
 
 ## Next
 
-Equipment drops of monsters above level 110. No migration. A server with a highest level above 124 needs a restart.
+To decide: what monsters above level 140 leave. The loot tables end there. No migration. A server with a highest level above 124 needs a restart.
