@@ -76,10 +76,21 @@ test("local dashboard separates status, admin controls and cross-origin requests
     assert.equal(String(output[0]).includes(key) || html.includes(key), false);
     const headers = { Authorization: "Bearer " + key, Origin: base, "Content-Type": "application/json" };
     const pvpUrl = base + "/api/pvp";
-    for (const path of ["/api/pvp", "/api/server-health"]) {
+    for (const path of ["/api/pvp", "/api/server-health", "/api/parity"]) {
         assert.equal((await fetch(base + path)).status, 401);
     }
     assert.equal((await fetch(pvpUrl, {method:"PUT", body:"{}"})).status, 401);
+    const parity = base+"/api/parity";
+    assert.match(html,/href="#parity"/);
+    assert.equal((await fetch(base+"/parity.js")).status,200);
+    assert.equal((await fetch(base+"/parity-reviews.json")).status,404);
+    assert.equal((await fetch(parity,{method:"PUT",body:"{}"})).status,401);
+    const {version,rows} = await (await fetch(parity,{headers})).json();
+    const review = {method:"PUT",headers,body:JSON.stringify({...rows[0],owner:"QA",version})};
+    assert.equal((await fetch(parity,{...review,headers:{...headers,Origin:"https://example.invalid"}})).status,403);
+    assert.equal((await fetch(parity,review)).status,200);
+    assert.equal((await fetch(parity,review)).status,409);
+    assert.equal((await (await fetch(parity,{headers})).json()).rows[0].owner,"QA");
     const pvp = await (await fetch(pvpUrl,{headers})).json();
     assert.equal(pvp.events.length,8);
     assert.equal(pvp.events[4].source,"server");

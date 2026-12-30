@@ -22,7 +22,7 @@ RustyRoad is a Silkroad Online server written in Rust. We test gameplay with the
 
 ### What needs testing next
 
-1. **Repairs and buyback** are the [first priority](ROADMAP.md#priority-1-playtest). Compare the quoted price with the gold charged. Reconnect and verify durability, upgrades and inventory.
+1. **Verified Level 110** starts with login, movement, combat and reconnect. Pick a check from the [server inventory](docs/parity-audit.md) using the [six phases](ROADMAP.md#development-order).
 2. **Two-player interactions** need checks from both sides. Trade an item, ride across a region boundary and verify what each player sees after reconnecting.
 3. **Recent additions** need official-client playtests, especially [Fortress War](docs/systems/fortress-war.md), the White Viper finale and the [20-second restrictions after combat](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/200).
 
@@ -98,7 +98,7 @@ cargo check --locked --workspace
 cargo test --locked -p silkroad-agent -p silkroad-protocol -p silkroad-agent-persistence --lib --bins
 ```
 
-For gameplay changes, record the action, expected result, actual result and saved state after reconnecting. Verify the official client first, then repeat with the Rust client on the same server revision. Keep credentials, player data, logs and game files out of Git.
+For gameplay changes, record the action, expected result, actual result and saved state after reconnecting. Compare the official 1.696 client on this server with live international Silkroad. Rust client work is paused. Keep credentials, player data, logs and game files out of Git.
 
 <details>
 <summary>Where to find the code</summary>
