@@ -36,9 +36,18 @@ The data has 101 monsters made for these battlefields, `MOB_MUHAN_AM_CRAB_CLON` 
 - the time limit
 - the place of the Guardian Stone
 - the places of the Morph Stones (NPC 40427 to 40442). What they do is in the data, see below
-- the rewards. Only the setting `REF_STRUCT_GUARD_REWARD_EXP_RATIO` is there, without what it multiplies. The text after a victory (`UIIT_MSG_WAVE_CLEAR`) says "Please get the items around the box", so a treasure box (40459, `NPC_MUHAN_TREASUREBOX_SOLO_95`) with items around it belongs to the end. No file says which items
+- the rewards. Only the setting `REF_STRUCT_GUARD_REWARD_EXP_RATIO` is there, without what it multiplies. The window of the entrance says "Rewards not released during match" (`UIIT_MSG_MUHAN_JOIN_WINDOW_DESCRIPTION_*`). The text after a victory (`UIIT_MSG_WAVE_CLEAR`) says "Please get the items around the box", so a treasure box (40459, `NPC_MUHAN_TREASUREBOX_SOLO_95`) with items around it belongs to the end. No file says which items
 
-Everybody inside gets one arena coin (27465) in the item chest after a victory, see [the fights](#the-fights). Experience, skill experience and gold come from the monsters, as everywhere. The announcement names no amounts, so there is no further reward, and no treasure box.
+## The reward
+
+The monsters of a battlefield give no EXP and no loot. A victory pays, and only those who are inside when the last monster dies:
+
+- the EXP that all monsters of the fight are worth outside, times the reward ratio of the battlefield. A party shares it with the usual party bonus
+- the skill EXP in the same way, and twice as much, as the announcement says
+- the loot of all monsters on the ground, up to six metres around the stone. Everybody has a heap of gold of the same size, and the other items go around. After 30 seconds they are free for all, as everywhere
+- one arena coin (27465) in the item chest, see [the fights](#the-fights)
+
+The coin and the order (nothing before the victory) are from the client and the announcement. The amounts, the spread and what the ratio multiplies are local decisions. The treasure box itself does not appear. Pets grow from every kill, as elsewhere, and berserk points come as usual.
 
 ## The Guardian Stone
 

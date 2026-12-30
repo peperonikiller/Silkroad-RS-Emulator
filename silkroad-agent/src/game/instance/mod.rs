@@ -36,6 +36,7 @@ mod keep;
 mod morph;
 mod scene;
 mod shadows;
+mod spoils;
 pub(crate) mod stone;
 mod temple;
 mod tomb;
@@ -114,7 +115,7 @@ pub(super) fn install(app: &mut App) {
                 (trial::prepare, trial::enter).chain().run_if(trials),
                 (cave::prepare, cave::run).chain().run_if(caves),
                 (vault::prepare, vault::enter, scene::prepare, scene::enter).chain().run_if(vaults),
-                (door::settle, stone::besiege, fight::waves, fight::inform, trial::run, shadows::run, vault::run, scene::run, keep::keep, shadows::inform, shadows::desert, forgotten::close).chain(),
+                (door::settle, stone::besiege, fight::waves, spoils::pay, fight::inform, trial::run, shadows::run, vault::run, scene::run, keep::keep, shadows::inform, shadows::desert, forgotten::close).chain(),
             )
                 .chain()
                 .after(crate::game::inventory::checkout::finish),
@@ -123,6 +124,7 @@ pub(super) fn install(app: &mut App) {
         .add_message::<PlayerInputEvent<ItemUseRequest>>()
         .add_message::<crate::event::EntityDeath>()
         .add_message::<crate::game::drop::SpawnDrop>()
+        .add_message::<crate::game::exp::ReceiveExperienceEvent>()
         .add_systems(PostUpdate, (forgotten::haunt, forgotten::settle_pillars).run_if(forgotten))
         .add_systems(PostUpdate, temple::fall.run_if(temple))
         .add_systems(PostUpdate, arabia::call_kalia.run_if(arabia))

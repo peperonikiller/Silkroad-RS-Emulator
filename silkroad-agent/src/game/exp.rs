@@ -95,6 +95,18 @@ pub(crate) fn kills_worth(kills: f32, level: u8, highest_mastery: u8, (exp_rate,
     ((exp as u64), (kills * (10.0 + gap) * 10.0 * skill_rate) as u64)
 }
 
+/// EXP and skill EXP of these monsters for one of so many members, as if all had fought together.
+pub(crate) fn fight_worth(
+    monsters: &[&RefCharacterData], members: usize, level: u8, highest_mastery: u8, rates: (f32, f32),
+) -> (u64, u64) {
+    let share = 1. / members.max(1) as f32;
+    monsters.iter().fold((0, 0), |(exp, sp), monster| {
+        let bonus = party_bonus(members, monster.level, level);
+        let kill = player_kill_reward(monster, level, highest_mastery, kill_reference(level), 1., share, bonus, rates);
+        (exp + kill.0, sp + kill.1)
+    })
+}
+
 /// Companions keep their own progression and rounding rules.
 pub(crate) fn calculate_exp_and_sp(
     monster: &RefCharacterData,
@@ -177,6 +189,7 @@ pub(crate) fn distribute_experience(
     )>,
     config: Res<GameConfig>,
     season: Option<Res<super::events::seasonal::Seasonal>>,
+    instances: Option<Res<super::instance::Instances>>,
 ) {
     let boost = season.as_ref().map_or(1.0, |s| s.multiplier());
     let characters = WorldData::characters();
@@ -184,7 +197,8 @@ pub(crate) fn distribute_experience(
         let Ok((damage_distribution, death_location, monster_opt, origin)) = dead_query.get(event.died.0) else {
             continue;
         };
-        if !SpawnedBy::pays(origin) {
+        let withheld = instances.as_ref().is_some_and(|all| all.withholds(death_location.copy_number()));
+        if withheld || !SpawnedBy::pays(origin) {
             continue;
         }
 

@@ -13,13 +13,13 @@ Claim: https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecom
 
 - All loot becomes free for everybody after 30 seconds, not only the two temple coins. Quest items stay with their owner. Rare finds are still announced when somebody else picks them up later.
 - Battle arena: EXP and skill EXP for every finished match, and arena coins with each of the five rewards of the day.
-- Survival arena: party and solo coins with each of these rewards. "Buy title" at the manager takes them. Parties play the best of five rounds instead of three.
-- Battlefield of Infinity: all eight fights are open, with 20 stages, and a victory gives everybody inside one arena coin.
+- Survival arena: party and solo coins with each of these rewards. The title shop at the manager takes them. Parties play the best of five rounds instead of three.
+- Battlefield of Infinity: all eight fights are open, with 20 stages. The monsters give nothing during the fight. A victory pays EXP, twice the skill EXP, gold and items around the stone, and one arena coin.
 - An older page read the arena numbers of the world data as coins. They are kills of an ordinary monster.
 
 ## Still without an answer
 
-Searched in the client files, its built-in guide, the web and the official site (its guide pages are closed): gold for a gemstone, strength of the mercenary abilities, penalties for murderers, EXP and gold for a won battlefield, contents of its treasure box, prizes of a survival season.
+Searched in the client files, its built-in guide, the web and the official site (its guide pages are closed): gold for a gemstone, strength of the mercenary abilities, penalties for murderers, the original amounts for a won battlefield, contents of its treasure box, prizes of a survival season.
 
 ## Verification
 

@@ -24,8 +24,7 @@ const TIME_TO_BEGIN: Duration = Duration::from_secs(5 * 60);
 const TIME_AFTER_VICTORY: Duration = Duration::from_secs(3 * 60);
 /// The text says "shortly". Local choice: the same time as after a defeat.
 const TIME_AFTER_DEFEAT: Duration = Duration::from_secs(10);
-/// `ITEM_ETC_ARENA_COIN`. An announcement of 2012 gives one for a victory, besides EXP and gold.
-/// Those come from the monsters here.
+/// `ITEM_ETC_ARENA_COIN`. An announcement of 2012 gives one for a victory. `spoils` has the rest.
 const ARENA_COIN: (i32, &str) = (27465, "ITEM_ETC_ARENA_COIN");
 
 /// What the players in one copy are told (3592).
@@ -33,6 +32,8 @@ const ARENA_COIN: (i32, &str) = (27465, "ITEM_ETC_ARENA_COIN");
 pub(super) struct News {
     begin_by: Duration,
     end: Option<BattlefieldEnd>,
+    /// The victory still has to be paid, see `spoils`.
+    pub(super) unpaid: bool,
     told: HashMap<Entity, Headline>,
     /// The database is counting the entries that these players have left.
     counting: Vec<(Entity, u32, Receiver<Result<HashMap<u32, u8>, sqlx::Error>>)>,
@@ -73,6 +74,7 @@ impl MapCopy {
         let rest = if end == BattlefieldEnd::Won { TIME_AFTER_VICTORY } else { TIME_AFTER_DEFEAT };
         self.stage = Stage::Over;
         self.news.end = Some(end);
+        self.news.unpaid = end == BattlefieldEnd::Won;
         self.closes_at = self.closes_at.min(now + rest);
         // The end itself names the time. A warning about 5 minutes would be wrong.
         self.warned = 0;

@@ -90,7 +90,7 @@ pub(super) fn open_battlefield(app: &mut App, arena: &'static Arena) -> u32 {
 fn short_fight() -> Fight {
     let place = data::entrance().location();
     let wave = || Wave { time: Duration::from_secs(60), monsters: vec![(1, place)] };
-    Fight { lifetime: Duration::from_secs(600), waves: vec![wave(), wave()], morph_stones: vec![], stone: data::Stone { ref_id: 39_628, health: 500, place: data::entrance().position() } }
+    Fight { lifetime: Duration::from_secs(600), waves: vec![wave(), wave()], prey: vec![], morph_stones: vec![], stone: data::Stone { ref_id: 39_628, health: 500, place: data::entrance().position() } }
 }
 
 impl Game {
@@ -982,6 +982,24 @@ fn the_client_data_agrees_and_a_fight_can_be_filled_in() {
         let start = Position::new(place.with_y(navmesh.walkable_height(*place).unwrap()), Heading(0.));
         assert!(navmesh.clear_segment(&start, ready[&228].stone.place.to_location(), |_| true), "{:?}", start.position().to_local().1);
     }
+    // The victory pays what the monsters would have given, and they give nothing themselves.
+    let mut game = Game::new();
+    game.app.world_mut().resource_mut::<Instances>().fights = Some(ready.into_iter().map(|(gate, fight)| (gate, Arc::new(fight))).collect());
+    let mut settings = game.app.world_mut().resource_mut::<GameConfig>();
+    (settings.drop.experience, settings.drop.sp_experience) = (1., 1.);
+    let (winner, _peer) = game.join(1, 75);
+    let copy = game.enter(winner, SOLO);
+    let instances = game.app.world().resource::<Instances>();
+    assert!(instances.withholds(copy) && !instances.withholds(0));
+    let prey = instances.copies[&copy].fight.as_ref().unwrap().prey.len();
+    assert_eq!(prey, 152);
+    game.app.world_mut().resource_mut::<Instances>().copies.get_mut(&copy).unwrap().news.unpaid = true;
+    game.app.update();
+    game.app.update();
+    let paid: Vec<_> = game.app.world_mut().resource_mut::<Messages<crate::game::exp::ReceiveExperienceEvent>>().drain().collect();
+    let [gain] = &paid[..] else { panic!("one payment for one player") };
+    assert_eq!(gain.target.0, winner);
+    assert!(gain.exp > 152 && gain.sp > 152 * 100, "{} {}", gain.exp, gain.sp);
     for bad in [config("MOB_NO_SUCH", 800.), config("NPC_CH_SMITH", 800.), config("MOB_CH_TIGERWOMAN", 800.), config("MOB_MUHAN_AM_CRAB", 5000.)] {
         assert!(fights(&bad, &navmesh).is_empty());
     }
