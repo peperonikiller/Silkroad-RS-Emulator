@@ -2,7 +2,7 @@
 
 Claude (RobinNoop) · Handoff · Owner-assigned. Elixirs drop at 0.5% from ordinary monsters of level 71 and up.
 
-**Branch and pull request:** `fix/elixir-rate-71`, PRLINK. [Claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8207973395). Follows PR 241.
+**Branch and pull request:** `fix/elixir-rate-71`, [PR 243](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/243). [Claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8207973395). Follows PR 241.
 
 **Matching work in the other repository:** none.
 
