@@ -1,5 +1,6 @@
 //! The fight on a battlefield (7588) and its waves.
 use super::door::{Door, VisitorReadOnlyItem};
+use super::stone::GuardianStone;
 use super::{Instances, MapCopy, Stage};
 use crate::comp::monster::Monster;
 use crate::comp::pos::Position;
@@ -127,6 +128,7 @@ pub(super) fn requests(
 pub(super) fn waves(
     mut instances: ResMut<Instances>,
     monsters: Query<(&Position, &Health), With<Monster>>,
+    stones: Query<(&Position, &Health), With<GuardianStone>>,
     time: Res<Time<Real>>,
     mut spawns: MessageWriter<SpawnMonster>,
 ) {
@@ -141,8 +143,14 @@ pub(super) fn waves(
     }
     let alive: HashSet<u32> =
         monsters.iter().filter(|(_, health)| !health.is_dead()).map(|(place, _)| place.copy_number()).collect();
+    let fallen: HashSet<u32> =
+        stones.iter().filter(|(_, health)| health.is_dead()).map(|(place, _)| place.copy_number()).collect();
     for (number, copy) in &mut instances.copies {
         let Stage::Fighting { wave, since } = copy.stage else { continue };
+        if fallen.contains(number) {
+            copy.end(BattlefieldEnd::StoneFell, now);
+            continue;
+        }
         let Some(fight) = &copy.fight else { continue };
         let elapsed = now.saturating_sub(since);
         let won = !alive.contains(number) && elapsed >= APPEARING;

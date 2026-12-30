@@ -190,6 +190,8 @@ pub(crate) fn handle_damage(
             continue;
         }
         let structure = fighters.structure(damage_event.target.0).is_some();
+        // It takes no debuffs, and nobody gains anything from its fall.
+        let lifeless = structure || fighters.is_stone(damage_event.target.0);
         let engine = matches!(damage_event.attack.origin, DamageOrigin::Engine(_));
         let plain = !indirect && !secondary && super::disguise::is_plain_blow(damage_event.attack.skill);
         if structure != engine && (engine || !plain) {
@@ -398,7 +400,7 @@ pub(crate) fn handle_damage(
         }
 
         // 4. Roll skill & imbue debuffs on living non-blocked targets
-        if !indirect && any_non_blocked && !warded && !health.is_dead() && !structure {
+        if !indirect && any_non_blocked && !warded && !health.is_dead() && !lifeless {
             if duel {
                 target_status.note_player_source(attacker_entity.unique_id);
             }
@@ -524,7 +526,7 @@ pub(crate) fn handle_damage(
                     .try_insert(Idle);
             }
             // Nobody gains anything from a wall. The war sees by itself that it fell.
-            if !structure {
+            if !lifeless {
                 entity_died.write(EntityDeath {
                     died: damage_event.target,
                     killer: credit.killer(damage_event.target.0, &receiver, Some(damage_event.source)),
@@ -609,8 +611,8 @@ pub(crate) fn attack_player(
         ),
         (With<Monster>, Without<Dead>),
     >,
-    players: Query<(&GameEntity, &Position, &Health), (
-        Or<(With<Player>, With<super::companions::CombatPet>)>, Without<Dead>, Without<Recovery>,
+    players: Query<(&GameEntity, &Position, &Health, Has<super::instance::stone::GuardianStone>), (
+        Or<(With<Player>, With<super::companions::CombatPet>, With<super::instance::stone::GuardianStone>)>, Without<Dead>, Without<Recovery>,
         Without<super::stealth::Hidden>, Without<crate::comp::visibility::Invisible>,
     )>,
     lookup: Res<EntityLookup>,
@@ -630,7 +632,7 @@ pub(crate) fn attack_player(
 
         let current_target_entity = goal.attack_target();
         let calm = event.hits.is_empty() && super::hostility::calms(event.attack.skill);
-        let eligible = |ent| players.get(ent).ok().filter(|(_, pos, hp)| slots.available(mob, ent) && !hp.is_dead()
+        let eligible = |ent| players.get(ent).ok().filter(|(_, pos, hp, stone)| (*stone || slots.available(mob, ent)) && !hp.is_dead()
             && pos.copy_number() == place.copy_number() && stroll.in_pursuit_area(pos.location()));
         let preferred_entity = receiver.preferred(current_target_entity, |uid| {
             let ent = lookup.get_entity_for_id(uid)?;

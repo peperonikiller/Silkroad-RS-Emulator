@@ -17,6 +17,7 @@ use crate::event::SpawnMonster;
 use crate::ext::{DbPool, EntityIdPool};
 use crate::game::party::Parties;
 use crate::game::recovery::Recovery;
+use crate::comp::{damage::DamageReceiver, monster::RandomStroll};
 use crate::persistence::ProgressionWrites;
 use crate::tasks::TaskCreator;
 use crate::world::EntityLookup;
@@ -84,7 +85,7 @@ pub(super) fn open_battlefield(app: &mut App, arena: &'static Arena) -> u32 {
 fn short_fight() -> Fight {
     let place = data::entrance().location();
     let wave = || Wave { time: Duration::from_secs(60), monsters: vec![(1, place)] };
-    Fight { lifetime: Duration::from_secs(600), waves: vec![wave(), wave()], morph_stones: vec![] }
+    Fight { lifetime: Duration::from_secs(600), waves: vec![wave(), wave()], morph_stones: vec![], stone: data::Stone { ref_id: 39_628, health: 500, place: data::entrance().position() } }
 }
 
 impl Game {
@@ -665,6 +666,45 @@ fn everybody_inside_hears_of_each_wave_and_of_the_victory_once() {
 }
 
 #[test]
+fn the_battle_is_lost_when_the_guardian_stone_falls() {
+    let mut game = Game::new();
+    let (a, peer) = game.join(1, 75);
+    let (b, _other) = game.join(2, 75);
+    let copy = game.enter(a, SOLO);
+    let elsewhere = game.enter(b, SOLO);
+    let mut stones = game.app.world_mut().query_filtered::<(Entity, &GameEntity, &Health, &Position), With<stone::GuardianStone>>();
+    let stones: Vec<_> = stones.iter(game.app.world()).map(|(id, object, health, place)| (id, object.ref_id, health.current_health, place.copy_number())).collect();
+    let find = |copy| stones.iter().find(|stone| stone.3 == copy).unwrap();
+    assert_eq!(stones.len(), 2);
+    let &(stone, reference, health, _) = find(copy);
+    assert_eq!((reference, health), (39_628, 500));
+    game.send(a, BattlefieldRequest::Begin);
+    let mob = game.monsters()[0];
+    let stroll = RandomStroll::new(town().location(), 300., 1..2);
+    game.app.world_mut().entity_mut(mob).insert((stroll, DamageReceiver::default()));
+    game.step(5);
+    let world = game.app.world();
+    assert_eq!(world.get::<stone::Besieger>(mob).unwrap().stone, stone);
+    let place = *world.get::<Position>(stone).unwrap();
+    assert!(world.get::<RandomStroll>(mob).unwrap().in_pursuit_area(place.location()));
+    let hated = world.get::<GameEntity>(stone).unwrap().unique_id;
+    assert_eq!(world.get::<DamageReceiver>(mob).unwrap().highest_threat_attacker(None), Some(hated));
+    // The stone of another copy changes nothing here.
+    let other = find(elsewhere).0;
+    game.app.world_mut().get_mut::<Health>(other).unwrap().reduce(500);
+    game.step(1);
+    assert!(!news(&peer).iter().any(|news| matches!(news, BattlefieldNews::Ended(_))));
+    game.app.world_mut().get_mut::<Health>(stone).unwrap().reduce(500);
+    game.step(1);
+    assert_eq!(news(&peer), [BattlefieldNews::Ended(BattlefieldEnd::StoneFell)]);
+    game.step(9);
+    assert!(!game.arrive(a) && game.copy(a) == copy && game.monsters().is_empty());
+    game.step(1);
+    assert!(game.arrive(a) && game.copy(a) == 0);
+    assert!(game.app.world().get_entity(stone).is_err());
+}
+
+#[test]
 fn a_battle_that_nobody_begins_ends_after_five_minutes() {
     let mut game = Game::new();
     let (a, peer) = game.join(1, 75);
@@ -889,8 +929,34 @@ fn the_client_data_agrees_and_a_fight_can_be_filled_in() {
         let fight = data::FightConfig { minutes: 60, waves: vec![data::WaveConfig { seconds: 60, monsters }], morph_stones: vec![] };
         DungeonConfig { battlefields: [("solo-75".to_owned(), fight)].into(), ..Default::default() }
     };
-    let open = fights(&config("MOB_MUHAN_AM_CRAB", 800.), &navmesh);
+    let mut all = config("MOB_MUHAN_AM_CRAB", 800.);
+    let fight = all.battlefields["solo-75"].clone();
+    all.battlefields = ARENAS.iter().filter(|arena| (228..=235).contains(&arena.gate)).map(|arena| (arena.name.to_owned(), fight.clone())).collect();
+    let open = fights(&all, &navmesh);
     assert_eq!(open[&228].waves[0].monsters.len(), 3);
+    let mut stones: Vec<_> = open.values().map(|fight| (fight.stone.ref_id, fight.stone.health)).collect();
+    stones.sort_unstable();
+    assert_eq!(stones, [
+        (39_628, 2_250_000), (40_780, 3_000_000), (40_781, 2_625_000), (40_782, 5_250_000),
+        (40_783, 6_075_000), (40_784, 4_500_000), (40_785, 10_125_000), (40_786, 7_875_000),
+    ]);
+    // The ready fights for the owner open all eight, and every monster can walk to the stone.
+    #[derive(serde::Deserialize)]
+    struct Ready {
+        game: ReadyGame,
+    }
+    #[derive(serde::Deserialize)]
+    struct ReadyGame {
+        dungeons: DungeonConfig,
+    }
+    let source = ::config::File::from_str(include_str!("../../../../config-templates/battlefields.toml"), ::config::FileFormat::Toml);
+    let ready: Ready = ::config::Config::builder().add_source(source).build().unwrap().try_deserialize().unwrap();
+    let ready = fights(&ready.game.dungeons, &navmesh);
+    assert_eq!(ready.keys().copied().collect::<Vec<_>>(), (228..=235).collect::<Vec<u16>>());
+    for (_, place) in ready.values().flat_map(|fight| &fight.waves).flat_map(|wave| &wave.monsters) {
+        let start = Position::new(place.with_y(navmesh.walkable_height(*place).unwrap()), Heading(0.));
+        assert!(navmesh.clear_segment(&start, ready[&228].stone.place.to_location(), |_| true), "{:?}", start.position().to_local().1);
+    }
     for bad in [config("MOB_NO_SUCH", 800.), config("NPC_CH_SMITH", 800.), config("MOB_CH_TIGERWOMAN", 800.), config("MOB_MUHAN_AM_CRAB", 5000.)] {
         assert!(fights(&bad, &navmesh).is_empty());
     }

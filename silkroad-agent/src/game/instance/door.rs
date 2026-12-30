@@ -1,6 +1,7 @@
 //! Who may enter a copy, and the way in and out.
 use super::data::{Arena, MAX_COPIES};
 use super::forgotten::HoleGate;
+use super::stone::StoneBundle;
 use super::{cave, entries, forgotten, shadows, trial, Instances, MapCopy, Stage, TOMB_GATE, TOWN_MANAGER};
 use crate::agent::component::Agent;
 use crate::agent::goal::GoalTracker;
@@ -31,7 +32,7 @@ use crate::world::EntityLookup;
 use bevy::ecs::query::QueryData;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use silkroad_game_base::SpawningState;
+use silkroad_game_base::{Heading, SpawningState};
 use silkroad_protocol::dungeon::{codes, menu, CallAnswerReply};
 use silkroad_protocol::world::{GameNotification, GateTravel, GateTravelResult, GateTravelTarget};
 use std::collections::BTreeSet;
@@ -443,6 +444,9 @@ impl Door<'_, '_> {
             let place = Position::new(place, entrance.rotation()).inside(here);
             self.commands.spawn(NpcBundle::in_copy(uid, stone, 0, 1 << menu::TRANSFORM, Agent::default(), place));
         }
+        let uid = self.ids.request_id()?;
+        let place = Position::new(fight.stone.place, Heading(0.)).inside(here);
+        self.commands.spawn(StoneBundle::new(uid, fight.stone.ref_id, fight.stone.health, place));
         let now = self.time.elapsed();
         self.instances.last_number = number.get();
         self.instances.copies.insert(number.get(), MapCopy {

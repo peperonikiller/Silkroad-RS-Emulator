@@ -656,3 +656,69 @@ fn six_per_body_even_for_a_burst_of_hits_and_replacement_after_a_death() {
         assert_eq!(field.0.world().get::<DamageReceiver>(mob.0).unwrap().total_damage_of(1), 10);
     }
 }
+
+#[test]
+fn monsters_go_for_the_guardian_stone_until_a_player_is_hated_more() {
+    use crate::game::instance::stone::{Besieger, GuardianStone};
+    let mut field = Ground::new();
+    field.0.init_resource::<crate::config::GameConfig>()
+        .add_systems(Update, crate::game::movement::movement_monster.after(attack_player));
+    let hero = field.player(1, 0.);
+    field.0.world_mut().get_mut::<Player>(hero.0).unwrap().character.state = silkroad_game_base::SpawningState::Finished;
+    let stone = field.spawn(9, 200.);
+    field.0.world_mut().entity_mut(stone.0).insert(GuardianStone);
+    let mob = field.mob(11, 50.);
+    field.0.world_mut().entity_mut(mob.0).insert((Besieger { stone: stone.0 }, crate::agent::component::MovementState::default_monster()));
+    field.0.world_mut().get_mut::<Health>(mob.0).unwrap().max_health = 1_000_000;
+    field.0.world_mut().get_mut::<Health>(mob.0).unwrap().current_health = 1_000_000;
+    field.0.world_mut().get_mut::<DamageReceiver>(mob.0).unwrap().provoke(9, 100_000);
+    field.0.update();
+    assert_eq!(field.chases(mob), Some(stone.0));
+    field.hit(mob, stone, 30, skill(vec![]));
+    // No player can hurt it.
+    field.hit(hero, stone, 30, skill(vec![]));
+    assert_eq!(health(&field, stone), 970);
+    field.hit(hero, mob, 100_000, skill(vec![]));
+    assert_eq!(field.chases(mob), Some(stone.0), "not 15% more than the stone");
+    field.hit(hero, mob, 20_000, skill(vec![]));
+    assert_eq!(field.chases(mob), Some(hero.0));
+    // The hero falls, and the monster turns back.
+    field.0.world_mut().get_mut::<Health>(hero.0).unwrap().reduce(1_000);
+    field.0.update();
+    assert_eq!(field.chases(mob), Some(stone.0));
+    field.hit(mob, stone, 2_000, skill(vec![]));
+    assert_eq!(health(&field, stone), 0);
+    assert!(field.0.world().resource::<Messages<EntityDeath>>().is_empty());
+}
+
+#[test]
+fn seventh_besieger_keeps_attacking_the_stone_when_the_player_is_full() {
+    use crate::game::instance::stone::{Besieger, GuardianStone};
+    let mut field = Ground::new();
+    field.0.init_resource::<crate::config::GameConfig>()
+        .add_systems(Update, crate::game::movement::movement_monster.after(attack_player));
+    let hero = field.player(1, 0.);
+    field.0.world_mut().get_mut::<Player>(hero.0).unwrap().character.state = silkroad_game_base::SpawningState::Finished;
+    let stone = field.spawn(9, 200.);
+    field.0.world_mut().entity_mut(stone.0).insert(GuardianStone);
+    let wave: Vec<_> = (11..18).map(|uid| {
+        let mob = field.mob(uid, 50.);
+        field.0.world_mut().entity_mut(mob.0).insert((Besieger { stone: stone.0 }, crate::agent::component::MovementState::default_monster()));
+        field.0.world_mut().get_mut::<DamageReceiver>(mob.0).unwrap().provoke(9, 10);
+        mob
+    }).collect();
+    field.0.update();
+    for &mob in &wave {
+        assert_eq!(field.chases(mob), Some(stone.0));
+        field.hit(hero, mob, 100, skill(vec![]));
+    }
+    for &mob in &wave[..6] {
+        assert_eq!(field.chases(mob), Some(hero.0));
+    }
+    assert_eq!(field.chases(wave[6]), Some(stone.0));
+    field.0.world_mut().get_mut::<Health>(hero.0).unwrap().reduce(1_000);
+    field.0.update();
+    for mob in wave {
+        assert_eq!(field.chases(mob), Some(stone.0));
+    }
+}

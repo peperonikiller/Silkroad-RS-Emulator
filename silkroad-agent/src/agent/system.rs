@@ -827,7 +827,7 @@ pub(crate) fn action(
                     let Ok((target_entity,_,target_monster_opt,target_level,target_stats,target_masteries,target_status)) =
                         target_query.get(victim.0) else { continue; };
                     // A structure defends itself with the values of its own row.
-                    let wall = fighters.structure(victim.0).map(|_| common());
+                    let wall = (fighters.structure(victim.0).is_some() || fighters.is_stone(victim.0)).then(common);
                     let target_monster_opt = target_monster_opt.or(wall.as_ref());
                     let target_inventory = inventories.get(victim.0).ok();
                     let mut hits = Vec::with_capacity(hit_count);

@@ -338,6 +338,8 @@ pub struct TargetSuccessData {
     gate_rows: Option<Vec<GateRow>>,
     /// Players have just the menu. Transports also have a health prefix.
     interaction_menu: Option<u64>,
+    /// Behind the menu of a Guardian Stone (00DC6F18). An NPC has the same byte.
+    stone_flag: Option<u8>,
 }
 
 /// Reader 00D1BC30.
@@ -405,16 +407,23 @@ impl TargetSuccessData {
             });
         }
 
-        if matches!(kind, WireEntityKind::Player | WireEntityKind::Other)
-            && self.health.is_some() != (kind == WireEntityKind::Other)
-        {
+        let health_expected = matches!(kind, WireEntityKind::Other | WireEntityKind::GuardianStone);
+        if (kind == WireEntityKind::Player || health_expected) && self.health.is_some() != health_expected {
             return Err(SerializationError::ConditionalPresenceMismatch {
                 field: "health",
-                condition: kind == WireEntityKind::Other,
+                condition: health_expected,
                 present: self.health.is_some(),
             });
         }
-        let menu_expected = matches!(kind, WireEntityKind::Player | WireEntityKind::Other);
+        let flag_expected = kind == WireEntityKind::GuardianStone;
+        if self.stone_flag.is_some() != flag_expected {
+            return Err(SerializationError::ConditionalPresenceMismatch {
+                field: "stone_flag",
+                condition: flag_expected,
+                present: self.stone_flag.is_some(),
+            });
+        }
+        let menu_expected = matches!(kind, WireEntityKind::Player | WireEntityKind::Other | WireEntityKind::GuardianStone);
         if self.interaction_menu.is_some() != menu_expected {
             return Err(SerializationError::ConditionalPresenceMismatch {
                 field: "interaction_menu",
@@ -470,6 +479,7 @@ impl ByteSize for TargetSuccessData {
             + self.gate_menu.map_or(0, |(_, tax)| if tax.is_some() { 10 } else { 8 })
             + self.gate_rows.as_ref().map_or(0, |rows| 1 + rows.iter().map(ByteSize::byte_size).sum::<usize>())
             + self.interaction_menu.as_ref().map(ByteSize::byte_size).unwrap_or(0)
+            + usize::from(self.stone_flag.is_some())
     }
 }
 
@@ -586,10 +596,12 @@ impl Serialize for TargetSuccessData {
                     }
                 }
             },
-            WireEntityKind::Player | WireEntityKind::Other => self
-                .interaction_menu
-                .expect("validated interaction menu")
-                .write_to(writer, ctx)?,
+            WireEntityKind::Player | WireEntityKind::Other | WireEntityKind::GuardianStone => {
+                self.interaction_menu.expect("validated interaction menu").write_to(writer, ctx)?;
+                if let Some(flag) = self.stone_flag {
+                    flag.write_to(writer, ctx)?;
+                }
+            },
         }
 
         Ok(())
@@ -637,6 +649,7 @@ impl Deserialize for TargetSuccessData {
             gate_places: None,
             gate_rows: None,
             interaction_menu: None,
+            stone_flag: None,
         };
         match kind {
             WireEntityKind::Monster => result.monster_data = Some(TargetMonsterData::read_from(reader, ctx)?),
@@ -671,8 +684,11 @@ impl Deserialize for TargetSuccessData {
                     result.gate_rows = Some((0..count).map(|_| GateRow::read_from(reader, ctx)).collect::<Result<_, _>>()?);
                 }
             },
-            WireEntityKind::Player | WireEntityKind::Other => {
+            WireEntityKind::Player | WireEntityKind::Other | WireEntityKind::GuardianStone => {
                 result.interaction_menu = Some(u64::read_from(reader, ctx)?);
+                if kind == WireEntityKind::GuardianStone {
+                    result.stone_flag = Some(u8::read_from(reader, ctx)?);
+                }
             },
         }
         Ok(result)
@@ -704,6 +720,15 @@ impl TargetEntityResult {
         Self::interaction(unique_id, Some(health))
     }
 
+    /// The Guardian Stone of a battlefield, without any menu option.
+    pub fn success_guardian_stone(unique_id: u32, health: u32) -> Self {
+        let mut result = Self::interaction(unique_id, Some(health));
+        if let Self::Success(data) = &mut result {
+            data.stone_flag = Some(0);
+        }
+        result
+    }
+
     fn interaction(unique_id: u32, health: Option<u32>) -> Self {
         Self::Success(TargetSuccessData {
             unique_id,
@@ -718,6 +743,7 @@ impl TargetEntityResult {
             gate_places: None,
             gate_rows: None,
             interaction_menu: Some(0),
+            stone_flag: None,
         })
     }
 
@@ -741,6 +767,7 @@ impl TargetEntityResult {
             gate_places: None,
             gate_rows: None,
             interaction_menu: None,
+            stone_flag: None,
         })
     }
 
@@ -761,6 +788,7 @@ impl TargetEntityResult {
             gate_places: None,
             gate_rows: None,
             interaction_menu: None,
+            stone_flag: None,
         })
     }
 
@@ -790,6 +818,7 @@ impl TargetEntityResult {
             gate_places: None,
             gate_rows: None,
             interaction_menu: None,
+            stone_flag: None,
         })
     }
 
@@ -855,6 +884,7 @@ impl TargetEntityResult {
             gate_places: None,
             gate_rows: None,
             interaction_menu: None,
+            stone_flag: None,
         })
     }
 }
@@ -2046,6 +2076,20 @@ mod tests {
         assert_eq!((decoded.health, decoded.interaction_menu), (Some(700), Some(0)));
     }
 
+    #[test]
+    fn a_selected_guardian_stone_has_one_more_byte_than_a_transport() {
+        let context = context_with(42, WireEntityKind::GuardianStone);
+        let mut bytes = BytesMut::new();
+        let reply = TargetEntityResult::success_guardian_stone(42, 700);
+        reply.write_to(&mut bytes, &context).unwrap();
+        assert_eq!(&bytes[..], &[1, 42, 0, 0, 0, 1, 188, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+        assert_eq!(reply.byte_size(), bytes.len());
+        let mut rest = Cursor::new(&bytes);
+        assert!(TargetEntityResult::read_from(&mut rest, &context).is_ok());
+        assert_eq!(rest.position(), bytes.len() as u64);
+        assert!(TargetEntityResult::success_transport(42, 700).write_to(&mut BytesMut::new(), &context).is_err());
+    }
+
     fn context_with(unique_id: u32, kind: WireEntityKind) -> SerdeContext {
         let context = SerdeContext::default();
         WireEntityCatalog::install(&context).record_spawn(unique_id, 1000, kind);
@@ -2236,6 +2280,7 @@ mod tests {
             gate_places: None,
             gate_rows: None,
             interaction_menu: None,
+            stone_flag: None,
         };
         let mut bytes = BytesMut::new();
 
@@ -2297,6 +2342,7 @@ mod tests {
             gate_places: None,
             gate_rows: None,
             interaction_menu: None,
+            stone_flag: None,
         };
         let mut bytes = BytesMut::new();
 
@@ -2620,6 +2666,7 @@ mod tests {
             gate_places: None,
             gate_rows: None,
             interaction_menu: None,
+            stone_flag: None,
         };
         let mut bytes = BytesMut::new();
 

@@ -35,6 +35,7 @@ mod keep;
 mod morph;
 mod scene;
 mod shadows;
+pub(crate) mod stone;
 mod tomb;
 mod trial;
 mod vault;
@@ -106,7 +107,7 @@ pub(super) fn install(app: &mut App) {
                 (trial::prepare, trial::enter).chain().run_if(trials),
                 (cave::prepare, cave::run).chain().run_if(caves),
                 (vault::prepare, vault::enter, scene::prepare, scene::enter).chain().run_if(vaults),
-                (door::settle, fight::waves, fight::inform, trial::run, shadows::run, vault::run, scene::run, keep::keep, shadows::inform, shadows::desert, forgotten::close).chain(),
+                (door::settle, stone::besiege, fight::waves, fight::inform, trial::run, shadows::run, vault::run, scene::run, keep::keep, shadows::inform, shadows::desert, forgotten::close).chain(),
             )
                 .chain()
                 .after(crate::game::inventory::checkout::finish),
