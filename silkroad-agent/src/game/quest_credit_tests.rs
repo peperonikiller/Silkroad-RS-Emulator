@@ -15,12 +15,7 @@ struct Hunt {
 }
 
 impl Hunt {
-    fn new(quest: u32) -> Self {
-        let runtime = Arc::new(tokio::runtime::Runtime::new().unwrap());
-        let _guard = runtime.enter();
-        // Nothing listens there. Only the queue of the player is looked at.
-        let pool = sqlx::postgres::PgPoolOptions::new()
-            .connect_lazy_with(sqlx::postgres::PgConnectOptions::new().host("127.0.0.1").port(1));
+    fn rule(quest: u32) -> StarterQuest {
         let definition = HUNTS.iter().chain(EGYPT).find(|q| q.id == quest).unwrap();
         let data: &'static QuestDefinition = Box::leak(Box::new(QuestDefinition {
             id: quest,
@@ -45,6 +40,25 @@ impl Hunt {
                 .map(|&(monster, needed)| HuntObjective { monster, needed, text_key: "", marker: None })
                 .collect(),
         };
+        StarterQuest {
+            definition,
+            more: None,
+            data,
+            objectives,
+            offer_marker: None,
+            turn_in_marker: None,
+            closed: false, gift_hour: None,
+        }
+    }
+
+    fn new(quest: u32) -> Self {
+        let runtime = Arc::new(tokio::runtime::Runtime::new().unwrap());
+        let _guard = runtime.enter();
+        // Nothing listens there. Only the queue of the player is looked at.
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .connect_lazy_with(sqlx::postgres::PgConnectOptions::new().host("127.0.0.1").port(1));
+        let rule = Self::rule(quest);
+        let definition = rule.definition;
         let mut app = App::new();
         app.insert_resource(TaskCreator::from(runtime.clone()))
             .insert_resource::<CharacterPersistenceResource>(
@@ -55,15 +69,7 @@ impl Hunt {
             .init_resource::<ProgressionWrites>()
             .init_resource::<VitalWrites>()
             .init_resource::<Parties>()
-            .insert_resource(StarterQuests(vec![StarterQuest {
-                definition,
-                more: None,
-                data,
-                objectives,
-                offer_marker: None,
-                turn_in_marker: None,
-                closed: false, gift_hour: None,
-            }]))
+            .insert_resource(StarterQuests(vec![rule]))
             .add_message::<EntityDeath>()
             .add_message::<SpawnDrop>()
             .add_systems(Update, credit_kills);
@@ -152,6 +158,48 @@ fn gm_controls_queue_only_one_active_hunt_change() {
     let session = hunt.app.world().get::<QuestSession>(actor).unwrap();
     assert_eq!(session.pending.len(), 1);
     assert_eq!(session.pending[0].action, QuestTransition::ResetHunt);
+}
+
+#[test]
+fn resetq_queues_each_eligible_hunt_once_only_for_the_sender() {
+    use crate::chat::staff::Order;
+    use silkroad_protocol::gm::GmCommand;
+    let mut hunt = Hunt::new(1129);
+    let actor = hunt.player(1, true);
+    let other = hunt.player(2, true);
+    let (client, _peer) = skrillax_server::Connection::detached();
+    hunt.app.add_message::<Order>().add_plugins(crate::cmd::history::test_journal)
+        .add_systems(Update, staff_quests);
+    let world = hunt.app.world_mut();
+    world.entity_mut(actor).insert((
+        Client(client), Leveled::new(40, 40), PlayerInventory::for_test(49), GoldPouch::new(0),
+    ));
+    world.get_mut::<Player>(actor).unwrap().character.race = Race::Chinese;
+    world.resource_mut::<StarterQuests>().0.extend([1128, 1130, 1131, 1132, 1134].map(Hunt::rule));
+    {
+        let mut journal = world.get_mut::<QuestJournal>(actor).unwrap();
+        journal.quests.insert(1128, StoredQuest::new(1128, QuestState::Completed));
+        journal.quests.get_mut(&1129).unwrap().objective_counts = vec![1, 2];
+        journal.quests.insert(1130, StoredQuest::new(1130, QuestState::Ready));
+        journal.quests.insert(1131, StoredQuest { due_at: Some(i64::MAX), ..StoredQuest::new(1131, QuestState::Hunting) });
+        journal.quests.insert(1132, StoredQuest { reward_pending: true, ..StoredQuest::new(1132, QuestState::Ready) });
+        journal.quests.insert(1134, StoredQuest::new(1134, QuestState::Ready)); // Delivery, not a hunt.
+    }
+    for _ in 0..2 {
+        world.write_message(Order { staff: actor, command: GmCommand::ResetActiveHunts });
+    }
+    hunt.app.update();
+    let pending = &hunt.app.world().get::<QuestSession>(actor).unwrap().pending;
+    assert_eq!(pending.iter().map(|write| write.quest).collect::<Vec<_>>(), [1129, 1130]);
+    assert!(pending.iter().all(|write| write.action == QuestTransition::ResetHunt && matches!(write.input, QuestInput::Staff)));
+    assert_eq!(hunt.credits(other), 0);
+    // With only protected entries left the command must not schedule any writes.
+    let world = hunt.app.world_mut();
+    world.get_mut::<QuestSession>(actor).unwrap().pending.clear();
+    world.get_mut::<QuestJournal>(actor).unwrap().quests.retain(|id, _| !matches!(*id, 1129 | 1130));
+    world.write_message(Order { staff: actor, command: GmCommand::ResetActiveHunts });
+    hunt.app.update();
+    assert_eq!(hunt.credits(actor), 0);
 }
 
 #[test]

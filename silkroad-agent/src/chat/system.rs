@@ -320,7 +320,7 @@ pub(crate) fn handle_gm_commands(
             GmCommand::BlockLogout { .. } => "Block logout",
             GmCommand::AllowLogout { .. } => "Allow logout",
             GmCommand::InitQuest { .. } => "Start quest",
-            GmCommand::ResetQuest { .. } => "Reset quest",
+            GmCommand::ResetQuest { .. } | GmCommand::ResetActiveHunts => "Reset quest",
             GmCommand::CompleteQuest { .. } => "Complete quest",
             GmCommand::RemoveQuest { .. } => "Remove quest",
             GmCommand::SpawnUniqueAll => "Spawn uniques",
@@ -535,7 +535,7 @@ pub(crate) fn handle_gm_commands(
             GmCommand::SpawnUniqueAll | GmCommand::AllReturn | GmCommand::ResetCooldown
             | GmCommand::BlockLogout { .. } | GmCommand::AllowLogout { .. }
             | GmCommand::GoTown | GmCommand::MoveToUser { .. }
-            | GmCommand::InitQuest { .. } | GmCommand::ResetQuest { .. }
+            | GmCommand::InitQuest { .. } | GmCommand::ResetQuest { .. } | GmCommand::ResetActiveHunts
             | GmCommand::CompleteQuest { .. } | GmCommand::RemoveQuest { .. }
             | GmCommand::SetTime { .. } | GmCommand::Kick { .. } | GmCommand::ToTown { .. } | GmCommand::Stat { .. } | GmCommand::MoveTo { .. }
             | GmCommand::Summon { .. } | GmCommand::SummonGuild { .. } | GmCommand::MoveToNpc { .. } => {

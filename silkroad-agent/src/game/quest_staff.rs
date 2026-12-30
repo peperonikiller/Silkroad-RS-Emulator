@@ -16,22 +16,47 @@ pub(crate) fn staff_quests(
 ) {
     for Order { staff, command } in orders.read() {
         let (action, code, label) = match command {
-            GmCommand::InitQuest { code } => (QuestTransition::Accept, code, "Start quest"),
-            GmCommand::CompleteQuest { code } => (QuestTransition::Complete, code, "Complete quest"),
-            GmCommand::ResetQuest { code } => (QuestTransition::ResetHunt, code, "Reset quest"),
-            GmCommand::RemoveQuest { code } => (QuestTransition::Abandon, code, "Remove quest"),
+            GmCommand::InitQuest { code } => (QuestTransition::Accept, Some(code), "Start quest"),
+            GmCommand::CompleteQuest { code } => (QuestTransition::Complete, Some(code), "Complete quest"),
+            GmCommand::ResetQuest { code } => (QuestTransition::ResetHunt, Some(code), "Reset quest"),
+            GmCommand::ResetActiveHunts => (QuestTransition::ResetHunt, None, "Reset hunts"),
+            GmCommand::RemoveQuest { code } => (QuestTransition::Abandon, Some(code), "Remove quest"),
             _ => continue,
         };
         let Ok((player, mut session, mut inventory, gold)) = players.get_mut(*staff) else { continue };
-        let rule = rules.for_race(player.player.character.race)
-            .find(|rule| rule.definition.code.eq_ignore_ascii_case(code));
-        let subject = rule.map_or_else(|| "Unknown quest".to_owned(), |rule| format!("Quest #{}", rule.id()));
-        let result = if loading.contains(*staff) || player.player.character.state != SpawningState::Finished
+        if loading.contains(*staff) || player.player.character.state != SpawningState::Finished
             || player.health.is_dead() || inventory.busy() || !session.pending.is_empty()
             || session.reload || session.dialogue.is_some()
         {
-            Err("Finish loading, trading or talking first.")
-        } else if let Some(rule) = rule {
+            journal.record(*staff, label, "Blocked", "Quest journal", true);
+            player.client.send(GmResponse::success_message("Finish loading, trading or talking first.".into()));
+            continue;
+        }
+        let mut available = rules.for_race(player.player.character.race);
+        let Some(code) = code else {
+            // Check the session once, then queue each eligible hunt in the normal
+            // per-player write order. Each save updates its own client objective.
+            for rule in available {
+                let Some(row) = player.journal.quests.get(&rule.id()) else { continue };
+                if !can_reset(rule, row) {
+                    continue;
+                }
+                let write = writes.transition(player.player, rule.id(), QuestTransition::ResetHunt, QuestTerms::default());
+                session.pending.push_back(QuestWrite { input: QuestInput::Staff, ..write });
+            }
+            let count = session.pending.len();
+            let (outcome, reply) = if count == 0 {
+                ("Unchanged", "No active untimed hunts to reset.".to_owned())
+            } else {
+                ("Queued", format!("Hunts queued for reset: {count}."))
+            };
+            journal.record(*staff, label, outcome, &format!("{count} hunts"), true);
+            player.client.send(GmResponse::success_message(reply));
+            continue;
+        };
+        let rule = available.find(|rule| rule.definition.code.eq_ignore_ascii_case(code));
+        let subject = rule.map_or_else(|| "Unknown quest".to_owned(), |rule| format!("Quest #{}", rule.id()));
+        let result = if let Some(rule) = rule {
             queue(rule, action, &player, &parties, &mut inventory, gold, &mut writes)
         } else {
             Err("No supported quest with that code for this character.")
@@ -48,6 +73,14 @@ pub(crate) fn staff_quests(
     }
 }
 
+fn can_reset(rule: &StarterQuest, row: &StoredQuest) -> bool {
+    row.active() && !row.reward_pending && row.due_at.is_none()
+        && !rule.definition.monsters.is_empty() && !rule.definition.delivery()
+        && !rule.moves_items(QuestTransition::Abandon)
+        && rule.more.is_none_or(|more| more.visits.is_empty() && more.job.is_none() && more.deed.is_none())
+        && captive::of(rule.id()).is_none() && feats::of(rule.id()).is_none()
+}
+
 fn queue(
     rule: &StarterQuest, mut action: QuestTransition, player: &QuestPlayerItem<'_, '_>,
     parties: &Parties, inventory: &mut PlayerInventory, gold: &GoldPouch, writes: &mut QuestWrites,
@@ -55,15 +88,11 @@ fn queue(
     use QuestTransition as T;
     let id = rule.id();
     let row = player.journal.quests.get(&id);
-    let level = player.level.current_level();
     let active = row.is_some_and(StoredQuest::active);
     let mut terms = QuestTerms::default();
     match action {
         T::Abandon if active => (),
-        T::ResetHunt if active && !rule.delivery() && !rule.moves_items(T::Abandon)
-            && row.is_some_and(|row| !row.reward_pending && row.due_at.is_none())
-            && rule.more.is_none_or(|more| more.visits.is_empty() && more.job.is_none())
-            && captive::of(id).is_none() && feats::of(id).is_none() => (),
+        T::ResetHunt if row.is_some_and(|row| can_reset(rule, row)) => (),
         T::Accept | T::Complete => {
             let finish = action == T::Complete;
             let npc = if finish {
