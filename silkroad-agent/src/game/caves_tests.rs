@@ -880,3 +880,44 @@ fn arabia_has_gates_people_and_ground() {
     let bosses = crate::game::unique::placed_for_test(&navmesh);
     assert!(bosses.contains(&40769) && bosses.contains(&40767), "Karkadann and Mustafa");
 }
+
+/// The monk and the two prophets, the three temples behind them, their monsters, and the four unique ones.
+#[test]
+#[ignore = "set SILKROAD_MEDIA_PK2 and SILKROAD_DATA_PK2 to local 1.696 archives"]
+fn the_sky_temple_has_gates_monsters_and_ground() {
+    let media = load("SILKROAD_MEDIA_PK2");
+    WorldData::load_data_from(&media).unwrap();
+    super::load(&media).unwrap();
+    let shipped = include_str!("../../../configs/cluster/region_bind_assoc.toml");
+    let on: Vec<&str> = shipped.lines().filter_map(|line| line.trim().strip_suffix(" = 1")).filter(|area| area.starts_with("OTHER_SKYTEMPLE_")).collect();
+    assert_eq!(on, ["OTHER_SKYTEMPLE_A", "OTHER_SKYTEMPLE_B", "OTHER_SKYTEMPLE_C"]);
+    let areas = areas(&media, &on);
+    let field = |region: Region| areas.is_region_enabled(region.id());
+    // The monk in Taklamakan, and the prophets in Baghdad and Hotan.
+    let outside = [27011u16, 22106, 23687].map(Region::from);
+    let mesh = silkroad_navmesh::builder::NavmeshBuilder::build_filtered(&load("SILKROAD_DATA_PK2"), |region| {
+        field(region) || outside.iter().any(|gate| gate.with_grid_neighbours().any(|near| near == region))
+    });
+    let navmesh = Navmesh::from(mesh.unwrap());
+    let none = HashSet::new();
+    let open = |gate, level, cap| recovery::has_city_route(gate, level, cap, &navmesh, &none);
+    let way = |from, to, level, cap| WorldData::gate_links().iter().any(|link| (link.source_id, link.target_id) == (from, to) && link.available(level, cap));
+    assert!(way(348, 349, 125, 140) && !way(348, 349, 124, 140) && !way(348, 349, 125, 124), "the Ice Temple");
+    assert!(way(348, 350, 131, 140) && !way(348, 350, 130, 140) && !way(348, 350, 131, 130), "the Fire Temple");
+    for (gate, prophet) in [(353, 43990), (359, 43996)] {
+        assert_eq!(WorldData::teleports()[&gate].travel_npc(), Some(prophet));
+        assert!(open(gate, 131, 140) && !open(gate, 130, 140), "the Temple of Destruction from {gate}");
+    }
+    for gate in [349, 350, 351] {
+        assert!(field(recovery::gate_position(gate, &navmesh).unwrap().position().region()), "{gate}");
+        assert!(open(gate, 131, 140), "the way out of {gate}");
+    }
+    for gate in [348, 353, 359] {
+        assert!(!field(recovery::gate_position(gate, &navmesh).unwrap().position().region()), "{gate}");
+    }
+    let (people, nests, lost) = census(&media, &navmesh, field);
+    assert_eq!((people, nests), (0, 0));
+    assert!(lost.is_empty(), "{lost:?}");
+    let bosses = crate::game::unique::placed_for_test(&navmesh);
+    assert!((43991..=43994).all(|id| bosses.contains(&id)), "{bosses:?}");
+}

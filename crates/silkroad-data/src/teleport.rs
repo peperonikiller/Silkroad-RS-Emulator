@@ -125,7 +125,9 @@ impl TeleportLocation {
     /// These services use a normal character spawn and its NPC menu.
     pub fn travel_npc(&self) -> Option<u32> {
         // Hasim, who opens the way into the Dimensional Desert, has another code than the others.
-        let by_npc = self.code.starts_with("GATE_NPC_") || self.code == "GATE_DIMENSIONAL_DESERT_TK";
+        let by_npc = self.code.starts_with("GATE_NPC_") || self.code == "GATE_DIMENSIONAL_DESERT_TK"
+            // The Ancient Prophets in Baghdad and Hotan.
+            || self.code.starts_with("GATE_TO_LAST_FIELD_IN_");
         (self.active && by_npc && !self.spawn_region.is_dungeon())
             .then_some(u32::from(self.npc_id?.get()))
     }

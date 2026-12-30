@@ -5611,6 +5611,20 @@ const MORE: &[More] = &[
     },
     More {
         rule: HuntDefinition {
+            id: 1780, code: "QNO_SKYTEMPLE_001", race: None, previous: &[],
+            giver: 22456, turn_in: 38948, turn_in_line: 5, ready_line: 4,
+            monsters: &[(0, 1)], collection: None,
+            packages: &[], exp: 62196075, sp: 0, item_reward: None,
+        },
+        talk: "QNO_SKYTEMPLE_001", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[22456], receivers: &[38948],
+        sp_exp: 0, gold: 0, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
             id: 40, code: "QNO_KT_SMITH_2", race: None, previous: &[39],
             giver: 2072, turn_in: 2072, turn_in_line: 9, ready_line: 10,
             monsters: &[(3800, 100)], collection: Some(CollectionDefinition { items: &[3740], sources: &[(3800, 100), (3801, 100)] }),
@@ -6776,6 +6790,34 @@ const MORE: &[More] = &[
     },
     More {
         rule: HuntDefinition {
+            id: 1781, code: "QNO_SKYTEMPLE_002", race: None, previous: &[1780],
+            giver: 38948, turn_in: 38948, turn_in_line: 5, ready_line: 6,
+            monsters: &[(43684, 444), (43685, 444), (43683, 111)], collection: None,
+            packages: &[], exp: 111952935, sp: 5000, item_reward: None,
+        },
+        talk: "QNO_SKYTEMPLE_002", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[38948], receivers: &[38948],
+        sp_exp: 0, gold: 604000, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 1798, code: "QNO_SKYTEMPLE_019", race: None, previous: &[1780],
+            giver: 38950, turn_in: 38950, turn_in_line: 5, ready_line: 6,
+            monsters: &[(43685, 500)], collection: Some(CollectionDefinition { items: &[44382], sources: &[(43685, 100), (43683, 100), (43686, 100), (43697, 100), (43696, 100), (43692, 100), (43681, 100), (43690, 100), (43689, 100), (43682, 100), (43695, 100), (43687, 100), (43688, 100), (43691, 100), (43693, 100), (43684, 100), (43694, 100)] }),
+            packages: &[], exp: 124541570, sp: 0, item_reward: None,
+        },
+        talk: "QNO_SKYTEMPLE_019", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Times(3), same_day: &[], givers: &[38950], receivers: &[38950],
+        sp_exp: 0, gold: 1000000, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
             id: 41, code: "QNO_KT_ACCESSORY_2", race: None, previous: &[40],
             giver: 2075, turn_in: 2075, turn_in_line: 5, ready_line: 6,
             monsters: &[(3800, 100)], collection: Some(CollectionDefinition { items: &[3740], sources: &[(3800, 100), (3801, 100)] }),
@@ -7855,6 +7897,34 @@ const MORE: &[More] = &[
     },
     More {
         rule: HuntDefinition {
+            id: 1782, code: "QNO_SKYTEMPLE_003", race: None, previous: &[1781],
+            giver: 38948, turn_in: 38948, turn_in_line: 5, ready_line: 6,
+            monsters: &[(43686, 444), (43688, 444), (43687, 111)], collection: None,
+            packages: &[], exp: 115312572, sp: 5000, item_reward: None,
+        },
+        talk: "QNO_SKYTEMPLE_003", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[38948], receivers: &[38948],
+        sp_exp: 0, gold: 607000, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 1800, code: "QNO_SKYTEMPLE_021", race: None, previous: &[1798],
+            giver: 38951, turn_in: 2074, turn_in_line: 6, ready_line: 4,
+            monsters: &[(0, 1)], collection: None,
+            packages: &[44384], exp: 31704000, sp: 2000, item_reward: None,
+        },
+        talk: "QNO_SKYTEMPLE_021", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 5 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[38951], receivers: &[2074],
+        sp_exp: 0, gold: 245000, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
             id: 43, code: "QNO_KT_ACCESSORY_3", race: None, previous: &[41],
             giver: 2075, turn_in: 2075, turn_in_line: 5, ready_line: 6,
             monsters: &[(3802, 100)], collection: Some(CollectionDefinition { items: &[3742], sources: &[(3802, 100), (3804, 100)] }),
@@ -8234,6 +8304,20 @@ const MORE: &[More] = &[
     },
     More {
         rule: HuntDefinition {
+            id: 1783, code: "QNO_SKYTEMPLE_004", race: None, previous: &[1782],
+            giver: 38948, turn_in: 38948, turn_in_line: 5, ready_line: 6,
+            monsters: &[(43689, 444), (43690, 444), (43691, 111)], collection: None,
+            packages: &[], exp: 118771110, sp: 5000, item_reward: None,
+        },
+        talk: "QNO_SKYTEMPLE_004", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[38948], receivers: &[38948],
+        sp_exp: 0, gold: 612000, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
             id: 131, code: "QNO_RM_FLYSHIP1_3", race: None, previous: &[130],
             giver: 5910, turn_in: 5910, turn_in_line: 8, ready_line: 9,
             monsters: &[(5949, 1)], collection: None,
@@ -8430,6 +8514,20 @@ const MORE: &[More] = &[
     },
     More {
         rule: HuntDefinition {
+            id: 1784, code: "QNO_SKYTEMPLE_005", race: None, previous: &[1783],
+            giver: 38948, turn_in: 38948, turn_in_line: 5, ready_line: 6,
+            monsters: &[(43692, 444), (43693, 444), (43694, 111)], collection: None,
+            packages: &[], exp: 122334543, sp: 5000, item_reward: None,
+        },
+        talk: "QNO_SKYTEMPLE_005", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[38948], receivers: &[38948],
+        sp_exp: 0, gold: 616000, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
             id: 141, code: "QNO_RM_OLDWOMAN_6", race: None, previous: &[140],
             giver: 5905, turn_in: 5905, turn_in_line: 19, ready_line: 21,
             monsters: &[(0, 1)], collection: None,
@@ -8562,6 +8660,20 @@ const MORE: &[More] = &[
     },
     More {
         rule: HuntDefinition {
+            id: 1785, code: "QNO_SKYTEMPLE_006", race: None, previous: &[1784],
+            giver: 38948, turn_in: 38948, turn_in_line: 5, ready_line: 6,
+            monsters: &[(43695, 333), (43696, 333), (43697, 333)], collection: None,
+            packages: &[], exp: 126002871, sp: 5000, item_reward: None,
+        },
+        talk: "QNO_SKYTEMPLE_006", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[38948], receivers: &[38948],
+        sp_exp: 0, gold: 620000, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
             id: 142, code: "QNO_RM_OLDWOMAN_7", race: None, previous: &[141],
             giver: 5905, turn_in: 5909, turn_in_line: 10, ready_line: 9,
             monsters: &[(0, 1)], collection: None,
@@ -8688,6 +8800,34 @@ const MORE: &[More] = &[
     },
     More {
         rule: HuntDefinition {
+            id: 1786, code: "QNO_SKYTEMPLE_007", race: None, previous: &[1785],
+            giver: 38948, turn_in: 38948, turn_in_line: 5, ready_line: 6,
+            monsters: &[(43700, 333), (43701, 333), (43702, 333)], collection: None,
+            packages: &[], exp: 129785085, sp: 5000, item_reward: None,
+        },
+        talk: "QNO_SKYTEMPLE_007", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[38948], receivers: &[38948],
+        sp_exp: 0, gold: 625000, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 1799, code: "QNO_SKYTEMPLE_020", race: None, previous: &[1785],
+            giver: 38950, turn_in: 38950, turn_in_line: 5, ready_line: 6,
+            monsters: &[(43704, 500)], collection: Some(CollectionDefinition { items: &[44383], sources: &[(43704, 100), (43705, 100), (43714, 100), (43699, 100), (43710, 100), (43709, 100), (43702, 100), (43703, 100), (43711, 100), (43707, 100), (43698, 100), (43708, 100), (43713, 100), (43712, 100), (43700, 100), (43701, 100), (43706, 100)] }),
+            packages: &[], exp: 144378870, sp: 0, item_reward: None,
+        },
+        talk: "QNO_SKYTEMPLE_020", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Times(3), same_day: &[], givers: &[38950], receivers: &[38950],
+        sp_exp: 0, gold: 1040000, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
             id: 302, code: "QNO_TQ_BAEKRYOUNG_8", race: None, previous: &[301],
             giver: 2021, turn_in: 2021, turn_in_line: 5, ready_line: 6,
             monsters: &[(14819, 20)], collection: Some(CollectionDefinition { items: &[10570], sources: &[(14819, 100)] }),
@@ -8766,6 +8906,34 @@ const MORE: &[More] = &[
         talk: "QNO_JUPITER_MAIN_038", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
         limit: QuestLimit::Once, same_day: &[], givers: &[36217], receivers: &[36187],
         sp_exp: 0, gold: 100000, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 1787, code: "QNO_SKYTEMPLE_008", race: None, previous: &[1786],
+            giver: 38948, turn_in: 38948, turn_in_line: 5, ready_line: 6,
+            monsters: &[(43703, 333), (43704, 333), (43705, 333)], collection: None,
+            packages: &[], exp: 133678188, sp: 5000, item_reward: None,
+        },
+        talk: "QNO_SKYTEMPLE_008", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[38948], receivers: &[38948],
+        sp_exp: 0, gold: 629000, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 1801, code: "QNO_SKYTEMPLE_022", race: None, previous: &[1799],
+            giver: 38951, turn_in: 2072, turn_in_line: 6, ready_line: 4,
+            monsters: &[(0, 1)], collection: None,
+            packages: &[44385], exp: 36753600, sp: 2000, item_reward: None,
+        },
+        talk: "QNO_SKYTEMPLE_022", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 5 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[38951], receivers: &[2072],
+        sp_exp: 0, gold: 254000, also: &[], returns: &[],
         visits: &[
         ],
         job: None, deed: None, select: &[],
@@ -8857,6 +9025,20 @@ const MORE: &[More] = &[
     },
     More {
         rule: HuntDefinition {
+            id: 1788, code: "QNO_SKYTEMPLE_009", race: None, previous: &[1787],
+            giver: 38948, turn_in: 38948, turn_in_line: 5, ready_line: 6,
+            monsters: &[(43706, 333), (43707, 333), (43708, 333)], collection: None,
+            packages: &[], exp: 137688174, sp: 5000, item_reward: None,
+        },
+        talk: "QNO_SKYTEMPLE_009", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[38948], receivers: &[38948],
+        sp_exp: 0, gold: 633000, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
             id: 304, code: "QNO_TQ_BAEKRYOUNG_10", race: None, previous: &[303],
             giver: 2021, turn_in: 2021, turn_in_line: 9, ready_line: 16,
             monsters: &[(0, 1)], collection: None,
@@ -8907,6 +9089,20 @@ const MORE: &[More] = &[
         talk: "QNO_SD_MA_026", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
         limit: QuestLimit::Once, same_day: &[], givers: &[26758], receivers: &[26758],
         sp_exp: 0, gold: 5075, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 1789, code: "QNO_SKYTEMPLE_010", race: None, previous: &[1788],
+            giver: 38948, turn_in: 38948, turn_in_line: 5, ready_line: 6,
+            monsters: &[(43709, 333), (43710, 333), (43711, 333)], collection: None,
+            packages: &[], exp: 141818040, sp: 5000, item_reward: None,
+        },
+        talk: "QNO_SKYTEMPLE_010", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[38948], receivers: &[38948],
+        sp_exp: 0, gold: 638000, also: &[], returns: &[],
         visits: &[
         ],
         job: None, deed: None, select: &[],
@@ -8970,6 +9166,20 @@ const MORE: &[More] = &[
     },
     More {
         rule: HuntDefinition {
+            id: 1790, code: "QNO_SKYTEMPLE_011", race: None, previous: &[1789],
+            giver: 38948, turn_in: 38948, turn_in_line: 5, ready_line: 6,
+            monsters: &[(43712, 333), (43713, 333), (43714, 333)], collection: None,
+            packages: &[], exp: 146073780, sp: 5000, item_reward: None,
+        },
+        talk: "QNO_SKYTEMPLE_011", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[38948], receivers: &[38948],
+        sp_exp: 0, gold: 642000, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
             id: 306, code: "QNO_TQ_BAEKRYOUNG_12", race: None, previous: &[305],
             giver: 2021, turn_in: 2021, turn_in_line: 6, ready_line: 7,
             monsters: &[(14820, 100)], collection: Some(CollectionDefinition { items: &[10576], sources: &[(14820, 100)] }),
@@ -9026,6 +9236,20 @@ const MORE: &[More] = &[
     },
     More {
         rule: HuntDefinition {
+            id: 1791, code: "QNO_SKYTEMPLE_012", race: None, previous: &[1790],
+            giver: 38948, turn_in: 22456, turn_in_line: 5, ready_line: 4,
+            monsters: &[(0, 1)], collection: None,
+            packages: &[], exp: 83145600, sp: 19200, item_reward: None,
+        },
+        talk: "QNO_SKYTEMPLE_012", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[38948], receivers: &[22456],
+        sp_exp: 0, gold: 1200000, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
             id: 307, code: "QNO_TQ_BAEKRYOUNG_13", race: None, previous: &[306],
             giver: 2021, turn_in: 23260, turn_in_line: 11, ready_line: 5,
             monsters: &[(0, 1)], collection: None,
@@ -9061,6 +9285,20 @@ const MORE: &[More] = &[
         },
         talk: "QNO_EU_HWAN_2_5", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 5, progress: 3, full: 6 },
         limit: QuestLimit::Once, same_day: &[], givers: &[7505], receivers: &[7505],
+        sp_exp: 0, gold: 0, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 1792, code: "QNO_SKYTEMPLE_013", race: None, previous: &[1791],
+            giver: 22456, turn_in: 43996, turn_in_line: 5, ready_line: 4,
+            monsters: &[(0, 1)], collection: None,
+            packages: &[], exp: 4436400, sp: 0, item_reward: None,
+        },
+        talk: "QNO_SKYTEMPLE_013", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[22456], receivers: &[43996],
         sp_exp: 0, gold: 0, also: &[], returns: &[],
         visits: &[
         ],
@@ -9110,6 +9348,34 @@ const MORE: &[More] = &[
     },
     More {
         rule: HuntDefinition {
+            id: 1793, code: "QNO_SKYTEMPLE_014", race: None, previous: &[1792],
+            giver: 43996, turn_in: 43996, turn_in_line: 5, ready_line: 6,
+            monsters: &[(43717, 666), (43719, 555), (43718, 111)], collection: None,
+            packages: &[], exp: 299158876, sp: 6660, item_reward: None,
+        },
+        talk: "QNO_SKYTEMPLE_014", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[43996], receivers: &[43996],
+        sp_exp: 0, gold: 1550000, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 1802, code: "QNO_SKYTEMPLE_023", race: None, previous: &[1792],
+            giver: 2075, turn_in: 2075, turn_in_line: 5, ready_line: 6,
+            monsters: &[(43718, 500)], collection: Some(CollectionDefinition { items: &[44386], sources: &[(43718, 100), (43716, 100), (43727, 100), (43719, 100), (43720, 100), (43722, 100), (43721, 100), (43717, 100), (43725, 100), (43731, 100), (43728, 100), (43723, 100), (43715, 100), (43724, 100), (43729, 100)] }),
+            packages: &[], exp: 246515960, sp: 0, item_reward: None,
+        },
+        talk: "QNO_SKYTEMPLE_023", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Times(3), same_day: &[], givers: &[2075], receivers: &[2075],
+        sp_exp: 0, gold: 1300000, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
             id: 309, code: "QNO_TQ_BAEKRYOUNG_15", race: None, previous: &[308],
             giver: 2021, turn_in: 2021, turn_in_line: 36, ready_line: 15,
             monsters: &[(0, 1)], collection: None,
@@ -9152,6 +9418,20 @@ const MORE: &[More] = &[
     },
     More {
         rule: HuntDefinition {
+            id: 1794, code: "QNO_SKYTEMPLE_015", race: None, previous: &[1793],
+            giver: 43996, turn_in: 43996, turn_in_line: 5, ready_line: 6,
+            monsters: &[(43722, 666), (43721, 555), (43720, 111)], collection: None,
+            packages: &[], exp: 304331364, sp: 6660, item_reward: None,
+        },
+        talk: "QNO_SKYTEMPLE_015", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[43996], receivers: &[43996],
+        sp_exp: 0, gold: 1560000, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
             id: 310, code: "QNO_TQ_BAEKRYOUNG_16", race: None, previous: &[309],
             giver: 23258, turn_in: 23258, turn_in_line: 19, ready_line: 10,
             monsters: &[(0, 1)], collection: None,
@@ -9174,6 +9454,20 @@ const MORE: &[More] = &[
         talk: "QNO_SD_HW_001", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
         limit: QuestLimit::Once, same_day: &[], givers: &[26756], receivers: &[26758],
         sp_exp: 0, gold: 2450, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 1795, code: "QNO_SKYTEMPLE_016", race: None, previous: &[1794],
+            giver: 43996, turn_in: 43996, turn_in_line: 5, ready_line: 6,
+            monsters: &[(43724, 666), (43725, 555), (43723, 111)], collection: None,
+            packages: &[], exp: 317377638, sp: 6660, item_reward: None,
+        },
+        talk: "QNO_SKYTEMPLE_016", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[43996], receivers: &[43996],
+        sp_exp: 0, gold: 1570000, also: &[], returns: &[],
         visits: &[
         ],
         job: None, deed: None, select: &[],
@@ -9208,6 +9502,20 @@ const MORE: &[More] = &[
     },
     More {
         rule: HuntDefinition {
+            id: 1796, code: "QNO_SKYTEMPLE_017", race: None, previous: &[1795],
+            giver: 43996, turn_in: 43996, turn_in_line: 5, ready_line: 6,
+            monsters: &[(43727, 666), (43728, 555), (43729, 111)], collection: None,
+            packages: &[], exp: 333382284, sp: 6660, item_reward: None,
+        },
+        talk: "QNO_SKYTEMPLE_017", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[43996], receivers: &[43996],
+        sp_exp: 0, gold: 1580000, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
             id: 312, code: "QNO_TQ_BAEKRYOUNG_18", race: None, previous: &[311],
             giver: 23258, turn_in: 2039, turn_in_line: 6, ready_line: 7,
             monsters: &[(0, 1)], collection: None,
@@ -9236,6 +9544,20 @@ const MORE: &[More] = &[
     },
     More {
         rule: HuntDefinition {
+            id: 1797, code: "QNO_SKYTEMPLE_018", race: None, previous: &[1796],
+            giver: 43996, turn_in: 22456, turn_in_line: 5, ready_line: 4,
+            monsters: &[(0, 1)], collection: None,
+            packages: &[], exp: 124718400, sp: 28800, item_reward: None,
+        },
+        talk: "QNO_SKYTEMPLE_018", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[43996], receivers: &[22456],
+        sp_exp: 0, gold: 1800000, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
             id: 646, code: "QNO_SD_HW_004", race: None, previous: &[645],
             giver: 26758, turn_in: 26758, turn_in_line: 5, ready_line: 6,
             monsters: &[(32811, 100)], collection: Some(CollectionDefinition { items: &[24987], sources: &[(32811, 100)] }),
@@ -9244,6 +9566,20 @@ const MORE: &[More] = &[
         talk: "QNO_SD_HW_004", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
         limit: QuestLimit::Once, same_day: &[], givers: &[26758], receivers: &[26758],
         sp_exp: 0, gold: 4900, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 1803, code: "QNO_SKYTEMPLE_024", race: None, previous: &[1797],
+            giver: 9274, turn_in: 9274, turn_in_line: 5, ready_line: 6,
+            monsters: &[(43718, 10)], collection: Some(CollectionDefinition { items: &[44387], sources: &[(43718, 100), (43716, 100), (43727, 100), (43719, 100), (43720, 100), (43722, 100), (43721, 100), (43717, 100), (43725, 100), (43731, 100), (43728, 100), (43723, 100), (43715, 100), (43724, 100), (43729, 100)] }),
+            packages: &[], exp: 161594000, sp: 0, item_reward: None,
+        },
+        talk: "QNO_SKYTEMPLE_024", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[9274], receivers: &[9274],
+        sp_exp: 0, gold: 774000, also: &[], returns: &[],
         visits: &[
         ],
         job: None, deed: None, select: &[],
@@ -9264,6 +9600,20 @@ const MORE: &[More] = &[
     },
     More {
         rule: HuntDefinition {
+            id: 1804, code: "QNO_SKYTEMPLE_025", race: None, previous: &[1803],
+            giver: 9274, turn_in: 43996, turn_in_line: 6, ready_line: 4,
+            monsters: &[(0, 1)], collection: None,
+            packages: &[44387], exp: 2957600, sp: 0, item_reward: None,
+        },
+        talk: "QNO_SKYTEMPLE_025", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 5 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[9274], receivers: &[43996],
+        sp_exp: 0, gold: 0, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
             id: 648, code: "QNO_SD_HW_006", race: None, previous: &[647],
             giver: 26758, turn_in: 26758, turn_in_line: 5, ready_line: 6,
             monsters: &[(32722, 100)], collection: Some(CollectionDefinition { items: &[24989], sources: &[(32722, 100), (32726, 100)] }),
@@ -9272,6 +9622,20 @@ const MORE: &[More] = &[
         talk: "QNO_SD_HW_006", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
         limit: QuestLimit::Once, same_day: &[], givers: &[26758], receivers: &[26758],
         sp_exp: 0, gold: 4900, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 1805, code: "QNO_SKYTEMPLE_026", race: None, previous: &[1804],
+            giver: 43996, turn_in: 38948, turn_in_line: 6, ready_line: 4,
+            monsters: &[(0, 1)], collection: None,
+            packages: &[44387], exp: 66516480, sp: 2775, item_reward: None,
+        },
+        talk: "QNO_SKYTEMPLE_026", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 5 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[43996], receivers: &[38948],
+        sp_exp: 0, gold: 430000, also: &[], returns: &[],
         visits: &[
         ],
         job: None, deed: None, select: &[],

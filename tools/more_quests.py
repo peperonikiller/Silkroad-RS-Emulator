@@ -148,6 +148,10 @@ SPEECHES = {
     # Arabia: the city, the fields and the two dungeons.
     '1448-1452 1455-1462 1466-1470 1473-1483 1487-1496 1499-1503 1506-1516 1752-1761 1763 1764': {},
     '1453 1454 1463-1465 1471 1472 1484-1486 1497 1498 1504 1505 1762': dict(progress=5, full=4, turn=6, ready=7),
+    # The Sky Temple. The talks have no notice of their own, so the reminder is the notice.
+    '1781-1790 1793-1796 1798 1799 1802 1803': {},
+    '1780 1791 1792 1797': dict(ready=4),
+    '1800 1801 1804 1805': dict(full=5, turn=6, ready=4),
 }
 # The name of an earlier quest in brackets behind the repeat limit. Other
 # prerequisites are the links in QuestContentsData.
@@ -156,6 +160,7 @@ NAMED = {129: 128, 256: 254, 257: 256, 258: 255, 259: 258, 123: 89, 126: 125, 13
 # from the single quests, but backwards from those that repeat.
 JUPITER = range(915, 1042)
 ARABIA = [*range(1448, 1517), *range(1752, 1765)]
+SKY_TEMPLE = range(1780, 1806)
 # "Series (Supply Run)", like 963. Only 963 has the link.
 # The links to 939 and 942 come from the quests that lead to the same people through the other
 # entrance. The players see the notes. 1507 reports what 1506 did, without a link.
@@ -196,6 +201,8 @@ PLACES = {140: ([f'{n:02}' for n in range(1, 8)], 1), 418: ([], 1), 141: ([], 1)
 # of which the client has two items with one name. The second one is not used elsewhere.
 BORROWED = {41: ['ITEM_QNO_KT_SMITH_2_01'], 312: ['ITEM_QNO_TQ_BAEKRYEONG_17_02']} | {376 + n: [f'ITEM_QNO_RM_ARCHEMY_{n}'] for n in range(1, 9)}
 BORROWED |= {i: [f'ITEM_QNO_AR_{i - 1661:03}'] for i in (1752, 1756, 1761, 1762)}
+# The last two deliveries carry the traces of 1803.
+BORROWED |= {i: [f'ITEM_QNO_SKYTEMPLE_{min(i - 1779, 24):03}'] for i in range(1798, 1806)}
 # The player collects something or waits. The second objective belongs to the waiting.
 OR_WAITS = {137}
 # The Forgotten World. Quest.txt has no monsters for these quests, so they come from the task text,
@@ -398,7 +405,7 @@ FOR_EVERYBODY = {29}
 # the one of Jupiter and the hideout of Kalia.
 OPEN_CAVES = {-32767, -32761, -32762, -32763, -32764, -32752, -32749, -32748, -32747, -32746, -32743}
 # Areas in RefRegion.txt that players cannot reach, or only in a copy of their own.
-CLOSED_AREAS = ('ARABIA_DUNGEON', 'ARABIA_FIELD_02_BOSS', 'JUPITER_A', 'JUPITER_B', 'OTHER_SKYTEMPLE')
+CLOSED_AREAS = ('ARABIA_DUNGEON', 'ARABIA_FIELD_02_BOSS', 'JUPITER_A', 'JUPITER_B')
 
 
 def load(root):
@@ -425,6 +432,7 @@ def load(root):
     data.names = {r[2]: r[5] for r in table('ItemData')}
     data.texts = {r[2]: r[9] for name in ('textquest_otherstring', 'textquest_queststring', 'textquest_speech&name')
                   for r in table(name) if len(r) >= 10 and r[9] != '0'}
+    data.objects = {r[2]: r[9] for r in table('TextData_Object') if len(r) >= 10}
     data.regions = collections.defaultdict(set)
     for row in rows('NpcPos'):
         data.regions[int(row[0])].add(int(row[1]))
@@ -519,6 +527,19 @@ def forgotten_monsters(data, i):
     return [codes(FORGOTTEN[name]) for name in names]
 
 
+def sky_monsters(data, i):
+    """A list of codes for each objective. Quest.txt has none, the task text has the names."""
+    text = re.search(r'Monster (.*?) ?\u25c8', plain(data.texts[data.quests[i][8]]), re.S)[1].strip()
+    standing = {code: r for code, r in data.actors.items() if re.match('MOB_SKYTEMPLE_[ABC]_', code) and data.regions[int(r[1])]}
+    everywhere = {'All monsters in the Shambhala(Ice Temple)': 'A', 'All monsters in the Shambhala(Fire Temple)': 'B',
+                  'All monsters in the Temple of Destruction': 'C'}
+    if text in everywhere:
+        return [sorted(code for code in standing if code.startswith(f'MOB_SKYTEMPLE_{everywhere[text]}_'))]
+    found = [[code for code, r in standing.items() if data.objects[r[5]] == name.strip()] for name in text.split(',')]
+    require(all(len(codes) == 1 for codes in found), (i, text, found))
+    return found
+
+
 def generate(data):
     speech = {}
     for quests, lines in SPEECHES.items():
@@ -528,11 +549,11 @@ def generate(data):
     by_code = {row[2]: i for i, row in data.quests.items()}
     previous = collections.defaultdict(list)
     for i in speech:
-        for follower in data.contents[data.quests[i][2]][3].split(',') if i not in JUPITER and i not in ARABIA else []:
+        for follower in data.contents[data.quests[i][2]][3].split(',') if i not in JUPITER and i not in ARABIA and i not in SKY_TEMPLE else []:
             if by_code.get(follower) in speech:
                 previous[by_code[follower]].append(i)
     for i in speech:
-        family = next((family for family in (JUPITER, ARABIA) if i in family), None)
+        family = next((family for family in (JUPITER, ARABIA, SKY_TEMPLE) if i in family), None)
         if family:
             previous[i] = before_in_note(data, i, family)
             require(set(previous[i]) <= set(speech), (i, previous[i]))
@@ -623,6 +644,10 @@ def quest(data, i, lines, previous, bands, daily):
         require(not pay and not data.gifts[i], code)
         found = re.search(r'(?:EXP|Experience) (\d+) / Skill (?:Points|Exp) (\d+) / GOLD (\d+) ', plain(data.texts[row[8]]))
         exp, sp, gold = (int(n) for n in found.groups())
+    elif i in SKY_TEMPLE:
+        require(not pay and not data.gifts[i], code)
+        found = re.search(r'Reward\s*EXP (\d+)(?: / Skill Points (\d+))?(?: / GOLD (\d+))?\s', plain(data.texts[row[8]]))
+        exp, sp, gold = (int(n or 0) for n in found.groups())
     prefix = 'ITEM_' + code.replace('BAEKRYOUNG', 'BAEKRYEONG') + '_'
     if code.startswith('QSP_DAILY_'):
         prefix = 'ITEM_' + code[:12] + '_'
@@ -726,7 +751,7 @@ def quest(data, i, lines, previous, bands, daily):
         require(all(counts), (code, texts))
         amounts = [int(m[2]) for m in counts]
         require({m[1] for m in counts} <= {'Hunt', 'Hunting', 'Defeat', 'Collect', 'Collecting', 'Gathering', 'Make', 'Find'} and all(0 < n <= 1000 for n in amounts), code)
-        forgotten = code.startswith('QNO_FW_')
+        forgotten = code.startswith(('QNO_FW_', 'QNO_SKYTEMPLE_'))
         level = not forgotten and re.search(r'Monsters? (?:Lv|level) ?(\d+) ?[-~] ?(\d+)', plain(data.texts.get(row[8], '')))
         if level:
             low, high = int(level[1]), int(level[2])
@@ -738,7 +763,7 @@ def quest(data, i, lines, previous, bands, daily):
             monsters = [(band(data, low, high)[0], amounts[0])]
             collection = f'Some(CollectionDefinition {{ items: {rust(chosen)}, sources: {name} }})'
         elif forgotten:
-            groups = [[actor[name] for name in names] for names in forgotten_monsters(data, i)]
+            groups = [[actor[name] for name in names] for names in (sky_monsters if i in SKY_TEMPLE else forgotten_monsters)(data, i)]
             require(len(groups) == len(amounts), (code, groups))
             monsters = [(group[0], n) for group, n in zip(groups, amounts)]
             if counts[0][1] == 'Collect':

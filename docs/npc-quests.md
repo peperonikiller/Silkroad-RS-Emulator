@@ -13,7 +13,7 @@ The regional table uses the extracted Media data. Run `python tools/regional_que
 | Inventory expansions with monster drops | 6 |
 | Goods Supplier equipment gifts | 64 |
 | Egypt field quests | 116 |
-| Hunts, collections, deliveries and errands with limits, jobs or deeds | 667 |
+| Hunts, collections, deliveries and errands with limits, jobs or deeds | 693 |
 | Egypt temple | 27 |
 | Genie's Lamp, see [genie](systems/genie.md) | 35 |
 | Weekend gifts of Event So-Ok | 4 |
@@ -52,7 +52,7 @@ The server offers five Chinese or nine European weapons. It resolves a six-piece
 
 ## Further quests
 
-`tools/more_quests.py` generates 667 rules: the way to the berserk level (28, see [Test Arena](systems/test-arena.md)), Tomb of Qin-Shi (59), Roc Mountain (38, six of them for the [key of the peak](#the-key-of-mount-roc)), Taklamakan (9), Egypt (83), [Forgotten World](systems/forgotten-world.md) (98), beginner support (6), job quests (96), trade markets (3), potion merchants (3), first steps (4), daily quests (30), Jupiter (129) and Arabia (82). Its tables name the quests and the speeches. Targets, amounts, people, limits and rewards come from the client data. Run `python tools/more_quests.py PATH_TO_TEXTDATA --check`. None of these quests was tested with the official client yet.
+`tools/more_quests.py` generates 693 rules: the way to the berserk level (28, see [Test Arena](systems/test-arena.md)), Tomb of Qin-Shi (59), Roc Mountain (38, six of them for the [key of the peak](#the-key-of-mount-roc)), Taklamakan (9), Egypt (83), [Forgotten World](systems/forgotten-world.md) (98), beginner support (6), job quests (96), trade markets (3), potion merchants (3), first steps (4), daily quests (30), Jupiter (129), Arabia (82) and the Sky Temple (26). Its tables name the quests and the speeches. Targets, amounts, people, limits and rewards come from the client data. Run `python tools/more_quests.py PATH_TO_TEXTDATA --check`. None of these quests was tested with the official client yet.
 
 **Repeats.** The limit is the one in the client text: once, a number of times, without limit, or once a day. `character_quests` counts the completions. A quest can be taken again only after the reward of the last time was stored. Giving up a repeated quest keeps the count.
 
@@ -195,11 +195,13 @@ The skill points for seeds and fruits are the numbers of the client. The next qu
 
 1116 and 1122 are talks without a reward, as the client says. 1121 and 1127 are notices without a receiver and are not offered.
 
-**826 and 876** ask for goods of monsters from level 111 to 120. They are offered on a server with a highest level of 111 or more, with the monsters of the [field of Jupiter](systems/jupiter.md). The monsters of Arabia begin at level 121, the Sky Temple is closed, and the [temple of Jupiter](systems/jupiter-temple.md) has copies, so their monsters do not count.
+**826 and 876** ask for goods of monsters from level 111 to 120. They are offered on a server with a highest level of 111 or more, with the monsters of the [field of Jupiter](systems/jupiter.md). The monsters of Arabia begin at level 121, those of the Sky Temple at 131, and the [temple of Jupiter](systems/jupiter-temple.md) has copies, so their monsters do not count.
 
 **915 to 1041, Jupiter.** 42 quests of the field and 85 of the temple, under the same condition. See [Jupiter](systems/jupiter.md) and its [temple](systems/jupiter-temple.md).
 
 **1448 to 1516 and 1752 to 1764, Arabia.** 82 quests, on a server with a highest level of 121 or more. The reward table has no rows for them, so the rewards come from the task texts. See [Arabia](systems/arabia.md) and its [dungeons](systems/arabia-dungeon.md).
+
+**1780 to 1805, Sky Temple.** 26 quests, on a server with a highest level of 125 or more, most of them from 131. Monsters and rewards come from the task texts. See [Sky Temple](systems/sky-temple.md).
 
 ## Reproducing the live coverage count
 
