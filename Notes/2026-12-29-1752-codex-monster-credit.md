@@ -1,8 +1,8 @@
 # Monster targeting and kill credit
 
-Codex (Pep) · In progress · Owner assigned combat 5, server verification · [Claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8203911227)
+Codex (Pep) · Handoff · Owner assigned combat 5, server verification · [Claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8203911227)
 
-Branch `fix/monster-damage-credit`, server only. Official 1.696. The first pet attack redirected subsequent swings even when the owner dealt more. Compare actual HP lost for targeting and pool contributions for kill credit. DamageReceiver, damage, status ticks, party membership, companion defence, action areas, movement, visibility, Unique and tests. A Unique waits 30 seconds idle at home before clearing HP and credit, a local default. No new packets or Rust client work.
+Branch `fix/monster-damage-credit`, server only. [PR #238](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/238). Official 1.696. The first pet attack redirected subsequent swings even when the owner dealt more. Compare actual HP lost for targeting and pool contributions for kill credit. DamageReceiver, damage, status ticks, party membership, companion defence, action areas, movement, visibility, Unique and tests. A Unique waits 30 seconds idle at home before clearing HP and credit, a local default. No new packets or Rust client work.
 
 ## Verification
 
@@ -16,6 +16,6 @@ Owner follow-up. Cap direct monster pursuit per player, combat pet and job trans
 
 ## Integration checks
 
-Combined with #235 and #236 at 080d0a66. Workspace check passed. The locked agent, persistence, protocol and game-base suites passed 1,522 + 18 + 241 + 41 tests. The default agent run skipped 366 opt-in tests. Applied the migrations on an empty PostgreSQL database and checked all existing character GM grants, explicit grants and rejection of an invalid command. Both pet persistence checks passed separately.
+Combined with #235 and #236 at 080d0a66. Workspace check passed. The locked agent, persistence, protocol and game-base suites passed 1,522 + 18 + 241 + 41 tests. The default agent run skipped 366 opt-in tests. Applied the migrations on an empty PostgreSQL database and checked all existing character GM grants, explicit grants and rejection of an invalid command. Seven opt-in checks passed separately. These covered both pet persistence paths, portal offline training on a fresh database, world startup with systems enabled and disabled, attack pet combat and Fellow combat with official game data. The temporary databases were removed. No live restart in this integration pass.
 
 To verify in the official client, pull seven monsters on a player, then let a combat pet draw separate threat. Kill an attacker and check that a waiting monster can take the open place. Repeat with a loaded transport and a raid wave. During a siege, draw seven besiegers from the stone and confirm the seventh stays on the stone. No new client or database changes for the cap. The agent needs a restart for deployment. The separate GM controls migration belongs to #236.
