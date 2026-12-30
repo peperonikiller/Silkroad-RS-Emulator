@@ -11,8 +11,8 @@ The field of Jupiter with its camp, 780 nests of monsters from level 111 to 120 
 - **Read.** The 111 in the link is its service level. It belongs to the highest level of the server, not to the player.
 - **Read.** The gate in the camp can be the return point. `TeleportData.txt` marks 208 as one.
 - **Read.** The camp has eight people: Avrill 36187, Brandon 36188, Chrom 36189, Born 36190, Footco 36191, Titi 36192, and the two traders 39626 and 39627. Will 36218 stands at the temple gate, region 22219.
-- **Read.** Kidemonas (40770, level 120), a unique, has eleven places here. It follows the same rules as the other uniques.
-- **Local.** `JUPITER_FIELD = 1` in `configs/cluster/region_bind_assoc.toml`. A server with a lower highest level does not load the area at all, whatever the file says (`silkroad-agent/src/game/jupiter.rs`). So it needs no memory there, and the quests are not offered.
+- **Read.** Kidemonas (40770, level 120), a unique, has eleven places here and stands at one of them at a time, see [the uniques of the later areas](arabia.md#unique-monsters).
+- **Local.** `JUPITER_FIELD = 1` in `configs/cluster/region_bind_assoc.toml`. A server with a lower highest level does not load the area at all, whatever the file says (`silkroad-agent/src/game/late_areas.rs`). So it needs no memory there, and the quests are not offered.
 
 ## Quests
 

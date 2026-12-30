@@ -29,7 +29,7 @@ A dungeon is one region with bit 15 set in its number. `dungeon/dungeoninfo.txt`
 | 801B, 801C | Secret tomb | | 46 | 150 to 170 | | Not enterable at the level cap of 110 |
 | 8008 | | `gngwc` | | | | Switched off in the client's own list |
 
-`configs/cluster/region_bind_assoc.toml` still decides which areas load. The areas above level 110 stay off there, except for [Jupiter](jupiter.md). [Closed places](closed-places.md) lists every gate and world of the client that nobody can enter, with the reason.
+`configs/cluster/region_bind_assoc.toml` still decides which areas load. The areas above level 110 stay off there, except for [Jupiter](jupiter.md) and [Arabia](arabia.md), which only load on a server with a higher limit. [Closed places](closed-places.md) lists every gate and world of the client that nobody can enter, with the reason.
 
 ## Gates
 
