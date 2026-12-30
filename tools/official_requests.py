@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 DIGEST = "52118aaf075877851483d400b6b2905943e47b97b971d85b6cf59c3032c32d34"
 
 
-def writers(image):
+def writers(image, *, full_range=False):
     # Restrict fixed 1.696 addresses and section bounds to the exact inspected file.
     if hashlib.sha256(image).hexdigest() != DIGEST:
         raise ValueError("Unrecognized executable. Recheck section offsets and writer calls first.")
@@ -22,7 +22,8 @@ def writers(image):
     found = defaultdict(list)
     for match in re.finditer(rb"\x68(..)\x00\x00\xe8(....)", code, re.S):
         op = int.from_bytes(match[1], "little")
-        if not (0x3000 <= op < 0x3550 or 0x7000 <= op < 0x7550):
+        limit = 0x1000 if full_range else 0x550
+        if not (0x3000 <= op < 0x3000 + limit or 0x7000 <= op < 0x7000 + limit):
             continue
         address = 0x401000 + match.start()
         if address + 10 + int.from_bytes(match[2], "little", signed=True) != 0x7cc270:
