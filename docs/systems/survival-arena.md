@@ -82,7 +82,7 @@ The server needs the migrations `20261229000017_event_claims`, `20261229000021_s
 
 The table has no draw for a solo match. The server counts it like a loss.
 
-"Buy title" at the manager opens the shop of the four crests, each a title for a time. Two cost 280 coins and two 340.
+"Buy title" at the manager opens the shop of the four crests, each a title for a time. Two are bought with party coins (280 for 41315, 340 for 41339) and two with solo coins (280 for 41340, 340 for 41341).
 
 ## Local choices
 

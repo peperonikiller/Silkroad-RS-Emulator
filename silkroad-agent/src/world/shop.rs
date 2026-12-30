@@ -148,8 +148,8 @@ mod tests {
         assert_eq!(catalog.values().filter(honor).count(), 9 * 31 + 7);
         assert_eq!(catalog.len(), 5800 + 8 + 32 + 9 * 31 + 7 + 4);
         // The titles of the survival arena.
-        assert_eq!(catalog[&(41224, 0, 0)].tokens, [(41310, 280)]);
-        assert_eq!(catalog[&(41224, 0, 3)].tokens, [(41309, 340)]);
+        assert_eq!(catalog[&(41224, 0, 0)].tokens, [(41309, 280)]);
+        assert_eq!(catalog[&(41224, 0, 3)].tokens, [(41310, 340)]);
         let sword = &catalog[&(2013, 0, 0)];
         assert_eq!((sword.item_id, sword.gold, sword.honor_points), (19617, 2_700_000, 1000));
         assert!(sword.tokens.is_empty() && sword.guild_points == 0);

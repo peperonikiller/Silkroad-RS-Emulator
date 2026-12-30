@@ -718,8 +718,8 @@ fn a_victory_gives_everybody_inside_one_coin() {
     game.enter(member, PARTY);
     game.send(leader, BattlefieldRequest::Begin);
     for wave in 0..2 {
+        let mob = game.monsters()[0];
         game.step(10);
-        let mob = *game.monsters().last().unwrap();
         assert!([&pl, &pm].iter().all(|peer| sent::<ItemChestNotify>(peer).is_empty()), "{wave}");
         game.app.world_mut().despawn(mob);
         game.step(1);
