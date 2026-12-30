@@ -141,6 +141,14 @@ pub enum SurvivalEvent {
     MovingIn { seconds: u8 },
 }
 
+/// Handler 00E0D8F0. "The arena is in progress", for somebody who did not
+/// see it open. The client only shows the text.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, ByteSize, Packet, PartialEq, Eq)]
+#[packet(opcode = 0x3607)]
+pub struct SurvivalInProgress {
+    pub kind: u8,
+}
+
 impl SurvivalEvent {
     /// `RoundWinner` for a round that both teams lose.
     pub const NOBODY: u8 = 0xff;
@@ -285,5 +293,6 @@ pub fn register_agent_packets(
         .register_incoming::<RankingRequest>()
         .register_outgoing::<SurvivalReply>()
         .register_outgoing::<SurvivalEvent>()
+        .register_outgoing::<SurvivalInProgress>()
         .register_outgoing::<RankingReply>()
 }

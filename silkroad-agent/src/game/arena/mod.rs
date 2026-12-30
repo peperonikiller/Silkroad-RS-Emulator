@@ -155,6 +155,7 @@ pub(super) fn install(app: &mut App) {
     app.init_resource::<Arena>()
         .init_resource::<records::Results>()
         .add_systems(Update, scheduler::poll.before(desk::open_and_close))
+        .add_systems(Update, desk::tell_newcomers.before(desk::open_and_close).run_if(running))
         .add_message::<PlayerInputEvent<BattleArenaRequest>>()
         .add_message::<PlayerInputEvent<SurvivalRequest>>()
         .add_message::<PlayerInputEvent<FlagRegistration>>()

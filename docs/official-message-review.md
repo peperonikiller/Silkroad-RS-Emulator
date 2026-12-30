@@ -14,6 +14,7 @@ The layouts come from the handler at the given address in the client named in [s
 | `30DA`, `B0DB` | Collecting something in the world, and its end | [Gathering](systems/gathering.md) |
 | `3CA2`, `3567` | A scene starts and ends | [Test arena](systems/test-arena.md#the-scene-of-a-ritual) |
 | `304D` | u32 item on the ground: the owner lock ends (`00DDCEA0`). An item that the client does not know is ignored | Below |
+| `3607` | u8 kind: "Survival Arena is in progress" (`00E0D8F0`) | [Survival arena](systems/survival-arena.md) |
 
 `304D` goes to everybody who sees the item. Only the two coins `ITEM_ETC_SD_TOKEN_03` and `_04` become free here, after 30 seconds. All other loot stays with its owner until it disappears, which is a choice of this server.
 
@@ -60,7 +61,6 @@ The layouts come from the handler at the given address in the client named in [s
 | `3587`, `B586` | `00E08F20`, `00E08C20` | Web pages and surveys | No such pages |
 | `B4F8`, `B58A` | `00DE4DE0`, `00DB97D0` | Replies to `74F8` and `758A` | Both requests are not accepted |
 | `B620` | `00E0B260` | u8 1, 2 or 3, after some a u8 level: an item as support for a level | No such support. The rewards are a decision of the owner |
-| `3607` | `00E0D8F0` | [Survival arena](systems/survival-arena.md) | Another task |
 | `34F2`, `3603`, `B4E3` | `00E067C0`, `00DFC5E0`, `00DFC570` | Moon event | Seasonal |
 | `34F3`, `34F4` | `00DFB980`, `00DFBE80` | Halloween | Seasonal |
 | `34FB`, `B4F9` | `00DFA6B0`, `00DFA4A0` | [Prize draw](systems/prize-draw.md) | Another task |

@@ -38,7 +38,9 @@ The client reads the block in `B045` for this NPC in any case. The server theref
 | `17` | none | Clears the state |
 | `18` | u8 seconds | Moving soon |
 
-Read, but not sent: `11` (registered by the party leader), `03` and `19` (opens in), `09`, `0A`, `0F`, `16`, and `3607`.
+Read, but not sent: `11` (registered by the party leader), `03` and `19` (opens in), `09`, `0A`, `0F` and `16`.
+
+`3607` (u8 kind) shows "Survival Arena is in progress. To participate, speak with the Arena Manager in town." It changes nothing else in the client. The server sends it once to a player who signs in while the arena is open and has the level for it. The text is read, the moment is a local choice.
 
 Errors are texts of category `28`: `C403` level, `C404` situation, `C405` not open, `C407` not the leader, `C408` no result, `C40B` dead, `C40C` job outfit, `C40E` riding, `C40F` trading, `C410` called off, `C417` no party, `C419` party size.
 

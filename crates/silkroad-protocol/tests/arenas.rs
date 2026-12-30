@@ -120,6 +120,8 @@ fn survival_events_match_the_client() {
     assert_eq!(sized(&Event::Timer { unknown: 0, millis: 1000 }), [0x15, 0, 0xe8, 3, 0, 0]);
     assert_eq!(sized(&Event::Reset), [0x17]);
     assert_eq!(sized(&Event::MovingIn { seconds: 10 }), [0x18, 10]);
+    // 00E0D8F0
+    assert_eq!(sized(&SurvivalInProgress { kind: 1 }), [1]);
 }
 
 #[test]
