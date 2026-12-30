@@ -1,13 +1,31 @@
-# Official iSRO 1.696 compatibility roadmap
+# Official international Silkroad parity roadmap
 
-> [!IMPORTANT]
-> **Start here before choosing work.** Check the [pinned progress tracker](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/1) for active work, completed steps and blockers. Start with the highest-priority open feature unless the owner has assigned another task. Verify it on the server with the official client, then integrate it in the Rust client.
+Our goal is to match how international Silkroad Online plays. **Verified Level 140** is the first milestone. Use the official 1.696 client on Rusty and compare the same actions on live iSRO. Record the reference date, version if known, conditions and any differences between eras. Keep the Rust client paused. Leave F10 for the owner's final walkthrough.
 
-[Server roadmap](https://github.com/peperonikiller/Silkroad-RS-Emulator/blob/main/ROADMAP.md) · [Rust client roadmap](https://github.com/peperonikiller/Silkroad-Rust-Client/blob/main/ROADMAP.md) · [Agent rules](AGENTS.md)
+[Scenario inventory](docs/parity-audit.md) · [Admin parity tracker](https://pepmedia.duckdns.org/admin#parity) · [Contributor board](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54) · [Progress and history](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/1) · [Agent rules](AGENTS.md)
+
+## Development order
+
+| Phase | Focus | Evidence to collect |
+| --- | --- | --- |
+| 1 | Core gameplay and stability | Start with a clean login, movement across regions, visibility, combat, death, returns and reconnect. Reproduce failures from both sides where applicable. |
+| 2 | Economy and items | Compare costs, inventory mutations, improvements, trades and drops, including cancellations, full bags and rejected actions. |
+| 3 | World and quests | Walk the routes, check gates, spawns, objectives and payouts, then repeat across a reset. |
+| 4 | Multiplayer and competition | Verify eligibility, credit, scoring and rewards from multiple accounts, including an interruption. |
+| 5 | Events and services | Check NPC menus, counters, exchanges and event windows against the applicable season. |
+| 6 | Full progression | Play Chinese and European characters from creation to 140 at reference rates without GM assistance. Log blockers, balance differences and saved progression. |
+
+Start in the earliest phase with an unclaimed check unless the owner assigns work. Claim one action on the board and link the note before editing. A contributor without admin access can use the [inventory](docs/parity-audit.md) and submit evidence in the PR for an admin to record. File new discoveries as separate checks with stable IDs. Include Jupiter, Arabia and Sky Temple. Compare the 110→111, 120→121, 130→131 and 139→140 transitions, including rewards at the cap. Keep content requiring a player above 140, Rusty-specific features and deferred work separate from the milestone.
+
+## How to read progress
+
+- **Missing** identifies an action with no known working route. **Partial** means a known gap or assumption remains. **Implemented** means a server path exists.
+- **Tested** needs a reproducible local result and revision. **Verified** also needs matching live iSRO evidence under equivalent conditions. A menu can prove an option exists while leaving reward rules open.
+- **Custom** identifies intentional Rusty features. Preserve them separately. Reopen affected comparisons when behavior changes. The verified count describes only the listed checks. The inventory will grow during review.
 
 ## Current progress
 
-The next priority is still a live repair and buyback comparison. The server already implements those operations. Capture any difference between the price shown, the amount charged and the saved state before changing the rules.
+The following area numbers refer to the original checklist. Repair and buyback passed an isolated test on `aa372c5b`. Use the [comparison](#priority-1-playtest) to check remaining differences with live iSRO during phase 2.
 
 | Area | Implemented or observed | Next verification |
 | --- | --- | --- |
@@ -17,11 +35,13 @@ The next priority is still a live repair and buyback comparison. The server alre
 | 3 · Mounts | The official client successfully summoned, rode and dismissed an Ironclad Horse. The Rust client renders riders. The agent feature `riding-horses` is on by default. | Verify a second observer, region crossings, reconnect, other horse tiers and remaining pet interactions. |
 | 4 · Alchemy | The agent handles [six request families](https://github.com/peperonikiller/Silkroad-RS-Emulator/blob/main/docs/alchemy.md). The official window submitted enhancement and stone requests. | Check that the result waits for the yellow progress bar and verify saved item changes. The [Rust alchemy window](https://github.com/peperonikiller/Silkroad-Rust-Client/blob/main/docs/alchemy-1696.md) supports reinforcement, stones, material processing and classic dismantling. |
 | 5 · Combat | HP, MP and Vigor use independent [cooldown groups](https://github.com/peperonikiller/Silkroad-RS-Emulator/blob/main/docs/auto-potion.md#recovery-item-cooldowns). Flat recovery uses level and effective STR/INT over five installments. Percentage grains act immediately. See [amounts and timing](docs/auto-potion.md#recovery-amounts). | Compare amounts and time grain and potion swaps on both origins, including Panic and Combustion, with the official client first. |
-| 6 · Quests | The last audit counted 991 of 1,248 records available. | Re-run the audit after changes and test a blocked chain through turn-in. |
+| 6 · Quests | The last audit counted 1,245 of 1,248 records available. | Re-run the audit after changes and test a blocked chain through turn-in. |
 
 [Gameplay checks to add or complete](#gameplay-checks-to-add-or-complete) · [Development order](#development-order)
 
 ## Priority 1 playtest
+
+Historical equipment checklist · phase 2
 
 **Make equipment wear and repair work from combat through reconnect.** The agent and Rust client now handle wear, paid repairs and NPC buyback. The [merchant notes](https://github.com/peperonikiller/Silkroad-RS-Emulator/blob/main/docs/npc-merchants.md) separate packet tests from open gameplay checks. Start with one weapon and one repair NPC in the official client.
 
@@ -29,11 +49,11 @@ The next priority is still a live repair and buyback comparison. The server alre
 2. Repair one damaged item. Compare the quoted price, actual gold deduction, item durability and inventory update. Reconnect and check the same values.
 3. Test Repair All with damaged and intact gear. Verify that intact items cost nothing. Repeat with insufficient gold and an invalid or expired NPC interaction. Verify that rejected actions leave gold and items unchanged.
 4. Sell a damaged, upgraded item and buy it back. Check its upgrade, durability and gold. Try six sales, restore a middle entry and check the list after logout.
-5. Repeat the verified scenario in the Rust client against the same server revision. Include the results and remaining differences in the linked work item.
+5. Record the server revision, live reference and any differences with the tested result.
 
 ## Gameplay checks to add or complete
 
-Follow the [development order](#development-order). Start each check on the server with the official iSRO 1.696 client, then repeat it in Rust. Record the server revision, the result each player saw and any saved values that changed. Track results in the [shared issue](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/1).
+Use the phases above for priority. Record the tested revision, what each participant saw and the saved values after reconnecting.
 
 ### Equipment and parties
 
@@ -57,11 +77,11 @@ Follow the [development order](#development-order). Start each check on the serv
 - **12 · Unique monster notices.** Tiger Girl has been seen spawning. Players report missing server-wide spawn and kill notices. Observe a full spawn-to-kill cycle with players in different regions. Verify everyone receives one notice per event, with the correct Unique name and the killer identified on defeat. Repeat for other Uniques and check that entering a region does not repeat a notice.
 - **13 · All matchmade activities.** List every activity offered by the official matchmaking menus, including unavailable modes. For each, test eligible solo and party registration, rejection, cancellation, timeout, team formation, entry, disconnects, scoring, rewards and return to town or the original location. Record each mode separately, starting with [Battle Arena](https://github.com/peperonikiller/Silkroad-RS-Emulator/blob/main/docs/systems/battle-arena.md).
 
-## Development order
+## Legacy area numbers
 
-The rows describe remaining work in areas with varying levels of support. Use the tracker for current progress. Choose a specific player action within a row for each change.
+Older notes use these numbers to identify systems. Use the six phases above to plan work.
 
-| Priority | System | What to implement and verify |
+| Area | System | What to implement and verify |
 | ---: | --- | --- |
 | 1 | Inventory and equipment | Durability loss, repair costs, merchant buyback, equipment and avatar bonuses, slot and equip restrictions. Check item and gold totals after reconnecting. |
 | 2 | Player trading | Invite, accept, exchange items and gold, confirm, cancel and disconnect. Verify both inventories and prevent duplicate transfers. |
@@ -84,8 +104,8 @@ The rows describe remaining work in areas with varying levels of support. Use th
 The following baseline comes from the initial team snapshot. Update the linked audits when behavior changes.
 
 - The [request review](https://github.com/peperonikiller/Silkroad-RS-Emulator/blob/main/docs/official-request-review.md) found 181 candidate request IDs, with 109 needing manual routing review. These counts measure the scan's coverage. Check the [triage notes](https://github.com/peperonikiller/Silkroad-RS-Emulator/blob/main/docs/official-request-triage.md) and the current handler before concluding that a feature is missing.
-- The [merchant audit](https://github.com/peperonikiller/Silkroad-RS-Emulator/blob/main/docs/npc-merchants.md) covers repairs and buyback. Pet and summon purchases and some currency rules remain open. The [consignment handler](https://github.com/peperonikiller/Silkroad-RS-Emulator/blob/main/silkroad-agent/src/game/social.rs) currently returns an empty list.
-- The [quest audit](https://github.com/peperonikiller/Silkroad-RS-Emulator/blob/main/docs/npc-quests.md) found **991 of 1,248 quests available (79.4%)**. Of the other 257, 252 are above level 110, and the index has the reason for each. Use the [quest index](https://github.com/peperonikiller/Silkroad-RS-Emulator/blob/main/docs/quest-coverage.tsv) to choose a chain.
+- The [merchant audit](https://github.com/peperonikiller/Silkroad-RS-Emulator/blob/main/docs/npc-merchants.md) covers repairs and buyback. Pet and summon purchases and some currency rules remain open. The [consignment market](docs/systems/consignment.md) needs fee, expiry and settlement comparisons.
+- The [quest audit](https://github.com/peperonikiller/Silkroad-RS-Emulator/blob/main/docs/npc-quests.md) found **1,245 of 1,248 records available at level 140**. The other three are a guide entry and two notices. Use the [quest index](https://github.com/peperonikiller/Silkroad-RS-Emulator/blob/main/docs/quest-coverage.tsv) to choose a chain.
 - The [skill report](https://github.com/peperonikiller/Silkroad-RS-Emulator/blob/main/docs/skill-parity.md) separates packed-data coverage from observed behavior. Verify timing, damage, effects, audio and affected players during play.
 
 ## Tracking an individual feature
@@ -96,11 +116,10 @@ Link the issue or pull request to the [shared tracker](https://github.com/pepero
 - [ ] Implement the server and shared protocol, including rejection paths and regression tests.
 - [ ] Verify the visible result in the official 1.696 client and compare the server state.
 - [ ] Verify persistence after reconnecting and both participants' views for multiplayer actions.
-- [ ] Integrate the same behavior into the Rust client and repeat the scenario against the verified server revision.
-- [ ] Link both revisions, record tests and outstanding blockers, and update the tracker.
+- [ ] Record the live comparison, tested revision, PR and remaining questions. Keep private account details and raw recordings out of Git.
 
 ## Dividing work among contributors
 
 Suggested areas are protocol and official-client verification, inventory and the economy, NPCs and world content, and combat and multiplayer. Coordinate ownership in the tracker before editing shared packet or persistence code. Link dependent pull requests and merge server changes first.
 
-Keep this file available in both repositories for agents working offline. The server roadmap is the reference for priority changes. Update the Rust copy in the same change and keep live progress in the shared tracker.
+The server roadmap sets the priorities. Use the board for assignments and the admin panel for reviews. Record any future Rust client work in the handoff.

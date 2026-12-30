@@ -90,3 +90,11 @@ pwsh -File tools/smc/Start-SMC.ps1
 - التعديلات تُحفظ في `smc-settings.json` داخل مجلد التشغيل وتطبّق في تشغيل Agent التالي. حذف قيمة من الحقل يعيد استخدام الإعداد الأساسي. عمليات الحفظ والتشغيل تتسجل في `smc-audit.jsonl`.
 
 نشر النسخة المُدارة مكان السيرفر الموجود يتطلب تبديل تشغيل مقصود باستخدام ملفات التنفيذ المبنية وملف التعريف الموافق. اللوحة لا تتولى إدارة عمليات Gateway وAgent المشغلة قبلها.
+
+## Parity tracker
+
+Sign in as an administrator and open **Parity tracker** at `/admin#parity`. Select a status count for Level 140 checks, or filter all scopes by phase, status, file, contributor or PR. Open a row for source and reference links. Record an owner, the next action and the PR number. Use the [roadmap](../../ROADMAP.md) definitions before marking a comparison verified.
+
+The local console stores reviews in `%LOCALAPPDATA%\SilkyRoad\SMC\parity-reviews.json` under its Windows service account. Include it in private backups. Only one console should write this file. If someone else saves first, copy your draft, reload the list and reconcile the changes. Reviews stay on the host. Use sanitized summaries and keep credentials, player data and recordings out of reviews.
+
+To refresh the [inventory](../../docs/parity-audit.md), update the source commit and checks in `tools/smc/parity-catalog.mjs`. Preserve IDs for the same checks and use new IDs for different behaviors. Run `node tools/parity-audit.mjs` from the repository root, inspect the changes, then run `node tools/parity-audit.mjs --check`. Saved edits override the catalog for the same ID. Reassess any prior verdict affected by a code change.

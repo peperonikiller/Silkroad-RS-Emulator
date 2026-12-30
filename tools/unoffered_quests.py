@@ -3,11 +3,10 @@
 Every quest without a rule needs a reason here. A reason names what is closed
 or what the client data does not say.
 """
-LEVEL_CAP = 110
+LEVEL_CAP = 140
 
 REASONS = {
     "1": "A guide entry, not a quest",
-    "826 876": "Its monsters have level 111 to 120. They stand in the field of Jupiter, which needs a server with a highest level of 111 or more",
     "1121 1127": "Only a notice. It has no receiver and no reward",
 }
 

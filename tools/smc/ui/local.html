@@ -6,6 +6,7 @@
 <title>RustyRoad · Administration</title>
 <link rel="stylesheet" href="/smc.css">
 <script src="/smc.js" defer></script>
+<script src="/parity.js" defer></script>
 <script src="/operations.js" defer></script>
 </head>
 <body>
@@ -31,6 +32,7 @@
 </dialog>
 <nav class="opsLinks" aria-label="Administration">
 <a href="#overview">Overview</a><a href="#pvp">PvP scheduler</a><a href="#health">Server health</a>
+<a href="#parity">Parity tracker</a>
 </nav>
 <div id="overviewPage">
 <section class="hero">
@@ -167,6 +169,53 @@
 </form>
 </section>
 </div>
+<section id="parityPage" hidden aria-labelledby="parityHeading">
+<div class="opsTitle"><div><small>Development &nbsp; / &nbsp; International Silkroad</small>
+<h1 id="parityHeading">Parity tracker</h1></div>
+<div class="parityActions"><a id="parityAudit" target="_blank" rel="noopener">Repository audit ↗</a>
+<button type="button" id="parityReload" class="secondary">Reload</button></div></div>
+<p id="parityNotice" role="status"></p>
+<div id="parityContent" hidden>
+<section class="card paritySummary">
+<div><small id="parityMilestone"></small><h2 id="parityTotal"></h2>
+<p>Only checks matched against live iSRO count here. This is a first inventory of player actions.</p></div>
+<div id="parityBreakdown"></div>
+</section>
+<div class="parityTools">
+<label>Find a check<input id="paritySearch" type="search" placeholder="System, file, PR or contributor"></label>
+<label>Phase<select id="parityPhase"></select></label>
+<label>Scope<select id="parityScope"></select></label>
+<label>Status<select id="parityStatus"></select></label>
+<button type="button" class="secondary" id="parityClear">Clear</button>
+</div>
+<div class="opsTitle"><span id="parityCount" aria-live="polite"></span><span id="parityBaseline"></span></div>
+<div id="parityRows"></div>
+<div class="parityActions" id="parityPager"><button class="secondary" id="parityPrev">Previous</button>
+<span id="parityNumber"></span><button class="secondary" id="parityNext">Next</button></div>
+</div>
+<dialog id="parityDialog" aria-labelledby="parityName">
+<form id="parityForm">
+<small id="parityContext"></small><h2 id="parityName"></h2>
+<div id="parityLinks" class="parityActions"></div>
+<p id="parityHistory"></p>
+<div class="parityPair">
+<label>Review status<select name="status"></select></label>
+<label>Assigned contributor<input name="owner" maxlength="64" placeholder="Unassigned"></label>
+</div>
+<label>Remaining work or blocker<textarea name="next" rows="2" maxlength="600"></textarea></label>
+<div class="parityPair">
+<label>Related server PR<input name="pr" type="number" min="1" step="1"></label>
+<label>Tested server revision<input name="revision" maxlength="40" pattern="[a-fA-F0-9]{7,40}" placeholder="Git commit hash"></label>
+</div>
+<label>Test results<textarea name="test" rows="2" maxlength="800" placeholder="Automated and isolated checks, failures and reconnect results"></textarea></label>
+<label>Official evidence<textarea name="evidence" rows="3" maxlength="1000" placeholder="iSRO version, date, steps and observed outcome. Omit player data."></textarea></label>
+<label id="parityCompare"><input type="checkbox" name="compared"> I compared the tested server with live iSRO and confirmed this action matches.</label>
+<p id="parityHint"></p><p class="error" role="alert" id="parityError"></p>
+<div class="buttons"><button class="secondary" type="button" id="parityCancel">Cancel</button>
+<button id="paritySave">Save review</button></div>
+</form>
+</dialog>
+</section>
 <section id="healthPage" hidden>
 <div class="opsTitle"><div><small>Operations &nbsp; / &nbsp; Live metrics</small><h1>Server health</h1></div>
 <span id="healthState" role="status">Collecting counters…</span></div>

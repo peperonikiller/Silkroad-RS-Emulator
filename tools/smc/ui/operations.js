@@ -208,7 +208,9 @@
 
     let page,loading=false;
     async function refreshOps(reset=false){
-        if(loading||!admin||document.hidden||page==="overview")return;
+        if(!admin||document.hidden||page==="overview")return;
+        if(page==="parity"){window.loadParity();return}
+        if(loading)return;
         loading=true;
         const p=page;
         try{
@@ -232,7 +234,7 @@
         }
     }
     function route(){
-        page=["#pvp","#health"].includes(location.hash)?location.hash.slice(1):"overview";
+        page=["#pvp","#health","#parity"].includes(location.hash)?location.hash.slice(1):"overview";
         for(const link of document.querySelectorAll(".opsLinks a")){
             const key=link.hash.slice(1);
             $(key+"Page").hidden=key!==page;

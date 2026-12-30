@@ -8,7 +8,7 @@ listen-address = "0.0.0.0"
 listen-port = 15780
 
 [game]
-max-level = 110
+max-level = 140
 logout-duration = 2
 desired-ticks = 128
 client-timeout = 30

@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { healthMonitor } from "./health.mjs";
 import { pvpManager } from "./pvp.mjs";
+import { parityTracker } from "./parity.mjs";
 import { manager as seasonalManager } from "./seasons.mjs";
 import { agentOverlay, fields, validateSettings } from "./settings.mjs";
 import { systems } from "./systems.mjs";
@@ -168,6 +169,7 @@ const schedule = args.local && scheduler({
 });
 
 const pvp = args.local && pvpManager(localDir);
+const parity = args.local && parityTracker(localDir);
 const health = args.local && healthMonitor(localRoot, observedStatus);
 const seasons = args.local && seasonalManager(localDir,agent);
 const access = args.local && localAccess(localDir);
@@ -178,7 +180,7 @@ const community = siteFile && existsSync(siteFile) && await (await import("./com
 const secret = !args.local && randomBytes(32).toString("hex");
 const host = "127.0.0.1:" + port(args.port, "SMC port");
 const staticFiles = new Map([
-    ...(args.local ? [["/operations.js",["operations.js","text/javascript; charset=utf-8"]]] : []),
+    ...(args.local ? ["operations.js","parity.js"].map(file=>["/"+file,[file,"text/javascript; charset=utf-8"]]) : []),
     ["/", [args.local ? "local.html" : "index.html", "text/html; charset=utf-8"]],
     ["/smc.css", [args.local ? "local.css" : "smc.css", "text/css; charset=utf-8"]],
     ["/smc.js", [args.local ? "local.js" : "smc.js", "text/javascript; charset=utf-8"]],
@@ -282,6 +284,15 @@ const server = createServer(async (request, response) => {
         }
         if (health && route === "/api/server-health" && request.method === "GET") {
             return reply(response,200,await health());
+        }
+        if (parity && route === "/api/parity") {
+            if (request.method === "GET") return reply(response,200,parity.view());
+            if (request.method === "PUT") {
+                const body = await jsonBody(request,16384);
+                const result = parity.save(body);
+                audit("parity-review",{id:body.id,status:body.status,revision:body.revision});
+                return reply(response,200,result);
+            }
         }
         if (pvp && route === "/api/pvp") {
             if(request.method==="GET")return reply(response,200,pvp.view());
