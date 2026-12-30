@@ -1,0 +1,39 @@
+# Jupiter
+
+The field of Jupiter with its camp, 780 nests of monsters from level 111 to 120 and 42 quests. For servers whose highest level is 111 or more (`max-level` under `[game]`). The temple behind the field is still closed.
+
+**Read** means: from the 1.696 client's files. **Local** means: our own choice.
+
+## The field
+
+- **Read.** World 90, one open world without copies. 127 outdoor regions named `JUPITER_FIELD` in `RefRegion.txt`.
+- **Way in, read.** Gate 207 in Constantinople, region 25158 at 1506, 27, to gate 208 in the camp, region 23498 at 253, 1519. Free, from level 111. The way back has no minimum.
+- **Read.** The camp has seven people: Avrill 36187, Brandon 36188, Chrom 36189, Born 36190, Footco 36191, Titi 36192, and the two traders 39626 and 39627. Will 36218 stands at the temple gate, region 22219.
+- **Read.** Kidemonas (40770, level 120), a unique, has eleven places here. It follows the same rules as the other uniques.
+- **Local.** `JUPITER_FIELD = 1` in `configs/cluster/region_bind_assoc.toml`. A server with a lower highest level does not load the area at all, whatever the file says (`silkroad-agent/src/game/jupiter.rs`). So it needs no memory there, and the quests are not offered.
+
+## Quests
+
+42 of the 127 quests with the codes `QNO_JUPITER_`: 915 to 919, 925, 935 to 938, 949 to 969 and 995 to 1005. The rules come from `tools/more_quests.py`.
+
+- **Read.** Levels, objectives, counts, texts and rewards.
+- **Read.** The quest before is the one in brackets in the note, for example "Series (Lost in the Temple of Jupiter)". It is compared with the links of `QuestContentsData.txt`. The link is missing for 964 only. Its note names the same quest as that of 963.
+- **Read.** 995 to 1005 can be repeated without limit after the quest they belong to.
+- **Local.** Three monster codes in `Quest.txt` do not exist: `MOB_JUPITER_GUARD`, `MOB_JUPITER_WATCH` and `MOB_JUPITER_BAAL_MODIFY_ WATCH`. The objectives have the names of `MOB_JUPITER_TEMPLE_GUARD`, `MOB_JUPITER_TEMPLE_WATCH` and `MOB_JUPITER_BAAL_MODIFY_WATCH`, so these count.
+- **Local.** Every kill leaves a quest item, like in the other quests of the fields.
+
+The job quests 826 and 876 ask for goods of monsters from level 111 to 120. The 26 kinds of the field with ordinary nests leave them.
+
+## Not built
+
+- The temple: gates 209 to 224, worlds 86 to 89, 93 and 94, their bosses and 85 quests. Quest 919 and others lead there and then end for now.
+- Drops: monsters above level 110 leave no equipment yet. The tables end at 110.
+
+## Test with the official client
+
+1. On a server with `max-level = 140`, stand at the gate in Constantinople with level 110. The way into the field must be refused.
+2. With level 111 take the way. The loading screen ends in the camp.
+3. Talk to Avrill and take quest 915. Follow it to 916, and defeat what it asks for. The counter goes up.
+4. Take a collection, for example 949. The items lie in the bag and leave it at the end.
+5. Sign out and in inside the field. The character stands in the same place with the same quests.
+6. Go back through the gate.

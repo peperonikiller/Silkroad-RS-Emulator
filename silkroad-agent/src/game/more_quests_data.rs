@@ -132,6 +132,12 @@ const LEVEL_100_TO_110: &[(u32, u8)] = &[
     (44375, 100),
 ];
 #[rustfmt::skip]
+const LEVEL_111_TO_120: &[(u32, u8)] = &[
+    (38537, 100), (38541, 100), (38543, 100), (38549, 100), (38550, 100), (38552, 100), (38558, 100), (38560, 100), (38563, 100), (38564, 100),
+    (38565, 100), (38567, 100), (38569, 100), (38576, 100), (38578, 100), (38580, 100), (38588, 100), (38590, 100), (38600, 100), (38606, 100),
+    (38608, 100), (38610, 100), (38611, 100), (38616, 100), (38618, 100), (38622, 100),
+];
+#[rustfmt::skip]
 const MORE: &[More] = &[
     More {
         rule: HuntDefinition {
@@ -2145,6 +2151,20 @@ const MORE: &[More] = &[
     },
     More {
         rule: HuntDefinition {
+            id: 826, code: "QNO_TRADE_HUNTER_A_012", race: None, previous: &[],
+            giver: 39626, turn_in: 39626, turn_in_line: 8, ready_line: 9,
+            monsters: &[(38537, 500)], collection: Some(CollectionDefinition { items: &[33863], sources: LEVEL_111_TO_120 }),
+            packages: &[], exp: 0, sp: 0, item_reward: None,
+        },
+        talk: "QNO_TRADE_HUNTER_A_012", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 4, progress: 5, full: 5 },
+        limit: QuestLimit::Unlimited, same_day: &[], givers: &[39626], receivers: &[39626, 35148, 35149, 35150, 35151, 35152, 39624],
+        sp_exp: 0, gold: 0, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: Some(JobTerms { side: JobType::Hunter, outfit: true, transport: false, modes: true, unfit: 6, danger: 3, exp: 82940000, part: Some((7, 150800)) }), deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
             id: 827, code: "QNO_TRADE_HUNTER_A_013", race: Some(Race::European), previous: &[],
             giver: 35150, turn_in: 35150, turn_in_line: 8, ready_line: 9,
             monsters: &[(1933, 20)], collection: Some(CollectionDefinition { items: &[33864], sources: LEVEL_1_TO_9 }),
@@ -2817,6 +2837,20 @@ const MORE: &[More] = &[
     },
     More {
         rule: HuntDefinition {
+            id: 876, code: "QNO_TRADE_THIEF_A_012", race: None, previous: &[],
+            giver: 39627, turn_in: 39627, turn_in_line: 8, ready_line: 9,
+            monsters: &[(38537, 500)], collection: Some(CollectionDefinition { items: &[33913], sources: LEVEL_111_TO_120 }),
+            packages: &[], exp: 0, sp: 0, item_reward: None,
+        },
+        talk: "QNO_TRADE_THIEF_A_012", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 4, progress: 5, full: 5 },
+        limit: QuestLimit::Unlimited, same_day: &[], givers: &[39627], receivers: &[39627, 35153, 35154, 35155, 35156, 35157, 39625],
+        sp_exp: 0, gold: 0, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: false, modes: true, unfit: 6, danger: 3, exp: 82940000, part: Some((7, 150800)) }), deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
             id: 877, code: "QNO_TRADE_THIEF_A_013", race: Some(Race::European), previous: &[],
             giver: 35155, turn_in: 35155, turn_in_line: 8, ready_line: 9,
             monsters: &[(1933, 20)], collection: Some(CollectionDefinition { items: &[33914], sources: LEVEL_1_TO_9 }),
@@ -3332,6 +3366,216 @@ const MORE: &[More] = &[
         visits: &[
         ],
         job: Some(JobTerms { side: JobType::Thief, outfit: true, transport: true, modes: true, unfit: 6, danger: 3, exp: 4112700, part: None }), deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 915, code: "QNO_JUPITER_MAIN_001", race: None, previous: &[],
+            giver: 7514, turn_in: 36187, turn_in_line: 5, ready_line: 6,
+            monsters: &[(0, 1)], collection: None,
+            packages: &[], exp: 2734354, sp: 5488, item_reward: None,
+        },
+        talk: "QNO_JUPITER_MAIN_001", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[7514], receivers: &[36187],
+        sp_exp: 0, gold: 100000, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 919, code: "QNO_JUPITER_MAIN_005", race: None, previous: &[],
+            giver: 36187, turn_in: 36218, turn_in_line: 5, ready_line: 6,
+            monsters: &[(0, 1)], collection: None,
+            packages: &[], exp: 2734354, sp: 5488, item_reward: None,
+        },
+        talk: "QNO_JUPITER_MAIN_005", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[36187], receivers: &[36218],
+        sp_exp: 0, gold: 100000, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 925, code: "QNO_JUPITER_MAIN_011", race: None, previous: &[],
+            giver: 36187, turn_in: 36218, turn_in_line: 5, ready_line: 6,
+            monsters: &[(0, 1)], collection: None,
+            packages: &[], exp: 3735706, sp: 5488, item_reward: None,
+        },
+        talk: "QNO_JUPITER_MAIN_011", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[36187], receivers: &[36218],
+        sp_exp: 0, gold: 100000, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 935, code: "QNO_JUPITER_MAIN_021", race: None, previous: &[],
+            giver: 36187, turn_in: 36187, turn_in_line: 5, ready_line: 6,
+            monsters: &[(38576, 200)], collection: Some(CollectionDefinition { items: &[35773], sources: &[(38576, 100), (38578, 100), (38580, 100), (38558, 100), (38560, 100), (38618, 100), (38616, 100), (38588, 100), (38590, 100), (38622, 100), (38606, 100), (38608, 100), (38610, 100), (38611, 100), (38600, 100)] }),
+            packages: &[], exp: 431359607, sp: 7321, item_reward: None,
+        },
+        talk: "QNO_JUPITER_MAIN_021", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[36187], receivers: &[36187],
+        sp_exp: 0, gold: 459500, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 938, code: "QNO_JUPITER_MAIN_024", race: None, previous: &[],
+            giver: 36187, turn_in: 36218, turn_in_line: 5, ready_line: 6,
+            monsters: &[(0, 1)], collection: None,
+            packages: &[], exp: 4441302, sp: 5488, item_reward: None,
+        },
+        talk: "QNO_JUPITER_MAIN_024", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[36187], receivers: &[36218],
+        sp_exp: 0, gold: 100000, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 949, code: "QNO_JUPITER_SUB_001", race: None, previous: &[],
+            giver: 36191, turn_in: 36191, turn_in_line: 5, ready_line: 6,
+            monsters: &[(38552, 100)], collection: Some(CollectionDefinition { items: &[35780], sources: &[(38552, 100)] }),
+            packages: &[], exp: 158885480, sp: 5226, item_reward: None,
+        },
+        talk: "QNO_JUPITER_SUB_001", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[36191], receivers: &[36191],
+        sp_exp: 0, gold: 352800, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 950, code: "QNO_JUPITER_SUB_002", race: None, previous: &[],
+            giver: 36188, turn_in: 36188, turn_in_line: 5, ready_line: 6,
+            monsters: &[(38537, 120)], collection: Some(CollectionDefinition { items: &[35781], sources: &[(38537, 100)] }),
+            packages: &[], exp: 170113575, sp: 5226, item_reward: None,
+        },
+        talk: "QNO_JUPITER_SUB_002", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[36188], receivers: &[36188],
+        sp_exp: 0, gold: 412620, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 953, code: "QNO_JUPITER_SUB_005", race: None, previous: &[],
+            giver: 36189, turn_in: 36189, turn_in_line: 5, ready_line: 6,
+            monsters: &[(38550, 100)], collection: Some(CollectionDefinition { items: &[35784], sources: &[(38550, 100)] }),
+            packages: &[], exp: 158885480, sp: 5226, item_reward: None,
+        },
+        talk: "QNO_JUPITER_SUB_005", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[36189], receivers: &[36189],
+        sp_exp: 0, gold: 352800, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 955, code: "QNO_JUPITER_SUB_007", race: None, previous: &[],
+            giver: 36191, turn_in: 36191, turn_in_line: 5, ready_line: 6,
+            monsters: &[(38563, 40), (38565, 40), (38567, 40)], collection: Some(CollectionDefinition { items: &[35786, 35787, 35788], sources: &[(38563, 100), (38565, 100), (38567, 100)] }),
+            packages: &[], exp: 170113575, sp: 5226, item_reward: None,
+        },
+        talk: "QNO_JUPITER_SUB_007", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[36191], receivers: &[36191],
+        sp_exp: 0, gold: 412620, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 957, code: "QNO_JUPITER_SUB_009", race: None, previous: &[],
+            giver: 36189, turn_in: 36189, turn_in_line: 5, ready_line: 6,
+            monsters: &[(38537, 150), (38543, 150), (38541, 150)], collection: None,
+            packages: &[], exp: 170113575, sp: 5226, item_reward: None,
+        },
+        talk: "QNO_JUPITER_SUB_009", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[36189], receivers: &[36189],
+        sp_exp: 0, gold: 412620, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 958, code: "QNO_JUPITER_SUB_010", race: None, previous: &[],
+            giver: 36189, turn_in: 36189, turn_in_line: 5, ready_line: 6,
+            monsters: &[(38550, 400)], collection: None,
+            packages: &[], exp: 158885480, sp: 5226, item_reward: None,
+        },
+        talk: "QNO_JUPITER_SUB_010", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[36189], receivers: &[36189],
+        sp_exp: 0, gold: 352800, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 962, code: "QNO_JUPITER_SUB_014", race: None, previous: &[],
+            giver: 36190, turn_in: 36192, turn_in_line: 5, ready_line: 6,
+            monsters: &[(0, 1)], collection: None,
+            packages: &[], exp: 40183208, sp: 5069, item_reward: None,
+        },
+        talk: "QNO_JUPITER_SUB_014", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[36190], receivers: &[36192],
+        sp_exp: 0, gold: 100000, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 965, code: "QNO_JUPITER_SUB_017", race: None, previous: &[],
+            giver: 36191, turn_in: 36191, turn_in_line: 5, ready_line: 6,
+            monsters: &[(38622, 120)], collection: Some(CollectionDefinition { items: &[35794], sources: &[(38622, 100)] }),
+            packages: &[], exp: 287027172, sp: 5226, item_reward: None,
+        },
+        talk: "QNO_JUPITER_SUB_017", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[36191], receivers: &[36191],
+        sp_exp: 0, gold: 441120, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 966, code: "QNO_JUPITER_SUB_018", race: None, previous: &[],
+            giver: 36187, turn_in: 36187, turn_in_line: 5, ready_line: 6,
+            monsters: &[(38610, 120)], collection: Some(CollectionDefinition { items: &[35795], sources: &[(38610, 100)] }),
+            packages: &[], exp: 287027172, sp: 5226, item_reward: None,
+        },
+        talk: "QNO_JUPITER_SUB_018", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[36187], receivers: &[36187],
+        sp_exp: 0, gold: 441120, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 967, code: "QNO_JUPITER_SUB_019", race: None, previous: &[],
+            giver: 36188, turn_in: 36188, turn_in_line: 5, ready_line: 6,
+            monsters: &[(38576, 150), (38578, 150), (38580, 150)], collection: None,
+            packages: &[], exp: 188674035, sp: 5226, item_reward: None,
+        },
+        talk: "QNO_JUPITER_SUB_019", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[36188], receivers: &[36188],
+        sp_exp: 0, gold: 406800, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
     },
     More {
         rule: HuntDefinition {
@@ -4188,6 +4432,244 @@ const MORE: &[More] = &[
         talk: "QNO_FW_RS1_003", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
         limit: QuestLimit::Once, same_day: &[], givers: &[26758], receivers: &[26758],
         sp_exp: 0, gold: 0, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 916, code: "QNO_JUPITER_MAIN_002", race: None, previous: &[915],
+            giver: 36187, turn_in: 36187, turn_in_line: 5, ready_line: 6,
+            monsters: &[(38537, 200), (38543, 150), (38541, 150)], collection: None,
+            packages: &[], exp: 172910127, sp: 7321, item_reward: None,
+        },
+        talk: "QNO_JUPITER_MAIN_002", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[36187], receivers: &[36187],
+        sp_exp: 0, gold: 433500, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 936, code: "QNO_JUPITER_MAIN_022", race: None, previous: &[935],
+            giver: 36187, turn_in: 36187, turn_in_line: 5, ready_line: 6,
+            monsters: &[(38622, 100)], collection: Some(CollectionDefinition { items: &[35774], sources: &[(38622, 100)] }),
+            packages: &[], exp: 431359607, sp: 7321, item_reward: None,
+        },
+        talk: "QNO_JUPITER_MAIN_022", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[36187], receivers: &[36187],
+        sp_exp: 0, gold: 459500, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 951, code: "QNO_JUPITER_SUB_003", race: None, previous: &[950],
+            giver: 36188, turn_in: 36188, turn_in_line: 5, ready_line: 6,
+            monsters: &[(38541, 130)], collection: Some(CollectionDefinition { items: &[35782], sources: &[(38541, 100)] }),
+            packages: &[], exp: 142254445, sp: 5226, item_reward: None,
+        },
+        talk: "QNO_JUPITER_SUB_003", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[36188], receivers: &[36188],
+        sp_exp: 0, gold: 315000, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 954, code: "QNO_JUPITER_SUB_006", race: None, previous: &[953],
+            giver: 36189, turn_in: 36189, turn_in_line: 5, ready_line: 6,
+            monsters: &[(38549, 130)], collection: Some(CollectionDefinition { items: &[35785], sources: &[(38549, 100)] }),
+            packages: &[], exp: 142254445, sp: 5226, item_reward: None,
+        },
+        talk: "QNO_JUPITER_SUB_006", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[36189], receivers: &[36189],
+        sp_exp: 0, gold: 315000, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 959, code: "QNO_JUPITER_SUB_011", race: None, previous: &[958],
+            giver: 36189, turn_in: 36189, turn_in_line: 5, ready_line: 6,
+            monsters: &[(38563, 150), (38565, 150), (38567, 150)], collection: None,
+            packages: &[], exp: 170113575, sp: 5226, item_reward: None,
+        },
+        talk: "QNO_JUPITER_SUB_011", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[36189], receivers: &[36189],
+        sp_exp: 0, gold: 412620, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 960, code: "QNO_JUPITER_SUB_012", race: None, previous: &[955],
+            giver: 36191, turn_in: 36191, turn_in_line: 5, ready_line: 6,
+            monsters: &[(38576, 110)], collection: Some(CollectionDefinition { items: &[35790], sources: &[(38576, 100), (38578, 100), (38580, 100)] }),
+            packages: &[], exp: 188823885, sp: 5226, item_reward: None,
+        },
+        talk: "QNO_JUPITER_SUB_012", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[36191], receivers: &[36191],
+        sp_exp: 0, gold: 397760, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 963, code: "QNO_JUPITER_SUB_015", race: None, previous: &[962],
+            giver: 36192, turn_in: 36192, turn_in_line: 5, ready_line: 6,
+            monsters: &[(38618, 200)], collection: Some(CollectionDefinition { items: &[35792], sources: &[(38618, 100), (38616, 100)] }),
+            packages: &[], exp: 28253707, sp: 838, item_reward: None,
+        },
+        talk: "QNO_JUPITER_SUB_015", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[36192], receivers: &[36192],
+        sp_exp: 0, gold: 45710, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 964, code: "QNO_JUPITER_SUB_016", race: None, previous: &[962],
+            giver: 36192, turn_in: 36192, turn_in_line: 5, ready_line: 6,
+            monsters: &[(38588, 200)], collection: Some(CollectionDefinition { items: &[35793], sources: &[(38588, 100), (38590, 100)] }),
+            packages: &[], exp: 4475663, sp: 838, item_reward: None,
+        },
+        talk: "QNO_JUPITER_SUB_016", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[36192], receivers: &[36192],
+        sp_exp: 0, gold: 38260, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 968, code: "QNO_JUPITER_SUB_020", race: None, previous: &[967],
+            giver: 36188, turn_in: 36188, turn_in_line: 5, ready_line: 6,
+            monsters: &[(38558, 240), (38560, 240)], collection: None,
+            packages: &[], exp: 287027172, sp: 5226, item_reward: None,
+        },
+        talk: "QNO_JUPITER_SUB_020", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[36188], receivers: &[36188],
+        sp_exp: 0, gold: 441120, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 995, code: "QNO_JUPITER_SUB_047", race: None, previous: &[957],
+            giver: 36189, turn_in: 36189, turn_in_line: 5, ready_line: 6,
+            monsters: &[(38537, 130), (38543, 130), (38541, 130)], collection: None,
+            packages: &[], exp: 2534373, sp: 838, item_reward: None,
+        },
+        talk: "QNO_JUPITER_SUB_047", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Unlimited, same_day: &[], givers: &[36189], receivers: &[36189],
+        sp_exp: 0, gold: 31750, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 996, code: "QNO_JUPITER_SUB_048", race: None, previous: &[958],
+            giver: 36189, turn_in: 36189, turn_in_line: 5, ready_line: 6,
+            monsters: &[(38549, 200), (38550, 200)], collection: None,
+            packages: &[], exp: 1985813, sp: 838, item_reward: None,
+        },
+        talk: "QNO_JUPITER_SUB_048", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Unlimited, same_day: &[], givers: &[36189], receivers: &[36189],
+        sp_exp: 0, gold: 35280, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 997, code: "QNO_JUPITER_SUB_049", race: None, previous: &[958],
+            giver: 36189, turn_in: 36189, turn_in_line: 5, ready_line: 6,
+            monsters: &[(38552, 400)], collection: None,
+            packages: &[], exp: 1985813, sp: 838, item_reward: None,
+        },
+        talk: "QNO_JUPITER_SUB_049", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Unlimited, same_day: &[], givers: &[36189], receivers: &[36189],
+        sp_exp: 0, gold: 35280, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 999, code: "QNO_JUPITER_SUB_051", race: None, previous: &[935],
+            giver: 36188, turn_in: 36188, turn_in_line: 5, ready_line: 6,
+            monsters: &[(38576, 120), (38578, 120), (38580, 120)], collection: None,
+            packages: &[], exp: 3488004, sp: 838, item_reward: None,
+        },
+        talk: "QNO_JUPITER_SUB_051", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Unlimited, same_day: &[], givers: &[36188], receivers: &[36188],
+        sp_exp: 0, gold: 32540, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 1000, code: "QNO_JUPITER_SUB_052", race: None, previous: &[935],
+            giver: 36189, turn_in: 36189, turn_in_line: 5, ready_line: 6,
+            monsters: &[(38606, 200), (38608, 200)], collection: None,
+            packages: &[], exp: 4784363, sp: 838, item_reward: None,
+        },
+        talk: "QNO_JUPITER_SUB_052", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Unlimited, same_day: &[], givers: &[36189], receivers: &[36189],
+        sp_exp: 0, gold: 36440, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 1001, code: "QNO_JUPITER_SUB_053", race: None, previous: &[935],
+            giver: 36188, turn_in: 36188, turn_in_line: 5, ready_line: 6,
+            monsters: &[(38558, 250), (38560, 250)], collection: None,
+            packages: &[], exp: 5444555, sp: 838, item_reward: None,
+        },
+        talk: "QNO_JUPITER_SUB_053", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Unlimited, same_day: &[], givers: &[36188], receivers: &[36188],
+        sp_exp: 0, gold: 45950, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 1003, code: "QNO_JUPITER_SUB_055", race: None, previous: &[966],
+            giver: 36189, turn_in: 36189, turn_in_line: 5, ready_line: 6,
+            monsters: &[(38610, 250), (38611, 250)], collection: None,
+            packages: &[], exp: 21690902, sp: 838, item_reward: None,
+        },
+        talk: "QNO_JUPITER_SUB_055", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Unlimited, same_day: &[], givers: &[36189], receivers: &[36189],
+        sp_exp: 0, gold: 46300, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 1004, code: "QNO_JUPITER_SUB_056", race: None, previous: &[965],
+            giver: 36191, turn_in: 36191, turn_in_line: 5, ready_line: 6,
+            monsters: &[(38600, 450)], collection: None,
+            packages: &[], exp: 22509652, sp: 838, item_reward: None,
+        },
+        talk: "QNO_JUPITER_SUB_056", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Unlimited, same_day: &[], givers: &[36191], receivers: &[36191],
+        sp_exp: 0, gold: 41670, also: &[], returns: &[],
         visits: &[
         ],
         job: None, deed: None, select: &[],
@@ -5105,6 +5587,104 @@ const MORE: &[More] = &[
     },
     More {
         rule: HuntDefinition {
+            id: 917, code: "QNO_JUPITER_MAIN_003", race: None, previous: &[916],
+            giver: 36187, turn_in: 36187, turn_in_line: 5, ready_line: 6,
+            monsters: &[(38550, 200), (38549, 300)], collection: None,
+            packages: &[], exp: 238205337, sp: 7321, item_reward: None,
+        },
+        talk: "QNO_JUPITER_MAIN_003", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[36187], receivers: &[36187],
+        sp_exp: 0, gold: 441000, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 937, code: "QNO_JUPITER_MAIN_023", race: None, previous: &[936],
+            giver: 36187, turn_in: 36187, turn_in_line: 5, ready_line: 6,
+            monsters: &[(38622, 100)], collection: Some(CollectionDefinition { items: &[35775], sources: &[(38622, 100)] }),
+            packages: &[], exp: 431359607, sp: 7321, item_reward: None,
+        },
+        talk: "QNO_JUPITER_MAIN_023", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[36187], receivers: &[36187],
+        sp_exp: 0, gold: 459500, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 952, code: "QNO_JUPITER_SUB_004", race: None, previous: &[951],
+            giver: 36188, turn_in: 36188, turn_in_line: 5, ready_line: 6,
+            monsters: &[(38543, 100)], collection: Some(CollectionDefinition { items: &[35783], sources: &[(38543, 100)] }),
+            packages: &[], exp: 158885480, sp: 5226, item_reward: None,
+        },
+        talk: "QNO_JUPITER_SUB_004", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[36188], receivers: &[36188],
+        sp_exp: 0, gold: 352800, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 956, code: "QNO_JUPITER_SUB_008", race: None, previous: &[954],
+            giver: 36188, turn_in: 36188, turn_in_line: 5, ready_line: 6,
+            monsters: &[(38569, 120)], collection: Some(CollectionDefinition { items: &[35789], sources: &[(38569, 100)] }),
+            packages: &[], exp: 170113575, sp: 5226, item_reward: None,
+        },
+        talk: "QNO_JUPITER_SUB_008", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[36188], receivers: &[36188],
+        sp_exp: 0, gold: 412620, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 961, code: "QNO_JUPITER_SUB_013", race: None, previous: &[960],
+            giver: 36191, turn_in: 36191, turn_in_line: 5, ready_line: 6,
+            monsters: &[(38558, 120)], collection: Some(CollectionDefinition { items: &[35791], sources: &[(38558, 100), (38560, 100)] }),
+            packages: &[], exp: 287027172, sp: 5226, item_reward: None,
+        },
+        talk: "QNO_JUPITER_SUB_013", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[36191], receivers: &[36191],
+        sp_exp: 0, gold: 441120, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 969, code: "QNO_JUPITER_SUB_021", race: None, previous: &[968],
+            giver: 36188, turn_in: 36188, turn_in_line: 5, ready_line: 6,
+            monsters: &[(38588, 240), (38590, 240)], collection: None,
+            packages: &[], exp: 233675192, sp: 5226, item_reward: None,
+        },
+        talk: "QNO_JUPITER_SUB_021", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[36188], receivers: &[36188],
+        sp_exp: 0, gold: 437280, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 998, code: "QNO_JUPITER_SUB_050", race: None, previous: &[959],
+            giver: 36189, turn_in: 36189, turn_in_line: 5, ready_line: 6,
+            monsters: &[(38563, 150), (38565, 150), (38567, 150)], collection: None,
+            packages: &[], exp: 1489592, sp: 838, item_reward: None,
+        },
+        talk: "QNO_JUPITER_SUB_050", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Unlimited, same_day: &[], givers: &[36189], receivers: &[36189],
+        sp_exp: 0, gold: 40360, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
             id: 43, code: "QNO_KT_ACCESSORY_3", race: None, previous: &[41],
             giver: 2075, turn_in: 2075, turn_in_line: 5, ready_line: 6,
             monsters: &[(3802, 100)], collection: Some(CollectionDefinition { items: &[3742], sources: &[(3802, 100), (3804, 100)] }),
@@ -5366,6 +5946,48 @@ const MORE: &[More] = &[
         talk: "QNO_FW_RS1_005", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
         limit: QuestLimit::Once, same_day: &[], givers: &[26758], receivers: &[26758],
         sp_exp: 0, gold: 0, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 918, code: "QNO_JUPITER_MAIN_004", race: None, previous: &[917],
+            giver: 36187, turn_in: 36187, turn_in_line: 5, ready_line: 6,
+            monsters: &[(38552, 500)], collection: None,
+            packages: &[], exp: 238205337, sp: 7321, item_reward: None,
+        },
+        talk: "QNO_JUPITER_MAIN_004", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[36187], receivers: &[36187],
+        sp_exp: 0, gold: 441000, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 1002, code: "QNO_JUPITER_SUB_054", race: None, previous: &[969],
+            giver: 36188, turn_in: 36188, turn_in_line: 5, ready_line: 6,
+            monsters: &[(38588, 250), (38590, 250)], collection: None,
+            packages: &[], exp: 3240863, sp: 838, item_reward: None,
+        },
+        talk: "QNO_JUPITER_SUB_054", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Unlimited, same_day: &[], givers: &[36188], receivers: &[36188],
+        sp_exp: 0, gold: 45550, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 1005, code: "QNO_JUPITER_SUB_057", race: None, previous: &[969],
+            giver: 36188, turn_in: 36188, turn_in_line: 5, ready_line: 6,
+            monsters: &[(38618, 250), (38616, 250)], collection: None,
+            packages: &[], exp: 28085047, sp: 838, item_reward: None,
+        },
+        talk: "QNO_JUPITER_SUB_057", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Unlimited, same_day: &[], givers: &[36188], receivers: &[36188],
+        sp_exp: 0, gold: 46650, also: &[], returns: &[],
         visits: &[
         ],
         job: None, deed: None, select: &[],

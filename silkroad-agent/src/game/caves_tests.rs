@@ -781,3 +781,43 @@ fn the_dimensional_desert_is_open_from_level_91() {
     assert_eq!(local(&settle(first, Race::Chinese, None, navmesh)), local(&first));
     assert!(crate::game::reverse::allowed(&first, navmesh));
 }
+
+/// The gate in Constantinople, the camp behind it and the monsters of the field.
+#[test]
+#[ignore = "set SILKROAD_MEDIA_PK2 and SILKROAD_DATA_PK2 to local 1.696 archives"]
+fn the_field_of_jupiter_is_open_from_level_111() {
+    use silkroad_cluster_proto::region_bind::RegionBindAssocTable;
+    let media = load("SILKROAD_MEDIA_PK2");
+    WorldData::load_data_from(&media).unwrap();
+    super::load(&media).unwrap();
+    let mut raw = Vec::new();
+    std::io::Read::read_to_end(&mut media.open_file("/server_dep/silkroad/textdata/refregion.txt").unwrap(), &mut raw).unwrap();
+    let words: Vec<u16> = raw[2..].chunks_exact(2).map(|pair| u16::from_le_bytes([pair[0], pair[1]])).collect();
+    let mut areas = RegionBindAssocTable::default();
+    areas.set_area_binding("JUPITER_FIELD".to_owned(), 1);
+    areas.load_refregion_tsv(&String::from_utf16(&words).unwrap());
+    let field = |region: Region| areas.is_region_enabled(region.id());
+    let mesh = silkroad_navmesh::builder::NavmeshBuilder::build_filtered(&load("SILKROAD_DATA_PK2"), |region| {
+        field(region) || Region::from(25158u16).with_grid_neighbours().any(|near| near == region)
+    });
+    let navmesh = Navmesh::from(mesh.unwrap());
+    let none = HashSet::new();
+    let open = |gate, level, cap| recovery::has_city_route(gate, level, cap, &navmesh, &none);
+    assert!(open(207, 111, 140) && open(208, 111, 140), "both ways");
+    assert!(!open(207, 110, 110), "the server ends below its level");
+    let (arrival, back) = (recovery::gate_position(208, &navmesh).unwrap(), recovery::gate_position(207, &navmesh).unwrap());
+    assert!(field(arrival.position().region()) && !field(back.position().region()));
+
+    let (mut people, mut nests, mut lost) = (0, 0, Vec::new());
+    for spawn in silkroad_data::npc_pos::NpcPosition::from(&media).unwrap().iter().filter(|spawn| field(spawn.region.into())) {
+        let model = WorldData::characters().find_id(spawn.npc_id).unwrap();
+        let height = navmesh.walkable_height(place(spawn.region, spawn.x, spawn.y, spawn.z).location());
+        if height.is_none_or(|height| (height - spawn.y).abs() > 100.) {
+            lost.push((spawn.npc_id, spawn.region, height));
+        }
+        if model.common.id.starts_with("NPC_") { people += 1 } else { nests += 1 }
+    }
+    assert_eq!((people, nests), (9, 780));
+    // One of the nests of Kidemonas has the height 0 in the file. The ground there is 166 higher.
+    assert!(matches!(lost[..], [(40770, 22477, Some(_))]), "everybody has ground: {lost:?}");
+}

@@ -13,11 +13,11 @@ The regional table uses the extracted Media data. Run `python tools/regional_que
 | Inventory expansions with monster drops | 6 |
 | Goods Supplier equipment gifts | 64 |
 | Egypt field quests | 116 |
-| Hunts, collections, deliveries and errands with limits, jobs or deeds | 456 |
+| Hunts, collections, deliveries and errands with limits, jobs or deeds | 500 |
 | Egypt temple | 27 |
 | Genie's Lamp, see [genie](systems/genie.md) | 35 |
 | Weekend gifts of Event So-Ok | 4 |
-| **Total rules** | **1,006** |
+| **Total rules** | **1,050** |
 
 The original regional records span CH, WC, EU, CA and KT. Of these, 108 records require at least one predecessor. A character must return to the specified NPC and complete the earlier quest to unlock the next step. The existing normal, non-party monster credit rule is retained. Media lists collection sources without disclosing server drop odds. The local policy is 100% for eligible kills, except for the existing 50% Movoi/Elemental Roots quest (1245). Earth Ghosts (1179) uses the monster named in the objective since its field marker includes three other enemy types.
 
@@ -195,7 +195,9 @@ The skill points for seeds and fruits are the numbers of the client. The next qu
 
 1116 and 1122 are talks without a reward, as the client says. 1121 and 1127 are notices without a receiver and are not offered.
 
-**826 and 876 stay closed.** They ask for goods of monsters from level 111 to 120. The client data has 257 kinds of monsters from level 111 on with a place. All of them stand in Arabia, in the Sky Temple or in dungeons for these levels.
+**826 and 876** ask for goods of monsters from level 111 to 120. They are offered on a server with a highest level of 111 or more, with the monsters of the [field of Jupiter](systems/jupiter.md). Arabia, the Sky Temple and the temple of Jupiter are closed, so their monsters do not count.
+
+**915 to 1005, Jupiter.** 42 quests of the field, under the same condition. See [Jupiter](systems/jupiter.md).
 
 ## Reproducing the live coverage count
 
@@ -204,13 +206,13 @@ Run the ignored `packed_quest_routes` test from the server project with `--nocap
 | Index status | Count | Meaning |
 | --- | ---: | --- |
 | AVAILABLE | 991 | The configured world has the required route, subject to individual eligibility. 15 lamp quests of the levels 71 to 100 count here, although the test itself asks at level 110 |
-| ROUTE | 15 | Has a rule, but a target has no place, or it is a lamp quest above level 110. The last column has the reason |
+| ROUTE | 59 | Has a rule, but a target has no place at a highest level of 110, or it is a lamp quest above level 110. The last column has the reason |
 | REQUIRES | 0 | Has a rule, but the chain before it cannot be started. The last column has the reason |
-| NO_RULE | 242 | Catalogued without a server rule. The last column has the reason |
+| NO_RULE | 198 | Catalogued without a server rule. The last column has the reason |
 
 ## Quests that are not offered
 
-242 records have no rule. 237 of them are above level 110. The other 5 are listed below. The [index](quest-coverage.tsv) has the reason for each quest, taken from `tools/unoffered_quests.py`.
+198 records have no rule. 195 of them are above level 110. The other 3 are the guide entry and two notices. With the highest level 110, two job quests are not offered either. The [index](quest-coverage.tsv) has the reason for each quest, taken from `tools/unoffered_quests.py`.
 
 | Quests up to level 110 | Offered | Not offered | Main reasons |
 | --- | ---: | ---: | --- |
@@ -222,7 +224,7 @@ Run the ignored `packed_quest_routes` test from the server project with `--nocap
 | Genie's Lamp | 20 | 0 | |
 | Tutorial | 4 | 2 | Notices without a receiver and a reward |
 | Taklamakan | 9 | 0 | |
-| Job quests | 99 | 2 | Places above level 110 |
+| Job quests | 99 | 2 | Monsters above level 110. Offered from a highest level of 111 |
 | Beginner support | 10 | 0 | |
 | Potion merchants | 3 | 0 | |
 | Guide entry | 0 | 1 | Not a quest |

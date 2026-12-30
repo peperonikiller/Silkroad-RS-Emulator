@@ -76,6 +76,7 @@ pub(crate) mod crafting;
 pub(crate) mod instance;
 pub(crate) mod item_boxes;
 pub(crate) mod item_exchange;
+pub(crate) mod jupiter;
 pub(crate) mod fortress;
 pub(crate) mod free_pvp;
 pub(crate) mod withdrawal;
