@@ -30,6 +30,11 @@ mod race;
 mod white_viper;
 
 const LEVEL: u8 = 110;
+
+/// The highest level of a server that offers this quest. Those of Jupiter need more than 110.
+fn cap(id: u32) -> u8 {
+    if (915..=1041).contains(&id) { 140 } else { LEVEL }
+}
 const GOLD: u64 = 1_000_000;
 
 /// Any item, as long as no client data is loaded. Quest items stack to 250.
@@ -180,6 +185,7 @@ impl Game {
 
     /// A new character with an empty bag.
     fn join(&mut self, id: u32, race: Race) {
+        self.app.world_mut().resource_mut::<GameConfig>().max_level = cap(id);
         self.app.world_mut().despawn(self.player);
         self.stored = Stored { gold: GOLD, ..Stored::default() };
         self.enter(id, race);
@@ -686,6 +692,7 @@ fn play_every(share: usize) {
     let rules: Vec<_> = every_rule().skip(share).step_by(4).collect();
     let mut game = Game::new(rules.iter().map(|rule| stand_in_quest(rule)).collect());
     for rule in rules {
+        game.level = cap(rule.id);
         let modes = more::find(rule.id).and_then(|more| more.job.as_ref()).is_some_and(|job| job.modes);
         play(&mut game, rule.id, false);
         if modes {
@@ -1050,11 +1057,11 @@ fn every_quest_of_the_client_data_leads_to_its_reward() {
     crate::game::egypt_temple::place_haroeris(&GameConfig::default(), &mut npcs, &mesh);
     crate::game::quest_places::add(&GameConfig::default().systems, &mut npcs);
     let rules = StarterQuests::from_world(&npcs, &mesh, true);
-    let ids: Vec<_> = rules.0.iter().filter(|quest| quest.can_offer(LEVEL)).map(StarterQuest::id).collect();
+    let ids: Vec<_> = rules.0.iter().filter(|quest| quest.can_offer(cap(quest.id()))).map(StarterQuest::id).collect();
     for rule in more::rules() {
         assert!(ids.contains(&rule.id), "{} {} cannot be offered", rule.id, rule.code);
         let quest = rules.by_id(rule.id).unwrap();
-        assert!((1..=110).contains(&quest.data.level), "{}", rule.code);
+        assert!((1..=cap(rule.id)).contains(&quest.data.level), "{}", rule.code);
     }
     // The people have a talk entry in their menu, and the monsters appear on their own.
     let ground = crate::ext::Navmesh::from(mesh);
@@ -1087,6 +1094,7 @@ fn every_quest_of_the_client_data_leads_to_its_reward() {
     }
     let mut game = Game::new(rules.0);
     for id in ids {
+        game.level = cap(id);
         let Some(offer) = supplier::offer(id) else {
             play(&mut game, id, false);
             continue;

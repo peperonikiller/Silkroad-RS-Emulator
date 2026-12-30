@@ -167,7 +167,7 @@ impl Audit {
         let previous = definition.previous.first().copied();
         if !definition.allowed(race) {
             self.part("refused for the other race", race, id, |audit| {
-                audit.enter_with_previous(id, race, LEVEL, previous);
+                audit.enter_with_previous(id, race, cap(id), previous);
                 audit.refused(id)
             });
             return;
@@ -180,14 +180,14 @@ impl Audit {
         }
         if previous.is_some() {
             self.part("refused before the earlier quest", race, id, |audit| {
-                audit.enter_with_previous(id, race, LEVEL, None);
+                audit.enter_with_previous(id, race, cap(id), None);
                 // A supplier's gift has no way to a quest before it.
                 if supplier::offer(id).is_some() { Ok(()) } else { audit.refused(id) }
             });
         }
         if self.game.rule(id).more.is_some_and(|more| more.job.is_some()) {
             self.part("refused without the job", race, id, |audit| {
-                audit.enter_with_previous(id, race, LEVEL, previous);
+                audit.enter_with_previous(id, race, cap(id), previous);
                 audit.game.relog();
                 audit.refused(id)
             });
@@ -300,9 +300,9 @@ impl Audit {
             game.turn_in(id, receiver);
             let mut wrong = Vec::new();
             // Nobody rises above the cap.
-            let due = if level == LEVEL { 0 } else { definition.exp };
+            let due = if level == cap(id) { 0 } else { definition.exp };
             let gained = earned(game) - exp;
-            if gained != due.min(total_exp(LEVEL, 0) - exp) {
+            if gained != due.min(total_exp(cap(id), 0) - exp) {
                 wrong.push(format!("EXP {gained} instead of {due}"));
             }
             // The audit brings everything that these quests take, so they pay the highest step.
@@ -429,7 +429,7 @@ fn audit(race: Race) {
         (npcs, rules, mesh)
     };
     let ids: Vec<u32> = all_rules().map(|rule| rule.id).filter(|&id| audited(id)).collect();
-    let missing: Vec<u32> = ids.iter().copied().filter(|&id| rules.by_id(id).is_none_or(|quest| !quest.can_offer(LEVEL))).collect();
+    let missing: Vec<u32> = ids.iter().copied().filter(|&id| rules.by_id(id).is_none_or(|quest| !quest.can_offer(cap(id)))).collect();
     assert!(missing.is_empty(), "not offered to anybody: {missing:?}");
 
     let mut audit = Audit { game: Game::new(rules.0), published: Published::read(&media), faults: vec![], checks: BTreeMap::new() };

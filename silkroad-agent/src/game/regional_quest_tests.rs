@@ -278,3 +278,35 @@ fn loaded_character() -> WorldJoinCharacter {
         guide_flags: 0,
     }
 }
+
+/// 42 quests of the field, and two for goods of monsters from level 111 on.
+#[test]
+#[ignore = "requires configured Media.pk2 and Data.pk2"]
+fn packed_quests_of_jupiter() {
+    // The server root, for the same reason as above.
+    if !std::path::Path::new("configs/agent_server.toml").is_file() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+        let mut runs: Vec<_> = [110, 140].map(|cap: u8| {
+            std::process::Command::new(std::env::current_exe().unwrap())
+                .current_dir(root)
+                .env("JUPITER_TEST_CAP", cap.to_string())
+                .args(["--ignored", "packed_quests_of_jupiter", "--nocapture"])
+                .spawn().unwrap()
+        }).into();
+        assert!(runs.iter_mut().all(|run| run.wait().unwrap().success()));
+        return;
+    }
+    let cap: u8 = std::env::var("JUPITER_TEST_CAP").map_or(140, |cap| cap.parse().unwrap());
+    let mut app = App::new();
+    let mut game = crate::config::get_config().game.clone();
+    game.max_level = cap;
+    app.insert_resource(game);
+    app.add_plugins(crate::world::WorldPlugin);
+    let open = cap > 110;
+    let rules = app.world().resource::<StarterQuests>();
+    let ids: Vec<u32> = (915..=1041).chain([826, 876]).filter(|&id| rules.by_id(id).is_some()).collect();
+    assert_eq!(ids.len(), 44);
+    for id in ids {
+        assert_eq!(rules.by_id(id).unwrap().can_offer(cap), open, "{id} with the highest level {cap}");
+    }
+}

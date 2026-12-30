@@ -276,6 +276,8 @@ mod gate_codes {
     pub(super) const FERRY_TOO_FAR: u16 = 0x1C13;
     /// "Either, wearing Job suit, missing Key of bloodline, or not met the require level."
     pub(super) const ROC_GATE: u16 = 0x1C23;
+    /// The level is below that of the world behind the gate.
+    pub(super) const WORLD_LEVEL: u16 = 0x1C2C;
     pub(super) const NO_JOB_SUIT: u16 = 0x1C2E;
     pub(super) const WRONG_JOB_SUIT: u16 = 0x1C2F;
 }
@@ -319,6 +321,8 @@ struct Traveller {
 fn gate_refusal(link: &TeleportLink, needed: Option<JobType>, traveller: &Traveller) -> Option<u16> {
     if !link.fits_level(traveller.level) {
         Some(super::caves::LEVEL_TOO_LOW)
+    } else if traveller.level < super::jupiter::lowest_level(link.target_id) {
+        Some(gate_codes::WORLD_LEVEL)
     } else if !traveller.key || (link.forbids_suit() && traveller.suit.is_some()) {
         Some(gate_codes::ROC_GATE)
     } else if needed.is_some() && traveller.suit.is_none() {
@@ -786,6 +790,11 @@ mod tests {
         assert_eq!(gate_refusal(&gate, None, &traveller(90, 0, true)), Some(0x1C10));
         assert_eq!(gate_refusal(&gate, None, &traveller(90, 4999, false)), Some(0x1C07));
         assert_eq!(gate_refusal(&ferry, None, &traveller(1, 500, true)), None);
+        // The field of Jupiter has a level of its own, and its link has none. The way back is free.
+        let (field, back) = (TeleportLink { target_id: 208, ..link(0, &[]) }, TeleportLink { target_id: 207, ..link(0, &[]) });
+        assert_eq!(gate_refusal(&field, None, &traveller(106, 0, false)), None);
+        assert_eq!(gate_refusal(&field, None, &traveller(105, 0, false)), Some(0x1C2C));
+        assert_eq!(gate_refusal(&back, None, &traveller(1, 0, false)), None);
         assert_eq!(gate_refusal(&ferry, None, &traveller(1, 499, true)), Some(0x1C07));
 
         let temple = link(0, &[(1, 105, 999), (2, 0, 0)]);

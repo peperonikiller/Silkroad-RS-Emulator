@@ -86,7 +86,7 @@ SPEECHES = {
     '416': dict(full=5, turn=11, ready=31),
     '417': dict(turn=6, full=5, ready=9),
     '419': dict(turn=6, full=5, ready=7),
-    '815-825 827-832 865-875 877-882': dict(accepted=2, refused=4, progress=5, turn=8, ready=9),
+    '815-832 865-882': dict(accepted=2, refused=4, progress=5, turn=8, ready=9),
     '833-853 855-864 883-903 905-914': dict(accepted=2, refused=4, progress=5, turn=7, ready=5),
     '1528-1533 1661-1684': dict(turn=5, ready=6),
     # The Forgotten World. Speech 5 of the daily ones is only a word to whoever comes back too early.
@@ -143,10 +143,20 @@ SPEECHES = {
     '310': dict(accepted=5, refused=41, progress=40, full=20, turn=19, ready=10),
     '311': dict(full=5, turn=6, ready=16),
     '312': dict(full=5, turn=6, ready=7),
+    # The field of Jupiter. The quests that need the temple are not here yet.
+    '915-919 925 935-938 949-969 995-1005': {},
 }
 # The name of an earlier quest in brackets behind the repeat limit. Other
 # prerequisites are the links in QuestContentsData.
 NAMED = {129: 128, 256: 254, 257: 256, 258: 255, 259: 258, 123: 89, 126: 125, 135: 90}
+# The notes of these name the quest before in brackets. The links in QuestContentsData lead forwards
+# from the single quests, but backwards from those that repeat.
+JUPITER = range(915, 1042)
+# "Series (Supply Run)", like 963. Only 963 has the link.
+NO_LINK = {964}
+# Codes in Quest.txt that do not exist. The objectives have the names of these monsters.
+MISSPELLED = {'MOB_JUPITER_GUARD': 'MOB_JUPITER_TEMPLE_GUARD', 'MOB_JUPITER_WATCH': 'MOB_JUPITER_TEMPLE_WATCH',
+              'MOB_JUPITER_BAAL_MODIFY_ WATCH': 'MOB_JUPITER_BAAL_MODIFY_WATCH'}
 # Links of QuestContentsData to quests outside of this file.
 AFTER = {540: 539}
 # Which of several items a quest uses, if it is not each of them in order.
@@ -312,6 +322,8 @@ PARTY_LINES = {i: 7 for i in ids(PARTY_ONLY)} | {96: 2, 128: 6}
 # The task text of these two belongs to another level. The name, the level and
 # the reward table of the quest agree with each other.
 WRONG_BAND = {827: (1, 9), 828: (10, 19)}
+# "110~119" in the name, and monsters of the levels 111 to 120. They begin one level above the quest.
+ONE_ABOVE = {826, 876}
 # The quest table has a code that does not exist. The text sends the player to
 # WalYoung in the Wealthy Village, and that is where this NPC stands.
 # The other one is misspelled: the texts of 663 to 666 name General Ratchel.
@@ -326,6 +338,8 @@ SAME_PEOPLE = {29: 224}
 FOR_EVERYBODY = {29}
 # Places that players can reach: the fields, the tomb up to its fourth floor and the temple.
 OPEN_CAVES = {-32767, -32761, -32762, -32763, -32764, -32752}
+# Areas in RefRegion.txt that players cannot reach, or only in a copy of their own.
+CLOSED_AREAS = ('ARABIA', 'JUPITER_A', 'JUPITER_B', 'OTHER_SKYTEMPLE')
 
 
 def load(root):
@@ -346,7 +360,7 @@ def load(root):
     data.gifts = collections.defaultdict(list)
     for row in rows('RefQuestRewardItems'):
         data.gifts[int(row[0])].append(row)
-    data.mobs = {r[2]: r[11].split(',') for r in rows('Quest') if len(r) > 11}
+    data.mobs = {r[2]: [MISSPELLED.get(name, name) for name in r[11].split(',')] for r in rows('Quest') if len(r) > 11}
     data.actors = {r[2]: r for r in table('CharacterData')}
     data.items = {r[2]: int(r[1]) for r in table('ItemData')}
     data.names = {r[2]: r[5] for r in table('ItemData')}
@@ -355,6 +369,7 @@ def load(root):
     data.regions = collections.defaultdict(set)
     for row in rows('NpcPos'):
         data.regions[int(row[0])].add(int(row[1]))
+    data.closed = {int(row[0]) for row in rows('RefRegion') if row[3].upper().startswith(CLOSED_AREAS)}
     for line in LOCAL_PLACES.read_text().splitlines():
         monster, region, *_ = line.split('\t')
         data.regions[int(monster)].add(int(region))
@@ -377,7 +392,7 @@ def repeats(data, row):
     if int(row[1]) in ARENA_QUESTS:
         require(re.search(r'Available (?:1 Time Only|once)', note, re.I), (row[2], note))
         return 'Once'
-    if re.search(r'Can be repeat|Unlimited Repeatable|Repetition available', note):
+    if re.search(r'Can be repeat|Unlimited Repeatable|Repetition available|Unlimited repeats', note):
         return 'Unlimited'
     if note == 'Not available':
         # Korean: no condition. The task text is right.
@@ -390,11 +405,25 @@ def repeats(data, row):
     return 'Once'
 
 
+def jupiter_before(data, i):
+    """The quest that the note names, compared with the link between the two."""
+    match = re.search(r'Series \((.*)\)$', data.texts[data.quests[i][10]].strip())
+    if not match:
+        return []
+    def key(name):
+        return re.sub(r'\W+', '', name).lower()
+    before, = [n for n in JUPITER if key(data.texts[data.quests[n][5]]) == key(match[1])]
+    codes = data.quests[i][2], data.quests[before][2]
+    linked = [data.contents[a][3].split(',') for a in codes]
+    require((codes[0] in linked[1] or codes[1] in linked[0]) != (i in NO_LINK), (codes, linked))
+    return [before]
+
+
 def band(data, low, high):
     """Ordinary monsters of these levels that stand where players can go."""
     left_out = re.compile(r'MOB_QT_|EVENT|TREASUREBOX|SNAKETRAP')
     found = [int(r[1]) for r in data.actors.values() if r[2].startswith('MOB_') and not left_out.search(r[2])
-             and r[15] == '0' and low <= int(r[57]) <= high and reachable(data, int(r[1]))]
+             and r[15] == '0' and low <= int(r[57]) <= high and reachable(data, int(r[1])) and not data.regions[int(r[1])] <= data.closed]
     require(found, (low, high))
     return sorted(found)
 
@@ -439,9 +468,13 @@ def generate(data):
     by_code = {row[2]: i for i, row in data.quests.items()}
     previous = collections.defaultdict(list)
     for i in speech:
-        for follower in data.contents[data.quests[i][2]][3].split(','):
+        for follower in data.contents[data.quests[i][2]][3].split(',') if i not in JUPITER else []:
             if by_code.get(follower) in speech:
                 previous[by_code[follower]].append(i)
+    for i in speech:
+        if i in JUPITER:
+            previous[i] = jupiter_before(data, i)
+            require(set(previous[i]) <= set(speech), (i, previous[i]))
     for i, first in NAMED.items():
         name = data.texts[data.quests[first][5]]
         require(name.lower().rstrip('s') in data.texts[data.quests[i][10]].lower(), (i, name))
@@ -621,14 +654,14 @@ def quest(data, i, lines, previous, bands, daily):
     else:
         require(all(counts), (code, texts))
         amounts = [int(m[2]) for m in counts]
-        require({m[1] for m in counts} <= {'Hunt', 'Hunting', 'Collect', 'Collecting', 'Gathering', 'Make'} and all(0 < n <= 1000 for n in amounts), code)
+        require({m[1] for m in counts} <= {'Hunt', 'Hunting', 'Defeat', 'Collect', 'Collecting', 'Gathering', 'Make'} and all(0 < n <= 1000 for n in amounts), code)
         forgotten = code.startswith('QNO_FW_')
         level = not forgotten and re.search(r'Monsters? (?:Lv|level) ?(\d+) ?[-~] ?(\d+)', plain(data.texts.get(row[8], '')))
         if level:
             low, high = int(level[1]), int(level[2])
             if i in WRONG_BAND:
                 low, high = WRONG_BAND[i]
-            require(low <= int(row[3]) <= high, (code, low, high))
+            require(low <= int(row[3]) + (i in ONE_ABOVE) <= high, (code, low, high))
             name = bands.setdefault((low, high), f'LEVEL_{low}_TO_{high}')
             require(len(chosen) == len(amounts) == 1, (code, chosen))
             monsters = [(band(data, low, high)[0], amounts[0])]

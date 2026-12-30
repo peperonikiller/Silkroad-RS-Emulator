@@ -63,6 +63,8 @@ ARABIA_FIELD_01 = 0
 ARABIA_FIELD_02 = 0
 ARABIA_FIELD_03 = 0
 ARABIA_DUNGEON = 0
-JUPITER_FIELD = 0
+# The field of Jupiter, behind gate 207 in Constantinople. A server whose highest level is below
+# 111 does not load it, whatever stands here.
+JUPITER_FIELD = 1
 JUPITER_A = 0
 JUPITER_B = 0

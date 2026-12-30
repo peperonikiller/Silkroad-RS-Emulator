@@ -7,7 +7,7 @@ LEVEL_CAP = 110
 
 REASONS = {
     "1": "A guide entry, not a quest",
-    "826 876": "Every monster of level 111 and above stands in Arabia, the Sky Temple or a dungeon above level 110, and those are closed",
+    "826 876": "Its monsters have level 111 to 120. They stand in the field of Jupiter, which needs a server with a highest level of 111 or more",
     "1121 1127": "Only a notice. It has no receiver and no reward",
 }
 
