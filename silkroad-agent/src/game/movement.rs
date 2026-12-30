@@ -11,6 +11,7 @@ use crate::comp::{GameEntity, Health};
 use crate::ext::Navmesh;
 use crate::game::contest::Contests;
 use crate::game::fortress::guards::Guard;
+use crate::game::instance::stone::{Besieger, GuardianStone};
 use crate::game::recovery::Recovery;
 use bevy::prelude::*;
 use cgmath::MetricSpace;
@@ -21,7 +22,7 @@ use std::time::Duration;
 pub(crate) fn movement_monster(
     mut monsters: Query<
         (
-            (Entity, &Position, &GameEntity, Option<&super::companions::ambush::Raider>, Option<&Guard>),
+            (Entity, &Position, &GameEntity, Option<&super::companions::ambush::Raider>, Option<&Guard>, Option<&Besieger>),
             &mut RandomStroll,
             &mut GoalTracker,
             &mut AgentStateQueue,
@@ -36,6 +37,7 @@ pub(crate) fn movement_monster(
     >,
     players: Query<(Entity, &Position, &Health, &Player, Option<&ActiveStatusEffects>, Option<&Contests>), (Without<Monster>, Without<Recovery>, Without<Invisible>, Without<crate::game::stealth::Hidden>)>,
     carts: Query<(&super::companions::raid::Cart, &Position, &Health), Without<Monster>>,
+    stones: Query<(&Position, &Health), (With<GuardianStone>, Without<Monster>)>,
     delta: Res<Time>,
     navmesh: Res<Navmesh>,
     settings: Res<crate::config::GameConfig>,
@@ -48,7 +50,7 @@ pub(crate) fn movement_monster(
     if scan {
         *scan_elapsed = Duration::ZERO;
     }
-    for ((entity, pos, identity, raid, guard), mut stroll, mut goal, mut states, mut speed, mut monster, mut health, mut damage_receiver, idle, status) in &mut monsters {
+    for ((entity, pos, identity, raid, guard, siege), mut stroll, mut goal, mut states, mut speed, mut monster, mut health, mut damage_receiver, idle, status) in &mut monsters {
         // It is after other monsters, see `hostility::tempted`.
         if status.is_some_and(|status| status.bad_status.has(BadStatusType::Confusion)) {
             continue;
@@ -90,6 +92,26 @@ pub(crate) fn movement_monster(
                     states.push(Transition::force(AgentState::Idle));
                 }
             }
+            monster.target = Some(target);
+            if **speed != MovementSpeed::Running {
+                **speed = MovementSpeed::Running;
+            }
+            continue;
+        }
+        let stands = |stone| stones.get(stone).is_ok_and(|(place, health)| place.copy_number() == pos.copy_number() && !health.is_dead());
+        if let Some(stone) = siege.map(|siege| siege.stone).filter(|&stone| stands(stone)) {
+            let player = goal.attack_target().filter(|&target| {
+                players.get(target).is_ok_and(|(_, place, health, player, ..)| place.copy_number() == pos.copy_number()
+                    && player.character.state == silkroad_game_base::SpawningState::Finished && !health.is_dead())
+            });
+            let target = player.unwrap_or(stone);
+            if goal.attack_target() != Some(target) {
+                goal.switch_goal(AgentGoal::attacking(target));
+                if !idle {
+                    states.push(Transition::force(AgentState::Idle));
+                }
+            }
+            stroll.returning = false;
             monster.target = Some(target);
             if **speed != MovementSpeed::Running {
                 **speed = MovementSpeed::Running;

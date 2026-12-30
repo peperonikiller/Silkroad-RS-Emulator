@@ -131,6 +131,7 @@ pub(crate) struct Fighters<'w, 's> {
     carriers: Query<'w, 's, (), With<super::arena::FlagCarrier>>,
     structures: Query<'w, 's, &'static Structure>,
     guards: Query<'w, 's, &'static Guard>,
+    stones: Query<'w, 's, (), With<super::instance::stone::GuardianStone>>,
     parties: Option<Res<'w, Parties>>,
     sight: super::stealth::Sight<'w, 's>,
 }
@@ -147,6 +148,10 @@ impl Fighters<'_, '_> {
     /// The point of the target that a swing from here meets.
     pub(crate) fn aim(&self, target: Entity, from: &Position, at: &Position) -> silkroad_game_base::GlobalLocation {
         self.structure(target).map_or_else(|| at.location(), |structure| structure.aim(from, at))
+    }
+
+    pub(crate) fn is_stone(&self, entity: Entity) -> bool {
+        self.stones.contains(entity)
     }
 
     pub(crate) fn is_player(&self, entity: Entity) -> bool {
@@ -180,6 +185,9 @@ impl Fighters<'_, '_> {
         if let Some(tower) = self.structure(source) {
             return self.get(target).is_some_and(|victim| !victim.in_town && !victim.contestant)
                 && tower.fights(self.contests.get(target).ok());
+        }
+        if self.is_stone(target) || self.is_stone(source) {
+            return self.monsters.contains(source);
         }
         if let Some(structure) = self.structure(target) {
             return self.is_player(source) && structure.attack(self.contests.get(source).ok(), None).is_ok();

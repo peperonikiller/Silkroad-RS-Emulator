@@ -15,6 +15,8 @@ Switch: `battlefield-of-infinity` under `[game.systems]`, on by default. All eig
 
 The end is 1 "Mission Completed" with the town in 3 minutes, 2 "Mission Failed" because the Guardian Stone fell, with the town in 10 seconds, or 3 when nobody began the battle within 5 minutes. `43` removes the skill bar of a transformation, which the server does with `320E`. `44` plays the sound and the effect of a repair on the treasure box (type 1/2/7) that the client keeps at `+5E8` when one appears (`00D3640C`). The server sends neither of them.
 
+The Guardian Stone is `CICMuhanGuardStruct` (type 1/2/6). When it appears (`3015`, `3019`) it has a u32 health before the world ID, and then the same fields as an NPC (`009EADD0`). The client takes the maximum from its own data. `B045` for a selected stone has the health, the menu mask and one more byte (`00DC6F18`), which the server leaves at 0.
+
 Menu bits in `B045` (hexadecimal): `34` adds entry `51` "Battlefield of Infinity" to the manager in the town (NPC 26790). Its list comes from the mask in `B045`, which the client reads only with bit `1F`. The server lists every battlefield with a fight. When the battle arena is off, the first word is 4, a kind without an entry. `35` adds entry `53` "Begin battle" to the manager inside, `36` adds the question of a Morph Stone.
 
 ## What the game data says
@@ -32,11 +34,26 @@ The data has 101 monsters made for these battlefields, `MOB_MUHAN_AM_CRAB_CLON` 
 
 - which monsters come, how many, where and when
 - the time limit
-- the place of the Guardian Stone and what happens when it falls
+- the place of the Guardian Stone
 - the places of the Morph Stones (NPC 40427 to 40442). What they do is in the data, see below
-- the rewards. Only the setting `REF_STRUCT_GUARD_REWARD_EXP_RATIO` is there (3 for `party-105`), without what it multiplies
+- the rewards. Only the setting `REF_STRUCT_GUARD_REWARD_EXP_RATIO` is there, without what it multiplies. The text after a victory (`UIIT_MSG_WAVE_CLEAR`) says "Please get the items around the box", so a treasure box (40459, `NPC_MUHAN_TREASUREBOX_SOLO_95`) with items around it belongs to the end. No file says which items
 
-Nothing of this is guessed. The Guardian Stone and rewards are not built. The server never sends the end 2. Monsters give their normal experience and drops.
+The rewards are not built. Monsters give their normal experience and drops.
+
+## The Guardian Stone
+
+| Battlefield | Stone | Health | Reward ratio |
+| --- | --- | ---: | ---: |
+| `solo-75` | 39628 | 2,250,000 | 2 |
+| `solo-85` | 40780 | 3,000,000 | 2.6 |
+| `solo-95` | 40783 | 6,075,000 | 3.8 |
+| `solo-105` | 40784 | 4,500,000 | 4.1 |
+| `party-75` | 40781 | 2,625,000 | 1.7 |
+| `party-85` | 40782 | 5,250,000 | 1.7 |
+| `party-95` | 40785 | 10,125,000 | 2.2 |
+| `party-105` | 40786 | 7,875,000 | 3 |
+
+The client says "Protect the Guardian Stone in the middle of the battlefield". The stone stands there from the opening of the copy. Every monster of the battlefield goes for it. `REF_STRUCT_GUARD_MONSTER_AGGRO` is 100,000 in all eight worlds. The server takes it as the hostility that each monster has towards the stone, so a player draws a monster away with 15% more than that. When the player dies or leaves, the monster turns back to the stone. Players and pets cannot hurt the stone, and debuffs do not work on it. When it falls, "Mission Failed" appears and the town follows after 10 seconds.
 
 ## Fill in a fight
 
@@ -52,7 +69,7 @@ The region must be loaded: `MUHAN = 1` in `configs/cluster/region_bind_assoc.tom
 
 ## Proposal for the fights
 
-This is a proposal for the owner. The server does not use it, and every battlefield stays closed until its fight is in the configuration. Only the monsters and their levels come from the data: each band of ten levels has exactly ten of them, one for each level. That suggests ten waves, but no file says so. Numbers and times are invented.
+This is a proposal for the owner. The server does not use it, and every battlefield stays closed until its fight is in the configuration. `config-templates/battlefields.toml` has all eight fights ready to copy. Only the monsters and their levels come from the data: each band of ten levels has exactly ten of them, one for each level. That suggests ten waves, but no file says so. Numbers and times are invented.
 
 Each wave has 120 seconds, and a fight 60 minutes. Put `MOB_MUHAN_` in front of the name.
 
@@ -70,7 +87,7 @@ Each wave has 120 seconds, and a fight 60 minutes. Put `MOB_MUHAN_` in front of 
 | 10 | `RM_WINGTRIBE` | `TQ_TOMBBUGGHOST_CLON2` | `TQ_MANGNYANG` | `SD_SOPEDU` | 10 | 25 |
 | All HP of a solo fight | 0.8 million | 1.3 million | 2.1 million | 3.0 million | 76 | 190 |
 
-The names have ten more monsters for levels 111 to 120, above the level cap of 110. Rewards stay the normal experience and drops of the monsters. Before it is switched on, somebody must look at the places in the client.
+The names have ten more monsters for levels 111 to 120, above the level cap of 110. Rewards stay the normal experience and drops of the monsters.
 
 ## Morph Stones
 
@@ -99,6 +116,7 @@ A yes to the question of a stone turns the player into its monster for 15 minute
 
 ## Local choices
 
+- The Guardian Stone stands at 730, 960, in the middle of the round picture on the platform. The data names no place.
 - The day of the entry limit is the UTC day. The limit counts for each battlefield on its own.
 - 60 minutes if the fight names no time. At most 180 minutes, 50 waves and 100 monsters in a wave.
 - The 5 minutes to begin count from the opening of the copy, not for each member. After they are over 10 seconds remain. The text only says "shortly".
@@ -109,7 +127,9 @@ A yes to the question of a stone turns the player into its monster for 15 minute
 
 Item 39746 (`ITEM_ETC_MUHAN_ALL_SPOTION`, type 3/3/1/13) restores 70% of maximum HP and MP, capped at each maximum. The 1.696 item parameters and the description `SN_ITEM_ETC_ALL_SPOTION_MUHAN_TT_DESC` agree on the amounts and the battlefield restriction.
 
-The agent accepts a normal `704C` only for an admitted, living character in a waiting or fighting copy before its deadline. It uses the existing potion recovery rules, `B04C` stack count and `3057` bar update. Allowing use while waiting and the existing one-second reuse interval for this subtype are local choices pending a live comparison. This change opens no fights.
+The agent accepts a normal `704C` only for an admitted, living character in a waiting or fighting copy before its deadline. It uses the existing potion recovery rules, `B04C` stack count and `3057` bar update. Allowing use while waiting and the existing one-second reuse interval for this subtype are local choices pending a live comparison.
+
+Tried in the official client on 29 December 2026: inside the battlefield one dose filled about 70% of both bars at once, and one item was gone.
 
 With a configured test fight, try two doses from town and from inside the battlefield. Starting at 10/100 HP and 90/200 MP, the town attempt should leave both doses intact. One successful use inside should leave 80/100 HP, 200/200 MP and one dose. Retry immediately, then reconnect to check the remaining stack. Compare official iSRO 1.696 with Rust. The automated test `battle_nostrum_only_restores_both_bars_in_the_admitted_copy` needs local Media.
 
@@ -129,4 +149,5 @@ With a configured test fight, try two doses from town and from inside the battle
 4. Kill the first wave. "STAGE 2" comes after a few seconds. Kill it. "Mission Completed" appears, and after 3 minutes the player is back in the town.
 5. Enter a second and a third time on the same day. The third time is refused.
 6. Enter and do not begin. After 5 minutes a text appears and the player is back in the town.
-7. Try at level 70 and with a cape. Both are refused.
+7. Begin and stay away from the monsters. They hit the Guardian Stone in the middle. When it falls, "Mission Failed" appears, and after 10 seconds the player is back in the town.
+8. Try at level 70 and with a cape. Both are refused.

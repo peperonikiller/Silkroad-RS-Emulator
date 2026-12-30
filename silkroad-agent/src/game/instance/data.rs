@@ -223,6 +223,31 @@ pub(super) struct Fight {
     pub(super) waves: Vec<Wave>,
     /// Reference and place of each Morph Stone.
     pub(super) morph_stones: Vec<(u32, GlobalPosition)>,
+    pub(super) stone: Stone,
+}
+
+/// The Guardian Stone of one battlefield.
+#[derive(Clone, Copy)]
+pub(super) struct Stone {
+    pub(super) ref_id: u32,
+    pub(super) health: u32,
+    pub(super) place: GlobalPosition,
+}
+
+/// Local choice: the middle of the round picture on the floor. The data names no place.
+const STONE: (f32, f32) = (730., 960.);
+
+/// `solo-75` has the name without a level. The other seven name their battlefield.
+fn stone(name: &str, navmesh: &Navmesh) -> Result<Stone, String> {
+    let mut code = "STRUCTURE_MUHAN_DEFENCE_TOWER".to_owned();
+    if name != "solo-75" {
+        code = format!("{code}_{}", name.replace('-', "_").to_uppercase());
+    }
+    let reference = WorldData::characters().find_code(&code).filter(|model| model.hp > 0)
+        .ok_or_else(|| format!("the files have no {code}"))?;
+    let place = LocalPosition(Region::from(REGION), Vector3::new(STONE.0, 0., STONE.1)).to_global();
+    let height = navmesh.walkable_height(place.to_location()).ok_or("the Guardian Stone has no ground")?;
+    Ok(Stone { ref_id: reference.ref_id(), health: reference.hp, place: place.to_location().with_y(height) })
 }
 
 pub(super) struct Wave {
@@ -254,7 +279,8 @@ impl Fight {
                 .ok_or_else(|| format!("nothing can stand at {}, {}", stone.x, stone.z))?;
             Ok((reference.ref_id(), place.to_location().with_y(height)))
         }).collect::<Result<_, String>>()?;
-        Ok(Self { lifetime: Duration::from_secs(config.minutes * 60), waves, morph_stones })
+        let stone = stone(name, navmesh)?;
+        Ok(Self { lifetime: Duration::from_secs(config.minutes * 60), waves, morph_stones, stone })
     }
 }
 

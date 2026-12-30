@@ -132,7 +132,7 @@ pub(crate) fn player_update_target(
         Option<&ReturnGate>,
         Has<super::companions::raid::Cart>,
         Option<&GameEntity>,
-        (Has<crate::game::fortress::structures::Structure>, Option<&crate::game::fortress::guards::Guard>),
+        (Has<crate::game::fortress::structures::Structure>, Option<&crate::game::fortress::guards::Guard>, Has<crate::game::instance::stone::GuardianStone>),
         Option<&crate::game::egypt_temple::Board>,
         Option<&crate::game::instance::HoleGate>,
     )>,
@@ -174,7 +174,7 @@ pub(crate) fn player_update_target(
         if let Some(target_entity) = lookup.get_entity_for_id(target.unique_id).filter(|&other| sight.can_see(entity, other)
             // "You cannot select or attack the target you fear."
             && !states.get(entity).is_ok_and(|own| own.bad_status.fears(target.unique_id))) {
-            if let Ok((target_pos, health, monster, npc, player, gate, cart, model, (structure, guard), board, hole)) = target_lookup.get(target_entity) {
+            if let Ok((target_pos, health, monster, npc, player, gate, cart, model, (structure, guard, stone), board, hole)) = target_lookup.get(target_entity) {
                 let distance = target_pos.gap_to(pos);
                 tracing::info!(meters = distance.sqrt() / 10., mob = monster.is_some(), hp = ?health.map(|h| h.current_health), "target lookup");
                 if distance >= MAX_TARGET_DISTANCE {
@@ -236,6 +236,13 @@ pub(crate) fn player_update_target(
                         reply = board.complete(reply);
                     }
                     client.send(TargetEntityResponse::new(reply));
+                    ClientWindows::dialogue_shown(&mut cmd, entity);
+                    cmd.entity(entity).try_insert(Target(target_entity));
+                    continue;
+                }
+                if let Some(health) = health.filter(|_| stone) {
+                    let result = TargetEntityResult::success_guardian_stone(target.unique_id, health.current_health);
+                    client.send(TargetEntityResponse::new(result));
                     ClientWindows::dialogue_shown(&mut cmd, entity);
                     cmd.entity(entity).try_insert(Target(target_entity));
                     continue;

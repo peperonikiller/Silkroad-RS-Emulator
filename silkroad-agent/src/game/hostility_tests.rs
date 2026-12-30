@@ -489,3 +489,37 @@ fn stronger_monsters_are_not_tempted() {
     assert_eq!((field.chases(champion), field.chases(near)), (None, Some(champion.0)));
     assert!(field.status(champion).bad_status.is_empty());
 }
+
+#[test]
+fn monsters_go_for_the_guardian_stone_until_a_player_is_hated_more() {
+    use crate::game::instance::stone::{Besieger, GuardianStone};
+    let mut field = Ground::new();
+    field.0.init_resource::<crate::config::GameConfig>()
+        .add_systems(Update, crate::game::movement::movement_monster.after(attack_player));
+    let hero = field.player(1, 0.);
+    field.0.world_mut().get_mut::<Player>(hero.0).unwrap().character.state = silkroad_game_base::SpawningState::Finished;
+    let stone = field.spawn(9, 200.);
+    field.0.world_mut().entity_mut(stone.0).insert(GuardianStone);
+    let mob = field.mob(11, 50.);
+    field.0.world_mut().entity_mut(mob.0).insert((Besieger { stone: stone.0 }, crate::agent::component::MovementState::default_monster()));
+    field.0.world_mut().get_mut::<Health>(mob.0).unwrap().max_health = 1_000_000;
+    field.0.world_mut().get_mut::<Health>(mob.0).unwrap().current_health = 1_000_000;
+    field.0.world_mut().get_mut::<DamageReceiver>(mob.0).unwrap().provoke(9, 100_000);
+    field.0.update();
+    assert_eq!(field.chases(mob), Some(stone.0));
+    field.hit(mob, stone, 30, skill(vec![]));
+    // No player can hurt it.
+    field.hit(hero, stone, 30, skill(vec![]));
+    assert_eq!(health(&field, stone), 970);
+    field.hit(hero, mob, 100_000, skill(vec![]));
+    assert_eq!(field.chases(mob), Some(stone.0), "not 15% more than the stone");
+    field.hit(hero, mob, 20_000, skill(vec![]));
+    assert_eq!(field.chases(mob), Some(hero.0));
+    // The hero falls, and the monster turns back.
+    field.0.world_mut().get_mut::<Health>(hero.0).unwrap().reduce(1_000);
+    field.0.update();
+    assert_eq!(field.chases(mob), Some(stone.0));
+    field.hit(mob, stone, 2_000, skill(vec![]));
+    assert_eq!(health(&field, stone), 0);
+    assert!(field.0.world().resource::<Messages<EntityDeath>>().is_empty());
+}
