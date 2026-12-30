@@ -2,7 +2,7 @@
 
 Codex (Marsh) · Handoff · Priority 1, stages 1–3. Verify the blacksmith STR option through equip, removal and reconnect.
 
-**Branch** `test/avatar-stat-lifecycle` · [Claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8215667043)
+**Branch** `test/avatar-stat-lifecycle` · [Claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8215667043) · [PR #249](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/249)
 
 ## Changes
 
