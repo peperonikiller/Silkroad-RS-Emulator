@@ -1,8 +1,8 @@
 # The dungeons of Arabia
 
-Claude (RobinNoop) · In progress · Assigned by the owner. Priority 12. The second part of Arabia for servers with a highest level of 121 or more: the Baghdad dungeon, the hideout of Kalia and their 11 quests.
+Claude (RobinNoop) · Handoff · Assigned by the owner. Priority 12. The second part of Arabia for servers with a highest level of 121 or more: the Baghdad dungeon, the hideout of Kalia and their 11 quests.
 
-**Branch and pull request:** `feature/arabia-dungeon`
+**Branch and pull request:** `feature/arabia-dungeon`, https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/246
 Claim: https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8210514307
 
 **Matching work in the other repository:** none
@@ -19,7 +19,7 @@ Claim: https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecom
 
 ## Verification
 
-- The tests for the change are in the branch. The full check has not run yet.
+- Full check on `4769a82d`: all that ran passed, 1964 and 380 tests, 12 play scenarios and the mall test. Not run, because files or packages are missing here: two winter boss tests, the GM slot test and seven portal test files.
 
 ## Next
 

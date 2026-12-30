@@ -77,3 +77,14 @@ minutes = 120
 4. Leave through the gate at the entrance. The characters stand beside Kerim.
 5. Take the rift at the end of the Phantom Desert as a party. Defeat all 21 thieves. Kalia comes with her two Teeth.
 6. With quest 1506, defeat Kalia. Sirun pays, and 1507 opens.
+
+## Tried with the official client
+
+On 2026-12-30, with two characters of level 121, later 125, and `max-level = 140`:
+
+- Kerim's conversation has "Talk to this person" and the way in. Without a party the client says "Party over 2 members are able to enter." In a party the member is refused until the leader has gone in.
+- Both stood in the same copy, "Baghdad (Dungeon)". The monsters at the entrance attack at once.
+- After a death the character stands up at the return point in Baghdad. The Reality Rift, the crystal at the entrance, leads back to Kerim.
+- With level 121 Kerim offers no quest. They begin at level 123 to 125.
+- With level 125 Sirun offers "Off with His Head!" and both took it.
+- The Hideout Portal leads to Kalia's Hideout. 21 thieves stood there. After the last one the client said "[Thief Boss Kalia] has appeared", and she stood in the middle with five others behind her. She strikes back and stuns.
