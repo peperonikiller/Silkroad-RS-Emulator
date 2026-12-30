@@ -31,20 +31,16 @@ pub(super) fn end_of(sent: i64, item_waits: bool) -> u32 {
     letter_date(from + KEPT_SECONDS)
 }
 
-/// The client writes "No time limit" on every letter of kind 2 (00EDB6D0) and shows the days that
-/// are left on the others. Letters of a guild end like all others, so they come as kind 1.
-fn shown_kind(kind: u8) -> u8 {
-    if kind == 2 { 1 } else { kind }
-}
-
 /// Remove what is too old from one inbox. Nobody loses an item this way.
+/// The client writes "No time limit" on letters of a guild (00EDB6D0), so they stay.
 async fn sweep(db: &mut PgConnection, recipient: i32) -> Result<(), sqlx::Error> {
     sqlx::query(
-        "DELETE FROM personal_mail WHERE recipient=$1 AND (item_ref IS NULL OR claimed)
+        "DELETE FROM personal_mail WHERE recipient=$1 AND (item_ref IS NULL OR claimed) AND kind<>$3
          AND sent < now() - $2 * interval '1 second'",
     )
     .bind(recipient)
     .bind(KEPT_SECONDS)
+    .bind(i16::from(GUILD))
     .execute(db)
     .await
     .map(|_| ())
@@ -105,11 +101,11 @@ async fn execute(
             let messages=sqlx::query_as::<_,(i64,bool,String,String,i64,i16,Option<i32>,bool)>("SELECT id,opened,sender,subject,extract(epoch from sent)::bigint,kind,item_ref,claimed FROM personal_mail WHERE recipient=$1 ORDER BY id DESC LIMIT $2").bind(actor).bind(INBOX_LIMIT).fetch_all(db).await?;
             Data::Inbox {
                 total: messages.len() as u16,
-                more: 0,
+                more: messages.iter().filter(|letter| letter.5 == i16::from(GUILD)).count() as u8,
                 rows: messages
                     .into_iter()
                     .map(|(id, opened, sender, subject, sent, kind, item, claimed)| Header {
-                        kind: shown_kind(kind as u8),
+                        kind: kind as u8,
                         id: id as u64,
                         flags: opened as u8 | ((claimed as u8) << 1),
                         sender,
@@ -232,7 +228,7 @@ async fn execute(
                     NewPost {
                         result: 1,
                         header: Header {
-                            kind: shown_kind(kind),
+                            kind,
                             id: id as u64,
                             flags: 0,
                             sender,
@@ -355,6 +351,30 @@ pub(super) struct Queue {
     turns: VecDeque<Entity>,
     active: Vec<Active>,
     sends: Throttle,
+    boxes: Boxes,
+}
+
+/// The letters that each client holds. The official client adds every header it gets to its box and
+/// asks for the list only while it holds fewer letters than there are (00EDD90B, 00ED7EFD). A letter
+/// that it already got would appear twice. It empties the box at logout (0070E580) and starts the next
+/// visit with `Check`. A client that never sends `Check` always gets the whole list.
+#[derive(Default)]
+struct Boxes(HashMap<Entity, HashSet<u64>>);
+impl Boxes {
+    fn start(&mut self, player: Entity) {
+        self.0.insert(player, HashSet::new());
+    }
+    fn announced(&mut self, player: Entity, id: u64) {
+        if let Some(held) = self.0.get_mut(&player) {
+            held.insert(id);
+        }
+    }
+    /// Takes the letters out of an answer that the client already holds.
+    fn only_new(&mut self, player: Entity, answer: &mut Outcome) {
+        if let (Some(held), Outcome::Ok { data: Data::Inbox { rows, .. } }) = (self.0.get_mut(&player), answer) {
+            rows.retain(|row| held.insert(row.id));
+        }
+    }
 }
 impl Default for Queue {
     fn default() -> Self {
@@ -364,6 +384,7 @@ impl Default for Queue {
             active: Vec::new(),
             // A burst of five letters, then one every ten seconds.
             sends: Throttle::new(5, Duration::from_secs(10)),
+            boxes: Boxes::default(),
         }
     }
 }
@@ -401,15 +422,19 @@ impl Queue {
 pub(super) fn handle(
     mut q: Local<Queue>,
     mut requests: MessageReader<PlayerInputEvent<MailRequest>>,
-    players: Query<(&Client, &Player)>,
+    players: Query<(Entity, &Client, &Player)>,
     tasks: Res<TaskCreator>,
     pool: Res<DbPool>,
     config: Res<crate::config::GameConfig>,
     time: Res<Time>,
 ) {
     for e in requests.read() {
-        if let Ok((client, p)) = players.get(e.player) {
+        if let Ok((_, client, p)) = players.get(e.player) {
             let cmd = e.input.command.clone();
+            if matches!(cmd, Command::Check) {
+                q.boxes.0.retain(|player, _| players.contains(*player));
+                q.boxes.start(e.player);
+            }
             if !q.accept(e.player, p.user.id, p.character.id as i32, cmd, time.elapsed()) {
                 client.send(MailReply {
                     result: failed(operation(&e.input.command)),
@@ -417,15 +442,17 @@ pub(super) fn handle(
             }
         }
     }
-    q.active.retain_mut(|job| {
-        let result = match job.result.try_recv() {
+    let Queue { active, boxes, .. } = &mut *q;
+    active.retain_mut(|job| {
+        let mut result = match job.result.try_recv() {
             Err(TryRecvError::Empty) => return true,
             Ok(Ok((r, delivery))) => {
                 for (recipient, post) in delivery {
-                    if let Some((client, _)) = players.iter().find(|(_, p)| {
+                    if let Some((player, client, _)) = players.iter().find(|(_, _, p)| {
                         p.character.id as i32 == recipient
                             && p.character.state == silkroad_game_base::SpawningState::Finished
                     }) {
+                        boxes.announced(player, post.header.id);
                         client.send(post);
                     }
                 }
@@ -433,8 +460,9 @@ pub(super) fn handle(
             },
             _ => failed(job.op),
         };
-        if let Ok((client, p)) = players.get(job.player) {
+        if let Ok((_, client, p)) = players.get(job.player) {
             if p.character.id as i32 == job.character {
+                boxes.only_new(job.player, &mut result);
                 client.send(MailReply { result });
             }
         }
@@ -502,6 +530,40 @@ mod queue_tests {
         q.active.clear();
         assert!(start(&mut q).is_none());
         assert!(q.waiting.is_empty() && q.turns.is_empty());
+    }
+
+    #[test]
+    fn a_client_gets_each_letter_once_per_visit() {
+        let mut world = World::new();
+        let [official, other] = std::array::from_fn(|_| world.spawn_empty().id());
+        let mut boxes = Boxes::default();
+        let listed = |boxes: &mut Boxes, player, ids: &[u64]| {
+            let header = |id: &u64| Header {
+                kind: 1,
+                id: *id,
+                flags: 0,
+                sender: String::new(),
+                subject: String::new(),
+                sent: 0,
+                expires: 0,
+                items: vec![],
+            };
+            let rows = ids.iter().map(header).collect();
+            let mut answer = Outcome::Ok { data: Data::Inbox { total: ids.len() as u16, more: 0, rows } };
+            boxes.only_new(player, &mut answer);
+            let Outcome::Ok { data: Data::Inbox { total, rows, .. } } = answer else { unreachable!() };
+            assert_eq!(usize::from(total), ids.len(), "the client compares its box with all letters");
+            rows.into_iter().map(|row| row.id).collect::<Vec<_>>()
+        };
+        boxes.start(official);
+        boxes.announced(official, 3);
+        boxes.announced(other, 3);
+        assert_eq!(listed(&mut boxes, official, &[3, 2, 1]), [2, 1]);
+        assert_eq!(listed(&mut boxes, official, &[4, 3, 2, 1]), [4]);
+        boxes.start(official);
+        assert_eq!(listed(&mut boxes, official, &[4, 3]), [4, 3]);
+        assert_eq!(listed(&mut boxes, other, &[3, 2]), [3, 2]);
+        assert_eq!(listed(&mut boxes, other, &[3, 2]), [3, 2]);
     }
 
     #[test]
@@ -643,8 +705,7 @@ async fn personal_mail_is_private() -> Result<(), sqlx::Error> {
     let result = self::execute(&mut tx, 1, request, &mut delivered, &HashSet::new()).await?;
     assert!(matches!(result,Outcome::Ok{data:Data::Sent{sent:1,kind:2,failed}} if failed.len()==2));
     assert_eq!(delivered.len(), 1);
-    // The client must show how long a guild letter lasts.
-    assert_eq!(delivered[0].1.header.kind, 1);
+    assert_eq!(delivered[0].1.header.kind, GUILD);
     let mail = delivered[0].1.header.id;
     sqlx::query("UPDATE personal_mail SET item_ref=42 WHERE id=$1")
         .bind(mail as i64)
@@ -657,19 +718,22 @@ async fn personal_mail_is_private() -> Result<(), sqlx::Error> {
             data: Data::Status { total: 1, .. }
         }
     ));
-    // A letter goes after 30 days, but not while its item waits.
-    sqlx::query("UPDATE personal_mail SET sent=now()-interval '31 days' WHERE id=$1").bind(mail as i64).execute(&mut *tx).await?;
+    // A letter goes after 30 days, but not while its item waits and not one of a guild.
+    sqlx::query("UPDATE personal_mail SET kind=1,sent=now()-interval '31 days' WHERE id=$1").bind(mail as i64).execute(&mut *tx).await?;
     sqlx::raw_sql(
-        "INSERT INTO personal_mail(recipient,sender,subject,body,sent) VALUES
-           (2,'Old','','',now()-interval '31 days'),(2,'New','','',now()-interval '29 days'),(3,'Else','','',now()-interval '31 days')",
+        "INSERT INTO personal_mail(recipient,sender,subject,body,sent,kind) VALUES
+           (2,'Old','','',now()-interval '31 days',1),(2,'New','','',now()-interval '29 days',1),
+           (3,'Else','','',now()-interval '31 days',1),(2,'Guild','','',now()-interval '31 days',2)",
     )
     .execute(&mut *tx)
     .await?;
     execute(&mut tx, 2, Command::Check).await?;
     let left: Vec<String> =
         sqlx::query_scalar("SELECT sender FROM personal_mail ORDER BY id").fetch_all(&mut *tx).await?;
-    assert_eq!(left, ["Sender", "New", "Else"]);
-    sqlx::raw_sql("DELETE FROM personal_mail WHERE sender IN ('New','Else')").execute(&mut *tx).await?;
+    assert_eq!(left, ["Sender", "New", "Else", "Guild"]);
+    let listed = execute(&mut tx, 2, Command::List).await?;
+    assert!(matches!(listed, Outcome::Ok { data: Data::Inbox { total: 3, more: 1, .. } }));
+    sqlx::raw_sql("DELETE FROM personal_mail WHERE sender IN ('New','Else','Guild')").execute(&mut *tx).await?;
     // Two characters of one account share a limit. Others still get through.
     let mut accepted = 0;
     for _ in 0..SENDER_LIMIT {

@@ -20,11 +20,17 @@ The local 32-bit sro_client.exe had SHA-256 52118aaf075877851483d400b6b2905943e4
 | 5 | empty | 16-bit total, byte flag, byte count, headers |
 | 6 | 16-bit count, IDs | 16-bit total, 16-bit count, ID and presence byte pairs |
 
-Local choices include a 100-message inbox (the window says "Msg: 0 / 100"), 40 UTF-16 units for subjects and 512 for bodies. One account can have at most 10 undeleted messages in an inbox (rejected like a full inbox) and can send a burst of five, then one every ten seconds. Subjects and names cannot contain line breaks. Requests are served in turn per player. Mail stays for 30 days or until it is deleted. A letter with an item that nobody took stays longer, and its 30 days start over whenever the list is opened. Unread indicator behavior, list flag semantics and error text still require live official-client verification.
+Local choices include a 100-message inbox (the window says "Msg: 0 / 100"), 40 UTF-16 units for subjects and 512 for bodies. One account can have at most 10 undeleted messages in an inbox (rejected like a full inbox) and can send a burst of five, then one every ten seconds. Subjects and names cannot contain line breaks. Requests are served in turn per player. Mail stays for 30 days or until it is deleted. A letter with an item that nobody took stays longer, and its 30 days start over whenever the list is opened. Unread indicator behavior and error text still require live official-client verification.
 
 ## Dates
 
-Both dates of a header are packed like the server time in `3013`: year since 2000 in 6 bits, month 4, day 5, hour 5, minute 6, second 6, from the lowest bit up. The client writes "No time limit" on a letter of kind 2 and shows the days left on the others (`00EDB6D0`), so guild letters are listed as kind 1. Read from the client: `00EDC8DA` to `00EDC973` take the end apart and count days, hours and minutes from now. Three days or less are red (`00EDCD20`), and a past date reads "0 Minutes". `00EDCDD9` reads the hour of the arrival. The end is 30 days after the letter was sent, an owner decision of 26 December. Old letters are removed when the player opens the inbox or somebody writes to it.
+Both dates of a header are packed like the server time in `3013`: year since 2000 in 6 bits, month 4, day 5, hour 5, minute 6, second 6, from the lowest bit up. The client writes "No time limit" on a letter of kind 2 and shows the days left on the others (`00EDB6D0`), so guild letters are never removed for their age. Read from the client: `00EDC8DA` to `00EDC973` take the end apart and count days, hours and minutes from now. Three days or less are red (`00EDCD20`), and a past date reads "0 Minutes". `00EDCDD9` reads the hour of the arrival. The end is 30 days after the letter was sent, an owner decision of 26 December. Old letters are removed when the player opens the inbox or somebody writes to it.
+
+## The list
+
+The byte after the total in the list (`more` in the code) is the number of guild letters. The window shows it as "Msg: 0 / 100" (`00EDEA8B`), and each new or deleted letter of kind 2 changes it by one.
+
+The client adds every header it receives to its box, also the one in `38DD`. It asks for the list only while it holds fewer letters than the total says (`00EDD90B`, `00ED7EFD`), so the answer must leave out what it already got. A letter that came before the box was first opened used to appear twice. The box is emptied at logout, and the client starts each visit with command 1. A client that never sends command 1 gets the whole list each time.
 
 ## Guild mail
 
@@ -36,7 +42,7 @@ Kind 3 is "union" in the client. `00ED8530` picks the kind from the open tab and
 
 The server checks all of this again in the transaction that stores the letter: the guild has level 4, and each recipient is the master of another guild in the same alliance at that moment. Everybody else is reported as failed. The list of the client can also name the master of the own guild, because the alliance contains the own guild. This name is skipped without an error. If nobody is left, the letter is refused. Masters who are offline find the letter at their next login. The limits for text, inbox, sender and rate are those of all letters. While `guild-extras` is off there are no alliances, so the server refuses the kind.
 
-To check it: ally two guilds of level 4, write from an ordinary member, and read the letter as the other master, once online and once after a login. Not yet done with the official client.
+Tried with the official client on 30 December: two masters form a union, one writes, and the other gets the notice and the letter. Writing as an ordinary member and reading after a login are still to try.
 
 ## Server-issued items
 
