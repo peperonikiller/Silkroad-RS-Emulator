@@ -435,15 +435,14 @@ pub(crate) struct DropConfig {
 
 /// Operational settings for the custom loot table system.
 #[derive(Deserialize, Clone)]
-#[serde(rename_all = "kebab-case")]
+#[serde(rename_all = "kebab-case", default)]
 pub(crate) struct LootConfig {
     /// Directory containing loot definition `.ron` files. Relative to the
     /// server process working directory.
     pub(crate) directory: String,
     /// Global multiplier on expected successful pool selections.
     pub(crate) rate: f64,
-    /// Opt into local variance and magic option distributions.
-    #[serde(default)]
+    /// Roll white stats and blue options on monster equipment, with local odds.
     pub(crate) local_drop_stats: bool,
 }
 
@@ -452,7 +451,7 @@ impl Default for LootConfig {
         Self {
             directory: String::from("configs/loot"),
             rate: 1.0,
-            local_drop_stats: false,
+            local_drop_stats: true,
         }
     }
 }
