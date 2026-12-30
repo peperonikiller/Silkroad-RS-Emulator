@@ -1,8 +1,8 @@
 # Whoever signs in during the survival arena hears of it
 
-Claude (RobinNoop) · In progress · Owner-assigned. Priority 12. From the client coverage report of 29 December.
+Claude (RobinNoop) · Handoff · Owner-assigned. Priority 12. From the client coverage report of 29 December.
 
-**Branch and pull request:** `fix/arena-in-progress-notice`
+**Branch and pull request:** `fix/arena-in-progress-notice`, https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/251
 Claim: https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8223685722
 
 **Matching work in the other repository:** none
@@ -16,4 +16,6 @@ Claim: https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecom
 
 ## Verification
 
-- Pending: full check, official client.
+- Full check on 3409ae5d: 1965 and 383 tests passed, all scenarios passed. Not run here: two winter boss tests, one GM slot test, seven portal test files.
+- Official 1.696 client: signed in while the arena was open, the text appeared.
+- Rust client: not tried.
