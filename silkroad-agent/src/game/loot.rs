@@ -462,6 +462,22 @@ mod test {
         }
     }
 
+    #[test]
+    fn drop_stats_are_on_unless_a_server_turns_them_off() {
+        let read = |text: &str| -> crate::config::LootConfig {
+            config::Config::builder()
+                .add_source(config::File::from_str(text, config::FileFormat::Toml))
+                .build()
+                .unwrap()
+                .try_deserialize()
+                .unwrap()
+        };
+        assert!(read("").local_drop_stats);
+        let partial = read("rate = 2.0");
+        assert!(partial.local_drop_stats && partial.rate == 2.0 && partial.directory == "configs/loot");
+        assert!(!read("local-drop-stats = false").local_drop_stats);
+    }
+
     #[tokio::test]
     #[ignore = "requires SILKROAD_MEDIA_PK2 and SILKROAD_TEST_DATABASE_URL, temporary table only"]
     async fn packed_monster_equipment_pickup_preserves_rolls() {
@@ -487,7 +503,7 @@ mod test {
         // Sweep every possible pool selection. Force each drop attempt to succeed
         // so the test is independent of the number of kills and the random seed.
         let mut sealed = 0;
-        assert!(!crate::config::LootConfig::default().local_drop_stats);
+        assert!(crate::config::LootConfig::default().local_drop_stats);
         for index in 0..1000 {
             let drops = tables.0.generate(monster.common.ref_id,
                 EntityRarity::new(false, EntityRarityType::Normal), &mut Slot(index));

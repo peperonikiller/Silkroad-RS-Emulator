@@ -325,6 +325,9 @@ Each token rolls at 20%, a local choice that replaces the imported 96.67%. Offic
 unconfirmed. Levels 21 through 23 and 41 through 43 roll two token types separately. Monster rarity, party and
 global multipliers still apply.
 
+Reinforcement elixirs roll at 0.3% to 0.45% from monster level 21 through 70, 1.5 times the imported values, and
+at 0.5% from level 71. These are local choices too. Uniques use their own fixed count.
+
 ### Ground loot restrictions
 
 The server uses Media trade permission (column 16) as a conservative filter for bound items. The three
@@ -345,4 +348,4 @@ Compatible stacks can still be filled without an empty slot.
 
 Every shipped level band rolls equipment once per attempt. Inside a successful slot, general and Seal entries have weights 999 and 1. This approximates the [SRO Codex gear-slot reference](https://srocodex.com/mechanics/drops). The exact iSRO 1.696 server odds are unconfirmed. Global and rarity multipliers affect the number of selections, not this split. The existing level-specific equipment and reinforcement chances and enhancement weights are retained. Deploy base.ron and level-tokens.ron together.
 
-The optional `[game.loot]` setting `local-drop-stats = true` uses experimental uniform 0–31 white rolls and 75/20/5 percent chances of zero, one or two eligible blue options. These weights are not established by client data and default off. If enabled, rolled values are generated before spawn and retained on pickup and save. Player discards, quest rewards and purchases are not rerolled.
+Equipment from monsters rolls every white stat uniformly from 0 to 31 and has 75/20/5 percent chances of zero, one or two eligible blue options: STR, INT, HP, MP, attack rate or parry rate. The odds are the same at every level. The item's degree sets the range of a blue. Client data does not establish these weights, so they are a local choice, on by default since 29 December 2026. Set `local-drop-stats = false` under `[game.loot]` to turn them off. Rolled values are generated before spawn and retained on pickup and save. Player discards, quest rewards and purchases are not rerolled.

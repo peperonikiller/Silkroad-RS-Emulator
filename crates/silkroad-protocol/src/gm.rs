@@ -22,6 +22,8 @@ pub enum GmCommand {
     BlockLogout { name: String, seconds: u8 },
     AllowLogout { name: String },
     InitQuest { code: String },
+    /// The official 1.711 console sends command 28 with no payload.
+    ResetActiveHunts,
     ResetQuest { code: String },
     CompleteQuest { code: String },
     RemoveQuest { code: String },
@@ -67,7 +69,7 @@ impl GmCommand {
             Self::BlockLogout { .. } => 23,
             Self::AllowLogout { .. } => 24,
             Self::InitQuest { .. } => 27,
-            Self::ResetQuest { .. } => 28,
+            Self::ResetActiveHunts | Self::ResetQuest { .. } => 28,
             Self::CompleteQuest { .. } => 29,
             Self::RemoveQuest { .. } => 30,
             Self::WorldStatus => 4,
@@ -105,7 +107,7 @@ impl ByteSize for GmCommand {
             | Self::SummonGuild { name } | Self::MoveToNpc { name } => 2 + name.len(),
             Self::MoveTo { place } => place.byte_size(),
             Self::Summon { name, place } => 2 + name.len() + place.map_or(0, |place| place.byte_size()),
-            Self::Invisible | Self::Invincible => 0,
+            Self::Invisible | Self::Invincible | Self::ResetActiveHunts => 0,
             Self::Unsupported { payload, .. } => payload.len(),
         }
     }
@@ -155,7 +157,7 @@ impl Serialize for GmCommand {
                     place.write_to(writer, ctx)?;
                 }
             },
-            Self::Invisible | Self::Invincible => {},
+            Self::Invisible | Self::Invincible | Self::ResetActiveHunts => {},
             Self::Unsupported { payload, .. } => writer.extend_from_slice(payload),
         }
         Ok(())
@@ -193,15 +195,25 @@ impl Deserialize for GmCommand {
             },
             23 => Self::BlockLogout { name: read_name(reader, ctx, 12)?, seconds: u8::read_from(reader, ctx)? },
             24 => Self::AllowLogout { name: read_name(reader, ctx, 12)? },
-            id @ 27..=30 => {
-                let code = read_name(reader, ctx, 128)?;
-                match id {
-                    27 => Self::InitQuest { code },
-                    28 => Self::ResetQuest { code },
-                    29 => Self::CompleteQuest { code },
-                    _ => Self::RemoveQuest { code },
+            27 => Self::InitQuest { code: read_name(reader, ctx, 128)? },
+            28 => {
+                // Only an empty body means all hunts. Never expand a malformed
+                // or truncated single-quest request into a journal-wide reset.
+                let mut body = Vec::new();
+                reader.read_to_end(&mut body)?;
+                if body.is_empty() {
+                    Self::ResetActiveHunts
+                } else {
+                    let mut rest = body.as_slice();
+                    let code = read_name(&mut rest, ctx, 128)?;
+                    if !rest.is_empty() {
+                        return Err(std::io::Error::from(std::io::ErrorKind::InvalidData).into());
+                    }
+                    Self::ResetQuest { code }
                 }
             },
+            29 => Self::CompleteQuest { code: read_name(reader, ctx, 128)? },
+            30 => Self::RemoveQuest { code: read_name(reader, ctx, 128)? },
             10 => Self::SetTime { hour: u8::read_from(reader, ctx)? },
             12 => Self::Zoe {
                 ref_id: u32::read_from(reader, ctx)?,
@@ -334,6 +346,23 @@ mod tests {
             let mut buf=bytes::BytesMut::new();
             cmd.write_to(&mut buf,&ctx).unwrap();
             assert_eq!(buf.as_ref(),wire);
+        }
+    }
+
+    #[test]
+    fn resetq_accepts_only_a_bare_command_or_one_complete_code() {
+        let ctx = SerdeContext::default();
+        let decode = |wire: &[u8]| GmCommand::read_from(&mut Cursor::new(wire), &ctx);
+        let reset = decode(&[28, 0]).unwrap();
+        assert!(matches!(reset, GmCommand::ResetActiveHunts));
+        assert_eq!(reset.byte_size(), 2);
+        let mut out = bytes::BytesMut::new();
+        reset.write_to(&mut out, &ctx).unwrap();
+        assert_eq!(out.as_ref(), &[28, 0]);
+        assert!(matches!(decode(&[28, 0, 1, 0, b'Q']), Ok(GmCommand::ResetQuest { code }) if code == "Q"));
+        for wire in [&[27, 0][..], &[29, 0], &[30, 0], &[28, 0, 1], &[28, 0, 0, 0],
+            &[28, 0, 2, 0, b'Q'], &[28, 0, 1, 0, b'Q', 0], &[28, 0, 129, 0]] {
+            assert!(decode(wire).is_err(), "{wire:?}");
         }
     }
 

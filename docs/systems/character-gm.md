@@ -31,7 +31,8 @@ Run the ignored character_staff integration test on an isolated database with a 
 | 18 | RecallGuild | name (`00A9B6F0`) | Built, not granted |
 | 20 | MobKill | u32 object, u8 (`00A98790`) | Granted |
 | 23, 24 | BlockLogout, AllowLogout | name, plus u8 for BlockLogout | Opt-in. Timed hold on another player's voluntary logout or restart. AllowLogout releases the hold |
-| 27–30 | InitQ, ResetQ, CompQ, RemoveQ | quest code, 1–128 bytes | Opt-in. Acts on the sender's own quest log. See restrictions below |
+| 27, 29, 30 | InitQ, CompQ, RemoveQ | quest code, 1–128 bytes | Opt-in. Acts on the sender's own quest log. See restrictions below |
+| 28 | ResetQ | none on 1.711, or one length-prefixed quest code for compatibility | Opt-in. Resets eligible active hunts in the sender's journal |
 | 31 | MoveToNPC | code (text) | Built, not granted |
 | 43 | SpawnUnique_All | none | Opt-in. Accelerates configured timers, keeping the normal places and live monster checks. At most once per 15 seconds per agent |
 | 67 | allreturn | none | Opt-in. Queues eligible outdoor players on this agent for their individual towns. At most once per minute after a successful request |
@@ -44,7 +45,9 @@ GoTown and MoveToUser use the same loading screen and world reset as other staff
 
 The duration byte of BlockLogout is interpreted locally as 1–255 real seconds. It cannot block a lost connection or override an exit already underway. The client sees its existing combat logout error during the hold.
 
-InitQ checks eligibility. CompQ requires completed objectives and uses the existing inventory and reward transaction. Special dialogues, paid bag expansions, jobs and selection rewards still require the NPC. ResetQ clears an ordinary active untimed hunt's counters and keeps completion history. RemoveQ follows abandonment rules. These commands report queuing separately from the save result.
+InitQ checks eligibility. CompQ requires completed objectives and uses the existing inventory and reward transaction. Special dialogues, paid bag expansions, jobs and selection rewards still require the NPC. RemoveQ follows abandonment rules. These commands report queuing separately from the save result.
+
+Use `/resetq` without arguments on the official 1.711 client. The server resets all eligible active hunts on the issuing character, including hunts ready to turn in. Each returns to hunting with zero objective counts. Completed quests, prior completions, daily lockouts, pending rewards, timed quests and quests involving items or special objectives are preserved. The console reports the number queued and a separate save result for each hunt. A client that sends a quest code resets only that hunt.
 
 Local policy covers timing, quest restrictions, the meaning of Zoe, and the effects of the world commands. Client request IDs alone do not establish official server behavior.
 
