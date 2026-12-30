@@ -223,7 +223,8 @@ impl StarterQuests {
         let available = |position: &&NpcPosition| {
             in_field(position)
                 || ways.contains_key(&position.region.into()) && (position.x, position.y, position.z) != (0., 0., 0.)
-                || (super::instance::in_forgotten(position.region.into()) || super::instance::in_temple(position.region.into()))
+                || (super::instance::in_forgotten(position.region.into()) || super::instance::in_temple(position.region.into())
+                    || super::instance::in_arabia_dungeon(position.region.into()))
                     && navmesh.has_region(position.region.into())
         };
         // The marker of a hunt in a cave points at the entrance. Local choice.

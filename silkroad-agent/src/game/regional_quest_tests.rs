@@ -305,8 +305,8 @@ fn packed_quests_of_the_late_areas() {
     app.add_plugins(crate::world::WorldPlugin);
     let rules = app.world().resource::<StarterQuests>();
     let jupiter: Vec<u32> = (915..=1041).chain([826, 876]).collect();
-    let arabia: Vec<u32> = (1448..=1505).chain(1752..=1764).collect();
-    assert_eq!((jupiter.len(), arabia.len()), (129, 71));
+    let arabia: Vec<u32> = (1448..=1516).chain(1752..=1764).collect();
+    assert_eq!((jupiter.len(), arabia.len()), (129, 82));
     for (ids, lowest) in [(jupiter, 111), (arabia, 121)] {
         let wrong: Vec<u32> = ids.into_iter().filter(|&id| rules.by_id(id).is_none_or(|rule| rule.can_offer(cap) != (cap >= lowest))).collect();
         assert!(wrong.is_empty(), "with the highest level {cap}: {wrong:?}");

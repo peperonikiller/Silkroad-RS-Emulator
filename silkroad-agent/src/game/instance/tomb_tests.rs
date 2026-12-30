@@ -25,7 +25,7 @@ fn tomb_game() -> Game {
     let open = [NOVICE, EXPERT].map(|index| {
         let place = DEPTHS[index].entrance().position();
         let exits = DEPTHS[index].tomb.as_ref().unwrap().exits.iter().map(|&(gate, building)| (gate, building, place)).collect();
-        let tomb = Tomb { lifetime: Duration::from_secs(120 * 60), exits, nests: vec![], gods: vec![(32752, place)], people: vec![], passages: vec![] };
+        let tomb = Tomb { lifetime: Duration::from_secs(120 * 60), exits, nests: vec![], gods: vec![(32752, place)], later: vec![], people: vec![], passages: vec![] };
         (DEPTHS[index].gate, Arc::new(tomb))
     });
     game.app.world_mut().resource_mut::<Instances>().tombs = Some(open.into());

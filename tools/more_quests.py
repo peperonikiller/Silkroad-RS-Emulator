@@ -145,8 +145,8 @@ SPEECHES = {
     '312': dict(full=5, turn=6, ready=7),
     # Jupiter: the field and the temple.
     '915-1041': {},
-    # Arabia without its two dungeons.
-    '1448-1452 1455-1462 1466-1470 1473-1483 1487-1496 1499-1503 1752-1761 1763 1764': {},
+    # Arabia: the city, the fields and the two dungeons.
+    '1448-1452 1455-1462 1466-1470 1473-1483 1487-1496 1499-1503 1506-1516 1752-1761 1763 1764': {},
     '1453 1454 1463-1465 1471 1472 1484-1486 1497 1498 1504 1505 1762': dict(progress=5, full=4, turn=6, ready=7),
 }
 # The name of an earlier quest in brackets behind the repeat limit. Other
@@ -158,13 +158,15 @@ JUPITER = range(915, 1042)
 ARABIA = [*range(1448, 1517), *range(1752, 1765)]
 # "Series (Supply Run)", like 963. Only 963 has the link.
 # The links to 939 and 942 come from the quests that lead to the same people through the other
-# entrance. The players see the notes.
-NO_LINK = {964, 939, 942}
+# entrance. The players see the notes. 1507 reports what 1506 did, without a link.
+NO_LINK = {964, 939, 942, 1507}
 # "Hall of Worship Novice" is 946, which has the link. The title of 1448 is "Remose from the Past".
 OTHER_TITLE = {920: 946, 1449: 1448}
 # Codes in Quest.txt that do not exist. The objectives have the names of these monsters.
 MISSPELLED = {'MOB_JUPITER_GUARD': 'MOB_JUPITER_TEMPLE_GUARD', 'MOB_JUPITER_WATCH': 'MOB_JUPITER_TEMPLE_WATCH',
-              'MOB_JUPITER_BAAL_MODIFY_ WATCH': 'MOB_JUPITER_BAAL_MODIFY_WATCH'}
+              'MOB_JUPITER_BAAL_MODIFY_ WATCH': 'MOB_JUPITER_BAAL_MODIFY_WATCH',
+              'MOB_AR_THIEF_BOSS': 'MOB_ARABIA_THIEF_BOSS', 'MOB_AR_TELBASTA2_ARMOR': 'MOB_AR_TELBASTA_2_ARMOR',
+              'MOB_AR_MAD_GENERAL_CLON': 'MOB_ARABIA_MAD_GENERAL_CLONE'}
 # Links of QuestContentsData to quests outside of this file.
 AFTER = {540: 539}
 # Which of several items a quest uses, if it is not each of them in order.
@@ -392,9 +394,9 @@ JOB_ONLY = {605: 'Hunter', 606: 'Thief', 211: 'Hunter', 212: 'Hunter', 213: 'Hun
 SAME_PEOPLE = {29: 224}
 # The texts of 29 are for both races, and the twin for Europeans is not in the quest table.
 FOR_EVERYBODY = {29}
-# Places that players can reach: the fields, the tomb up to its fourth floor, the temple in Egypt and
-# the one of Jupiter.
-OPEN_CAVES = {-32767, -32761, -32762, -32763, -32764, -32752, -32749, -32748, -32747, -32746}
+# Places that players can reach: the fields, the tomb up to its fourth floor, the temple in Egypt,
+# the one of Jupiter and the hideout of Kalia.
+OPEN_CAVES = {-32767, -32761, -32762, -32763, -32764, -32752, -32749, -32748, -32747, -32746, -32743}
 # Areas in RefRegion.txt that players cannot reach, or only in a copy of their own.
 CLOSED_AREAS = ('ARABIA_DUNGEON', 'ARABIA_FIELD_02_BOSS', 'JUPITER_A', 'JUPITER_B', 'OTHER_SKYTEMPLE')
 
@@ -449,7 +451,7 @@ def repeats(data, row):
     if int(row[1]) in ARENA_QUESTS:
         require(re.search(r'Available (?:1 Time Only|once)', note, re.I), (row[2], note))
         return 'Once'
-    if re.search(r'Can be repeat|Unlimited Repeatable|Repetition available|Unlimited repeats', note):
+    if re.search(r'Can be repeat|Repeatable \(unlimited\)|Unlimited Repeatable|Repetition available|Unlimited repeats', note):
         return 'Unlimited'
     if note == 'Not available':
         # Korean: no condition. The task text is right.
@@ -610,7 +612,8 @@ def quest(data, i, lines, previous, bands, daily):
     code = row[2]
     info = data.contents[code]
     actor = {name: int(r[1]) for name, r in data.actors.items()}
-    texts = [data.texts.get(key, '') for key in objective_keys(data, i)]
+    # One text of 1514 starts with a space.
+    texts = [data.texts.get(key, '').lstrip() for key in objective_keys(data, i)]
     require(all(texts) or i in ARENA_QUESTS, (code, 'an objective without text'))
     pay = data.rewards.get(i)
     exp, sp_exp, sp, gold, job_exp = (int(pay[n]) for n in (11, 12, 13, 10, 19)) if pay else (0,) * 5

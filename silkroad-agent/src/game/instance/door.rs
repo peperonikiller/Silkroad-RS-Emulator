@@ -2,7 +2,7 @@
 use super::data::{Arena, MAX_COPIES};
 use super::forgotten::HoleGate;
 use super::stone::StoneBundle;
-use super::{cave, entries, forgotten, shadows, trial, Instances, MapCopy, Stage, TOWN_MANAGER};
+use super::{arabia, cave, entries, forgotten, shadows, trial, Instances, MapCopy, Stage, TOWN_MANAGER};
 use crate::agent::component::Agent;
 use crate::agent::goal::GoalTracker;
 use crate::agent::state::AgentStateQueue;
@@ -221,8 +221,12 @@ impl Door<'_, '_> {
         (self.players.get(player).ok()?.position.gap_to(place) < MAX_TARGET_DISTANCE).then_some(npc)
     }
 
-    /// Whether the player stands next to the building in front of the tomb or the temple.
+    /// Whether the player stands next to the building in front of the tomb or the temple, or next to Kerim.
     fn front_gate_near(&self, player: Entity, uid: u32, front: u16) -> bool {
+        if front == arabia::KERIM_GATE {
+            return self.npc_near(player, uid).is_some()
+                && self.npcs.iter().any(|(object, ..)| (object.unique_id, object.ref_id) == (uid, arabia::KERIM));
+        }
         let gate = self.lookup.get_entity_for_id(uid).and_then(|gate| self.gates.get(gate).ok());
         self.players.get(player).ok().zip(gate).is_some_and(|(row, (gate, place))| {
             gate.teleport_id == front && row.position.gap_to(place) < MAX_TARGET_DISTANCE

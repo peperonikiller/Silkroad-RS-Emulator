@@ -1,6 +1,6 @@
 # Arabia
 
-Baghdad, the fields around it with 1,347 places of monsters from level 121 to 130, and 71 quests. For servers whose highest level is 121 or more (`max-level` under `[game]`). The party dungeon and the hideout of Kalia are [not built](#not-built) yet.
+Baghdad, the fields around it with 1,347 places of monsters from level 121 to 130, and 82 quests. For servers whose highest level is 121 or more (`max-level` under `[game]`). The Baghdad dungeon and the hideout of Kalia have [a page of their own](arabia-dungeon.md).
 
 **Read** means: from the 1.696 client's files. **Local** means: our own choice.
 
@@ -13,7 +13,7 @@ Baghdad, the fields around it with 1,347 places of monsters from level 121 to 13
 - **To the thieves, read.** Gate 243 at the camp of the expeditionary force (region 22101) leads to gate 244 (region 20815) and back, free, from level 116.
 - **Read.** Gate 238 can be the return point. A death in Baghdad or in the fields leads to the return point, like everywhere.
 - **Read.** The city has a smith, a potion trader, a grocery trader, a stable, a guild manager, a warehouse, and the two traders for hunters and thieves. The smith and the grocery trader sell for both peoples.
-- **Local.** The four areas are 1 in `configs/cluster/region_bind_assoc.toml`. A server with a lower highest level does not load them, whatever the file says (`silkroad-agent/src/game/late_areas.rs`). So they need no memory there, and the quests are not offered.
+- **Local.** The areas are 1 in `configs/cluster/region_bind_assoc.toml`. A server with a lower highest level does not load them, whatever the file says (`silkroad-agent/src/game/late_areas.rs`). So they need no memory there, and the quests are not offered.
 
 ## Unique monsters
 
@@ -29,7 +29,7 @@ Baghdad, the fields around it with 1,347 places of monsters from level 121 to 13
 
 ## Quests
 
-71 of the 82 quests with the codes `QNO_AR_`: 1448 to 1505 (level 121 to 125) and 1752 to 1764 (level 126 to 130). The rules come from `tools/more_quests.py`.
+The 82 quests with the codes `QNO_AR_`: 1448 to 1516 (level 121 to 125) and 1752 to 1764 (level 126 to 130). 1506 to 1516 belong to the [two dungeons](arabia-dungeon.md#quests). The rules come from `tools/more_quests.py`.
 
 - **Read.** Levels, objectives, counts, people, texts and repeat limits. "Repeatable (x2)" means that a character can do the quest twice.
 - **Read, but only from the texts.** `RefQuestReward.txt` has no row for any of them. Experience, skill points and gold come from the task text of each quest. The later 13 say "Skill Exp" in English. The Korean text has the same words as for skill points, so they pay skill points.
@@ -41,7 +41,6 @@ Baghdad, the fields around it with 1,347 places of monsters from level 121 to 13
 
 ## Not built
 
-- The Baghdad dungeon behind Kerim (gates 246, 247 and 249, world 112) and the hideout of Kalia (gates 245 and 248, world 113), with the quests 1506 to 1516. Their gates offer no way, and `ARABIA_DUNGEON` and `ARABIA_FIELD_02_BOSS` stay 0.
 - Drops: monsters above level 110 leave no equipment yet. The tables end at 110.
 
 ## Test with the official client

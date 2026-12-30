@@ -229,6 +229,9 @@ impl Plugin for WorldPlugin {
         if !systems.jupiter_temple {
             npcs.retain(|spawn| !crate::game::instance::in_temple(spawn.region.into()));
         }
+        if !systems.arabia_dungeon {
+            npcs.retain(|spawn| !crate::game::instance::in_arabia_dungeon(spawn.region.into()));
+        }
         crate::game::egypt_temple::place_haroeris(app.world().resource::<GameConfig>(), &mut npcs, &navmesh);
         crate::game::quest_places::add(systems, &mut npcs);
         if !systems.forgotten_world {

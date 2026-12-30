@@ -135,7 +135,8 @@ pub(crate) fn spawn_npcs(
     // These maps are only there in copies.
     let copied = |region: u16| {
         let region = region.into();
-        instance::in_forgotten(region) || instance::in_temple(region) || instance::in_shadows(region) || instance::in_cave(region)
+        instance::in_forgotten(region) || instance::in_temple(region) || instance::in_arabia_dungeon(region)
+            || instance::in_shadows(region) || instance::in_cave(region)
     };
     for spawn in npc_spawns.iter().filter(|spawn| !copied(spawn.region)) {
         let character_data = WorldData::characters()
