@@ -47,8 +47,8 @@ fn is_rare(item: &RefItemData) -> bool {
 
 /// Only what a monster left to somebody. What a player lays down belongs to nobody, or two
 /// friends could announce the same sword all day.
-pub(crate) fn found(drop: &Drop, player: &str, place: &Position) -> Option<News> {
-    let left_by_a_monster = drop.owner.is_some() || drop.shared_party.is_some();
+pub(crate) fn found(drop: &Drop, released: bool, player: &str, place: &Position) -> Option<News> {
+    let left_by_a_monster = released || drop.owner.is_some() || drop.shared_party.is_some();
     let gear = matches!(drop.item.type_data, ItemTypeData::Equipment { .. });
     (left_by_a_monster && gear && is_rare(drop.item.reference)).then(|| {
         News::Item(ItemNews::Found {

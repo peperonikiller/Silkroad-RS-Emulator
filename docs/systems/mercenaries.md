@@ -39,7 +39,7 @@ The client has no orders for them: the window `00AC7440` offers neither attack n
 
 ## Abilities, not built
 
-The request `7259` is ignored without a reply.
+The request `7259` is ignored without a reply. The client's guide (`SRO_GGW_GDG_SOLDIER`) has the rules, but not the strength of an ability: at most two for a mercenary, 500,000 gold and 50,000 guild points each, 500,000 gold and 10,000 points to take them back, for defence, attack, hit and parry rate, HP and recovery. As nobody can call a mercenary with this client, nothing is missing for players.
 
 | ID | Direction | Layout | Client address |
 | --- | --- | --- | --- |

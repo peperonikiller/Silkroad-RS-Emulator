@@ -23,6 +23,7 @@ use crate::tasks::TaskCreator;
 use crate::world::EntityLookup;
 use silkroad_game_base::{Heading, LocalPosition, SpawningState};
 use silkroad_protocol::dungeon::*;
+use silkroad_protocol::item_chest::ItemChestNotify;
 use silkroad_protocol::world::{GameNotification, GateTravelResult, WorldReset};
 use skrillax_server::{Connection, DetachedPeer};
 use tokio::runtime::Runtime;
@@ -709,6 +710,25 @@ fn the_battle_is_lost_when_the_guardian_stone_falls() {
 }
 
 #[test]
+fn a_victory_gives_everybody_inside_one_coin() {
+    let mut game = Game::new();
+    let [(leader, pl), (member, pm), (_outside, po)] = [1, 2, 3].map(|id| game.join(id, 75));
+    game.party(&[leader, member]);
+    game.enter(leader, PARTY);
+    game.enter(member, PARTY);
+    game.send(leader, BattlefieldRequest::Begin);
+    for wave in 0..2 {
+        game.step(10);
+        let mob = *game.monsters().last().unwrap();
+        assert!([&pl, &pm].iter().all(|peer| sent::<ItemChestNotify>(peer).is_empty()), "{wave}");
+        game.app.world_mut().despawn(mob);
+        game.step(1);
+    }
+    game.step(5);
+    assert_eq!([&pl, &pm, &po].map(|peer| sent::<ItemChestNotify>(peer).len()), [1, 1, 0]);
+}
+
+#[test]
 fn a_battle_that_nobody_begins_ends_after_five_minutes() {
     let mut game = Game::new();
     let (a, peer) = game.join(1, 75);
@@ -944,7 +964,7 @@ fn the_client_data_agrees_and_a_fight_can_be_filled_in() {
         (39_628, 2_250_000), (40_780, 3_000_000), (40_781, 2_625_000), (40_782, 5_250_000),
         (40_783, 6_075_000), (40_784, 4_500_000), (40_785, 10_125_000), (40_786, 7_875_000),
     ]);
-    // The ready fights for the owner open all eight, and every monster can walk to the stone.
+    // The fights of the server open all eight, and every monster can walk to the stone.
     #[derive(serde::Deserialize)]
     struct Ready {
         game: ReadyGame,
@@ -957,6 +977,7 @@ fn the_client_data_agrees_and_a_fight_can_be_filled_in() {
     let ready: Ready = ::config::Config::builder().add_source(source).build().unwrap().try_deserialize().unwrap();
     let ready = fights(&ready.game.dungeons, &navmesh);
     assert_eq!(ready.keys().copied().collect::<Vec<_>>(), (228..=235).collect::<Vec<u16>>());
+    assert!(ready.values().all(|fight| fight.waves.len() == 20));
     for (_, place) in ready.values().flat_map(|fight| &fight.waves).flat_map(|wave| &wave.monsters) {
         let start = Position::new(place.with_y(navmesh.walkable_height(*place).unwrap()), Heading(0.));
         assert!(navmesh.clear_segment(&start, ready[&228].stone.place.to_location(), |_| true), "{:?}", start.position().to_local().1);

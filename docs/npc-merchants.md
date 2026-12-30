@@ -11,15 +11,16 @@ The generator resolves each NPC's shop groups, tabs, goods, packages, component 
 | Gold | 3,448 |
 | Level tokens | 1,680 |
 | Gold and one or two other currencies | 672 |
-| Excluded from purchasing | 375 |
+| Coins of the survival arena | 4 |
+| Excluded from purchasing | 371 |
 
 The first five columns are NPC reference, tab, slot, product reference and primary price per package. The next five are tab label key, payment item reference, units per package, upgrade level and any additional payments. Currency 0 means gold. Currency -1 disables a row. Additional payments use comma-separated `item_id:amount` entries.
 
-Policy bits 8192, 16384 and 32768 correspond to the three level token tiers. The token exchange NPCs 38655 and 38656 offer the next tier for three tokens of the prior tier. The assignments of policies 64–512 to the four SD token tiers and 1024 to arena coins follow the corresponding regional shops and item tables. Verify these assignments in a live trade before treating them as confirmed.
+Policy bits 8192, 16384 and 32768 correspond to the three level token tiers. The token exchange NPCs 38655 and 38656 offer the next tier for three tokens of the prior tier. The assignments of policies 64–512 to the four SD token tiers, 1024 to arena coins, 65536 to the party coins and 131072 to the solo coins of the survival arena follow the corresponding regional shops and item tables. Verify these assignments in a live trade before treating them as confirmed.
 
 Transport scrolls and trade goods are enabled only together with the `companions` switch. Goods go into a transport and never into the bag. See [companions](systems/companions.md).
 
-Unsupported rows include other summon layouts, most guild point costs and survival currency. The honor goods of the storage keepers cost gold and honor points, see [Academy](systems/academy.md#honor-shop). Five guild goods are supported. The recall scroll and four crest goods cost both gold and guild points. The purchase checks guild level 3 or higher and master rank. See [guild extras](systems/guild-extras.md). There is no fallback from a missing currency to gold. The agent accepts sales only from bag slots and checks the amount against the stack.
+Unsupported rows include other summon layouts, and most guild point costs. The honor goods of the storage keepers cost gold and honor points, see [Academy](systems/academy.md#honor-shop). Five guild goods are supported. The recall scroll and four crest goods cost both gold and guild points. The purchase checks guild level 3 or higher and master rank. See [guild extras](systems/guild-extras.md). There is no fallback from a missing currency to gold. The agent accepts sales only from bag slots and checks the amount against the stack.
 
 ## Fellow Items
 

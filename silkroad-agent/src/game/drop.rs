@@ -16,6 +16,15 @@ use silkroad_protocol::inventory::GroundItemUnlocked;
 #[derive(Component)]
 pub(crate) struct MonsterGold;
 
+/// A drop that belonged to somebody at first and is free for everybody now.
+/// Announcements still have to know that no player laid it down.
+#[derive(Component)]
+pub(crate) struct Released;
+
+/// The client's guide says that the priority of the owner disappears as time
+/// passes. No file names the time. SRO Codex gives 30 seconds.
+const PROTECTED_SECS: f32 = 30.0;
+
 #[derive(Message)]
 pub(crate) struct SpawnDrop {
     pub item: Item,
@@ -44,16 +53,13 @@ pub(crate) fn tick_drop(
         despawn.0.tick(time.delta());
         if despawn.0.is_finished() {
             cmd.entity(entity).despawn();
-        } else if despawn.0.elapsed_secs() >= 30.0 {
+        } else if despawn.0.elapsed_secs() >= PROTECTED_SECS {
             if let Some(mut drop) = drop {
                 if (drop.owner.is_some() || drop.shared_party.is_some())
                     && !drop.claimed
                     && drop.quest_id.is_none()
-                    && matches!(
-                        drop.item.reference.common.id.as_str(),
-                        "ITEM_ETC_SD_TOKEN_03" | "ITEM_ETC_SD_TOKEN_04"
-                    )
                 {
+                    cmd.entity(entity).insert(Released);
                     drop.owner = None;
                     drop.owner_character = None;
                     drop.shared_party = None;
@@ -157,7 +163,7 @@ fn a_drop_remembers_the_character_who_owns_it() {
 }
 
 #[test]
-fn temple_coins_become_public_after_protection_without_releasing_other_drops() {
+fn loot_becomes_public_after_protection_except_for_quests() {
     let mut app = App::new();
     app.init_resource::<Time>().add_systems(Update, tick_drop);
     let owner = EntityReference(
@@ -171,7 +177,9 @@ fn temple_coins_become_public_after_protection_without_releasing_other_drops() {
     let [near, far] = [1, 2].map(|id| crate::chat::fixture::join(&mut app, id, "viewer"));
     let mut view = Visibility::with_radius(500.);
     app.world_mut().entity_mut(far.0).insert(Visibility::with_radius(500.));
-    for (unique_id, code) in [(21, "ITEM_ETC_SD_TOKEN_03"), (22, "ITEM_ETC_SD_TOKEN_04"), (23, "ITEM_ETC_OTHER")] {
+    for (unique_id, code, quest_id) in
+        [(21, "ITEM_ETC_SD_TOKEN_03", None), (22, "ITEM_ETC_OTHER", None), (23, "ITEM_ETC_OTHER", Some(4))]
+    {
         let mut reference = crate::game::loot::fake_gold_item(1);
         reference.common.id = code.into();
         let item = Item {
@@ -190,7 +198,7 @@ fn temple_coins_become_public_after_protection_without_releasing_other_drops() {
                 owner: Some(owner),
                 owner_character: Some(70),
                 shared_party: Some(2),
-                quest_id: None,
+                quest_id,
                 trader: None,
                 claimed: false,
             },
@@ -205,8 +213,9 @@ fn temple_coins_become_public_after_protection_without_releasing_other_drops() {
             .resource_mut::<Time>()
             .advance_by(std::time::Duration::from_secs(seconds));
         app.update();
-        for drop in app.world_mut().query::<&Drop>().iter(app.world()) {
-            let protected = seconds == 29 || drop.item.reference.common.id == "ITEM_ETC_OTHER";
+        for (drop, released) in app.world_mut().query::<(&Drop, Has<Released>)>().iter(app.world()) {
+            let protected = seconds == 29 || drop.quest_id.is_some();
+            assert_eq!(released, !protected);
             assert_eq!(drop.owner.is_some(), protected);
             assert_eq!(drop.owner_character.is_some(), protected);
             assert_eq!(drop.shared_party.is_some(), protected);

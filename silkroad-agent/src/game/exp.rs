@@ -87,6 +87,14 @@ pub(crate) fn player_kill_reward(
     (exp.floor().max(1.0) as u64, skill.floor() as u64)
 }
 
+/// EXP and skill EXP of so many ordinary monsters of the own level.
+pub(crate) fn kills_worth(kills: f32, level: u8, highest_mastery: u8, (exp_rate, skill_rate): (f32, f32)) -> (u64, u64) {
+    let gap = f32::from(level.saturating_sub(highest_mastery.max(1)).min(9));
+    let exp = kill_reference(level) as f32 * kills * (10.0 - gap) / 10.0 * exp_rate;
+    // 100 skill EXP for each, as in `player_kill_reward`.
+    ((exp as u64), (kills * (10.0 + gap) * 10.0 * skill_rate) as u64)
+}
+
 /// Companions keep their own progression and rounding rules.
 pub(crate) fn calculate_exp_and_sp(
     monster: &RefCharacterData,

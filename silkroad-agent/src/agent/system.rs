@@ -210,7 +210,7 @@ pub(crate) fn pickup(
     mut query: Query<(Entity, &Client, &mut PickingUp, Option<&mut GoalTracker>)>,
     mut players: Query<(&Player, &Client, &Position, &Health, &mut PlayerInventory, &mut GoldPouch, &GameEntity)>,
     time: Res<Time>,
-    mut target_query: Query<(&mut drop::Drop, &Position, Has<crate::game::drop::MonsterGold>)>,
+    mut target_query: Query<(&mut drop::Drop, &Position, Has<crate::game::drop::MonsterGold>, Has<crate::game::drop::Released>)>,
     mut parties: ResMut<Parties>,
     mut quest_pickups: MessageWriter<QuestPickup>,
     learned: Query<(&Career, &SkillBook)>,
@@ -232,7 +232,7 @@ pub(crate) fn pickup(
                 cmd.entity(entity).remove::<PickingUp>().try_insert(Idle);
             }
         } else {
-            let (mut drop, position, monster_gold) = match target_query.get_mut(pickup.parameter.target) {
+            let (mut drop, position, monster_gold, released) = match target_query.get_mut(pickup.parameter.target) {
                 Ok(drop) => drop,
                 Err(e) => {
                     // Clients choose the target, so anything other than a drop is a
@@ -394,7 +394,7 @@ pub(crate) fn pickup(
             };
             if received {
                 let news = finder.and_then(|finder| players.get(finder).ok())
-                    .and_then(|(player, ..)| crate::game::announcements::found(&drop, &player.character.name, position));
+                    .and_then(|(player, ..)| crate::game::announcements::found(&drop, released, &player.character.name, position));
                 if let Some(news) = news {
                     cmd.write_message(news);
                 }

@@ -146,7 +146,8 @@ pub(super) fn entrance() -> Position {
     Position::new(LocalPosition(Region::from(REGION), ENTRANCE).to_global(), Heading::from(0u16))
 }
 
-/// `[game.dungeons]`. Without it every battlefield is closed. The tomb needs no entry.
+/// `[game.dungeons]`. `config-templates/battlefields.toml` has the fights that the server starts with.
+/// The tomb needs no entry.
 #[derive(Deserialize, Clone, Debug, Default)]
 #[serde(rename_all = "kebab-case", default, deny_unknown_fields)]
 pub(crate) struct DungeonConfig {

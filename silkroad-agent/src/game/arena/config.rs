@@ -44,6 +44,10 @@ pub(crate) struct ArenaConfig {
     pub min_level: u8,
     /// Finished matches a day that bring the characters of one account a reward.
     pub daily_rewards: u32,
+    /// Arena coins come with a reward, see `payout`.
+    pub coins: bool,
+    /// EXP for a match of the battle arena, see `payout`.
+    pub experience: bool,
     /// One entry is drawn after each match.
     pub win_rewards: Rewards,
     /// For a draw and for the losing side.
@@ -75,6 +79,8 @@ impl Default for ArenaConfig {
             schedule: Schedule::daily("19:00", "22:00"),
             min_level: 20,
             daily_rewards: 5,
+            coins: true,
+            experience: true,
             win_rewards: Rewards::new(vec![Reward::gold(10_000, 0.3), hp(20, 0.25), mp(20, 0.25), scrolls]),
             other_rewards: Rewards::new(vec![Reward::gold(3_000, 0.4), hp(10, 0.3), mp(10, 0.3)]),
             teams: vec![Teams::Random, Teams::Party, Teams::Guild, Teams::Job],

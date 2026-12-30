@@ -25,7 +25,7 @@ These are Rusty defaults selected for this server. Edit `configs/loot/progressio
 | Ordinary level 101–140 | 1.5% for one Enhancer and 0.1% for one regular Awaken Stone |
 | Unique level 101–140 plus Roc and BeakYung | 35% for 1–3 Enhancers and 10% for one regular Awaken Stone |
 
-Coins become public after 30 seconds. Enhancement bands advance at monster levels 101, 111, 121,
+Like all loot, coins become public after 30 seconds. Enhancement bands advance at monster levels 101, 111, 121,
 126, 131 and 136. The final two bands use D16 and D17 Enhancers but retain regular D15 stones,
 since the later transition stones in this pack are restricted from ground loot. No special mall
 stones are selected. No change to general damage credit, optional equipment stats or coin shops.

@@ -1,12 +1,18 @@
 //! Results in the database: survival records and the daily rewards.
 use super::matches::Outcome;
+use crate::comp::exp::Leveled;
 use crate::comp::gold::GoldPouch;
+use crate::comp::mastery::MasteryKnowledge;
 use crate::comp::net::Client;
 use crate::comp::player::Player;
+use crate::comp::{EntityReference, GameEntity};
+use crate::config::GameConfig;
 use crate::event::ClientDisconnectedEvent;
 use crate::ext::DbPool;
+use crate::game::combat_stats::highest_mastery_level;
 use crate::game::events::claims::Claim;
 use crate::game::events::rewards::Reward;
+use crate::game::exp::{kills_worth, ReceiveExperienceEvent};
 use crate::game::recovery::Recovery;
 use crate::persistence::{retry_rolled_back, BalanceHold, HeldForReload, ProgressionWrites, VitalWrites, WriteOutcome};
 use crate::tasks::TaskCreator;
@@ -14,9 +20,10 @@ use crate::world::WorldData;
 use bevy::prelude::*;
 use silkroad_data::DataEntry;
 use silkroad_game_base::SpawningState;
+use silkroad_protocol::battle_arena::{ArenaPayout, ArenaType, BattleArenaEvent};
 use silkroad_protocol::item_chest::{ItemChestNotify, ITEM_CHEST_SOURCE_EVENT};
 use silkroad_protocol::survival_arena::{
-    codes, MatchingTally, OwnRanking, OwnRow, RankingReply, RankingRow, RankingRows, SurvivalEvent, SurvivalResult,
+    codes, CoinRow, Coins, MatchingTally, OwnRanking, OwnRow, RankingReply, RankingRow, RankingRows, SurvivalEvent, SurvivalResult,
     Tally,
 };
 use sqlx::PgPool;
@@ -34,6 +41,8 @@ pub(super) enum Prize {
     Gold(u64),
     /// ID, code and amount.
     Item(i32, String, i32),
+    /// An item that the result window names. ID, code and amount.
+    Coins(i32, String, u8),
 }
 
 impl Prize {
@@ -42,6 +51,11 @@ impl Prize {
         let Some(code) = &reward.item else { return Some(Self::Gold(reward.gold)) };
         let item = WorldData::items().find_code(code)?;
         Some(Self::Item(item.common.ref_id as i32, item.code().to_owned(), reward.amount.into()))
+    }
+
+    pub(super) fn coins(code: &str, amount: u8) -> Option<Self> {
+        let item = WorldData::items().find_code(code)?;
+        Some(Self::Coins(item.common.ref_id as i32, code.to_owned(), amount))
     }
 }
 
@@ -52,15 +66,23 @@ pub(super) struct Entry {
     pub game: Option<(u8, u8)>,
     pub outcome: Outcome,
     /// Given unless the account has used up the claim for today.
-    pub prize: Option<(Prize, Claim)>,
+    pub prize: Option<(Vec<Prize>, Claim)>,
 }
 
 impl Entry {
+    fn prizes(&self) -> &[Prize] {
+        self.prize.as_ref().map_or(&[], |(prizes, _)| prizes)
+    }
+
     fn gold(&self) -> u64 {
-        match self.prize {
-            Some((Prize::Gold(gold), _)) => gold,
-            _ => 0,
-        }
+        self.prizes().iter().map(|prize| if let Prize::Gold(gold) = prize { *gold } else { 0 }).sum()
+    }
+
+    fn coins(&self) -> Option<CoinRow> {
+        self.prizes().iter().find_map(|prize| match prize {
+            Prize::Coins(id, _, amount) => Some(CoinRow { item: *id as u32, amount: *amount }),
+            _ => None,
+        })
     }
 }
 
@@ -78,18 +100,50 @@ struct Running {
     player: Entity,
     character: u32,
     gold: u64,
+    /// Something waits in the item chest.
+    items: bool,
+    coins: Option<CoinRow>,
     result: Receiver<Stored>,
     hold: Option<BalanceHold>,
     /// Stored, but the gold is not in the live purse yet.
     paid: bool,
 }
 
-/// What the result window shows once the tally is known.
+/// What the result window shows once the entry is stored.
 pub(super) struct Shown {
-    pub solo: bool,
     pub outcome: Outcome,
-    pub rounds: [u8; 2],
-    pub place: u8,
+    pub window: Window,
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Window {
+    Party { rounds: [u8; 2] },
+    Solo { place: u8 },
+    /// `kills` is what the experience is worth, see `payout::kills`.
+    Battle { kind: ArenaType, kills: f32 },
+}
+
+impl Shown {
+    /// `coins` and `skill_exp` are what the player really got.
+    fn send(&self, client: &Client, tally: Tally, coins: Option<CoinRow>, skill_exp: u32) {
+        let rows = coins.map(|row| Coins { rows: vec![row] });
+        let result = self.outcome.survival();
+        client.send(SurvivalEvent::Result(match self.window {
+            Window::Solo { place } => SurvivalResult::Solo { result, coins: rows, rank: place, tally },
+            Window::Party { rounds } => SurvivalResult::Party { result, rounds, coins: rows, tally },
+            Window::Battle { kind, .. } => {
+                let (result, coins) = (self.outcome.battle(), coins.map_or(0, |row| row.amount));
+                client.send(BattleArenaEvent::Finished(match kind {
+                    ArenaType::Random => ArenaPayout::Random { result, coins, skill_exp },
+                    ArenaType::Party => ArenaPayout::Party { result, coins, skill_exp },
+                    ArenaType::Guild => ArenaPayout::Guild { result, coins, skill_exp },
+                    ArenaType::Job => ArenaPayout::Job { result, coins, skill_exp },
+                    ArenaType::Styria => unreachable!("Styria settles through inventory checkout"),
+                }));
+                return;
+            },
+        }));
+    }
 }
 
 type Ranking = [RankingReply; 2];
@@ -149,30 +203,32 @@ async fn store_once(pool: &PgPool, entry: &Entry) -> Result<Stored, sqlx::Error>
         .await?;
         stored.tally = tally(wins, draws, losses);
     }
-    if let Some((prize, claim)) = &entry.prize {
+    if let Some((prizes, claim)) = &entry.prize {
         stored.rewarded = claim.write_for_account(&mut tx, entry.account).await?;
-        match prize {
-            _ if !stored.rewarded => {},
-            Prize::Gold(gold) => {
-                sqlx::query("UPDATE characters SET gold = gold + $1 WHERE id = $2")
-                    .bind(*gold as i64)
-                    .bind(character)
-                    .execute(&mut *tx)
-                    .await?;
-            },
-            Prize::Item(id, code, amount) => {
-                sqlx::query(
-                    "INSERT INTO account_item_chest (user_id, item_ref_id, item_code, amount, source_type)
-                     VALUES ($1, $2, $3, $4, $5)",
-                )
-                .bind(entry.account)
-                .bind(id)
-                .bind(code)
-                .bind(amount)
-                .bind(ITEM_CHEST_SOURCE_EVENT as i32)
-                .execute(&mut *tx)
-                .await?;
-            },
+        for prize in prizes.iter().filter(|_| stored.rewarded) {
+            let (id, code, amount) = match prize {
+                Prize::Gold(gold) => {
+                    sqlx::query("UPDATE characters SET gold = gold + $1 WHERE id = $2")
+                        .bind(*gold as i64)
+                        .bind(character)
+                        .execute(&mut *tx)
+                        .await?;
+                    continue;
+                },
+                Prize::Item(id, code, amount) => (id, code, *amount),
+                Prize::Coins(id, code, amount) => (id, code, i32::from(*amount)),
+            };
+            sqlx::query(
+                "INSERT INTO account_item_chest (user_id, item_ref_id, item_code, amount, source_type)
+                 VALUES ($1, $2, $3, $4, $5)",
+            )
+            .bind(entry.account)
+            .bind(id)
+            .bind(code)
+            .bind(amount)
+            .bind(ITEM_CHEST_SOURCE_EVENT as i32)
+            .execute(&mut *tx)
+            .await?;
         }
     }
     let committed = tx.commit().await.map(|()| 1);
@@ -271,6 +327,8 @@ pub(super) fn start(
 ) {
     for (player, entry) in std::mem::take(&mut results.waiting) {
         let (account, character, gold) = (entry.account, entry.character, entry.gold());
+        let items = entry.prizes().iter().any(|prize| !matches!(prize, Prize::Gold(_)));
+        let coins = entry.coins();
         let (result, hold) = if gold == 0 {
             (writes.enqueue(&tasks, account, store((**pool).clone(), entry)), None)
         } else if vitals.held(character) {
@@ -282,19 +340,50 @@ pub(super) fn start(
             let (result, hold) = write.into_parts();
             (result, Some(hold))
         };
-        results.running.push(Running { player, character, gold, result, hold, paid: false });
+        results.running.push(Running { player, character, gold, items, coins, result, hold, paid: false });
     }
 }
 
 /// The purse changes only when the client can show it.
-type Winner = (&'static Client, &'static Player, Option<&'static mut GoldPouch>, Has<Recovery>);
+type Winner = (
+    &'static Client, &'static Player, Option<&'static mut GoldPouch>, Has<Recovery>, &'static GameEntity,
+    &'static Leveled, Option<&'static MasteryKnowledge>,
+);
+
+type ShowTo<'a> = (&'a Client, &'a GameEntity, &'a Leveled, Option<&'a MasteryKnowledge>);
 
 pub(super) fn settle(
     mut results: ResMut<Results>, mut players: Query<Winner>, mut commands: Commands,
-    mut disconnect: MessageWriter<ClientDisconnectedEvent>,
+    mut disconnect: MessageWriter<ClientDisconnectedEvent>, mut gains: MessageWriter<ReceiveExperienceEvent>,
+    settings: Res<GameConfig>,
 ) {
     let results = &mut *results;
-    let Results { running, shown, rankings, .. } = results;
+    let Results { running, shown, rankings, waiting } = results;
+    // The experience of a battle does not count against the rewards of the day.
+    let rates = (settings.drop.experience, settings.drop.sp_experience);
+    let mut show = |shown: Shown, player: Entity, row: ShowTo, tally, coins| {
+        let (client, object, level, masteries) = row;
+        let mut skill_exp = 0;
+        if let Window::Battle { kills, .. } = shown.window {
+            if kills > 0. {
+                let (exp, sp) = kills_worth(kills, level.current_level(), highest_mastery_level(masteries), rates);
+                gains.write(ReceiveExperienceEvent { source: None, target: EntityReference(player, *object), exp, sp });
+                skill_exp = u32::try_from(sp).unwrap_or(u32::MAX);
+            }
+        }
+        shown.send(client, tally, coins, skill_exp);
+    };
+    // Nothing to store, so nothing to wait for.
+    shown.retain_mut(|(player, result)| {
+        if waiting.iter().any(|(of, _)| of == player) || running.iter().any(|run| run.player == *player) {
+            return true;
+        }
+        if let Ok((client, _, _, _, object, level, masteries)) = players.get(*player) {
+            let result = Shown { outcome: result.outcome, window: result.window };
+            show(result, *player, (client, object, level, masteries), Tally::default(), None);
+        }
+        false
+    });
     running.retain_mut(|run| {
         if !run.paid {
             let stored = match run.result.try_recv() {
@@ -303,17 +392,13 @@ pub(super) fn settle(
                 Err(TryRecvError::Closed) => Stored::default(),
             };
             let result = shown.iter().position(|(of, _)| *of == run.player).map(|index| shown.remove(index).1);
-            let Ok((client, player, ..)) = players.get(run.player) else { return false };
+            let Ok((client, player, _, _, object, level, masteries)) = players.get(run.player) else { return false };
             if player.character.id != run.character {
                 return false;
             }
-            if let Some(Shown { solo, outcome, rounds, place }) = result {
-                let (tally, result) = (stored.tally, outcome.survival());
-                client.send(SurvivalEvent::Result(if solo {
-                    SurvivalResult::Solo { result, coins: None, rank: place, tally }
-                } else {
-                    SurvivalResult::Party { result, rounds, coins: None, tally }
-                }));
+            if let Some(result) = result {
+                let coins = run.coins.filter(|_| stored.rewarded);
+                show(result, run.player, (client, object, level, masteries), stored.tally, coins);
             }
             if let Some(hold) = run.hold.take_if(|_| stored.uncertain && stored.rewarded) {
                 tracing::warn!(character = run.character, "Arena gold was not acknowledged. Reload required.");
@@ -321,7 +406,7 @@ pub(super) fn settle(
                 disconnect.write(ClientDisconnectedEvent(run.player));
                 return false;
             }
-            if stored.rewarded && run.gold == 0 {
+            if stored.rewarded && run.items {
                 client.send(ItemChestNotify);
             }
             if !stored.rewarded || run.gold == 0 {
@@ -329,7 +414,7 @@ pub(super) fn settle(
             }
             run.paid = true;
         }
-        let Ok((_, player, purse, loading)) = players.get_mut(run.player) else { return false };
+        let Ok((_, player, purse, loading, ..)) = players.get_mut(run.player) else { return false };
         if player.character.state != SpawningState::Finished || loading {
             return true;
         }
@@ -392,7 +477,11 @@ mod tests {
             game: Some((1, matching)),
             outcome,
             prize: Some((
-                if character == 2 { Prize::Gold(500) } else { Prize::Item(6, "ITEM_ETC_HP_POTION_03".to_owned(), 20) },
+                if character == 2 {
+                    vec![Prize::Gold(500), Prize::Coins(41310, "ITEM_ETC_SURVIVAL_ARENA_SOLO_COIN".to_owned(), 10)]
+                } else {
+                    vec![Prize::Item(6, "ITEM_ETC_HP_POTION_03".to_owned(), 20)]
+                },
                 Claim::daily("arena", 2, chrono::NaiveDate::and_time(&day, chrono::NaiveTime::MIN)),
             )),
         };
@@ -411,7 +500,7 @@ mod tests {
         }
         assert_eq!(rewarded, [(true, 1), (true, 2), (false, 3), (true, 4), (false, 1), (true, 2), (true, 1)]);
         let chest: i64 = sqlx::query_scalar("SELECT count(*) FROM account_item_chest").fetch_one(&pool).await?;
-        assert_eq!(chest, 4);
+        assert_eq!(chest, 5, "the coins come with the gold");
         let gold: Vec<i64> = sqlx::query_scalar("SELECT gold FROM characters ORDER BY id").fetch_all(&pool).await?;
         assert_eq!(gold, [7, 507, 7]);
 
@@ -442,7 +531,8 @@ mod tests {
         let _guard = runtime.enter();
         let tasks = TaskCreator::from(runtime.clone());
         let mut app = App::new();
-        app.init_resource::<Results>().add_message::<ClientDisconnectedEvent>().add_systems(Update, settle);
+        app.init_resource::<Results>().insert_resource(GameConfig::default());
+        app.add_message::<ClientDisconnectedEvent>().add_message::<ReceiveExperienceEvent>().add_systems(Update, settle);
         let (mut writes, mut vitals) = (ProgressionWrites::default(), VitalWrites::default());
         let good = Stored { rewarded: true, ..default() };
         for (id, stored, expected, held) in [
@@ -455,11 +545,12 @@ mod tests {
             let mut player = Player::for_test("p");
             player.character.id = id;
             let world = app.world_mut();
-            let entity = world.spawn((Client(connection), player, GoldPouch::new(100), Recovery::for_test())).id();
+            let object = GameEntity { unique_id: id, ref_id: 1907 };
+            let entity = world.spawn((Client(connection), player, GoldPouch::new(100), Recovery::for_test(), object, Leveled::new(50, 50))).id();
             let write = writes.enqueue_wallet(&mut vitals, &tasks, id as i32, id, async move { stored }).unwrap();
             runtime.block_on(writes.enqueue(&tasks, id as i32, async {})).unwrap();
             let (result, hold) = write.into_parts();
-            let run = Running { player: entity, character: id, gold: 50, result, hold: Some(hold), paid: false };
+            let run = Running { player: entity, character: id, gold: 50, items: false, coins: None, result, hold: Some(hold), paid: false };
             world.resource_mut::<Results>().running.push(run);
             let purse = |app: &App| app.world().get::<GoldPouch>(entity).unwrap().amount();
             for _ in 0..100 {

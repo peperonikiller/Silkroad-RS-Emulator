@@ -165,7 +165,7 @@ fn a_match_without_opponents_is_called_off() {
 }
 
 #[test]
-fn parties_play_the_best_of_three_rounds() {
+fn parties_play_the_best_of_five_rounds() {
     let mut play = Play::fighting(Game::Party(0), [2, 2]);
     play.kill(2, 0);
     assert!(play.wait(REVIVAL).1.is_empty(), "nobody comes back during a round");
@@ -176,22 +176,29 @@ fn parties_play_the_best_of_three_rounds() {
     assert_eq!(count(&play.wait(RESULT).1, |act| matches!(act, Act::Restart { .. })), 4);
     play.load();
     play.wait(WAITING);
-    // The time decides the second round by the number of survivors.
+    play.kill(2, 0);
+    play.kill(3, 0);
+    let (_, acts) = play.wait(Duration::ZERO);
+    assert!(play.results(&acts).is_empty(), "two won rounds are not enough");
+    play.wait(RESULT);
+    play.load();
+    play.wait(WAITING);
+    // The time decides the third round by the number of survivors.
     play.kill(3, 0);
     let (_, acts) = play.wait(FIGHT);
     let results = play.results(&acts);
-    assert_eq!(results[0], (0, Outcome::Win, [2, 0], 1));
+    assert_eq!(results[0], (0, Outcome::Win, [3, 0], 1));
     assert_eq!((results[2].1, results[3].1), (Outcome::Loss, Outcome::Loss));
 }
 
 #[test]
 fn equal_survivors_give_nobody_the_round() {
     let mut play = Play::fighting(Game::Party(0), [1, 1]);
-    for round in 1..=3 {
+    for round in 1..=5 {
         let (_, acts) = play.wait(FIGHT);
         let nobody = SurvivalEvent::RoundWinner { team: SurvivalEvent::NOBODY };
         assert_eq!(count(&acts, |act| matches!(act, Act::Survival(_, event) if *event == nobody)), 2);
-        if round == 3 {
+        if round == 5 {
             assert!(play.results(&acts).iter().all(|r| r.1 == Outcome::Draw && r.2 == [0, 0]));
         } else {
             play.wait(RESULT);

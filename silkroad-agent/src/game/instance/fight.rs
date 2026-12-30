@@ -12,6 +12,7 @@ use silkroad_game_base::SpawningState;
 use silkroad_protocol::dungeon::{
     codes, BattlefieldEnd, BattlefieldNews, BattlefieldNotice, BattlefieldReply, BattlefieldRequest,
 };
+use silkroad_protocol::item_chest::ItemChestNotify;
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 use tokio::sync::oneshot::{error::TryRecvError, Receiver};
@@ -23,6 +24,9 @@ const TIME_TO_BEGIN: Duration = Duration::from_secs(5 * 60);
 const TIME_AFTER_VICTORY: Duration = Duration::from_secs(3 * 60);
 /// The text says "shortly". Local choice: the same time as after a defeat.
 const TIME_AFTER_DEFEAT: Duration = Duration::from_secs(10);
+/// `ITEM_ETC_ARENA_COIN`. An announcement of 2012 gives one for a victory, besides EXP and gold.
+/// Those come from the monsters here.
+const ARENA_COIN: (i32, &str) = (27465, "ITEM_ETC_ARENA_COIN");
 
 /// What the players in one copy are told (3592).
 #[derive(Default)]
@@ -174,6 +178,7 @@ fn hears(row: &VisitorReadOnlyItem, number: u32) -> bool {
 /// Tells everybody inside once how things stand, also whoever arrives late.
 pub(super) fn inform(mut door: Door) {
     let mut questions = Vec::new();
+    let mut winners = Vec::new();
     let Door { players, instances, .. } = &mut door;
     if !instances.copies.values().any(|copy| copy.fight.is_some()) {
         return;
@@ -189,9 +194,18 @@ pub(super) fn inform(mut door: Door) {
         };
         copy.news.told.insert(row.entity, headline);
         match headline {
-            Headline::News(news) => row.client.send(BattlefieldNotice::new(news)),
+            Headline::News(news) => {
+                row.client.send(BattlefieldNotice::new(news));
+                if news == BattlefieldNews::Ended(BattlefieldEnd::Won) {
+                    winners.push(row.player.user.id);
+                    row.client.send(ItemChestNotify);
+                }
+            },
             Headline::Entries => questions.push((number, row.entity, row.player.character.id, copy.arena)),
         }
+    }
+    for account in winners {
+        door.send_item(account, ARENA_COIN);
     }
     for (number, player, character, arena) in questions {
         let answer = door.read_entries(vec![character as i32], arena);

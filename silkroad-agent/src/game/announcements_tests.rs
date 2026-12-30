@@ -36,13 +36,16 @@ fn field() -> Position {
 
 #[test]
 fn only_a_rare_find_from_a_monster_is_news() {
-    let news = |drop: Drop| found(&drop, "Ann", &field());
+    let news = |drop: Drop| found(&drop, false, "Ann", &field());
     let expected = Some(News::Item(ItemNews::Found { player: "Ann".into(), region: 25000, item: 77 }));
     assert_eq!(news(drop_of(gear(RefItemRarity::Seal), true, None)), expected);
     assert_eq!(news(drop_of(gear(RefItemRarity::Legend), false, Some(4))), expected);
     assert_eq!(news(drop_of(gear(RefItemRarity::General), true, None)), None);
     // A player laid it down.
     assert_eq!(news(drop_of(gear(RefItemRarity::Seal), false, None)), None);
+    // It was the loot of somebody who left it lying.
+    let left = drop_of(gear(RefItemRarity::Seal), false, None);
+    assert_eq!(found(&left, true, "Ann", &field()), expected);
     let gold = Item { type_data: ItemTypeData::Gold { amount: 5 }, ..gear(RefItemRarity::Seal) };
     assert_eq!(news(drop_of(gold, true, None)), None);
 }
