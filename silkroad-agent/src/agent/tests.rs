@@ -188,7 +188,7 @@ fn retarget_during_cast(distance: f32) -> (App, Entity, Entity) {
     draw.target = TargetOption::ENEMY_MONSTER;
     draw.mastery = std::num::NonZeroU16::new(1);
     draw.range = 50;
-    draw.timings.cast_time = 200;
+    draw.timings.preparation_time = 200;
     draw.timings.duration = 500;
     app.world_mut().get_mut::<GoalTracker>(player).unwrap()
         .switch_goal(AgentGoal::attacking_with(first, Box::leak(Box::new(draw))));
@@ -968,7 +968,7 @@ fn a_skill_under_way_does_not_land_once_its_player_is_a_monster() {
         (skill.timings.duration, skill.consumed_mp) = (0, 0);
         skill.id = id.into();
         skill.mastery = std::num::NonZeroU16::new(257);
-        skill.timings.cast_time = draw;
+        skill.timings.preparation_time = draw;
         &*Box::leak(Box::new(skill))
     };
     for (skill, lands) in [(blow("SKILL_CH_BOW_CRITICAL_A_01", 1_000), false), (blow("SKILL_CH_SWORD_SMASH_A_01", 0), false),
@@ -986,7 +986,7 @@ fn a_skill_under_way_does_not_land_once_its_player_is_a_monster() {
         app.world_mut().entity_mut(mob).insert(monster());
         app.world_mut().entity_mut(player).remove::<Idle>()
             .insert(PerformingSkill::new(SkillParameter::new(SkillTarget::Entity(mob), skill)));
-        let drawn = skill.timings.cast_time > 0;
+        let drawn = skill.timings.is_drawn();
         if drawn {
             step(&mut app, 10);
             assert!(app.world().get::<PerformingSkill>(player).unwrap().pending_release.is_some());
@@ -1117,13 +1117,76 @@ fn drawing_at_monster(held: bool) -> (App, Entity, Entity, skrillax_server::Deta
     skill.mastery = std::num::NonZeroU16::new(258);
     skill.range = 150 + 18;
     skill.consumed_mp = 219;
-    skill.timings.cast_time = 835;
+    skill.timings.preparation_time = 835;
     skill.timings.cooldown = 3000;
     app.world_mut().get_mut::<GoalTracker>(player).unwrap()
         .switch_goal_notified(AgentGoal::attacking_with(mob, Box::leak(Box::new(skill))));
     step(&mut app, 10);
     assert_eq!(app.world().get::<PerformingSkill>(player).unwrap().pending_release.is_some(), !held);
     (app, player, mob, peer)
+}
+
+/// The client has no waiting pose for a skill with only a cast time. Its hit comes with B070.
+#[test]
+fn a_swing_without_preparation_brings_its_hit_at_the_start() {
+    use silkroad_protocol::combat::SkillRelease;
+    for (timings, prepared) in [([0, 801, 865, 1666], false), ([801, 0, 865, 1666], true)] {
+        let (mut app, player, peer) = attacker(timings);
+        step(&mut app, 10);
+        assert_eq!(app.world().get::<PerformingSkill>(player).unwrap().pending_release.is_some(), prepared);
+        let first: Vec<_> = app.world_mut().resource_mut::<Messages<DamageReceiveEvent>>()
+            .drain().map(|hit| hit.attack.prepared).collect();
+        assert_eq!(first, if prepared { vec![] } else { vec![false] });
+        // Both take wind-up and recovery together before the next blow.
+        let mut blows = 0;
+        for _ in 0..165 {
+            step(&mut app, 10);
+            blows += hits(&mut app);
+        }
+        assert_eq!(blows, usize::from(prepared));
+        for _ in 0..90 {
+            step(&mut app, 10);
+            blows += hits(&mut app);
+        }
+        assert_eq!(blows, 1 + usize::from(prepared), "the attack goes on");
+        assert!(!std::iter::from_fn(|| peer.sent())
+            .any(|packet| matches!(packet.as_packet(), Some(SkillRelease::Failure { .. }))));
+    }
+}
+
+/// Every attack of a player that only has a cast time swings at once in the client, and every one
+/// with a preparation time has a pose for it.
+#[test]
+#[ignore = "set SILKROAD_MEDIA_PK2 to the local 1.696 archive"]
+fn packed_attacks_are_drawn_as_the_client_shows_them() {
+    use std::io::Read;
+    let media = pk2_sync::sync::readonly::Pk2::open_readonly(std::env::var_os("SILKROAD_MEDIA_PK2").unwrap(), "169841").unwrap();
+    let text = |name: &str| {
+        let mut bytes = Vec::new();
+        media.open_file(&format!("/server_dep/silkroad/textdata/{name}")).unwrap().read_to_end(&mut bytes).unwrap();
+        String::from_utf16_lossy(&bytes[2..].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect::<Vec<_>>())
+    };
+    let rows = |index: &str| -> Vec<Vec<String>> {
+        text(index).lines().map(str::trim).filter(|name| name.ends_with(".txt")).flat_map(|name| {
+            text(name).lines().map(|line| line.split('\t').map(String::from).collect()).collect::<Vec<Vec<String>>>()
+        }).collect()
+    };
+    // Name, then the poses to draw, to wait and to strike.
+    let poses: std::collections::HashMap<_, _> = rows("skillaniset.txt").into_iter().filter(|row| row.len() > 10)
+        .map(|row| (row[3].clone(), (row[8] != "none", row[9] != "none"))).collect();
+    let (mut swung, mut drawn) = (0, 0);
+    for row in rows("skilldata.txt").iter().filter(|row| row.len() > 69 && row[0] == "1") {
+        let Ok(skill) = row.join("\t").parse::<RefSkillData>() else { continue };
+        let timings = &skill.timings;
+        if skill.mastery.is_none() || timings.preparation_time + timings.cast_time == 0
+            || !skill.params.iter().any(|param| matches!(param, SkillParam::Attack { .. })) { continue; }
+        let Some(&(ready, wait)) = poses.get(&row[5]) else { continue };
+        assert_eq!(timings.is_drawn(), ready, "{}", skill.id);
+        assert!(timings.is_drawn() || !wait, "{} waits in the client", skill.id);
+        if timings.is_drawn() { drawn += 1 } else { swung += 1 }
+    }
+    println!("{swung} swing at once, {drawn} are drawn");
+    assert!(swung > 900 && drawn > 900);
 }
 
 #[test]
@@ -1265,7 +1328,7 @@ fn the_reuse_time_counts_from_the_start_of_the_cast() {
     let target = app.world_mut().query_filtered::<Entity, With<Monster>>().single(app.world()).unwrap();
     let mut skill = plain_strike();
     skill.mastery = std::num::NonZeroU16::new(1);
-    skill.timings.cast_time = 200;
+    skill.timings.preparation_time = 200;
     let skill: &'static RefSkillData = Box::leak(Box::new(skill));
     let goal = || AgentGoal::attacking_with(target, skill);
     app.world_mut().get_mut::<GoalTracker>(player).unwrap().switch_goal(goal());

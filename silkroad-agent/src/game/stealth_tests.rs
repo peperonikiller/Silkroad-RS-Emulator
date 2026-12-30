@@ -243,7 +243,7 @@ fn swing(windup: u32) -> &'static RefSkillData {
     skill.range = 300;
     skill.timings.duration = 0;
     skill.consumed_mp = 0;
-    skill.timings.cast_time = windup;
+    skill.timings.preparation_time = windup;
     // Only learned skills are announced before their release.
     skill.mastery = std::num::NonZeroU16::new(257).filter(|_| windup > 0);
     Box::leak(Box::new(skill))

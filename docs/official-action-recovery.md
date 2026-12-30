@@ -19,9 +19,9 @@ The database outage caused gateway timeouts. The local shortcut now checks the d
 
 ## Reuse time of an attack with a wind-up
 
-The client starts the reuse time of its own skill when B070 arrives (00DCF190, 0086BA80, 01030EF0), which is before the wind-up. The server counts from the same moment. It used to count from the release. For the normal attacks of the cleric rod, both staffs and the crossbow the reuse time is exactly wind-up plus recovery (for the rod 801 + 865 = 1666 ms), so the second blow was always refused with a cooldown error. The normal attacks of all other weapons have no wind-up.
+The client starts the reuse time of its own skill when B070 arrives (00DCF190, 0086BA80, 01030EF0), which is before the wind-up. The server counts from the same moment. It used to count from the release. For the normal attacks of the cleric rod, both staffs and the crossbow the reuse time is exactly wind-up plus recovery (for the rod 801 + 865 = 1666 ms), so the second blow was always refused with a cooldown error. Since December 30, 2026 these attacks bring their hit with B070, see [skill-parity.md](skill-parity.md). The normal attacks of all other weapons have no wind-up.
 
-To verify, attack a strong monster once with each of these weapons and wait. The blows must go on until it is dead.
+To verify, attack a strong monster once with each of these weapons and wait. The blows must go on until it is dead. Every blow shows its number, and the health bar falls with it.
 
 ## Ghost Walk Phantom and Shadow
 
