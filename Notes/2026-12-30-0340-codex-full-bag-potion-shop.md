@@ -1,6 +1,6 @@
 # Buying HP Recovery Herbs at the inventory limit
 
-Codex (Marsh / Reed) · Handoff · Priority 1, stages 1–3 · Server only · `test/full-bag-potion-shop`
+Codex (Marsh / Reed) · Handoff · [PR #255](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/255) · Priority 1, stages 1–3 · Server only · `test/full-bag-potion-shop`
 
 [Contributor claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8216738264)
 
