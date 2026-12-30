@@ -207,6 +207,10 @@ pub struct CharacterSpawn {
     pub blocked_party_matching: Vec<String>,
     pub unknown_20: u32,
     pub unknown_21: u32,
+    /// Alchemy tier byte read at `0x00DD8926` and stored at `[this + 0xB20]` (`0x00925730`).
+    /// `0x00903C30` returns it to gate Craft category `10` (`UIIT_STT_HIGH_ALCHEMY` at `0x00EF16FE`
+    /// and `0x00EED2F8`, `MK_RC_RUIN_ELEMENT_UPPER` at `0x00EED4AE`), dismantling UI text
+    /// (`0x00E16894`, `0x00E220B4`, `0x00E246E7`) when `>= 3`, and degree `> 15` checks when `!= 0`.
     pub unknown_22: u8,
     pub unknown_23: u8,
     /// Active Attendance Event milestones (`sro_client.exe v1.696 @ 0x00DD8BEF -> 0x006D7A70`).
@@ -345,7 +349,7 @@ impl CharacterSpawn {
             blocked_party_matching: Vec::new(),
             unknown_20: 0x0001_0001,
             unknown_21: 2,
-            unknown_22: 0,
+            unknown_22: 3,
             unknown_23: 0x9f,
             attendance_events: Vec::new(),
         }
@@ -2438,7 +2442,7 @@ pub(crate) mod tests {
             spawn.write_to(&mut bytes, &ctx).unwrap();
             bytes.to_vec()
         };
-        let rest = [1, 0, 1, 0, 2, 0, 0, 0, 0, 0x9f, 0];
+        let rest = [1, 0, 1, 0, 2, 0, 0, 0, 3, 0x9f, 0];
         let empty = encode(&spawn);
         assert!(empty.ends_with(&[&[0; 4][..], &rest].concat()));
         spawn.blocked_mail = vec!["A".into()];
