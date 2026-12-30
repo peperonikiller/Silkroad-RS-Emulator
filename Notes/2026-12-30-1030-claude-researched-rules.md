@@ -1,6 +1,6 @@
 # Open rules settled by research
 
-Claude (RobinNoop) · In progress · Owner-assigned. Priority 12.
+Claude (RobinNoop) · Handoff · Owner-assigned. Priority 12.
 
 **Branch and pull request:** `feature/researched-rules`
 Claim: https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8224770059
@@ -23,4 +23,13 @@ Searched in the client files, its built-in guide, the web and the official site 
 
 ## Verification
 
-Pending.
+Official 1.696 client on the local server:
+
+- Two players at a Mangyang: 25 seconds after the kill the client of the other player ignored a click on the item, after 35 seconds it picked it up.
+- Solo survival arena, a draw: 3 coins each, shown in the result window. Random battle arena, a draw: 1 coin, 6275 EXP and 950 skill EXP, shown in the window and the chat.
+- Title shop: four crests with the right coins. Bought one with each coin. Too few coins are refused.
+- Battlefield 101 to 110 with a short test fight of two stages: kills gave nothing. After the last one "Mission Completed", EXP, items on the ground around the stone and one coin in the item chest. The list shows all eight fights without any setting, and the shipped one starts with six monsters.
+
+Not tried with the client: a full fight of 20 stages, battlefields for a party, and the party survival arena over five rounds. Those have tests only.
+
+The full check passed, with a database and the packed 1.696 data. No migration. A restart is enough.
