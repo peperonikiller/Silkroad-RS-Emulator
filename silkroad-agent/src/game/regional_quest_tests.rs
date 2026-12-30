@@ -314,6 +314,12 @@ fn packed_quests_of_the_late_areas() {
             .filter(|&id| rules.by_id(id).is_none_or(|rule| rule.can_offer(cap) != (cap >= rule.data.level.max(lowest)))).collect();
         assert!(wrong.is_empty(), "with the highest level {cap}: {wrong:?}");
     }
+    // The deliveries of hunters and thieves at level 115.
+    for (id, giver, receiver) in [(854, 35152, 35151), (904, 35157, 35156)] {
+        let rule = rules.by_id(id).unwrap();
+        assert_eq!((rule.definition.giver, rule.definition.turn_in, rule.can_offer(cap)), (giver, receiver, cap >= 115));
+        assert!(!rule.can_offer(114));
+    }
     // A lamp quest is there for its span of levels, as soon as the area of its monster is open.
     let mut lamps = 0;
     for &id in more::LAMP_IDS {
@@ -325,6 +331,6 @@ fn packed_quests_of_the_late_areas() {
     }
     assert_eq!(lamps, match cap { 110 => 20, 120 => 25, 128 | 140 => 35, _ => unreachable!() });
     if cap == 140 {
-        assert_eq!(rules.available_count(cap), 1243);
+        assert_eq!(rules.available_count(cap), 1245);
     }
 }
