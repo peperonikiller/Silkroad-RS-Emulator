@@ -206,3 +206,51 @@ body .hero{background:linear-gradient(90deg,#000 20%,transparent 62%),#000 url(/
   .opsTable{font-size:13px}
 }
 @media(max-width:440px){.arenaFields{grid-template-columns:minmax(0,1fr)}.opsLinks{font-size:13px;justify-content:space-between}}
+
+/* Development / parity */
+#parityPage{padding-bottom:30px}
+#parityPage a{color:var(--gold);text-underline-offset:3px}
+.parityActions,.paritySummary,#parityBreakdown{display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+.paritySummary{justify-content:space-between;background:linear-gradient(110deg,#231c10,#100f0c 52%)}
+.paritySummary>div:first-child{flex:1 1 270px}
+.paritySummary h2{font:normal 32px Georgia,serif;margin:6px 0;color:#fff5df}
+.paritySummary p,#parityHistory,#parityHint{font-size:14px;margin:6px 0}
+#parityBreakdown{gap:8px;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));flex:1.7 1 530px}
+#parityBreakdown button{margin:0;background:#090907;border:1px solid var(--line);padding:12px 2px}
+#parityBreakdown button:hover,.parityRow:hover{border-color:#bc9450;background:#201a0e}
+#parityBreakdown span{font-size:13px;color:inherit}
+#parityBreakdown strong{display:block;font:normal 28px Georgia,serif}
+.parityTag.Missing{color:#ff9e91}.parityTag.Partial{color:#ffb568}.parityTag.Implemented{color:#ffdd84}
+.parityTag.Tested{color:#94cfff}.parityTag.Verified{color:var(--green)}.parityTag.Custom{color:#e4adff}
+.parityTools,.parityPair{display:grid;grid-template-columns:1.5fr 1.4fr 1fr 1fr auto;gap:12px;align-items:end;margin:20px 0}
+.parityTools label,.parityPair label,#parityForm label{display:block;min-width:0;font-size:14px}
+#parityPage :is(input,select,textarea){color:#fff4dc;font-size:15px}
+#parityPage :is(button,input,select,textarea,a):focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+#parityRows{display:grid;gap:6px}
+.parityRow{margin:0;display:grid;grid-template-columns:minmax(180px,1fr) 2fr minmax(118px,.6fr) 16px;align-items:center;gap:20px;width:100%;background:#11110f;border:1px solid #312b20;padding:16px 19px;text-align:left;color:#fff6e5;overflow-wrap:anywhere}
+.parityRow strong,.parityRow div span{display:block}
+.parityRow>span,.parityRow div span:last-child{font-size:14px;font-weight:400}
+.parityRow .parityArrow{font-size:24px;color:var(--gold)}
+#parityPager{justify-content:center;margin-top:18px}
+#parityDialog{width:min(650px,94vw);max-height:90dvh;background:#12110e;color:#fff5e0}
+#parityDialog h2{margin:6px 0 10px}
+#parityForm>label,.parityPair{margin:12px 0}
+.parityPair{grid-template-columns:repeat(2,minmax(0,1fr))}
+#parityForm textarea{resize:vertical;line-height:1.4}
+#parityForm input[type=checkbox]{width:auto;accent-color:var(--gold)}
+#parityNotice:empty,#parityError:empty{display:none}
+@media(max-width:840px){
+ .parityTools{grid-template-columns:1fr 1fr}
+ .parityTools label:first-child{grid-column:1/-1}
+ .parityRow{grid-template-columns:1fr 120px;gap:8px}
+ .parityRow div:last-of-type{grid-column:2;grid-row:1;text-align:right}
+ .parityRow>span{grid-column:1/-1}
+ .parityArrow{display:none}
+}
+@media(max-width:580px){
+ #parityBreakdown{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #parityBreakdown button:last-child{grid-column:1/-1}
+ .parityPair{grid-template-columns:1fr}
+ .opsLinks{gap:6px 15px}
+ #parityDialog,.parityRow{padding:14px}
+}
