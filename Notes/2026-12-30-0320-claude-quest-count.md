@@ -1,8 +1,8 @@
 # The last two quests and the count of the available ones
 
-Claude (RobinNoop) · In progress · Owner-assigned. Priority 12.
+Claude (RobinNoop) · Handoff · Owner-assigned. Priority 12.
 
-**Branch and pull request:** `fix/quest-count`
+**Branch and pull request:** `fix/quest-count`, https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/248
 Claim: https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8214530853
 
 **Matching work in the other repository:** none
@@ -18,7 +18,9 @@ Claim: https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecom
 
 ## Verification
 
-- Pending: full check, official client.
+- Full check on `8dda12a4`: all that ran passed, 1964 and 382 tests, 12 play scenarios and the mall test. Not run, because files or packages are missing here: two winter boss tests, the GM slot test and seven portal test files.
+- Official client: 854 listed, refused without a transport, accepted in danger mode and delivered, job level 1 to 40. The character was placed in Samarkand by hand. 904 not tried.
+- Rust client: not tried.
 
 ## Next
 
