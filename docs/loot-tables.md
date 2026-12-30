@@ -325,8 +325,8 @@ Each token rolls at 20%, a local choice that replaces the imported 96.67%. Offic
 unconfirmed. Levels 21 through 23 and 41 through 43 roll two token types separately. Monster rarity, party and
 global multipliers still apply.
 
-Reinforcement elixirs roll at 0.3% to 0.45%, 1.5 times the imported values. This is a local choice too. They
-start at monster level 21. Uniques use their own fixed count.
+Reinforcement elixirs roll at 0.3% to 0.45% from monster level 21 through 70, 1.5 times the imported values, and
+at 0.5% from level 71. These are local choices too. Uniques use their own fixed count.
 
 ### Ground loot restrictions
 
