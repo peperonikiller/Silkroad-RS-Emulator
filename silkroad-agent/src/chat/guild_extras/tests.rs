@@ -122,10 +122,31 @@ fn error(result: &GuildAck) -> u16 {
 }
 
 #[test]
+fn mercenary_ability_requests_never_spend_or_queue_a_guild_mutation() {
+    let runtime = Arc::new(Runtime::new().unwrap());
+    let mut app = app(&runtime, true);
+    let (player, peer) = master(&mut app, 1, 9, 0.0);
+    let initial = gold(&app, player);
+    for ability in [1, 2, 4, 8, 16, 0, 0, 3, 255] {
+        ask(&mut app, player, MercenaryAbilityRequest { npc: MANAGER, ability });
+        assert_eq!(received::<MercenaryAbilityReply>(&peer), [MercenaryAbilityReply::Failure { error: 0x4c52 }]);
+    }
+    ask(&mut app, player, MercenaryAbilityRequest { npc: MANAGER + 1, ability: 1 });
+    assert_eq!(received::<MercenaryAbilityReply>(&peer), [MercenaryAbilityReply::Failure { error: TOO_FAR }]);
+    app.world_mut().resource_mut::<Directory>().0.remove(&player);
+    ask(&mut app, player, MercenaryAbilityRequest { npc: MANAGER, ability: 1 });
+    assert_eq!(received::<MercenaryAbilityReply>(&peer), [MercenaryAbilityReply::Failure { error: NO_GUILD }]);
+    assert_eq!(gold(&app, player), initial);
+    assert!(idle(&app) && !held(&app, player));
+}
+
+#[test]
 fn while_the_switch_is_off_requests_are_ignored() {
     let runtime = Arc::new(Runtime::new().unwrap());
     let mut app = app(&runtime, false);
     let (player, peer) = master(&mut app, 1, 9, 0.0);
+    ask(&mut app, player, MercenaryAbilityRequest { npc: MANAGER, ability: 1 });
+    assert!(received::<MercenaryAbilityReply>(&peer).is_empty());
     ask(&mut app, player, ContributeRequest { amount: 50 });
     ask(&mut app, player, NoticeRequest { title: "a".into(), text: "b".into() });
     ask(&mut app, player, LevelUpRequest { npc: MANAGER });

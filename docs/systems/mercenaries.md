@@ -37,9 +37,9 @@ Local choices:
 
 The client has no orders for them: the window `00AC7440` offers neither attack nor follow for this type.
 
-## Abilities, not built
+## Ability requests and refusals
 
-The request `7259` is ignored without a reply. The client's guide (`SRO_GGW_GDG_SOLDIER`) has the rules, but not the strength of an ability: at most two for a mercenary, 500,000 gold and 50,000 guild points each, 500,000 gold and 10,000 points to take them back, for defence, attack, hit and parry rate, HP and recovery. As nobody can call a mercenary with this client, nothing is missing for players.
+With `guild-extras` enabled, the agent answers `7259` with a refusal. A guild member targeting a nearby NPC receives permission denied (`4C52`), including for reset and repeated requests. No guild returns `4C25`, a missing, mismatched or distant target returns `4C60`. The handler never queues a purchase, changes a guild or deducts gold. The menu remains hidden. With the switch off, the request follows the other guild extras and receives no reply.
 
 | ID | Direction | Layout | Client address |
 | --- | --- | --- | --- |
@@ -55,8 +55,8 @@ The request `7259` is ignored without a reply. The client's guide (`SRO_GGW_GDG_
 | 10h | Resistance |
 | 0 | Reset all |
 
-- The guild needs level 4 (`00D26C90`) and can have two abilities (`00D27F40`). One costs 500,000 gold and 50,000 guild points, a reset 500,000 gold and 100,000 guild points.
-- Errors: `4C52` to `4C55`.
+- The guild needs level 4 (`00D26C90`) and can have two abilities (`00D27F40`). One costs 500,000 gold and 50,000 guild points. The reset costs 500,000 gold. The English button at row 1455 of `textuisystem_1500.txt` says 100,000 guild points, while the Korean button and English guide `SRO_GGW_GDG_SOLDIER` say 10,000. No server debit was verified.
+- Guild errors (`00CD8A19`) include permission denied (`4C52`), both slots occupied (`4C53`), duplicate ability (`4C54`) and transfer of leadership blocked by a summon (`4C55`).
 - The menu entry is action `23h`. `00D1C7F0` adds it with the menu bits `13h` and `14h` at the leaders of the hunter and thief dens (`NPC_SD_M_AREA_HUNTER`, `NPC_SD_T_AREA_THIEF`), if the job of the player fits (`00D19E6A`, `00D19F99`). An earlier version of this page called them NPCs of a fortress area. That was wrong.
 - The same bit opens seven entries at once (`1Eh` to `24h`). Six of them are not built.
 

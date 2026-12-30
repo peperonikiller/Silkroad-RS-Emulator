@@ -272,6 +272,9 @@ fn dispatch_events(packet: DynamicPacket, cmd: &mut Commands, entity: Entity) ->
             silkroad_protocol::companions::PetReleaseRequest,
             silkroad_protocol::companions::SellTransport,
             silkroad_protocol::christmas::SockRequest,
+            silkroad_protocol::world::CancelBerserkLook,
+            silkroad_protocol::guild_extras::MercenaryAbilityRequest,
+            silkroad_protocol::companions::DismissMercenaries,
             silkroad_protocol::companions::PetRenameRequest,
             silkroad_protocol::companions::PetSettingsRequest,
             silkroad_protocol::fellow::FellowSkillSwitch,
@@ -281,6 +284,7 @@ fn dispatch_events(packet: DynamicPacket, cmd: &mut Commands, entity: Entity) ->
             silkroad_protocol::jobs::JobRequest,
             silkroad_protocol::free_pvp::FreePvpRequest,
             silkroad_protocol::withdrawal::WithdrawSkillRequest,
+            silkroad_protocol::withdrawal::RecallRequest,
             silkroad_protocol::withdrawal::WithdrawMasteryRequest,
             silkroad_protocol::crafting::LearnRecipeRequest,
             silkroad_protocol::crafting::CraftRequest,
@@ -411,6 +415,40 @@ mod tests {
     use silkroad_protocol::auth::LogoutMode;
     use skrillax_server::{Connection, DetachedPeer};
     use std::time::Duration;
+
+    #[test]
+    fn official_look_and_guild_controls_dispatch_from_wire() {
+        use silkroad_protocol::companions::DismissMercenaries;
+        use silkroad_protocol::guild_extras::MercenaryAbilityRequest;
+        use silkroad_protocol::world::CancelBerserkLook;
+        use silkroad_protocol::withdrawal::RecallRequest;
+        let registry = crate::net::agent_packet_registry();
+        let mut app = App::new();
+        app.add_message::<PlayerInputEvent<CancelBerserkLook>>()
+            .add_message::<PlayerInputEvent<MercenaryAbilityRequest>>()
+            .add_message::<PlayerInputEvent<RecallRequest>>()
+            .add_message::<PlayerInputEvent<DismissMercenaries>>();
+        let world = app.world_mut();
+        let player = world.spawn_empty().id();
+        for (op, bytes) in [
+            (0x7619, &[0x14, 0, 0xf1, 0xa0, 0, 0][..]),
+            (0x7259, &[4, 3, 2, 1, 8][..]),
+            (0x725a, &[][..]),
+            (0x74f8, &[19][..]),
+        ] {
+            let (read, packet) = registry.decode(op, bytes, &Default::default()).unwrap();
+            assert_eq!(read, bytes.len());
+            assert!(dispatch_events(packet, &mut world.commands(), player).is_ok());
+        }
+        world.flush();
+        let look = world.resource_mut::<Messages<PlayerInputEvent<CancelBerserkLook>>>().drain().next().unwrap();
+        assert_eq!(look.player, player);
+        assert_eq!(look.input, CancelBerserkLook { state: 0x14, active: 0, item: 41201 });
+        let recall = world.resource_mut::<Messages<PlayerInputEvent<RecallRequest>>>().drain().next().unwrap();
+        assert_eq!((recall.player, recall.input.slot), (player, 19));
+        assert_eq!(world.resource::<Messages<PlayerInputEvent<MercenaryAbilityRequest>>>().len(), 1);
+        assert_eq!(world.resource::<Messages<PlayerInputEvent<DismissMercenaries>>>().len(), 1);
+    }
 
     #[test]
     fn shop_and_event_requests_reach_their_player_from_wire_bytes() {

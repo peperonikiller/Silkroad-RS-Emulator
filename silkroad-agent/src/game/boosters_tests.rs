@@ -37,6 +37,28 @@ fn left(draft: &Draft) -> u16 {
 }
 
 #[test]
+fn berserk_look_scroll_spends_one_and_never_grants_a_combat_bonus() {
+    for (id, seconds) in [(41201, 3600), (41324, 3600), (41421, 7200), (41431, 10800)] {
+        let item = made(id, TypeId(3, 3, 13, 13), [6, seconds, -1, -1], 0, 0);
+        let request = using(&item, 17);
+        let mut bag = draft(item);
+        let mut running = Boosters::default();
+        let Reply::Boost { boosts, .. } = plan(&mut bag, &request, 20, BerserkLevel(0), false, &running, NOW).unwrap()
+        else { panic!("expected a timed appearance") };
+        assert_eq!(left(&bag), 1);
+        assert_eq!(boosts[0].until, NOW + seconds as i64 * 1000);
+        running.start(boosts);
+        assert_eq!(running.longer_berserk(NOW).as_secs(), 0);
+        assert_eq!(running.raise(Kind::Experience, 100, NOW), 100);
+        assert_eq!(plan(&mut bag, &request, 20, BerserkLevel(0), false, &running, NOW), Err(codes::ALREADY_IN_USE));
+        assert_eq!(left(&bag), 1);
+    }
+    for (id, params) in [(9259, [1, 60, 300, -1]), (41201, [6, 0, -1, -1]), (41201, [5, 3600, -1, -1])] {
+        assert!(look::effect(made(id, TypeId(3, 3, 13, 13), params, 0, 0).reference, NOW).is_none());
+    }
+}
+
+#[test]
 fn a_scroll_raises_its_own_kind_until_it_ends() {
     let item = made(1, BOOSTER, [3600, 2, 100, 0], 0, 0);
     let boosts = effects(item.reference, |_| None, NOW);
@@ -330,6 +352,12 @@ async fn the_database_keeps_a_running_scroll() -> Result<(), sqlx::Error> {
     assert!(!write_refill(&mut tx, 2, NOW).await?, "somebody else");
     assert!(write_refill(&mut tx, 1, NOW).await?);
     assert!(!write_refill(&mut tx, 1, NOW).await?, "taken");
+    let appearance = boost(Kind::BerserkLook, 41201, NOW + 3600000);
+    assert!(appearance.write(&mut tx, 1, NOW).await?);
+    assert!(!look::remove(&mut tx, 1, Boost { until: NOW, ..appearance }).await?);
+    assert!(!look::remove(&mut tx, 2, appearance).await?);
+    assert!(look::remove(&mut tx, 1, appearance).await?);
+    assert!(!look::remove(&mut tx, 1, appearance).await?);
     tx.rollback().await
 }
 

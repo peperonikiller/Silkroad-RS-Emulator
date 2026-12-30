@@ -68,8 +68,8 @@ Addresses are image virtual addresses. The sender column uses nearby x86 functio
 | 7252 | 1 | 00D3C140 | 00DE3190 | Guild storage | Built, on by default. See [guild extras](systems/guild-extras.md) |
 | 7256 | 1 | 00D40210 | 00DE4590 | Title of a guild member | Built, on by default. See [guild extras](systems/guild-extras.md) |
 | 7258 | 1 | 00D403F0 | 00DE4E40 | Guild contribution · `UIIT_MSG_GUILD_GP_SUBSCRIPION_RESULT` | Built, on by default. See [guild extras](systems/guild-extras.md) |
-| 7259 | 1 | 00D2B060 | 00DE30A0 | Abilities of guild soldiers | Not built. See [mercenaries](systems/mercenaries.md) |
-| 725A | 1 | 00D43260 | 00DE6CF0 | Dismiss a companion of kind 5. Nothing creates one | Not built. See [companions](systems/companions.md) |
+| 7259 | 1 | 00D2B060 | 00DE30A0 | Abilities of guild soldiers | [Permission checks and refusals](systems/mercenaries.md). No spending |
+| 725A | 1 | 00D43260 | 00DE6CF0 | Dismiss guild mercenaries | [Owner checks and dismissal](systems/companions.md). Official summon remains unverified |
 | 730D | 1 | 00D3CB10 | 00DF8BF0 | Block list · `UIIT_STT_BLOCKMAN_ENTRY` | Built, on by default. See [block lists](systems/block_list.md) |
 | 7420 | 1 | 00D3D790 | 00DD48B0 | Pet settings, see [companions](systems/companions.md) | Built |
 | 7421 | 1 | 00E56D40 | 00DD69B0 | Fellow pet: automatic use of a skill | Built. See [fellow pets](systems/fellow-pets.md) |
@@ -99,7 +99,7 @@ Addresses are image virtual addresses. The sender column uses nearby x86 functio
 | 74DF | 1 | 00D47CD0 | 00E05240 | List of temple points | Built, on by default. See [Egypt temple](systems/egypt-temple.md) |
 | 74E0 | 1 | 00D47C30 | 00E051B0 | Refreshes temple points | Built, on by default. See [Egypt temple](systems/egypt-temple.md) |
 | 74F6 | 1 | 00D3E950 | 00DFABC0 | Event entry · `UIIT_MSG_ENTER_FOR_EVENT_SUCCESS` | Built, closed until the owner sets dates and offers. See [prize draw](systems/prize-draw.md) |
-| 74F8 | 1 | 00885220 | 00DE4DE0 | Crest registration | Not built. See [guild crests](systems/guild-crests.md) |
+| 74F8 | 1 | 00885220 | 00DE4DE0 | Scroll of Skill Restore, absolute bag slot | [Validation and refusals](systems/skill-recall.md). Full reset pending |
 | 7501 | 1 | 00D40340 | 00DBC6D0 | History of spent guild points | Built, on by default. See [guild extras](systems/guild-extras.md) |
 | 7504 | 2 | 00A728C0, 00CFCC50 | 00DBDE10 | Announces the links in a chat line | Built, on by default. See [item links](systems/item-links.md) |
 | 7505 | 1 | 00C893D0 | 00DBDFA0 | Makes a link to a bag item | Built, on by default. See [item links](systems/item-links.md) |

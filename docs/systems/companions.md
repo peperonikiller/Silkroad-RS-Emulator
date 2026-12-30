@@ -279,11 +279,16 @@ With `pet_extras` on, these are added:
 | Price of goods | 10000 to buy. The local server estimates intercity sale prices. Local goods and the thief fence retain 5000 per unit. See [specialty prices](#specialty-prices) |
 | Count in one purchase | One stack, into one slot |
 
+## Dismissing a guild troop
+
+The 1.696 character tables have 2,100 entries of type 1/2/3/5, all on the 15 [guild mercenary](mercenaries.md) lines, levels 1–140. The pet window calls `00D43260` at `00AC7FB8` to send `725A` without a body. `B25A` at `00DE6CF0` reads a status byte and stops on 1. On failure it reads a two-byte error.
+
+The agent expires the current guild master's visible troop, sends `30C9` removal for each body and leaves the inventory unchanged. Group dismissal is inferred because the request carries no target ID. The server uses existing companion failures 4406 for an absent troop and 4407 for an unauthorized owner. A replay cannot dismiss another player's mercenaries. The 1.696 client has been observed to block the summon scroll locally, so testing dismissal via that client still requires a reachable source.
+
 ## Not built
 
 | ID | What is missing |
 | --- | --- |
-| 725A | Empty request. The pet window sends it to dismiss a companion of kind 5 (00AC7FB8). No system here creates such a companion, so it is never sent |
 | 70C7 | Sells the own transport to an NPC: u32 NPC, u8 3. The question "sell?" appears when the icon of the transport is dropped on an open shop (00CC5FF0, 00CC9A70, 00AD8670, 00AD8780). B0C7 is 1 and a u8 that the client ignores, or 2 and a u16 (00DD4B60): 4406 no transport, 4407 not controlled, 4409 riding, 440A cannot be sold, 440B carries special products. The menu entry is bit 0B of B045 (00DBF3CE). That it belongs to the stable keepers is inferred. The client shows the price from column 31 of the character data (00AD8AD6): donkey 240, horses 360, 630 and 900, trade transports 10. The client's hint `SRO_MSGTIP_67` confirms the stable: a transport without goods can be sold there. **Not built:** a horse disappears when its rider gets off, so only trade transports are left, for 10 gold. Here the scroll calls its transport again and can be sold itself |
 | 70C0 | NPC u32. B0C0 is 1, or 2 and a u16. REA finds no caller of the sender 00893BD0, so it is never sent |
 | 715F | Not a pet request, see below |

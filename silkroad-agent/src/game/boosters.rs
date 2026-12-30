@@ -24,6 +24,8 @@ use tokio::sync::oneshot::{error::TryRecvError, Receiver};
 
 #[path="tickets.rs"]
 pub(crate) mod tickets;
+#[path = "berserk_look.rs"]
+mod look;
 const BOOSTER: TypeId = TypeId(3, 3, 13, 21);
 const EFFECT: TypeId = TypeId(3, 3, 3, 10);
 const PACKAGE: TypeId = TypeId(3, 3, 13, 14);
@@ -77,6 +79,7 @@ pub(crate) enum Kind {
     Time = 4,
     SkillTime = 5,
     Expert = 6,
+    BerserkLook = 7,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -186,6 +189,9 @@ impl Boosters {
 }
 
 fn effects(reference: &RefItemData, find: impl Fn(u32) -> Option<&'static RefItemData>, now: i64) -> Vec<Boost> {
+    if let Some(look) = look::effect(reference, now) {
+        return vec![look];
+    }
     if let Some(t)=tickets::get(reference.common.ref_id){
         return vec![Boost{kind:t.kind, budget:Default::default(),item:reference.common.ref_id,
             percent:t.xp.max(t.sp).max(1),refills:0,until:now+t.period}];
@@ -229,6 +235,10 @@ fn effects(reference: &RefItemData, find: impl Fn(u32) -> Option<&'static RefIte
 }
 
 fn icon(boost: &Boost, now: i64, client: &Client) {
+    // A look belongs to the character, not the generic item effect list.
+    if boost.kind == Kind::BerserkLook {
+        return;
+    }
     if let Some(reference) = WorldData::items().find_id(boost.item) {
         show(boost, reference, now, client);
     }
@@ -387,11 +397,12 @@ fn use_scroll(
         Occupied,
         Has<super::arena::Contestant>,
         Has<Risen>,
+        Option<&ActiveStatusEffects>,
     )>,
     mut store: Store,
 ) {
     for event in requests.read() {
-        let Ok((client, player, mut bag, gold, level, berserk, health, boosters, occupied, contestant, risen)) =
+        let Ok((client, player, mut bag, gold, level, berserk, health, boosters, occupied, contestant, risen, status)) =
             players.get_mut(event.player)
         else {
             continue;
@@ -405,6 +416,8 @@ fn use_scroll(
             free(player, health, occupied)
         };
         let planned = match boosters {
+            Some(_) if look::effect(item.reference, 0).is_some()
+                && !status.is_some_and(|state| !state.is_berserk() && !state.is_action_blocked()) => Err(codes::NOT_NOW),
             Some(_) if resurrection && contestant => Err(codes::CANNOT_BE_USED),
             Some(boosters) if ready && !bag.busy() => {
                 let mut draft = Draft::new(&bag, *gold);
@@ -498,6 +511,7 @@ impl Boost {
             4 => Kind::Time,
             5 => Kind::SkillTime,
             6 => Kind::Expert,
+            7 if look::duration(item as u32).is_some() => Kind::BerserkLook,
             _ => return None,
         };
         Some(Self { budget:tickets::Budget{day,spent,carry,hit},kind, item: item as u32, percent: percent as u32, refills: refills as u8, until })
@@ -620,6 +634,7 @@ fn announce(
 }
 
 pub(super) fn install(app: &mut App) {
+    look::install(app);
     app.add_message::<PlayerInputEvent<ItemUseRequest>>()
         .add_message::<PlayerInputEvent<UseLentItem>>()
         .add_systems(Update, (load, use_scroll, use_refill).chain().after(super::inventory::checkout::finish))

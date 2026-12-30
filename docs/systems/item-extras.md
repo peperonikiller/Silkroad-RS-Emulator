@@ -2,7 +2,7 @@
 
 Switch: `item-extras` under `[game.systems]`, on by default. While it is off, the requests on this page are ignored without a reply.
 
-It lets a player take back skill ranks and mastery levels with a skill restoration potion, or with the quest potion at a potion merchant. It has not been tested with the official client or against a database yet. The other requests on this page are described but not handled.
+It lets a player take back skill ranks and mastery levels with a skill restoration potion, or with the quest potion at a potion merchant. The [Berserk appearance scrolls](#berserk-appearance-scrolls) use the separate timed scroll system.
 
 ## Messages
 
@@ -72,12 +72,27 @@ Without enough gold the reply is `7804`.
 
 The rule is read from the client and not tested live.
 
+## Berserk appearance scrolls
+
+The 1.696 client spells these item codes `WHAN_LOOK_CHANGE`. The item type is 3/3/13/13. The first parameter must be 6 and the second must match the duration in seconds. The 1.696 text rows 9151–9156 describe the three appearances in the same order in each group. The English client calls the PANDA item Panther.
+
+| Appearance duration | Regular item IDs | Event item IDs |
+| --- | --- | --- |
+| 3,600 seconds | 41201–41203 | 41322–41324 |
+| 7,200 seconds | 41420–41422 | 41426–41428 |
+| 10,800 seconds | 41423–41425 | 41429–41431 |
+
+Use the item from the bag with `704C` outside Berserk mode (UI text 5551). The effect changes only the appearance during Berserk (5553). It grants no gauge, time or damage. The item debit and timed effect share one transaction. The server allows one appearance at a time and uses the existing real-time expiry clock across reconnects. These last two rules follow the server’s scroll policy. Apply migration `20270101000200_berserk_look.sql` before using the feature.
+
+The owner and nearby observers receive `30BF` with the character ID, state `14` hex, on byte 1, item ID and remaining seconds (`00DDA3E0`). Clicking the icon of kind `15` hex sends `7619` with bytes `14 00` and the item ID. Cancellation removes only the sender’s matching appearance and checks the stored expiration to protect a newer use. Expiry or committed cancellation sends `30BF` with the same state, byte 0 and the item ID.
+
+For verification with official 1.696, use 41201 outside Berserk, check one scroll was spent and try another while the first runs. Enter Berserk and compare the appearance with a nearby observer. Rejoin within the hour and check the remaining time. Click the icon, repeat the request and reconnect. Check the appearance stays off and the gauge and other boosts are unchanged. Check expiry separately.
+
 ## Not built
 
 | ID | What the client shows | What is missing |
 | --- | --- | --- |
 | `7160` | u32 and u32. When the player confirms a message before opening a stall, the client sends one for each effect in a list, then opens the stall (`00B84580`, `00866070`). So it ends effects that do not go with a stall. `315C` adds to the list (three u32, the first and third are kept), `315E` removes (two u32). `B160` is `1` and two u32, or `2` and u8, and changes nothing on the screen (`00DF94A0`) | Which effects these are and what the numbers name. This server never sends `315C`, so the client never sends `7160` |
-| `7619` | `14`, `00` and u32 item, sent by a click on an icon of kind `15`. It ends a look change item for the berserk state. The same three values appear in `30BF`, state `14`: u8 on, u32 item, and u32 seconds left if on (`00DDA3E0`) | The items that start this look. The server does not support them, so nothing can be ended |
 | Item lock: `7580`, `7581`, `7583`, `3585` | A lock on an item of the bag | Nothing. The owner does not want an item lock. The layouts are below |
 | `7680` | See [boxes](item-boxes.md) | Works there for the boxes that are open |
 | Chat kind 18 | A party line that starts with `^`, see [party_extras.md](party_extras.md) | Who receives it. The writer gets a failure |

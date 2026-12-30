@@ -55,7 +55,7 @@ Parameters: target 1 guild or 2 alliance, action 1 register or 2 delete. The gui
 
 | ID | Layout | What is missing |
 | --- | --- | --- |
-| `74F8` | u8 slot, sent for an item whose data field `28C` is 5 (`0088714A`). Reply `B4F8` (`00DE4DE0`) | Its purpose is not known. It has nothing to do with crests as far as the code shows |
+| `74F8` | u8 slot, sent for an item whose data field `28C` is 5 (`0088714A`). Reply `B4F8` (`00DE4DE0`) | [Scroll of Skill Restore](skill-recall.md) |
 
 ## Test with the official client
 
