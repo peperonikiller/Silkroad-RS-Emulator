@@ -16,7 +16,8 @@ use tokio::sync::oneshot::{error::TryRecvError, Receiver};
 const WAITING_LIMIT: usize = 8;
 /// Players served at the same time, one request each.
 const PARALLEL: usize = 4;
-const INBOX_LIMIT: i64 = 30;
+/// The window of the client says "Msg: 0 / 100".
+const INBOX_LIMIT: i64 = 100;
 /// Messages from one account that may sit in one inbox. Deleting them makes room.
 const SENDER_LIMIT: i64 = 10;
 
@@ -28,6 +29,12 @@ const KEPT_SECONDS: i64 = 30 * 24 * 60 * 60;
 pub(super) fn end_of(sent: i64, item_waits: bool) -> u32 {
     let from = if item_waits { chrono::Utc::now().timestamp() } else { sent };
     letter_date(from + KEPT_SECONDS)
+}
+
+/// The client writes "No time limit" on every letter of kind 2 (00EDB6D0) and shows the days that
+/// are left on the others. Letters of a guild end like all others, so they come as kind 1.
+fn shown_kind(kind: u8) -> u8 {
+    if kind == 2 { 1 } else { kind }
 }
 
 /// Remove what is too old from one inbox. Nobody loses an item this way.
@@ -95,14 +102,14 @@ async fn execute(
             }
         },
         Command::List => {
-            let messages=sqlx::query_as::<_,(i64,bool,String,String,i64,i16,Option<i32>,bool)>("SELECT id,opened,sender,subject,extract(epoch from sent)::bigint,kind,item_ref,claimed FROM personal_mail WHERE recipient=$1 ORDER BY id DESC LIMIT 30").bind(actor).fetch_all(db).await?;
+            let messages=sqlx::query_as::<_,(i64,bool,String,String,i64,i16,Option<i32>,bool)>("SELECT id,opened,sender,subject,extract(epoch from sent)::bigint,kind,item_ref,claimed FROM personal_mail WHERE recipient=$1 ORDER BY id DESC LIMIT $2").bind(actor).bind(INBOX_LIMIT).fetch_all(db).await?;
             Data::Inbox {
                 total: messages.len() as u16,
                 more: 0,
                 rows: messages
                     .into_iter()
                     .map(|(id, opened, sender, subject, sent, kind, item, claimed)| Header {
-                        kind: kind as u8,
+                        kind: shown_kind(kind as u8),
                         id: id as u64,
                         flags: opened as u8 | ((claimed as u8) << 1),
                         sender,
@@ -225,7 +232,7 @@ async fn execute(
                     NewPost {
                         result: 1,
                         header: Header {
-                            kind,
+                            kind: shown_kind(kind),
                             id: id as u64,
                             flags: 0,
                             sender,
@@ -247,7 +254,7 @@ async fn execute(
             }
         },
         Command::Delete { ids } => {
-            if ids.is_empty() || ids.len() > 30 {
+            if ids.is_empty() || ids.len() > INBOX_LIMIT as usize {
                 return Ok(failed(op));
             }
             let mut results = vec![];
@@ -636,6 +643,8 @@ async fn personal_mail_is_private() -> Result<(), sqlx::Error> {
     let result = self::execute(&mut tx, 1, request, &mut delivered, &HashSet::new()).await?;
     assert!(matches!(result,Outcome::Ok{data:Data::Sent{sent:1,kind:2,failed}} if failed.len()==2));
     assert_eq!(delivered.len(), 1);
+    // The client must show how long a guild letter lasts.
+    assert_eq!(delivered[0].1.header.kind, 1);
     let mail = delivered[0].1.header.id;
     sqlx::query("UPDATE personal_mail SET item_ref=42 WHERE id=$1")
         .bind(mail as i64)

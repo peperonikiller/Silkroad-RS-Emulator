@@ -32,6 +32,8 @@ use std::time::Duration;
 pub struct AttackingGoal {
     pub(crate) target: Entity,
     pub(crate) skill: Option<&'static RefSkillData>,
+    /// What a monster has chosen for its next blow. It keeps the choice while it walks up to the target.
+    rolled: Option<&'static RefSkillData>,
     acknowledged: bool,
 }
 
@@ -91,13 +93,14 @@ impl AgentGoal {
     }
 
     pub fn attacking(target: Entity) -> Self {
-        Self::Attacking(AttackingGoal { target, skill: None, acknowledged: false })
+        Self::Attacking(AttackingGoal { target, skill: None, rolled: None, acknowledged: false })
     }
 
     pub fn attacking_with(target: Entity, skill: &'static RefSkillData) -> Self {
         Self::Attacking(AttackingGoal {
             target,
             skill: Some(skill),
+            rolled: None,
             acknowledged: false,
         })
     }
@@ -203,6 +206,21 @@ impl GoalTracker {
         }
     }
 
+    /// Lets a monster choose its next blow, unless it has done so.
+    fn choose_blow(&mut self, monster: GameEntity) {
+        if let AgentGoal::Attacking(attack) = &mut self.goal {
+            if attack.skill.is_none() && attack.rolled.is_none() {
+                attack.rolled = Attack::roll_attack_for_monster(monster);
+            }
+        }
+    }
+
+    fn forget_blow(&mut self) {
+        if let AgentGoal::Attacking(attack) = &mut self.goal {
+            attack.rolled = None;
+        }
+    }
+
     pub fn attack_target(&self) -> Option<Entity> {
         match &self.goal {
             AgentGoal::Attacking(attack) => Some(attack.target),
@@ -270,6 +288,9 @@ pub(crate) fn apply_goal(
         }
         let rooted = status.is_some_and(ActiveStatusEffects::is_movement_blocked);
         let auto_hunt = macro_session.is_some_and(MacroSession::hunt_active);
+        if inventory.is_none() && performing_skill.is_none() && goal.is_attacking() {
+            goal.choose_blow(*game_entity);
+        }
         match &goal.goal {
             AgentGoal::Attacking(args) => {
                 // A new target replaces the goal, never the swing already in progress.
@@ -319,7 +340,7 @@ pub(crate) fn apply_goal(
                     Some(inv) => Attack::find_attack_for_player(inv).ok(),
                     None => match combos.get(entity) {
                         Ok(combo) => WorldData::skills().find_id(combo.next()),
-                        Err(_) => Attack::find_attack_for_monster(*game_entity),
+                        Err(_) => args.rolled,
                     },
                 }) else {
                     if let Some(client) = client.filter(|_| goal.should_notify()) {
@@ -385,7 +406,11 @@ pub(crate) fn apply_goal(
                     let target_state =
                         AgentState::PerformSkill(SkillParameter::new(SkillTarget::Entity(args.target), skill));
                     state.push(Transition::create(target_state, TransitionPriority::Default, true));
-                } else if !rooted {
+                    goal.forget_blow();
+                } else if rooted {
+                    // It cannot walk up to the target. Another blow may reach further.
+                    goal.forget_blow();
+                } else {
                     let approach_range = (range - 5.0).max(5.0);
                     // Around a corner the point just before the target can lie inside the wall.
                     let destination = if range_to_target <= range_squared || (stroll.is_some() && !can_reach) {

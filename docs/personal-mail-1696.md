@@ -20,11 +20,11 @@ The local 32-bit sro_client.exe had SHA-256 52118aaf075877851483d400b6b2905943e4
 | 5 | empty | 16-bit total, byte flag, byte count, headers |
 | 6 | 16-bit count, IDs | 16-bit total, 16-bit count, ID and presence byte pairs |
 
-Local choices include a 30-message inbox, 40 UTF-16 units for subjects and 512 for bodies. One account can have at most 10 undeleted messages in an inbox (rejected like a full inbox) and can send a burst of five, then one every ten seconds. Subjects and names cannot contain line breaks. Requests are served in turn per player. Mail stays for 30 days or until it is deleted. A letter with an item that nobody took stays longer, and its 30 days start over whenever the list is opened. Unread indicator behavior, list flag semantics and error text still require live official-client verification.
+Local choices include a 100-message inbox (the window says "Msg: 0 / 100"), 40 UTF-16 units for subjects and 512 for bodies. One account can have at most 10 undeleted messages in an inbox (rejected like a full inbox) and can send a burst of five, then one every ten seconds. Subjects and names cannot contain line breaks. Requests are served in turn per player. Mail stays for 30 days or until it is deleted. A letter with an item that nobody took stays longer, and its 30 days start over whenever the list is opened. Unread indicator behavior, list flag semantics and error text still require live official-client verification.
 
 ## Dates
 
-Both dates of a header are packed like the server time in `3013`: year since 2000 in 6 bits, month 4, day 5, hour 5, minute 6, second 6, from the lowest bit up. Read from the client: `00EDC8DA` to `00EDC973` take the end apart and count days, hours and minutes from now. Three days or less are red (`00EDCD20`), and a past date reads "0 Minutes". `00EDCDD9` reads the hour of the arrival. The end is 30 days after the letter was sent, an owner decision of 26 December. Old letters are removed when the player opens the inbox or somebody writes to it.
+Both dates of a header are packed like the server time in `3013`: year since 2000 in 6 bits, month 4, day 5, hour 5, minute 6, second 6, from the lowest bit up. The client writes "No time limit" on a letter of kind 2 and shows the days left on the others (`00EDB6D0`), so guild letters are listed as kind 1. Read from the client: `00EDC8DA` to `00EDC973` take the end apart and count days, hours and minutes from now. Three days or less are red (`00EDCD20`), and a past date reads "0 Minutes". `00EDCDD9` reads the hour of the arrival. The end is 30 days after the letter was sent, an owner decision of 26 December. Old letters are removed when the player opens the inbox or somebody writes to it.
 
 ## Guild mail
 
