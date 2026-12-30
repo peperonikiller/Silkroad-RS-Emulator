@@ -1,26 +1,49 @@
 # Official 1.696 request coverage and guild window follow-up
 
-Codex (court) · In progress · Owner assigned, server priority 12, stages 2–3. Server branch `test/incoming-routes`.
+Codex (court) · Handoff · Owner assigned, server priority 12, stages 2–3. Server branch `test/incoming-routes`.
 
-[Contributor claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8225018346) · Merged `origin/main` at `fd619a95` in `2a1fc6c0`. Reviewing the remaining 13 fixed requests for safe server handling. Official gameplay pending. No deployment or Rust client changes.
+[Contributor claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8225018346) · Merged `origin/main` at `fd619a95` in `2a1fc6c0`. [Draft PR #262](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/262) · Reviewed the remaining 13 fixed requests. Official gameplay pending. No deployment or Rust client changes.
 
-## Four of the previous 17 unmatched requests
+## Official checks for the earlier server changes
 
 | Request | What the server does | Official 1.696 check still needed |
 | --- | --- | --- |
-| 7619 | A timed WHAN appearance uses 30BF without a combat bonus. A matching cancellation deletes only that activation. Observers receive start and end updates. | Use 41201 outside Berserk. Check the icon with another player nearby, reconnect, cancel and reconnect again. |
-| 725A | Dismiss the current guild master's visible troop using normal expiration and removal. Group dismissal is inferred from the empty payload. | Confirm the summon source first. Previous official attempts blocked the scroll locally. Check the owner and an observer and repeat dismissal. |
-| 7259 | Validate guild membership, state and NPC range. Refuse abilities and resets without spending. | The den menu opens other actions too. Leave hidden until effect strengths and conflicting reset costs are verified. |
+| 7619 | A timed WHAN appearance uses 30BF without a combat bonus. A matching cancellation deletes only that activation. Observers receive start and end updates. | Use 41201 outside Berserk near an observer. Reconnect and click the appearance icon. Expect 7619 and removal via 30BF on both screens. Reconnect again to check it stays removed. |
+| 725A | Dismiss the current guild master's visible troop using normal expiration and removal. Group dismissal is inferred from the empty payload. | As guild master with a visible troop, open the pet window and dismiss it. Check disappearance for owner and observer, then repeat for refusal. Earlier attempts blocked summoning locally. |
+| 7259 | Validate guild membership, state and NPC range. Refuse abilities and resets without spending. | With guild extras enabled, visit the matching hunter or thief den leader as a guild member. The ability menu should stay hidden. If available, select a skill and expect 4C52 with no charge. |
 | 74F8 | Validate the skill restore scroll and slot. Refuse a valid request with no invested points using 184C. No skill changes, consumption or refund. | Use 40557 in bag slot 17, first with no skills and then with one learned skill. Compare inventory, points and masteries after reconnect. Full reset synchronization remains open. |
-| 70ED | Christmas exchange stays closed without explicit test configuration. | Select Event So-Ok with sock 3657 and try the red sock exchange if offered. Expect no consumption while closed. With the documented test window and gift configured, repeat with one sock and verify only one gift after reconnect. |
-| 70C7 | Refuse transport sale. | With an empty summoned transport at its seller, open the sale menu and confirm if offered. Verify the transport, scroll and gold remain unchanged. |
+| 70ED | Christmas exchange stays closed without explicit test configuration. | Select Event So-Ok with sock 3657 and try the red sock exchange if offered. Expect no consumption while closed. With the [isolated test window and gift](../docs/systems/christmas-socks.md) configured for today, repeat with one sock and verify only one gift after reconnect. |
+| 70C7 | Refuse transport sale. | With an empty unmounted transport, drag it onto the seller’s shop if available. Expect 440A for an eligible request. Verify the transport, scroll and gold remain unchanged. |
 
-The reference scan still finds 506 fixed sites across 215 IDs. 199 have static routing evidence, including refusal paths. 3555 is console-only. Pep's Temple 74DF and 74E0 dispatch remains outside this branch. The remaining 13 are as follows.
+The reference scan finds 506 fixed sites across 215 IDs. 206 have routing evidence, including refusals. 3555 is console-only. Pep's Temple 74DF and 74E0 dispatch remains outside this branch.
 
-- 703F, 70C0 and 7160 need a normal caller or an effect source. The stall list depends on 315C and 315E.
-- 70F6 is superseded by 7258. 7450 and 7451 need server migration state.
-- 3585, 7580, 7581 and 7583 are excluded item locks. 7121 is reserved for the F10 walkthrough. 7586 requires a hosted survey.
-- 758A Gori mode 6 uses the NPC ID and absolute slot. The B58A reader consumes a status and a u16 on failure. No verified payout or daily limit. Keep closed.
+## Remaining 13 requests in official 1.696
+
+Use a disposable character. Record the outgoing ID, reply and visible result. Compare currency, items and points after reconnect. A missing UI action is a blocked check. No packet injection is needed.
+
+| ID | Starting state and clicks | Expected wire behavior and limit |
+| --- | --- | --- |
+| 3585 | No item lock state is advertised. No confirmed standalone click. | Empty request. No paired response identified. Keep disabled. |
+| 703F | Observe normal single and all repair controls on test gear only if coordinated with the repair contributor. | Both use 703E. Mode 3 asserts before sending NPC u32 and slot u8. B03F reads 1 alone or 2 and u16. No known mode 3 click. |
+| 70C0 | Select an NPC. No further control has been identified. | Sender 00893BD0 writes the interacted NPC u32. No caller found. B0C0 reads 1 alone or 2 and u16. |
+| 70F6 | As a member with SP open guild contribution. | Current dialog uses 7258. Obsolete 00D3E120 writes two u32. B0F6 reads 1 and u32 or 2 and u16. No legacy caller. |
+| 7121 | F10 walkthrough deferred. Do not buy anything. | 00D48D70 writes u16. B121 reads 1, u16, u8 count and that many u32/u16 pairs or 2 and u16. Field meanings and purchase flow pending. |
+| 7160 | With an active 315C list open a stall and confirm the prompt. | One pair of u32 per effect. B160 takes 1 and two u32 or 2 and a byte. No 315C source here. Effect identities and removal semantics unknown. |
+| 7450 | Only after a server merger, select a flagged name and check a replacement. | 1 or 2 and old/new text, or 3 and candidate text. No B450 reader. No merge flags here. |
+| 7451 | Only after a merger, open previous storage at the NPC and choose former server. | NPC u32 and server text. B451 only handles 2 and u16. No former inventory here. |
+| 7580 | No enabled lock tool. Skip code entry. | Tool slot u8, item slot u8 and text. B580 failure is 2 and u16. Locks excluded by owner. |
+| 7581 | No locked item. No unlock action available. | Slot u8. B581 failure is u16 2 and u16 error. Locks excluded. |
+| 7583 | No active lock countdown. Skip the timer action. | Empty. B583 failure is u16 2 and u16 error. Locks excluded. |
+| 7586 | Only with a survey invitation, choose Join Survey. | Empty. B586 success opens a hosted page with text. No hosted survey here. |
+| 758A | At Gori open appraisal, place 40082 and confirm if offered. | Mode 6 sends NPC u32 and absolute slot u8. B58A reads 1 alone or 2 and u16. Expect B58A 02 3E 18 and no payment or consumption. Payout and daily limits await confirmation. |
+
+Evidence comes from the reference executable checked by `tools/check_request_routes.py`, [request identification](../docs/systems/request-identification.md), [item extras](../docs/systems/item-extras.md) and [request triage](../docs/official-request-triage.md). Gori writer 00E7CB1E and reader 00E7D010 distinguish 758A from 758B. The survey reader is 00E08C20. No live result is claimed.
+
+### Refusal policy
+
+The server sends only to the requester. 703F, 70C0, 70F6, 7451 and 758A use status 2 with the local fallback 183E (cannot use). 7160 gets 02 00 because the reader consumes and ignores one byte after failure. 7586 gets 02 alone because any status other than 1 returns without opening the page. These are local refusal choices based on the readers. No official server error values were observed for these operations. No handler has write access to player state.
+
+The four lock packets, 7121 and 7450 remain unregistered. No lock codes should be collected, no F10 flow should change and there is no known rename response to send. These six are excluded from the dispatch count.
 
 ## Verification
 
@@ -28,8 +51,9 @@ The locked offline workspace check passed with warnings.
 
 The official client reached the isolated 1.696 server list. No in-game action was verified. Desktop control remained paused following Escape. The test fixture is separate from the existing services. Rebuild the merged agent and apply `20270101000200_berserk_look.sql` before testing a separate installation. The migration already ran on the disposable database.
 
-- Library and binary tests passed for 1,556 agent, 243 protocol, 30 data, 51 loot and 18 persistence cases. The default run skipped 375 agent and one data case.
-- Thirteen wire tests passed with the server feature v657 across berserk_look, event_and_transport, guild_extras and withdrawal.
+- Library and binary tests passed for 1,557 agent, 243 protocol, 30 data, 51 loot and 18 persistence cases. The default run skipped 375 agent and one data case.
+- Fifteen wire tests passed with the server feature v657 across berserk_look, event_and_transport, guild_extras, withdrawal and unavailable.
+- The agent test `unavailable_requests_refuse_only_the_sender_even_on_repeat` runs all seven request bodies through the registry, dispatch, update and outgoing encoder. It checks every shorter prefix of nonempty messages, two attempts, exact refusal bytes and a silent second connection.
 - Five separately selected tests passed using disposable PostgreSQL or local 1.696 tables. These covered guild transactions, timed scroll persistence and cancellation, duplicate sock checkout, mercenary references and withdrawal data.
 - Three Python routing tests passed. Run `python tools/check_request_routes.py` from the server root for the current list.
 

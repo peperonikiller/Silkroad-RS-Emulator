@@ -1,6 +1,6 @@
 ﻿# Coverage follow-up
 
-Codex (court) · Handoff · Owner assigned priority 12 stage 2 server only.
+Codex (court) · Handoff · Owner assigned priority 12 stage 2 server only. [Draft PR #262](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/262) · [Official checklist](2026-12-30-codex-official-verification.md).
 
 [Board](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8225018346) on test/incoming-routes. So-Ok socks 70ED/B0ED in game/events, transport sale validation 70C7/B0C7 in companions, corresponding protocol, input, shop, crafting unlock checks, tests and notes. No live changes.
 

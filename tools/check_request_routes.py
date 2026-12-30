@@ -13,8 +13,7 @@ AGENT = ROOT / "silkroad-agent/src"
 PROTOCOL = ROOT / "crates/silkroad-protocol/src"
 FIXTURE = Path(__file__).with_name("requests_1696.txt")
 UNDECODED = {int(value, 16) for value in """
-3585 703F 70C0 70F6 7121 7160
-7450 7451 7580 7581 7583 7586 758A
+3585 7121 7450 7580 7581 7583
 """.split()}
 # Job Temple is tracked separately. 3555 is a console path, not a player action.
 PENDING = {0x74DF, 0x74E0}

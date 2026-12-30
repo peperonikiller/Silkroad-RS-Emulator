@@ -285,6 +285,13 @@ fn dispatch_events(packet: DynamicPacket, cmd: &mut Commands, entity: Entity) ->
             silkroad_protocol::free_pvp::FreePvpRequest,
             silkroad_protocol::withdrawal::WithdrawSkillRequest,
             silkroad_protocol::withdrawal::RecallRequest,
+            silkroad_protocol::unavailable::ModeThreeRequest,
+            silkroad_protocol::unavailable::LegacyNpcRequest,
+            silkroad_protocol::unavailable::LegacyContributionRequest,
+            silkroad_protocol::unavailable::StallEffectEndRequest,
+            silkroad_protocol::unavailable::FormerStorageRequest,
+            silkroad_protocol::unavailable::JoinSurveyRequest,
+            silkroad_protocol::unavailable::GemAppraisalRequest,
             silkroad_protocol::withdrawal::WithdrawMasteryRequest,
             silkroad_protocol::crafting::LearnRecipeRequest,
             silkroad_protocol::crafting::CraftRequest,
@@ -415,6 +422,45 @@ mod tests {
     use silkroad_protocol::auth::LogoutMode;
     use skrillax_server::{Connection, DetachedPeer};
     use std::time::Duration;
+
+    #[test]
+    fn unavailable_requests_refuse_only_the_sender_even_on_repeat() {
+        use skrillax_packet::OutgoingPacket;
+        let registry = crate::net::agent_packet_registry();
+        let mut app = App::new();
+        crate::game::unavailable::install(&mut app);
+        let (connection, peer) = Connection::detached();
+        let (other, observer) = Connection::detached();
+        let player = app.world_mut().spawn(Client(connection)).id();
+        app.world_mut().spawn(Client(other));
+        let unavailable = &[2, 0x3e, 0x18][..];
+        for (op, body, expected) in [
+            (0x703F, &[4, 3, 2, 1, 17][..], unavailable),
+            (0x70C0, &[4, 3, 2, 1][..], unavailable),
+            (0x70F6, &[1, 0, 0, 0, 2, 0, 0, 0][..], unavailable),
+            (0x7160, &[5, 0, 0, 0, 6, 0, 0, 0][..], &[2, 0][..]),
+            (0x7451, &[4, 3, 2, 1, 2, 0, 65, 66][..], unavailable),
+            (0x7586, &[][..], &[2][..]),
+            (0x758A, &[4, 3, 2, 1, 17][..], unavailable),
+        ] {
+            for end in 0..body.len() {
+                assert!(registry.decode(op, &body[..end], &Default::default()).is_err());
+            }
+            for _ in 0..2 {
+                let (read, packet) = registry.decode(op, body, &Default::default()).unwrap();
+                assert_eq!(read, body.len());
+                let world = app.world_mut();
+                assert!(dispatch_events(packet, &mut world.commands(), player).is_ok());
+                world.flush();
+                app.update();
+                let reply = registry.encode(peer.sent().unwrap(), &Default::default()).unwrap();
+                let OutgoingPacket::Simple { opcode, data } = reply else { panic!("unexpected framing") };
+                assert_eq!(opcode, op + 0x4000);
+                assert_eq!(&data[..], expected);
+                assert!(peer.sent().is_none() && observer.sent().is_none());
+            }
+        }
+    }
 
     #[test]
     fn official_look_and_guild_controls_dispatch_from_wire() {

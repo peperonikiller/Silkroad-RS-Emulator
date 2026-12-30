@@ -32,6 +32,7 @@ pub mod egypt_temple;
 pub mod fortress;
 pub mod free_pvp;
 pub mod withdrawal;
+pub mod unavailable;
 pub mod inventory;
 pub mod item_chest;
 pub mod boosters;
