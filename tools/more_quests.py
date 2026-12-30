@@ -145,6 +145,9 @@ SPEECHES = {
     '312': dict(full=5, turn=6, ready=7),
     # Jupiter: the field and the temple.
     '915-1041': {},
+    # Arabia without its two dungeons.
+    '1448-1452 1455-1462 1466-1470 1473-1483 1487-1496 1499-1503 1752-1761 1763 1764': {},
+    '1453 1454 1463-1465 1471 1472 1484-1486 1497 1498 1504 1505 1762': dict(progress=5, full=4, turn=6, ready=7),
 }
 # The name of an earlier quest in brackets behind the repeat limit. Other
 # prerequisites are the links in QuestContentsData.
@@ -152,12 +155,13 @@ NAMED = {129: 128, 256: 254, 257: 256, 258: 255, 259: 258, 123: 89, 126: 125, 13
 # The notes of these name the quest before in brackets. The links in QuestContentsData lead forwards
 # from the single quests, but backwards from those that repeat.
 JUPITER = range(915, 1042)
+ARABIA = [*range(1448, 1517), *range(1752, 1765)]
 # "Series (Supply Run)", like 963. Only 963 has the link.
 # The links to 939 and 942 come from the quests that lead to the same people through the other
 # entrance. The players see the notes.
 NO_LINK = {964, 939, 942}
-# "Hall of Worship Novice" is 946, which has the link.
-OTHER_TITLE = {920: 946}
+# "Hall of Worship Novice" is 946, which has the link. The title of 1448 is "Remose from the Past".
+OTHER_TITLE = {920: 946, 1449: 1448}
 # Codes in Quest.txt that do not exist. The objectives have the names of these monsters.
 MISSPELLED = {'MOB_JUPITER_GUARD': 'MOB_JUPITER_TEMPLE_GUARD', 'MOB_JUPITER_WATCH': 'MOB_JUPITER_TEMPLE_WATCH',
               'MOB_JUPITER_BAAL_MODIFY_ WATCH': 'MOB_JUPITER_BAAL_MODIFY_WATCH'}
@@ -189,6 +193,7 @@ PLACES = {140: ([f'{n:02}' for n in range(1, 8)], 1), 418: ([], 1), 141: ([], 1)
 # An item of another quest, or one without a number. 41 asks for the same eyes as 40. 312 delivers the blood of 311,
 # of which the client has two items with one name. The second one is not used elsewhere.
 BORROWED = {41: ['ITEM_QNO_KT_SMITH_2_01'], 312: ['ITEM_QNO_TQ_BAEKRYEONG_17_02']} | {376 + n: [f'ITEM_QNO_RM_ARCHEMY_{n}'] for n in range(1, 9)}
+BORROWED |= {i: [f'ITEM_QNO_AR_{i - 1661:03}'] for i in (1752, 1756, 1761, 1762)}
 # The player collects something or waits. The second objective belongs to the waiting.
 OR_WAITS = {137}
 # The Forgotten World. Quest.txt has no monsters for these quests, so they come from the task text,
@@ -378,6 +383,7 @@ ONE_ABOVE = {826, 876}
 # WalYoung in the Wealthy Village, and that is where this NPC stands.
 # The other one is misspelled: the texts of 663 to 666 name General Ratchel.
 RENAMED = {'NPC_CH_SOLDIER_S01': 'NPC_CH_SOLDIER_SO1', 'NPC_TQ_MOONSHADOW': 'NPC_CH_MOONSHADOW', 'NPC_EU_GENARAL': 'NPC_EU_GENERAL'}
+RENAMED |= {f'NPC_AR_FARMER_{n}': f'NPC_AR_FARMER{n}' for n in (1, 2, 3)} | {'NPC_AR_YAMAI': 'NPC_AR_YAMAIN'}
 DEEDS = {413: 'AcademyMatching', 414: 'FriendRequest', 417: 'Dismantling', 419: 'AcademyFounding',
          717: 'Collection(1)', 757: 'Collection(2)', 784: 'Collection(3)', 799: 'Collection(4)'}
 # 211 to 213 are "Only For Merchants". There is no such job in this version, and the hunters do the trade.
@@ -390,7 +396,7 @@ FOR_EVERYBODY = {29}
 # the one of Jupiter.
 OPEN_CAVES = {-32767, -32761, -32762, -32763, -32764, -32752, -32749, -32748, -32747, -32746}
 # Areas in RefRegion.txt that players cannot reach, or only in a copy of their own.
-CLOSED_AREAS = ('ARABIA', 'JUPITER_A', 'JUPITER_B', 'OTHER_SKYTEMPLE')
+CLOSED_AREAS = ('ARABIA_DUNGEON', 'ARABIA_FIELD_02_BOSS', 'JUPITER_A', 'JUPITER_B', 'OTHER_SKYTEMPLE')
 
 
 def load(root):
@@ -449,21 +455,22 @@ def repeats(data, row):
         # Korean: no condition. The task text is right.
         require('Form Unlimited attempts' in plain(data.texts[row[8]]), row[2])
         return 'Unlimited'
-    match = re.search(r'(?:Available )?(\d+) [Tt]imes?', note)
-    if match and int(match[1]) > 1:
-        return f'Times({match[1]})'
+    match = re.search(r'(?:Available )?(\d+) [Tt]imes?|Repeatable \(x(?P<more>\d+)\)', note)
+    times = match and (match[1] or match['more'])
+    if times and int(times) > 1:
+        return f'Times({times})'
     require(match or re.search(r'Available Once|One-time [Qq]uest', note), (row[2], note))
     return 'Once'
 
 
-def jupiter_before(data, i):
+def before_in_note(data, i, family):
     """The quest that the note names, compared with the link between the two."""
     match = re.search(r'Series \((.*)\)$', data.texts[data.quests[i][10]].strip())
     if not match:
         return []
     def key(name):
         return re.sub(r'\W+', '', name).lower()
-    before, = [OTHER_TITLE[i]] if i in OTHER_TITLE else [n for n in JUPITER if key(data.texts[data.quests[n][5]]) == key(match[1])]
+    before, = [OTHER_TITLE[i]] if i in OTHER_TITLE else [n for n in family if key(data.texts[data.quests[n][5]]) == key(match[1])]
     codes = data.quests[i][2], data.quests[before][2]
     linked = [data.contents[a][3].split(',') for a in codes]
     require((codes[0] in linked[1] or codes[1] in linked[0]) != (i in NO_LINK), (codes, linked))
@@ -519,12 +526,13 @@ def generate(data):
     by_code = {row[2]: i for i, row in data.quests.items()}
     previous = collections.defaultdict(list)
     for i in speech:
-        for follower in data.contents[data.quests[i][2]][3].split(',') if i not in JUPITER else []:
+        for follower in data.contents[data.quests[i][2]][3].split(',') if i not in JUPITER and i not in ARABIA else []:
             if by_code.get(follower) in speech:
                 previous[by_code[follower]].append(i)
     for i in speech:
-        if i in JUPITER:
-            previous[i] = jupiter_before(data, i)
+        family = next((family for family in (JUPITER, ARABIA) if i in family), None)
+        if family:
+            previous[i] = before_in_note(data, i, family)
             require(set(previous[i]) <= set(speech), (i, previous[i]))
     for i, first in NAMED.items():
         name = data.texts[data.quests[first][5]]
@@ -606,6 +614,12 @@ def quest(data, i, lines, previous, bands, daily):
     require(all(texts) or i in ARENA_QUESTS, (code, 'an objective without text'))
     pay = data.rewards.get(i)
     exp, sp_exp, sp, gold, job_exp = (int(pay[n]) for n in (11, 12, 13, 10, 19)) if pay else (0,) * 5
+    if i in ARABIA:
+        # The reward table has no rows for these, and the task texts have the numbers. Where the English
+        # one says "Skill Exp", the Korean one has the same words as for skill points.
+        require(not pay and not data.gifts[i], code)
+        found = re.search(r'(?:EXP|Experience) (\d+) / Skill (?:Points|Exp) (\d+) / GOLD (\d+) ', plain(data.texts[row[8]]))
+        exp, sp, gold = (int(n) for n in found.groups())
     prefix = 'ITEM_' + code.replace('BAEKRYOUNG', 'BAEKRYEONG') + '_'
     if code.startswith('QSP_DAILY_'):
         prefix = 'ITEM_' + code[:12] + '_'
@@ -708,7 +722,7 @@ def quest(data, i, lines, previous, bands, daily):
     else:
         require(all(counts), (code, texts))
         amounts = [int(m[2]) for m in counts]
-        require({m[1] for m in counts} <= {'Hunt', 'Hunting', 'Defeat', 'Collect', 'Collecting', 'Gathering', 'Make'} and all(0 < n <= 1000 for n in amounts), code)
+        require({m[1] for m in counts} <= {'Hunt', 'Hunting', 'Defeat', 'Collect', 'Collecting', 'Gathering', 'Make', 'Find'} and all(0 < n <= 1000 for n in amounts), code)
         forgotten = code.startswith('QNO_FW_')
         level = not forgotten and re.search(r'Monsters? (?:Lv|level) ?(\d+) ?[-~] ?(\d+)', plain(data.texts.get(row[8], '')))
         if level:
@@ -735,7 +749,7 @@ def quest(data, i, lines, previous, bands, daily):
             names = tomb_monsters(data, i, *data.mobs[code]) if i in TOMB_HUNTS else HUNTED.get(i) or data.mobs[code]
             sources = [actor[name] for name in names]
             require(all(reachable(data, n) for n in sources), code)
-            if counts[0][1].startswith(('Collect', 'Gathering', 'Make')):
+            if counts[0][1].startswith(('Collect', 'Gathering', 'Make', 'Find')):
                 require(len(chosen) == len(amounts), (code, chosen, texts))
                 # One monster has every item, several have the same one, or each has its own.
                 if len(chosen) > 1 and len(sources) != len(chosen):

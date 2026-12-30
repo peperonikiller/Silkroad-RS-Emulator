@@ -279,35 +279,36 @@ fn loaded_character() -> WorldJoinCharacter {
     }
 }
 
-/// 127 quests of the field and the temple, and two for goods of monsters from level 111 on.
+/// Jupiter: 127 quests of the field and the temple, and two for goods of monsters from level 111 on.
+/// Arabia: 71 quests from level 121 on. The other 11 need its two dungeons.
 #[test]
 #[ignore = "requires configured Media.pk2 and Data.pk2"]
-fn packed_quests_of_jupiter() {
+fn packed_quests_of_the_late_areas() {
     // The server root, for the same reason as above.
     if !std::path::Path::new("configs/agent_server.toml").is_file() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
-        let mut runs: Vec<_> = [110, 140].map(|cap: u8| {
+        let mut runs: Vec<_> = [110, 120, 140].map(|cap: u8| {
             std::process::Command::new(std::env::current_exe().unwrap())
                 .current_dir(root)
-                .env("JUPITER_TEST_CAP", cap.to_string())
-                .args(["--ignored", "packed_quests_of_jupiter", "--nocapture"])
+                .env("LATE_AREAS_CAP", cap.to_string())
+                .args(["--ignored", "packed_quests_of_the_late_areas", "--nocapture"])
                 .spawn().unwrap()
         }).into();
         assert!(runs.iter_mut().all(|run| run.wait().unwrap().success()));
         return;
     }
-    let cap: u8 = std::env::var("JUPITER_TEST_CAP").map_or(140, |cap| cap.parse().unwrap());
+    let cap: u8 = std::env::var("LATE_AREAS_CAP").map_or(140, |cap| cap.parse().unwrap());
     let mut app = App::new();
     let mut game = crate::config::get_config().game.clone();
     game.max_level = cap;
     app.insert_resource(game);
     app.add_plugins(crate::world::WorldPlugin);
-    let open = cap > 110;
     let rules = app.world().resource::<StarterQuests>();
-    let ids: Vec<u32> = (915..=1041).chain([826, 876]).filter(|&id| rules.by_id(id).is_some()).collect();
-    let lost: Vec<u32> = (915..=1041).filter(|id| !ids.contains(id)).collect();
-    assert!(lost.is_empty() && ids.len() == 129, "not loaded: {lost:?}");
-    for id in ids {
-        assert_eq!(rules.by_id(id).unwrap().can_offer(cap), open, "{id} with the highest level {cap}");
+    let jupiter: Vec<u32> = (915..=1041).chain([826, 876]).collect();
+    let arabia: Vec<u32> = (1448..=1505).chain(1752..=1764).collect();
+    assert_eq!((jupiter.len(), arabia.len()), (129, 71));
+    for (ids, lowest) in [(jupiter, 111), (arabia, 121)] {
+        let wrong: Vec<u32> = ids.into_iter().filter(|&id| rules.by_id(id).is_none_or(|rule| rule.can_offer(cap) != (cap >= lowest))).collect();
+        assert!(wrong.is_empty(), "with the highest level {cap}: {wrong:?}");
     }
 }

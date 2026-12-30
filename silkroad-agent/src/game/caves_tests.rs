@@ -782,20 +782,41 @@ fn the_dimensional_desert_is_open_from_level_91() {
     assert!(crate::game::reverse::allowed(&first, navmesh));
 }
 
+/// The areas of RefRegion.txt with these names, switched on.
+fn areas(media: &Pk2<std::fs::File>, names: &[&str]) -> silkroad_cluster_proto::region_bind::RegionBindAssocTable {
+    let mut raw = Vec::new();
+    std::io::Read::read_to_end(&mut media.open_file("/server_dep/silkroad/textdata/refregion.txt").unwrap(), &mut raw).unwrap();
+    let words: Vec<u16> = raw[2..].chunks_exact(2).map(|pair| u16::from_le_bytes([pair[0], pair[1]])).collect();
+    let mut areas = silkroad_cluster_proto::region_bind::RegionBindAssocTable::default();
+    for name in names {
+        areas.set_area_binding((*name).to_owned(), 1);
+    }
+    areas.load_refregion_tsv(&String::from_utf16(&words).unwrap());
+    areas
+}
+
+/// How many people and nests stand in these regions, and those without ground at their height.
+fn census(media: &Pk2<std::fs::File>, navmesh: &Navmesh, field: impl Fn(Region) -> bool) -> (usize, usize, Vec<(u32, u16, Option<f32>)>) {
+    let (mut people, mut nests, mut lost) = (0, 0, Vec::new());
+    for spawn in silkroad_data::npc_pos::NpcPosition::from(media).unwrap().iter().filter(|spawn| field(spawn.region.into())) {
+        let model = WorldData::characters().find_id(spawn.npc_id).unwrap();
+        let height = navmesh.walkable_height(place(spawn.region, spawn.x, spawn.y, spawn.z).location());
+        if height.is_none_or(|height| (height - spawn.y).abs() > 100.) {
+            lost.push((spawn.npc_id, spawn.region, height));
+        }
+        if model.common.id.starts_with("NPC_") { people += 1 } else { nests += 1 }
+    }
+    (people, nests, lost)
+}
+
 /// The gate in Constantinople, the camp behind it and the monsters of the field.
 #[test]
 #[ignore = "set SILKROAD_MEDIA_PK2 and SILKROAD_DATA_PK2 to local 1.696 archives"]
 fn the_field_of_jupiter_has_a_gate_people_and_ground() {
-    use silkroad_cluster_proto::region_bind::RegionBindAssocTable;
     let media = load("SILKROAD_MEDIA_PK2");
     WorldData::load_data_from(&media).unwrap();
     super::load(&media).unwrap();
-    let mut raw = Vec::new();
-    std::io::Read::read_to_end(&mut media.open_file("/server_dep/silkroad/textdata/refregion.txt").unwrap(), &mut raw).unwrap();
-    let words: Vec<u16> = raw[2..].chunks_exact(2).map(|pair| u16::from_le_bytes([pair[0], pair[1]])).collect();
-    let mut areas = RegionBindAssocTable::default();
-    areas.set_area_binding("JUPITER_FIELD".to_owned(), 1);
-    areas.load_refregion_tsv(&String::from_utf16(&words).unwrap());
+    let areas = areas(&media, &["JUPITER_FIELD"]);
     let field = |region: Region| areas.is_region_enabled(region.id());
     let mesh = silkroad_navmesh::builder::NavmeshBuilder::build_filtered(&load("SILKROAD_DATA_PK2"), |region| {
         field(region) || Region::from(25158u16).with_grid_neighbours().any(|near| near == region)
@@ -808,16 +829,53 @@ fn the_field_of_jupiter_has_a_gate_people_and_ground() {
     let (arrival, back) = (recovery::gate_position(208, &navmesh).unwrap(), recovery::gate_position(207, &navmesh).unwrap());
     assert!(field(arrival.position().region()) && !field(back.position().region()));
 
-    let (mut people, mut nests, mut lost) = (0, 0, Vec::new());
-    for spawn in silkroad_data::npc_pos::NpcPosition::from(&media).unwrap().iter().filter(|spawn| field(spawn.region.into())) {
-        let model = WorldData::characters().find_id(spawn.npc_id).unwrap();
-        let height = navmesh.walkable_height(place(spawn.region, spawn.x, spawn.y, spawn.z).location());
-        if height.is_none_or(|height| (height - spawn.y).abs() > 100.) {
-            lost.push((spawn.npc_id, spawn.region, height));
-        }
-        if model.common.id.starts_with("NPC_") { people += 1 } else { nests += 1 }
-    }
+    let (people, nests, lost) = census(&media, &navmesh, field);
     assert_eq!((people, nests), (9, 780));
+    assert!(crate::game::unique::placed_for_test(&navmesh).contains(&40770), "Kidemonas");
     // One of the nests of Kidemonas has the height 0 in the file. The ground there is 166 higher.
     assert!(matches!(lost[..], [(40770, 22477, Some(_))]), "everybody has ground: {lost:?}");
+}
+
+/// Baghdad, its gates inside the city, the two on the way to the thieves, and everybody in the fields.
+#[test]
+#[ignore = "set SILKROAD_MEDIA_PK2 and SILKROAD_DATA_PK2 to local 1.696 archives"]
+fn arabia_has_gates_people_and_ground() {
+    let media = load("SILKROAD_MEDIA_PK2");
+    WorldData::load_data_from(&media).unwrap();
+    super::load(&media).unwrap();
+    let shipped = include_str!("../../../configs/cluster/region_bind_assoc.toml");
+    let on: Vec<&str> = shipped.lines().filter_map(|line| line.trim().strip_suffix(" = 1")).filter(|area| area.starts_with("ARABIA_")).collect();
+    assert_eq!(on, ["ARABIA_TOWN", "ARABIA_FIELD_01", "ARABIA_FIELD_02", "ARABIA_FIELD_03"]);
+    let areas = areas(&media, &on);
+    let field = |region: Region| areas.is_region_enabled(region.id());
+    let alexandria = [23088u16, 23603].map(Region::from);
+    let mesh = silkroad_navmesh::builder::NavmeshBuilder::build_filtered(&load("SILKROAD_DATA_PK2"), |region| {
+        field(region) || alexandria.iter().any(|gate| gate.with_grid_neighbours().any(|near| near == region))
+    });
+    let navmesh = Navmesh::from(mesh.unwrap());
+    let none = HashSet::new();
+    let open = |gate, level, cap| recovery::has_city_route(gate, level, cap, &navmesh, &none);
+    // From Constantinople and from both gates of Alexandria.
+    let way = |from, level, cap| WorldData::gate_links().iter().any(|link| (link.source_id, link.target_id) == (from, 238) && link.available(level, cap));
+    for from in [5, 175, 176] {
+        assert!(way(from, 116, 121) && !way(from, 115, 140) && !way(from, 116, 120), "from {from}");
+    }
+    assert!(field(recovery::gate_position(238, &navmesh).unwrap().position().region()));
+    assert!(open(238, 1, 140), "back to Alexandria");
+    for gate in 239..=242 {
+        assert!(open(gate, 1, 140), "inside the city, {gate}");
+    }
+    for gate in [243, 244] {
+        assert!(open(gate, 116, 140) && !open(gate, 115, 140), "to the thieves and back, {gate}");
+    }
+    for gate in [245, 249] {
+        assert!(!open(gate, 140, 140), "the dungeons are closed, {gate}");
+    }
+    let (people, nests, lost) = census(&media, &navmesh, field);
+    assert_eq!((people, nests), (80, 1347));
+    // The file and the floor differ a little in ten nests. Three stand where nobody can walk.
+    assert_eq!(lost.iter().filter(|spawn| spawn.2.is_none()).map(|spawn| (spawn.0, spawn.1)).collect::<Vec<_>>(), [(41035, 20823), (41035, 20827), (41027, 19547)], "{lost:?}");
+    assert_eq!(lost.len(), 13, "{lost:?}");
+    let bosses = crate::game::unique::placed_for_test(&navmesh);
+    assert!(bosses.contains(&40769) && bosses.contains(&40767), "Karkadann and Mustafa");
 }

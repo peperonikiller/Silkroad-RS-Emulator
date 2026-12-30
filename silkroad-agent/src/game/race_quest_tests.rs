@@ -62,7 +62,8 @@ impl Published {
             rest.trim_start().chars().take_while(|c| c.is_ascii_digit() || *c == ',').filter(|c| *c != ',')
                 .collect::<String>().parse().unwrap_or(0)
         };
-        plain.contains("Reward").then(|| (after("EXP "), after("Skill Points ") as u32))
+        // The later quests of Arabia say "Experience" and "Skill Exp". In Korean both kinds use the same words.
+        plain.contains("Reward").then(|| (after("EXP ").max(after("Experience ")), after("Skill Points ").max(after("Skill Exp ")) as u32))
     }
 }
 

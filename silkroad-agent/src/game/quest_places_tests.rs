@@ -3,6 +3,8 @@ use crate::comp::pos::Position;
 use crate::ext::Navmesh;
 use crate::world::WorldData;
 use cgmath::{Vector2, Vector3};
+use silkroad_definitions::Region;
+use silkroad_navmesh::region::GridRegion;
 use silkroad_game_base::{GlobalLocation, Heading, LocalPosition};
 use std::collections::{HashMap, VecDeque};
 
@@ -35,6 +37,9 @@ fn walk(navmesh: &Navmesh, start: Position) -> HashMap<(i32, i32), Position> {
 }
 
 const PEAK_GATE: u16 = 162;
+/// NPC_AR_SPECIAL_SOLDIER_11 has a quest and no place. The texts put the scout on the coast of Arabia.
+const MALLARUN: u32 = 40523;
+const NADAMUN: u32 = 40524;
 const CHASERS: [u32; 4] = [3868, 3869, 3872, 3873];
 
 fn global(spot: &NpcPosition) -> Position {
@@ -68,7 +73,7 @@ fn only_the_roc_has_less_health_than_the_client_says() {
 }
 
 /// Every place is on ground that somebody on foot reaches: the bosses from the gate of the peak,
-/// the Slave Watchers from a Wing Tribe Chaser. Both clients draw the monsters from the same files.
+/// the Slave Watchers from a Wing Tribe Chaser, and Scout Mallarun next to the other scout. Both clients draw the monsters from the same files.
 #[test]
 #[ignore = "set SILKROAD_MEDIA_PK2 and SILKROAD_DATA_PK2 to local 1.696 archives"]
 fn packed_places_can_be_reached_on_foot_and_the_models_exist() {
@@ -76,7 +81,8 @@ fn packed_places_can_be_reached_on_foot_and_the_models_exist() {
     let data = open!("SILKROAD_DATA_PK2");
     WorldData::load_data_from(&media).unwrap();
     let mesh = silkroad_navmesh::builder::NavmeshBuilder::build_filtered(&data, |region| {
-        (90..=112).contains(&region.y()) && (100..=200).contains(&region.x()) || crate::game::instance::in_forgotten(region)
+        (90..=112).contains(&region.y()) && (100..=200).contains(&region.x())
+            || Region::from(21594u16).with_grid_neighbours().any(|near| near == region) || crate::game::instance::in_forgotten(region)
     }).unwrap();
     let navmesh = Navmesh::from(mesh);
     let client: NpcPositionList = NpcPosition::from(&media).unwrap().into();
@@ -100,7 +106,8 @@ fn packed_places_can_be_reached_on_foot_and_the_models_exist() {
             let nests: Vec<_> = client.positions_of(33606 + beast as u32).map(|beast| (beast.region, beast.x, beast.y, beast.z)).collect();
             assert!(nests.contains(&(spot.region, spot.x, spot.y, spot.z)), "{line}: {nests:?}");
         } else {
-            let relative = CHASERS.iter().flat_map(|&id| client.positions_of(id)).map(global)
+            let relatives: &[u32] = if spot.npc_id == MALLARUN { &[NADAMUN] } else { &CHASERS };
+            let relative = relatives.iter().flat_map(|&id| client.positions_of(id)).map(global)
                 .min_by(|a, b| gap(a, &here).total_cmp(&gap(b, &here))).unwrap();
             assert!(gap(&relative, &here) < 400., "{line}: far from its relatives");
             assert!(navmesh.walk(&relative, here.location(), |_| true).is_some(), "{line}: no way to a relative");

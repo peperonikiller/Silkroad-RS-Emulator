@@ -206,8 +206,10 @@ impl More {
         let paid = (self.rule.exp, self.sp_exp, self.rule.sp, self.gold);
         let published = data.reward.as_ref().map_or((0, 0, 0, 0), |r| (r.exp, r.sp_exp, r.sp, r.gold));
         let mut errands = self.visits.iter().flat_map(|visit| visit.takes.iter().chain(visit.gives)).chain(self.returns);
+        // The table has no row for a quest of Arabia. tools/more_quests.py takes the numbers from its text.
+        let only_in_text = data.reward.is_none() && self.rule.code.starts_with("QNO_AR_");
         // The SP of the daily quests stand in their own column.
-        (paid == published || !self.same_day.is_empty())
+        (paid == published || !self.same_day.is_empty() || only_in_text)
             && self.gifts().iter().copied().chain(self.price()).all(|(id, amount)| quest_item(id, amount).is_some())
             && self.select.iter().all(|&(id, _)| supplier::equipment(id).is_some())
             && errands.all(|&id| quest_item(id, 1).is_some_and(|item| is_quest_item(&item)))

@@ -58,11 +58,15 @@ GOD_WRECK_IN = 1
 BOSS_DUNGEON = 1
 
 # --- High-Cap / Unused Continents (0 = UNLOADED to save RAM & CPU!) ---
-ARABIA_TOWN = 0
-ARABIA_FIELD_01 = 0
-ARABIA_FIELD_02 = 0
-ARABIA_FIELD_03 = 0
+# Baghdad and the fields around it, reached from Alexandria and Constantinople. A server whose highest level is below 121 does
+# not load them, whatever stands here.
+ARABIA_TOWN = 1
+ARABIA_FIELD_01 = 1
+ARABIA_FIELD_02 = 1
+ARABIA_FIELD_03 = 1
+# The party dungeon and the hideout of Kalia, which are not built yet.
 ARABIA_DUNGEON = 0
+ARABIA_FIELD_02_BOSS = 0
 # The field of Jupiter, behind gate 207 in Constantinople, and its temple. A server whose highest level is below
 # 111 does not load them, whatever stands here.
 JUPITER_FIELD = 1
