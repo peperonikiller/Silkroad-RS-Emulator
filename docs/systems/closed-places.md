@@ -40,7 +40,7 @@ The battle arenas (182 to 199), the survival arenas (266 to 329), the Forgotten 
 
 | Place | Gates | Service from | Monsters |
 | --- | --- | ---: | --- |
-| Field of Jupiter | 207, 208. World 90 | 111 | 111 to 120. Open from a highest level of 111, see [Jupiter](jupiter.md) |
+| Field of Jupiter | 207, 208. World 90 | 111, for players from 106 | 111 to 120. Open from a highest level of 111, see [Jupiter](jupiter.md) |
 | Temple of Jupiter | 209 to 224. Worlds 86 to 89, 93, 94 | 111 | 111 to 120 |
 | Baghdad, Kalia Hideout | 238 to 249. Worlds 112 to 115 | 111 | 116 to 125 |
 | Way from the storm desert to the later fields | second links of 175, 176 | 121 | |

@@ -7,7 +7,8 @@ The field of Jupiter with its camp, 780 nests of monsters from level 111 to 120 
 ## The field
 
 - **Read.** World 90, one open world without copies. 127 outdoor regions named `JUPITER_FIELD` in `RefRegion.txt`.
-- **Way in, read.** Gate 207 in Constantinople, region 25158 at 1506, 27, to gate 208 in the camp, region 23498 at 253, 1519. Free, from level 111. The way back has no minimum.
+- **Way in, read.** Gate 207 in Constantinople, region 25158 at 1506, 27, to gate 208 in the camp, region 23498 at 253, 1519. Free, from level 106: `ENTER_LIMIT_CONDITION_LEVEL_MINIMUM_NUM` of `GROUP_JUPITER_FIELD`, and the text of the gate says the same. Below that the answer is `1C2C`. The way back has no minimum.
+- **Read.** The 111 in the link is its service level. It belongs to the highest level of the server, not to the player.
 - **Read.** The camp has seven people: Avrill 36187, Brandon 36188, Chrom 36189, Born 36190, Footco 36191, Titi 36192, and the two traders 39626 and 39627. Will 36218 stands at the temple gate, region 22219.
 - **Read.** Kidemonas (40770, level 120), a unique, has eleven places here. It follows the same rules as the other uniques.
 - **Local.** `JUPITER_FIELD = 1` in `configs/cluster/region_bind_assoc.toml`. A server with a lower highest level does not load the area at all, whatever the file says (`silkroad-agent/src/game/jupiter.rs`). So it needs no memory there, and the quests are not offered.
@@ -31,9 +32,9 @@ The job quests 826 and 876 ask for goods of monsters from level 111 to 120. The 
 
 ## Test with the official client
 
-1. On a server with `max-level = 140`, stand at the gate in Constantinople with level 110. The way into the field must be refused.
-2. With level 111 take the way. The loading screen ends in the camp.
-3. Talk to Avrill and take quest 915. Follow it to 916, and defeat what it asks for. The counter goes up.
+1. On a server with `max-level = 140`, stand at the gate in Constantinople with level 105. The way into the field must be refused.
+2. With level 106 or more take the way. The loading screen ends in the camp.
+3. With level 111 take quest 915 from the general in Constantinople. It leads to Avrill, who then has 916. Defeat what it asks for. The counter goes up.
 4. Take a collection, for example 949. The items lie in the bag and leave it at the end.
 5. Sign out and in inside the field. The character stands in the same place with the same quests.
 6. Go back through the gate.

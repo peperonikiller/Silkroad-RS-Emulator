@@ -785,7 +785,7 @@ fn the_dimensional_desert_is_open_from_level_91() {
 /// The gate in Constantinople, the camp behind it and the monsters of the field.
 #[test]
 #[ignore = "set SILKROAD_MEDIA_PK2 and SILKROAD_DATA_PK2 to local 1.696 archives"]
-fn the_field_of_jupiter_is_open_from_level_111() {
+fn the_field_of_jupiter_has_a_gate_people_and_ground() {
     use silkroad_cluster_proto::region_bind::RegionBindAssocTable;
     let media = load("SILKROAD_MEDIA_PK2");
     WorldData::load_data_from(&media).unwrap();
@@ -803,8 +803,8 @@ fn the_field_of_jupiter_is_open_from_level_111() {
     let navmesh = Navmesh::from(mesh.unwrap());
     let none = HashSet::new();
     let open = |gate, level, cap| recovery::has_city_route(gate, level, cap, &navmesh, &none);
-    assert!(open(207, 111, 140) && open(208, 111, 140), "both ways");
-    assert!(!open(207, 110, 110), "the server ends below its level");
+    assert!(open(207, 106, 140) && open(208, 1, 140), "both ways");
+    assert!(!open(207, 110, 110), "the server ends below the service level");
     let (arrival, back) = (recovery::gate_position(208, &navmesh).unwrap(), recovery::gate_position(207, &navmesh).unwrap());
     assert!(field(arrival.position().region()) && !field(back.position().region()));
 
