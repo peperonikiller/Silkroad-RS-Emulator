@@ -280,14 +280,14 @@ fn loaded_character() -> WorldJoinCharacter {
 }
 
 /// Jupiter: 127 quests of the field and the temple, and two for goods of monsters from level 111 on.
-/// Arabia: 71 quests from level 121 on. The other 11 need its two dungeons.
+/// Arabia: 82 quests from level 121 on. The Sky Temple: 26, all from level 131 on.
 #[test]
 #[ignore = "requires configured Media.pk2 and Data.pk2"]
 fn packed_quests_of_the_late_areas() {
     // The server root, for the same reason as above.
     if !std::path::Path::new("configs/agent_server.toml").is_file() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
-        let mut runs: Vec<_> = [110, 120, 140].map(|cap: u8| {
+        let mut runs: Vec<_> = [110, 120, 128, 140].map(|cap: u8| {
             std::process::Command::new(std::env::current_exe().unwrap())
                 .current_dir(root)
                 .env("LATE_AREAS_CAP", cap.to_string())
@@ -306,9 +306,12 @@ fn packed_quests_of_the_late_areas() {
     let rules = app.world().resource::<StarterQuests>();
     let jupiter: Vec<u32> = (915..=1041).chain([826, 876]).collect();
     let arabia: Vec<u32> = (1448..=1516).chain(1752..=1764).collect();
-    assert_eq!((jupiter.len(), arabia.len()), (129, 82));
-    for (ids, lowest) in [(jupiter, 111), (arabia, 121)] {
-        let wrong: Vec<u32> = ids.into_iter().filter(|&id| rules.by_id(id).is_none_or(|rule| rule.can_offer(cap) != (cap >= lowest))).collect();
+    let ice = vec![1780, 1781, 1782, 1783, 1784, 1785, 1798, 1800];
+    let fire: Vec<u32> = (1786..=1805).filter(|id| !ice.contains(id)).collect();
+    assert_eq!((jupiter.len(), arabia.len(), ice.len() + fire.len()), (129, 82, 26));
+    for (ids, lowest) in [(jupiter, 111), (arabia, 121), (ice, 125), (fire, 131)] {
+        let wrong: Vec<u32> = ids.into_iter()
+            .filter(|&id| rules.by_id(id).is_none_or(|rule| rule.can_offer(cap) != (cap >= rule.data.level.max(lowest)))).collect();
         assert!(wrong.is_empty(), "with the highest level {cap}: {wrong:?}");
     }
 }

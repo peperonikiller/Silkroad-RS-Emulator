@@ -17,7 +17,8 @@ fn open(name: &str) -> Media {
 
 fn rows(media: &Media, file: &str) -> Vec<Vec<String>> {
     let text = table(media, file).unwrap();
-    text.lines().map(|line| line.trim_end_matches('\r').split('\t').map(String::from).collect()).collect()
+    // A row ends with CR LF. A text can have a plain LF inside.
+    text.split("\r\n").map(|line| line.split('\t').map(String::from).collect()).collect()
 }
 
 /// What the client's own tables say, read apart from the generated rules.

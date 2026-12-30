@@ -72,3 +72,8 @@ ARABIA_FIELD_02_BOSS = 1
 JUPITER_FIELD = 1
 JUPITER_A = 1
 JUPITER_B = 1
+# The Sky Temple: the Ice Temple, the Fire Temple and the Temple of Destruction. A server whose highest level is below
+# 125 does not load the first one, and below 131 not the other two, whatever stands here.
+OTHER_SKYTEMPLE_A = 1
+OTHER_SKYTEMPLE_B = 1
+OTHER_SKYTEMPLE_C = 1

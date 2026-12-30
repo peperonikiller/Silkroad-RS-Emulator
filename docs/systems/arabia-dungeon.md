@@ -67,7 +67,7 @@ minutes = 120
 
 - The tickets for more entries (`ITEM_*_DUNGEON_FREE_TICKET_ARABIA_DUNGEON`).
 - The worlds 114 (Petra) and 115 (Garden). The client has no gates for them.
-- Drops: monsters above level 110 leave no equipment yet.
+- Gear of its own degree: monsters from level 111 to 140 leave equipment of degree 11, like those from 101 to 110 (`configs/loot/level-tokens.ron`).
 
 ## Test with the official client
 
