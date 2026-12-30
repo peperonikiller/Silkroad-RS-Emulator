@@ -9,7 +9,8 @@ The field of Jupiter with its camp, 780 nests of monsters from level 111 to 120 
 - **Read.** World 90, one open world without copies. 127 outdoor regions named `JUPITER_FIELD` in `RefRegion.txt`.
 - **Way in, read.** Gate 207 in Constantinople, region 25158 at 1506, 27, to gate 208 in the camp, region 23498 at 253, 1519. Free, from level 106: `ENTER_LIMIT_CONDITION_LEVEL_MINIMUM_NUM` of `GROUP_JUPITER_FIELD`, and the text of the gate says the same. Below that the answer is `1C2C`. The way back has no minimum.
 - **Read.** The 111 in the link is its service level. It belongs to the highest level of the server, not to the player.
-- **Read.** The camp has seven people: Avrill 36187, Brandon 36188, Chrom 36189, Born 36190, Footco 36191, Titi 36192, and the two traders 39626 and 39627. Will 36218 stands at the temple gate, region 22219.
+- **Read.** The gate in the camp can be the return point. `TeleportData.txt` marks 208 as one.
+- **Read.** The camp has eight people: Avrill 36187, Brandon 36188, Chrom 36189, Born 36190, Footco 36191, Titi 36192, and the two traders 39626 and 39627. Will 36218 stands at the temple gate, region 22219.
 - **Read.** Kidemonas (40770, level 120), a unique, has eleven places here. It follows the same rules as the other uniques.
 - **Local.** `JUPITER_FIELD = 1` in `configs/cluster/region_bind_assoc.toml`. A server with a lower highest level does not load the area at all, whatever the file says (`silkroad-agent/src/game/jupiter.rs`). So it needs no memory there, and the quests are not offered.
 
@@ -29,6 +30,15 @@ The job quests 826 and 876 ask for goods of monsters from level 111 to 120. The 
 
 - The temple: gates 209 to 224, worlds 86 to 89, 93 and 94, their bosses and 85 quests. Quest 919 and others lead there and then end for now.
 - Drops: monsters above level 110 leave no equipment yet. The tables end at 110.
+
+## Tried with the official client
+
+On 29 December with a highest level of 140:
+
+- With level 105 the gate says "Unable to move. Level requirement does not match." With level 110 it leads into the camp, and back to Constantinople.
+- The people show their marks, and only for quests that the level allows. 916, 919 and 949 went from the offer to the reward. For 916 and 949 the counters were set close to the end, and the last kill or item was real.
+- The quests were still there after signing out and in. A death led back to the return point. The camp gate was taken as a return point.
+- Not tried: 915 from the start, the other 39 quests, a second player, Kidemonas.
 
 ## Test with the official client
 

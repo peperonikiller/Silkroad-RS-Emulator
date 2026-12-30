@@ -692,6 +692,7 @@ fn play_every(share: usize) {
     let rules: Vec<_> = every_rule().skip(share).step_by(4).collect();
     let mut game = Game::new(rules.iter().map(|rule| stand_in_quest(rule)).collect());
     for rule in rules {
+        game.level = cap(rule.id);
         let modes = more::find(rule.id).and_then(|more| more.job.as_ref()).is_some_and(|job| job.modes);
         play(&mut game, rule.id, false);
         if modes {

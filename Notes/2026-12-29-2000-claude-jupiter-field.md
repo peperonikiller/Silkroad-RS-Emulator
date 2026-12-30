@@ -17,7 +17,7 @@ Claude (RobinNoop) · In progress · Assigned by the owner. Priority 12. The fir
 ## Verification
 
 - The tests for the change are in the branch. The full check has not run yet.
-- Pending: the official client.
+- The official client, 29 December on the local server: the gate in both directions and its refusal below level 106, three quests from the offer to the reward, a new sign-in, a death, and the camp as a return point. See the page for what was not tried.
 
 ## Next
 
