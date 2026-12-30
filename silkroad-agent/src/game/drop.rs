@@ -1,6 +1,8 @@
 use crate::comp::drop::{Drop, DropBundle};
+use crate::comp::net::Client;
 use crate::comp::player::Player;
 use crate::comp::pos::Position;
+use crate::comp::visibility::Visibility;
 use crate::comp::{Despawn, EntityReference, GameEntity};
 use crate::ext::{EntityIdPool, Navmesh};
 use bevy::prelude::*;
@@ -8,6 +10,7 @@ use bevy::prelude::*;
 use rand::RngExt;
 use silkroad_data::DataEntry;
 use silkroad_game_base::{GlobalLocation, GlobalPosition, Heading, Item, Vector2Ext};
+use silkroad_protocol::inventory::GroundItemUnlocked;
 
 // Remember the source even after ownership protection expires.
 #[derive(Component)]
@@ -34,9 +37,10 @@ impl SpawnDrop {
 pub(crate) fn tick_drop(
     mut cmd: Commands,
     time: Res<Time>,
-    mut drops: Query<(Entity, &mut Despawn, Option<&mut Drop>)>,
+    mut drops: Query<(Entity, &mut Despawn, Option<&mut Drop>, Option<&GameEntity>)>,
+    viewers: Query<(&Client, &Visibility)>,
 ) {
-    for (entity, mut despawn, drop) in drops.iter_mut() {
+    for (entity, mut despawn, drop, object) in drops.iter_mut() {
         despawn.0.tick(time.delta());
         if despawn.0.is_finished() {
             cmd.entity(entity).despawn();
@@ -53,6 +57,13 @@ pub(crate) fn tick_drop(
                     drop.owner = None;
                     drop.owner_character = None;
                     drop.shared_party = None;
+                    // Their clients still show the owner from the spawn.
+                    if let Some(object) = object {
+                        let seen = EntityReference(entity, *object);
+                        for (client, _) in viewers.iter().filter(|(_, view)| view.entities_in_radius.contains(&seen)) {
+                            client.send(GroundItemUnlocked { unique_id: object.unique_id });
+                        }
+                    }
                 }
             }
         }
@@ -156,7 +167,11 @@ fn temple_coins_become_public_after_protection_without_releasing_other_drops() {
             ref_id: 0,
         },
     );
-    for code in ["ITEM_ETC_SD_TOKEN_03", "ITEM_ETC_SD_TOKEN_04", "ITEM_ETC_OTHER"] {
+    // A player who sees the items, and one who is somewhere else.
+    let [near, far] = [1, 2].map(|id| crate::chat::fixture::join(&mut app, id, "viewer"));
+    let mut view = Visibility::with_radius(500.);
+    app.world_mut().entity_mut(far.0).insert(Visibility::with_radius(500.));
+    for (unique_id, code) in [(21, "ITEM_ETC_SD_TOKEN_03"), (22, "ITEM_ETC_SD_TOKEN_04"), (23, "ITEM_ETC_OTHER")] {
         let mut reference = crate::game::loot::fake_gold_item(1);
         reference.common.id = code.into();
         let item = Item {
@@ -167,7 +182,9 @@ fn temple_coins_become_public_after_protection_without_releasing_other_drops() {
             variance: None,
             type_data: silkroad_game_base::ItemTypeData::Consumable { amount: 1 },
         };
-        app.world_mut().spawn((
+        let object = GameEntity { unique_id, ref_id: 1 };
+        let dropped = app.world_mut().spawn((
+            object,
             Drop {
                 item,
                 owner: Some(owner),
@@ -178,9 +195,12 @@ fn temple_coins_become_public_after_protection_without_releasing_other_drops() {
                 claimed: false,
             },
             Despawn::despawn_after_seconds(90),
-        ));
+        )).id();
+        view.entities_in_radius.insert(EntityReference(dropped, object));
     }
-    for seconds in [29, 1] {
+    app.world_mut().entity_mut(near.0).insert(view);
+    let mut told = vec![];
+    for seconds in [29, 1, 1] {
         app.world_mut()
             .resource_mut::<Time>()
             .advance_by(std::time::Duration::from_secs(seconds));
@@ -191,5 +211,10 @@ fn temple_coins_become_public_after_protection_without_releasing_other_drops() {
             assert_eq!(drop.owner_character.is_some(), protected);
             assert_eq!(drop.shared_party.is_some(), protected);
         }
+        let mut unlocked = crate::chat::fixture::received::<GroundItemUnlocked>(&near.1);
+        unlocked.sort_by_key(|message| message.unique_id);
+        told.push(unlocked.iter().map(|message| message.unique_id).collect::<Vec<_>>());
+        assert!(crate::chat::fixture::received::<GroundItemUnlocked>(&far.1).is_empty());
     }
+    assert_eq!(told, [vec![], vec![21, 22], vec![]]);
 }
