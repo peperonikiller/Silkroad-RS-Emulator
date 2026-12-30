@@ -205,21 +205,57 @@ impl Attack {
         AttackSkill::get_attack_skill(WorldData::skills(), weapon)
     }
 
+    /// The plain blow of a monster, the first in its list.
     pub(crate) fn find_attack_for_monster(monster: GameEntity) -> Option<&'static RefSkillData> {
-        WorldData::characters().find_id(monster.ref_id).and_then(|def| {
-            def.skills
-                .iter()
-                .filter(|id| **id != 0)
-                .filter_map(|id| WorldData::skills().find_id(*id))
-                .find(|skill| {
-                    skill.directed_damage().is_some()
-                        || skill
-                            .params
-                            .iter()
-                            .any(|p| matches!(p, silkroad_data::skilldata::SkillParam::Attack { .. }))
-                })
+        Self::attacks_of_monster(monster).next()
+    }
+
+    /// The next blow of a monster, with the chances of `usage_chance`.
+    pub(crate) fn roll_attack_for_monster(monster: GameEntity) -> Option<&'static RefSkillData> {
+        let blows: Vec<_> = Self::attacks_of_monster(monster).collect();
+        let total = blows.iter().map(|skill| u32::from(skill.usage_chance)).sum();
+        let roll = if total > 0 { rand::random_range(0..total) } else { 0 };
+        choose_blow(&blows, roll)
+    }
+
+    fn attacks_of_monster(monster: GameEntity) -> impl Iterator<Item = &'static RefSkillData> {
+        let skills = WorldData::characters().find_id(monster.ref_id).map_or(&[][..], |def| &def.skills);
+        skills.iter().filter_map(|id| WorldData::skills().find_id(*id)).filter(|skill| {
+            skill.directed_damage().is_some() || skill.params.iter().any(|p| matches!(p, SkillParam::Attack { .. }))
         })
     }
+}
+
+/// Takes the blow at `roll`, a number below the sum of all chances. Each blow has as many numbers
+/// as its chance, so one with chance 0 never comes. Without any chance it is the first.
+fn choose_blow<'a>(blows: &[&'a RefSkillData], mut roll: u32) -> Option<&'a RefSkillData> {
+    for skill in blows {
+        let chance = u32::from(skill.usage_chance);
+        if roll < chance {
+            return Some(skill);
+        }
+        roll -= chance;
+    }
+    blows.first().copied()
+}
+
+#[test]
+fn a_monster_uses_all_its_blows_with_their_chances() {
+    let blow = |ref_id, usage_chance| {
+        let mut skill = crate::game::status::tests::dummy_skill(silkroad_data::skilldata::SkillType::Action, vec![]);
+        (skill.ref_id, skill.usage_chance) = (ref_id, usage_chance);
+        skill
+    };
+    let skills = [blow(1, 80), blow(2, 0), blow(3, 20)];
+    let blows: Vec<_> = skills.iter().collect();
+    let mut seen = [0; 4];
+    for roll in 0..100 {
+        seen[choose_blow(&blows, roll).unwrap().ref_id as usize] += 1;
+    }
+    assert_eq!(seen, [0, 80, 0, 20]);
+    let quiet = [blow(1, 0), blow(2, 0)];
+    assert_eq!(choose_blow(&quiet.iter().collect::<Vec<_>>(), 0).unwrap().ref_id, 1);
+    assert!(choose_blow(&[], 0).is_none());
 }
 
 #[test]

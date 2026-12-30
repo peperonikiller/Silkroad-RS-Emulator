@@ -174,7 +174,7 @@ fn blows(skill: &'static RefSkillData, player: bool) -> Vec<(u64, u64, &'static 
     let (mut all, mut stage, mut depth) = (Vec::new(), skill, 0);
     loop {
         let windup = u64::from(stage.timings.preparation_time) + u64::from(stage.timings.cast_time);
-        let prepared = player && stage.mastery.is_some() && windup > 0;
+        let prepared = player && stage.mastery.is_some() && stage.timings.is_drawn();
         let swing = u64::try_from(stage.timings.duration).unwrap_or(0);
         let wait = if prepared { swing } else { u64::from(stage.timings.cast_time) + swing };
         all.push((if prepared { windup } else { 0 }, crate::agent::chain::recovery_ms(stage.ref_id, stage.next_in_chain.is_some(), wait), stage));

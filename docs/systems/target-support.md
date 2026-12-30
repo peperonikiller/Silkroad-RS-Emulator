@@ -29,3 +29,5 @@ Switch: `target-support` under `[game.systems]`, on by default. The key "Target 
 2. B selects a monster. A selects B and presses the key. A now has the monster selected and can attack it.
 3. B selects a third player. A presses the key and has the third player selected.
 4. B selects nothing, or A. The key does nothing.
+
+Tried on 30 December: step 2 works with the key J. The other player must be near enough to be selected, about 50 m were too far. Steps 3 and 4 are still to try.
