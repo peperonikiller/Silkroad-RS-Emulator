@@ -79,7 +79,15 @@ minutes = 120
 
 ## Tried with the official client
 
-RESULTS
+29 December 2026, client 1.696, two players on a local server with `max-level = 140`:
+
+- The menu of the gate lists all six parts with their levels. The intermediate hall without a party was refused with the right message.
+- One player alone entered the beginner's hall, saw Natal, Charles and the way out, and came back to the gate.
+- In a party of two the leader opened the intermediate and later the advanced hall. The other player saw "Party master chooses Hall of Worship Advanced difficulty", was refused another difficulty, and then stood in the same copy as the leader.
+- Walking into the portal at the altar led to The Earth's Room. The Earth stood there as a unique with its guards, and its health bar went down to about a fifth.
+- Quest 970 from Natal was accepted and stood in the quest list with "Collect 100 Statue Fragments".
+
+Not seen in the client, only covered by tests: the fall of a boss, the portals and gates that appear after it, Yuno, Jupiter, Babilion and Baal, the hideout, the end of a copy, and a finished quest of the temple.
 
 ## Test with the official client
 
