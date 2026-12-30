@@ -209,7 +209,7 @@ Run the ignored `packed_quest_routes` test from the server project with `--nocap
 
 | Index status | Count | Meaning |
 | --- | ---: | --- |
-| AVAILABLE | 991 | The configured world has the required route, subject to individual eligibility. 15 lamp quests of the levels 71 to 100 count here, although the test itself asks at level 110 |
+| AVAILABLE | 991 | The configured world has the required route, subject to individual eligibility. A lamp quest counts at the levels it is for |
 | ROUTE | 252 | Has a rule, but a target has no place at a highest level of 110, or it is a lamp quest above level 110. The last column has the reason |
 | REQUIRES | 0 | Has a rule, but the chain before it cannot be started. The last column has the reason |
 | NO_RULE | 5 | Catalogued without a server rule. The last column has the reason |
