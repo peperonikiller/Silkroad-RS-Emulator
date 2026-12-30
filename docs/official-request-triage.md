@@ -123,3 +123,13 @@ Addresses are image virtual addresses. The sender column uses nearby x86 functio
 | 7538 | 2 | 00D42270, 00EE1460 | 00DFF680 | Ultra Smith · `UIIT_MSG_ULTRA_SMITH_PRODUCT_FAIL` | Built, on by default. See [crafting](systems/crafting.md) |
 | 7539 | 2 | 00F98560, 00FB0980 | 00DC1CB0 | Pin on the map | Built, on by default. See [party guide](systems/party-guide.md) |
 | 7547 | 1 | 00884D20 | 00DDA240 | Repairs one worn piece of a fellow pet. Mode 1 with window `7C` sends three u32 fields for NPC, window value at `+75C` and item index. `0088B8D0` looks up that window in both COS management (`00AD4110`) and the separate durability update (`00DC34C0`, kind 9, flag 10 hex). Reply 2 reads an error u16. | Built. See [fellow pets](systems/fellow-pets.md) |
+
+## Senders with a variable message ID
+
+Of the 582 calls of the packet constructor `006E1510`, three do not name a fixed ID. All three are tools of the developers, so the server needs no answer for them.
+
+| Address | What |
+| --- | --- |
+| `0072F9C4` | Plays back a recording of messages from the file `RecMsg.dat` |
+| `00AA0624` | A console command with a message number and an optional u32 |
+| `00AB1C04` | Raw bytes with any number. No direct call of `00AB1BD0` was found |

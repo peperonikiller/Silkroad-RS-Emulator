@@ -13,6 +13,9 @@ The layouts come from the handler at the given address in the client named in [s
 | `366D`, `3120`, `3124`, `3611`, `305C`, `330F`, `3426` | News, effects and returned skill points | [News of the server](systems/announcements.md) |
 | `30DA`, `B0DB` | Collecting something in the world, and its end | [Gathering](systems/gathering.md) |
 | `3CA2`, `3567` | A scene starts and ends | [Test arena](systems/test-arena.md#the-scene-of-a-ritual) |
+| `304D` | u32 item on the ground: the owner lock ends (`00DDCEA0`). An item that the client does not know is ignored | Below |
+
+`304D` goes to everybody who sees the item. Only the two coins `ITEM_ETC_SD_TOKEN_03` and `_04` become free here, after 30 seconds. All other loot stays with its owner until it disappears, which is a choice of this server.
 
 ## The server already does it
 
@@ -45,7 +48,6 @@ The layouts come from the handler at the given address in the client named in [s
 | `30CC`, `30CD`, `30CE` | `00DC4AD0`, `00DC4B80`, `00DC4A20` | u16 murder level, u32 seconds of the penalty, u8 murders of the day | The server has no murderers. A rule for them is a decision of the owner |
 | `3405` | `00D96020` | A block of chat or trade until a time | No such punishment, and the texts are Korean |
 | `30E7` | `00DC87A0` | u8. 1: more than 100 m from the transport. 2: more than 30 m from a captured monster | "You cannot move" is a rule that the server does not apply. A captive that cannot follow appears again next to its captor, see [quests](npc-quests.md) |
-| `304D` | `00DDCEA0` | u32 item on the ground: the owner lock ends | The lock of an item never ends here before the item disappears |
 | `30DC` | `00DD9E30` | u32 unused, u8. 1 starts action `80000020` of the own character | Unknown whether it ends, see [gathering](systems/gathering.md) |
 | `315A`, `315C`, `315D`, `315E`, `3161`, `B160` | `00DF9D70`, `00DF9A90`, `00DF9B90`, `00DF9B20`, `00DF9E00`, `00DF94A0` | More about lent items | Only the use of one (`715F`) is known |
 | `325C`, `325D`, `325E` | `00DF9510`, `00DF9930`, `00DF96F0` | Items with a time in the bag of a pet | No such items in the bag of a pet |
@@ -87,7 +89,8 @@ Nothing in the client says when the former server used these, and no part of thi
 | `3546`, `357F` | `00DD7950`, `00DD7E70` | u32 fellow pet, u8 kind, u32 item. Turns the effect of an item on the pet on and off. The wrong item stops the client |
 | `356B` | `00DE6D50` | u32 object, u8. `SYSTEM_AGGRO_EFFECT` on a character, on with 1. Nothing says for which monsters |
 | `357D` | `00DFB790` | u32 object |
-| `3104` | `00DBC490` | u32 player, u32 guild, text name. A new guild name above a player. The player must be in view, or the client stops |
+| `3104` | `00DBC490` | u32 player, u32 guild, text name. A new guild name above a player. The player must be in view, or the client stops. Not needed: `30FF` already shows a new guild name to everybody nearby |
+| `3156` | `00DA2870` | The function that also reads `B155`, for the start and the end of processing. The server sends `B155`, also when the work is cancelled |
 | `3123` | `00E04D50` | The gauge of a limit on playing time (`UIIT_STT_FATIGUE_SYSTEM_*`). No such rule here |
 | `3153` | `00DC4C30` | See [companions](systems/companions.md) |
 | `3C55` | `00DEB850` | u8 count, names of servers. Storages of merged servers in the menu of an NPC. None here |

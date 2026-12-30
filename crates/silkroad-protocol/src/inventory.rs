@@ -1224,6 +1224,14 @@ impl Deserialize for StorageDataChunk {
 #[packet(opcode = 0x3048)]
 pub struct StorageOpenEnd;
 
+/// The owner lock of an item on the ground ends (`0x00DDCEA0`). Its name takes
+/// the color of an item for everybody. The client ignores an item that it does not see.
+#[derive(Clone, Copy, Deserialize, ByteSize, Serialize, Packet, Debug, PartialEq, Eq)]
+#[packet(opcode = 0x304D)]
+pub struct GroundItemUnlocked {
+    pub unique_id: u32,
+}
+
 /// Verified in `sro_client.exe` v1.696 (`0x00DDC550`):
 /// `storage_kind == 1` expands inventory (`new_capacity - 17` bag slots),
 /// `storage_kind == 2` expands personal chest (`new_capacity` chest slots).
@@ -1278,6 +1286,7 @@ impl InventoryPacketRegistryExt for PacketRegistryBuilder {
             .register::<StorageOpenBegin>()
             .register::<StorageDataChunk>()
             .register::<StorageOpenEnd>()
+            .register::<GroundItemUnlocked>()
             .register::<StorageExpansionUpdate>()
     }
 }
@@ -1742,6 +1751,10 @@ mod tests {
         .write_to(&mut wire, &SerdeContext::default())
         .unwrap();
         assert_eq!(&wire[..], &[2, 180]);
+
+        wire.clear();
+        GroundItemUnlocked { unique_id: 0x01020304 }.write_to(&mut wire, &SerdeContext::default()).unwrap();
+        assert_eq!((<GroundItemUnlocked as Packet>::ID, &wire[..]), (0x304D, &[4, 3, 2, 1][..]));
     }
 
     #[test]
