@@ -394,6 +394,14 @@ fn footing(place: GlobalPosition, navmesh: &Navmesh) -> Option<GlobalPosition> {
 }
 
 impl UniqueTimers {
+    /// Use the normal spawn locations, death notices and duplicate checks.
+    pub(crate) fn request_all(&mut self) -> usize {
+        for entry in &mut self.0 {
+            entry.timer.set_elapsed(entry.timer.duration());
+        }
+        self.0.len()
+    }
+
     fn new(config: &GameConfig, navmesh: &Navmesh) -> Self {
         let mut timers = UniqueTimers::default();
         if !config.unique_spawns_enabled {
@@ -614,6 +622,8 @@ fn a_boss_returns_only_when_its_time_is_over() {
     let id = GameEntity { unique_id: 9, ref_id: 14825 };
     let monster = Monster { target: None, rarity: EntityRarityType::Unique2.into() };
     let boss = app.world_mut().spawn((id, Health::new(100), monster)).id();
+    assert_eq!(app.world_mut().resource_mut::<UniqueTimers>().request_all(), 1);
+    assert!(wait(&mut app, 1).is_empty(), "staff cannot duplicate a live boss");
     for _ in 0..200 {
         assert!(wait(&mut app, 60).is_empty(), "it is still alive");
     }
@@ -622,6 +632,9 @@ fn a_boss_returns_only_when_its_time_is_over() {
     assert!(wait(&mut app, 1).is_empty());
     assert!(wait(&mut app, 1798).is_empty());
     assert_eq!(wait(&mut app, 1).len(), 1);
+    assert!(wait(&mut app, 1).is_empty());
+    app.world_mut().resource_mut::<UniqueTimers>().request_all();
+    assert_eq!(wait(&mut app, 1).len(), 1, "staff can accelerate the next cycle");
 }
 
 /// The places of the bosses are on loaded floors that players can walk to.

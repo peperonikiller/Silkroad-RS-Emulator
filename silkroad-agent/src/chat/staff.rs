@@ -17,7 +17,7 @@ use crate::ext::{Navmesh, NpcPositionList};
 use crate::game::arena::Contestant;
 use crate::game::companions::PetKeeper;
 use crate::game::exchange::Exchanges;
-use crate::game::jobs::Career;
+use crate::game::jobs::Dress;
 use crate::game::recovery::{self, Recovery, ReturnPointSave};
 use crate::world::{EntityLookup, WorldData};
 use bevy::ecs::system::SystemParam;
@@ -29,9 +29,9 @@ use std::time::Duration;
 
 /// A command that its sender may give.
 #[derive(Message)]
-pub(super) struct Order {
-    pub(super) staff: Entity,
-    pub(super) command: GmCommand,
+pub(crate) struct Order {
+    pub(crate) staff: Entity,
+    pub(crate) command: GmCommand,
 }
 
 type Traveller = (
@@ -45,13 +45,15 @@ type Traveller = (
     &'static mut GoalTracker,
     &'static mut AgentStateQueue,
     Option<&'static PetKeeper>,
-    Has<Career>,
+    Dress,
     (Has<Recovery>, Has<ReturnPointSave>, Has<Contestant>),
 );
 
 #[derive(SystemParam)]
 pub(super) struct World<'w, 's> {
     players: Query<'w, 's, Traveller>,
+    participants: Query<'w, 's, Entity, With<Player>>,
+    uniques: Option<ResMut<'w, crate::game::unique::UniqueTimers>>,
     lookup: Option<Res<'w, EntityLookup>>,
     navmesh: Option<Res<'w, Navmesh>>,
     settings: Option<Res<'w, GameConfig>>,
@@ -59,6 +61,8 @@ pub(super) struct World<'w, 's> {
     guilds: Option<Res<'w, Directory>>,
     exchanges: Option<Res<'w, Exchanges>>,
     time: Res<'w, Time<Real>>,
+    leaving: Query<'w, 's, (), With<crate::game::logout::Logout>>,
+    daylight: Option<ResMut<'w, crate::game::daylight::DaylightCycle>>,
 }
 
 impl World<'_, '_> {
@@ -102,13 +106,23 @@ impl World<'_, '_> {
             Some("is in an arena")
         } else if pets.is_some_and(PetKeeper::has_cargo) {
             Some("has a transport")
-        } else if job && !to_town {
+        } else if job.side().is_some() && !to_town {
             Some("wears a job suit")
         } else if bag.busy() || self.exchanges.as_ref().is_some_and(|exchanges| exchanges.busy(player)) {
             Some("is busy with items")
         } else {
             None
         }
+    }
+
+    fn town(&self, player: Entity) -> Option<Position> {
+        let row = self.players.get(player).ok()?;
+        let town = recovery::player_return_point(row.1.character.race, row.1.return_teleport_id, self.navmesh.as_ref()?)?;
+        let region = town.position().region();
+        if region.is_dungeon() || self.settings.as_ref()?.disabled_regions.contains(&region.id()) {
+            return None;
+        }
+        Some(town)
     }
 
     /// Through a loading screen, like a return scroll.
@@ -129,6 +143,8 @@ fn point(place: &GmPlace) -> LocalPosition {
 
 pub(super) fn carry_out(
     mut orders: MessageReader<Order>,
+    mut next_spawn: Local<Duration>,
+    mut next_return: Local<Duration>,
     // Both look at the players, one of them for writing.
     mut access: ParamSet<(World, Journal)>,
     mut leaving: MessageWriter<ClientDisconnectedEvent>,
@@ -140,13 +156,95 @@ pub(super) fn carry_out(
     let mut world = access.p0();
     for Order { staff, command } in orders.read() {
         let (action, subject, result, reply) = match command {
+            GmCommand::BlockLogout { name, .. } | GmCommand::AllowLogout { name } => {
+                use crate::game::logout::StaffHold;
+                let block = matches!(command, GmCommand::BlockLogout { .. });
+                let action = if block { "Block logout" } else { "Allow logout" };
+                match world.named(name) {
+                    None => (action, name.clone(), "Unavailable", format!("{name} is not online.")),
+                    Some(player) if block && (player == *staff || world.leaving.contains(player)) =>
+                        (action, name.clone(), "Blocked", "Choose another player who is not logging out.".into()),
+                    Some(player) => {
+                        if let GmCommand::BlockLogout { seconds, .. } = command {
+                            // The client sends one byte. Interpret it locally as seconds.
+                            let duration = Duration::from_secs(u64::from(*seconds));
+                            if duration.is_zero() {
+                                (action, name.clone(), "Rejected", "Use a duration of 1 to 255 seconds.".into())
+                            } else {
+                                commands.entity(player).try_insert(StaffHold(world.time.elapsed() + duration));
+                                (action, format!("{name} ({seconds}s)"), "OK", format!("Logout paused for {seconds}s."))
+                            }
+                        } else {
+                            commands.entity(player).try_remove::<StaffHold>();
+                            (action, name.clone(), "OK", "Removed staff logout restriction.".into())
+                        }
+                    }
+                }
+            },
+            GmCommand::ResetCooldown => {
+                match world.players.get_mut(*staff) {
+                    Ok((_, mut player, _, health, ..)) if player.character.state == SpawningState::Finished && !health.is_dead() => {
+                        player.timers.reset_skills();
+                        ("Reset skill cooldowns", "Self".into(), "OK", "Server skill cooldowns cleared.".into())
+                    }
+                    _ => ("Reset skill cooldowns", "Self".into(), "Blocked", "Cannot reset while loading or dead.".into()),
+                }
+            },
+            GmCommand::SpawnUniqueAll => {
+                let now = world.time.elapsed();
+                if now < *next_spawn {
+                    ("Spawn uniques", "World".into(), "Blocked", "Wait for the previous spawn cycle.".into())
+                } else {
+                    let count = world.uniques.as_mut().map_or(0, |timers| timers.request_all());
+                    if count == 0 {
+                        ("Spawn uniques", "World".into(), "Blocked", "No unique spawns configured.".into())
+                    } else {
+                        *next_spawn = now + Duration::from_secs(15);
+                        ("Spawn uniques", format!("{count} timers"), "Queued", format!("Checking {count} unique timers. Live bosses stay."))
+                    }
+                }
+            },
+            GmCommand::AllReturn => {
+                let now = world.time.elapsed();
+                if now < *next_return {
+                    ("Return all", "World".into(), "Blocked", "A mass return was just requested.".into())
+                } else {
+                    let players: Vec<_> = world.participants.iter().collect();
+                    let mut sent = 0;
+                    for &player in &players {
+                        if moved.contains(&player) || world.leaving.contains(player) || world.held(player, true).is_some()
+                            || world.players.get(player).is_ok_and(|row| row.2.copy_number() != 0 || row.2.position().region().is_dungeon())
+                        {
+                            continue;
+                        }
+                        if let Some(town) = world.town(player) {
+                            world.send(player, town, &mut commands);
+                            moved.insert(player);
+                            sent += 1;
+                        }
+                    }
+                    let result = if sent == 0 { "Blocked" } else {
+                        *next_return = now + Duration::from_secs(60);
+                        "Queued"
+                    };
+                    let reply = format!("Returning {sent} of {} to their own towns.", players.len());
+                    ("Return all", reply.clone(), result, reply)
+                }
+            },
+            GmCommand::SetTime { hour } => {
+                if world.daylight.as_mut().is_some_and(|clock| clock.set_hour(*hour)) {
+                    ("Set daylight", format!("Hour {hour}"), "OK", format!("World time set to {hour:02}:00."))
+                } else {
+                    ("Set daylight", format!("Hour {hour}"), "Rejected", "Use an hour from 0 to 23 on a running world.".into())
+                }
+            },
             GmCommand::Stat { name } => {
                 let found = world.named(name).and_then(|player| world.players.get(player).ok()).map(|row| {
                     let LocalPosition(region, at) = row.2.position().to_local();
                     format!(
                         "{}: level {}, HP {}, region {} X {:.1} Y {:.1}{}",
                         row.1.character.name, row.4.current_level(), row.3.current_health, region.id(), at.x, at.z,
-                        if row.10 { ", job suit" } else { "" }
+                        if row.10.side().is_some() { ", job suit" } else { "" }
                     )
                 });
                 let result = if found.is_some() { "OK" } else { "Unavailable" };
@@ -160,15 +258,28 @@ pub(super) fn carry_out(
                 },
                 None => ("Disconnect player", name.clone(), "Unavailable", format!("{name} is not online.")),
             },
-            GmCommand::MoveTo { place } | GmCommand::Summon { place: Some(place), .. } if world.outdoors(point(place)).is_none() =>
+            GmCommand::GoTown | GmCommand::MoveToUser { .. }
+                if world.players.get(*staff).is_ok_and(|row| row.2.copy_number() != 0 || row.2.position().region().is_dungeon()) =>
+                ("Move", "Dungeon".into(), "Blocked", "Cannot move from here.".into()),
+            GmCommand::MoveTo { place } | GmCommand::Summon { place: Some(place), .. }
+                if place.world != 1 || world.outdoors(point(place)).is_none() =>
                 ("Move", format!("Region {}", place.region), "Blocked", "Nobody can stand there.".into()),
             _ => {
                 let (action, subject, place, who): (_, String, _, Vec<Entity>) = match command {
+                    GmCommand::MoveToUser { name } => {
+                        let destination = world.named(name).filter(|&target| target != *staff)
+                            .filter(|target| !moved.contains(target))
+                            .filter(|&target| world.players.get(target).is_ok_and(|row| row.1.character.state == SpawningState::Finished))
+                            .and_then(|target| world.beside(target));
+                        ("Move to player", name.clone(), destination, vec![*staff])
+                    },
+                    GmCommand::GoTown => {
+                        let place = world.town(*staff);
+                        ("Return to town", "Return point".into(), place, vec![*staff])
+                    },
                     GmCommand::ToTown { name } => {
                         let who = world.named(name);
-                        let place = who.and_then(|player| world.players.get(player).ok()).and_then(|row| {
-                            recovery::player_return_point(row.1.character.race, row.1.return_teleport_id, world.navmesh.as_ref()?)
-                        });
+                        let place = who.and_then(|player| world.town(player));
                         ("Send to town", name.clone(), place, who.into_iter().collect())
                     },
                     GmCommand::Summon { name, place } => {
@@ -200,7 +311,7 @@ pub(super) fn carry_out(
                     },
                     _ => continue,
                 };
-                let to_town = matches!(command, GmCommand::ToTown { .. });
+                let to_town = matches!(command, GmCommand::GoTown | GmCommand::ToTown { .. });
                 if who.is_empty() {
                     (action, subject.clone(), "Unavailable", format!("{subject} is not online."))
                 } else if let Some(place) = place {
@@ -217,6 +328,8 @@ pub(super) fn carry_out(
                     }
                     match why {
                         _ if sent > 0 => (action, subject, "Queued", format!("Moving {sent} of {}.", who.len())),
+                        Some(reason) if matches!(command, GmCommand::GoTown | GmCommand::MoveToUser { .. } | GmCommand::MoveTo { .. } | GmCommand::MoveToNpc { .. }) =>
+                            (action, subject, "Blocked", format!("Your character {reason}.")),
                         why => (action, subject.clone(), "Blocked", format!("{subject} {}.", why.unwrap_or("cannot be moved"))),
                     }
                 } else {
@@ -224,7 +337,7 @@ pub(super) fn carry_out(
                 }
             },
         };
-        let review = matches!(command, GmCommand::Kick { .. } | GmCommand::SummonGuild { .. });
+        let review = matches!(command, GmCommand::AllReturn | GmCommand::SpawnUniqueAll | GmCommand::BlockLogout { .. } | GmCommand::AllowLogout { .. } | GmCommand::Kick { .. } | GmCommand::SummonGuild { .. });
         entries.push((*staff, action, result, subject, review));
         if let Ok(row) = world.players.get(*staff) {
             row.0.send(GmResponse::success_message(reply));

@@ -18,8 +18,19 @@ pub struct GmPlace {
 pub enum GmCommand {
     FindUser { name: String },
     GoTown,
+    SetTime { hour: u8 },
+    BlockLogout { name: String, seconds: u8 },
+    AllowLogout { name: String },
+    InitQuest { code: String },
+    ResetQuest { code: String },
+    CompleteQuest { code: String },
+    RemoveQuest { code: String },
+    Zoe { ref_id: u32, amount: u8, rarity: EntityRarity },
     WorldStatus,
     MoveToUser { name: String },
+    SpawnUniqueAll,
+    AllReturn,
+    ResetCooldown,
     Ping,
     /// The console calls it Ban.
     Kick { name: String },
@@ -51,8 +62,19 @@ impl GmCommand {
             Self::KillMonster { .. } => 0x14,
             Self::FindUser { .. } => 1,
             Self::GoTown => 2,
+            Self::SetTime { .. } => 10,
+            Self::Zoe { .. } => 12,
+            Self::BlockLogout { .. } => 23,
+            Self::AllowLogout { .. } => 24,
+            Self::InitQuest { .. } => 27,
+            Self::ResetQuest { .. } => 28,
+            Self::CompleteQuest { .. } => 29,
+            Self::RemoveQuest { .. } => 30,
             Self::WorldStatus => 4,
             Self::MoveToUser { .. } => 8,
+            Self::SpawnUniqueAll => 43,
+            Self::AllReturn => 67,
+            Self::ResetCooldown => 71,
             Self::Ping => 0x48,
             Self::Kick { .. } => 0x0D,
             Self::ToTown { .. } => 3,
@@ -71,9 +93,14 @@ impl GmCommand {
 impl ByteSize for GmCommand {
     fn byte_size(&self) -> usize {
         2 + match self {
-            Self::SpawnMonster { .. } => 6,
+            Self::SpawnMonster { .. } | Self::Zoe { .. } => 6,
+            Self::SetTime { .. } => 1,
+            Self::BlockLogout { name, .. } => 3 + name.len(),
+            Self::AllowLogout { name } => 2 + name.len(),
+            Self::InitQuest { code } | Self::ResetQuest { code } | Self::CompleteQuest { code }
+            | Self::RemoveQuest { code } => 2 + code.len(),
             Self::MakeItem { .. } | Self::KillMonster { .. } => 5,
-            Self::GoTown | Self::WorldStatus | Self::Ping => 0,
+            Self::GoTown | Self::WorldStatus | Self::SpawnUniqueAll | Self::AllReturn | Self::ResetCooldown | Self::Ping => 0,
             Self::MoveToUser { name } | Self::FindUser { name } | Self::Kick { name } | Self::ToTown { name } | Self::Stat { name }
             | Self::SummonGuild { name } | Self::MoveToNpc { name } => 2 + name.len(),
             Self::MoveTo { place } => place.byte_size(),
@@ -88,7 +115,20 @@ impl Serialize for GmCommand {
     fn write_to(&self, writer: &mut bytes::BytesMut, ctx: &SerdeContext) -> Result<(), SerializationError> {
         self.command_id().write_to(writer, ctx)?;
         match self {
-            Self::SpawnMonster { ref_id, amount, rarity } => {
+            Self::SetTime { hour } => hour.write_to(writer, ctx)?,
+            Self::BlockLogout { name, .. } | Self::AllowLogout { name } => {
+                (name.len() as u16).write_to(writer, ctx)?;
+                writer.extend_from_slice(name.as_bytes());
+                if let Self::BlockLogout { seconds, .. } = self {
+                    seconds.write_to(writer, ctx)?;
+                }
+            },
+            Self::InitQuest { code } | Self::ResetQuest { code } | Self::CompleteQuest { code }
+            | Self::RemoveQuest { code } => {
+                (code.len() as u16).write_to(writer, ctx)?;
+                writer.extend_from_slice(code.as_bytes());
+            },
+            Self::SpawnMonster { ref_id, amount, rarity } | Self::Zoe { ref_id, amount, rarity } => {
                 ref_id.write_to(writer, ctx)?;
                 amount.write_to(writer, ctx)?;
                 rarity.write_to(writer, ctx)?;
@@ -101,7 +141,7 @@ impl Serialize for GmCommand {
                 unique_id.write_to(writer, ctx)?;
                 unknown.write_to(writer, ctx)?;
             },
-            Self::GoTown | Self::WorldStatus | Self::Ping => {},
+            Self::GoTown | Self::WorldStatus | Self::SpawnUniqueAll | Self::AllReturn | Self::ResetCooldown | Self::Ping => {},
             Self::MoveToUser { name } | Self::FindUser { name } | Self::Kick { name } | Self::ToTown { name } | Self::Stat { name }
             | Self::SummonGuild { name } | Self::MoveToNpc { name } => {
                 (name.len() as u16).write_to(writer, ctx)?;
@@ -151,8 +191,28 @@ impl Deserialize for GmCommand {
                 ref_id: u32::read_from(reader, ctx)?,
                 upgrade: u8::read_from(reader, ctx)?,
             },
+            23 => Self::BlockLogout { name: read_name(reader, ctx, 12)?, seconds: u8::read_from(reader, ctx)? },
+            24 => Self::AllowLogout { name: read_name(reader, ctx, 12)? },
+            id @ 27..=30 => {
+                let code = read_name(reader, ctx, 128)?;
+                match id {
+                    27 => Self::InitQuest { code },
+                    28 => Self::ResetQuest { code },
+                    29 => Self::CompleteQuest { code },
+                    _ => Self::RemoveQuest { code },
+                }
+            },
+            10 => Self::SetTime { hour: u8::read_from(reader, ctx)? },
+            12 => Self::Zoe {
+                ref_id: u32::read_from(reader, ctx)?,
+                amount: u8::read_from(reader, ctx)?,
+                rarity: EntityRarity::read_from(reader, ctx)?,
+            },
             0x02 => Self::GoTown,
             0x04 => Self::WorldStatus,
+            43 => Self::SpawnUniqueAll,
+            67 => Self::AllReturn,
+            71 => Self::ResetCooldown,
             0x48 => Self::Ping,
             0x14 => Self::KillMonster {
                 unique_id: u32::read_from(reader, ctx)?,
@@ -264,7 +324,8 @@ mod tests {
     #[test]
     fn staff_requests_round_trip_1696() {
         let ctx=SerdeContext::default();
-        for wire in [&[2u8,0][..], &[4,0], &[0x48,0], &[1,0,3,0,65,66,67], &[8,0,3,0,65,66,67], &[20,0,1,0,0,0,100],
+        for wire in [&[2u8,0][..], &[43,0], &[67,0], &[71,0], &[23,0,3,0,65,66,67,30], &[24,0,3,0,65,66,67],
+            &[27,0,1,0,65], &[28,0,1,0,66], &[29,0,1,0,67], &[30,0,1,0,68], &[10,0,23], &[12,0,1,2,3,4,5,0], &[4,0], &[0x48,0], &[1,0,3,0,65,66,67], &[8,0,3,0,65,66,67], &[20,0,1,0,0,0,100],
             &[3,0,3,0,65,66,67], &[5,0,3,0,65,66,67], &[13,0,3,0,65,66,67], &[17,0,3,0,65,66,67], &[18,0,3,0,65,66,67],
             &[31,0,3,0,65,66,67], &[16,0, 0xa8,0x61, 0,0,128,63, 0,0,0,64, 0,0,64,64, 1,0],
             &[17,0,3,0,65,66,67, 0xa8,0x61, 0,0,128,63, 0,0,0,64, 0,0,64,64, 1,0]] {

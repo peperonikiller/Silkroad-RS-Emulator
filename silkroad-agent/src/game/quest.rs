@@ -54,6 +54,10 @@ use std::future::Future;
 use std::time::Duration;
 use tokio::sync::oneshot::{error::TryRecvError, Receiver};
 
+#[path = "quest_staff.rs"]
+mod staff;
+pub(crate) use staff::staff_quests;
+
 const FIRST_CHOICE: u8 = 5;
 const SECOND_CHOICE: u8 = 6;
 const THIRD_CHOICE: u8 = 7;
@@ -942,6 +946,7 @@ use silkroad_protocol::quest::{AcceptQuest, AcceptQuestResult, QuestRewardWindow
 
 #[derive(Clone, Copy, Debug)]
 enum QuestInput {
+    Staff,
     Dialogue,
     Accept(u32),
     InvalidReward,
@@ -972,7 +977,7 @@ impl QuestInput {
 
     fn reply(self, client: &Client, success: bool) {
         match self {
-            Self::Dialogue => (),
+            Self::Dialogue | Self::Staff => (),
             Self::Accept(id) => {
                 client.send(if success { AcceptQuestResult::Success(id) } else { AcceptQuestResult::Failure(0) });
             }
@@ -2367,6 +2372,12 @@ pub(crate) fn apply_writes(
                 previous != Some(row) && matches!((action, row.state),
                     (QuestTransition::Accept | QuestTransition::AcceptDelivery, QuestState::Hunting | QuestState::Ready)
                     | (QuestTransition::Complete | QuestTransition::CompletePart | QuestTransition::ClaimGift, QuestState::Completed)));
+            if matches!(input, QuestInput::Staff) {
+                let applied = committed || matches!(&result, Ok(Ok(QuestWriteResult::Abandoned(_))))
+                    || (action == QuestTransition::ResetHunt && matches!(&result, Ok(Ok(QuestWriteResult::Saved(_)))));
+                let outcome = if applied { "saved" } else { "unchanged" };
+                player.client.send(silkroad_protocol::gm::GmResponse::success_message(format!("Quest #{id} {outcome}.")));
+            }
             input.reply(player.client, committed);
             let message_key = match result {
                 Ok(Ok(QuestWriteResult::Abandoned(left))) => {
@@ -2511,7 +2522,7 @@ pub(crate) fn apply_writes(
                     .session
                     .project_marker(player.client, id, new_guide.map(|guide| guide.marker));
             }
-            if let Some(key) = message_key {
+            if let Some(key) = message_key.filter(|_| !matches!(input, QuestInput::Staff)) {
                 if key == "SN_TALK_COMMON_END" {
                     // Nobody talks to the NPC any more after the reward window.
                     if matches!(input, QuestInput::Reward(..)) && !player.session.in_conversation() {
