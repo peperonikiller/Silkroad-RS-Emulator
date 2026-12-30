@@ -604,7 +604,7 @@ pub(crate) struct RecoveringPlayer {
     status: &'static mut crate::comp::status::ActiveStatusEffects,
     buffs: &'static mut Buffed,
     agent: &'static mut Agent,
-    level: &'static Leveled,
+    level: &'static mut Leveled,
     exp: &'static mut Experienced,
     lost: Option<&'static super::death::LostExperience>,
     sp: &'static SP,
@@ -665,6 +665,18 @@ pub(crate) fn finish_reset(
             player.gold.spend(fare);
         }
         if let Some(effect) = restore_vitals {
+            if let Some(lost) = player.lost {
+                let before = player.level.current_level();
+                lost.refund(effect.experience, &mut player.level, &mut player.exp);
+                if player.level.current_level() != before {
+                    let (hp, mp) = super::combat_stats::vital_limits(
+                        player.level.current_level(), player.stats, player.status.equipment, Some(&player.status),
+                    );
+                    player.health.increase_max(hp);
+                    player.mana.increase_max(mp);
+                }
+                commands.entity(request.player).try_remove::<super::death::LostExperience>();
+            }
             let super::revival::Restore(h, hp, m, mp) = effect.vitals;
             player.health.current_health=super::revival::Restore::points(h,hp,player.health.max_health).max(1);
             if m!=0 || mp!=0 {
@@ -672,10 +684,6 @@ pub(crate) fn finish_reset(
                 player.mana.change=None;
             }
             player.health.change = None;
-            if let Some(lost) = player.lost {
-                player.exp.restore(lost.part(effect.experience));
-                commands.entity(request.player).try_remove::<super::death::LostExperience>();
-            }
             if let Some(skill) = effect.followup
                 .and_then(|id| crate::world::WorldData::skills().find_id(id))
                 .filter(|s| super::revival::is_followup(&s.id))

@@ -360,8 +360,12 @@ pub(crate) fn apply_gain(
         if !experienced.try_level_up(required) {
             break;
         }
+        let highest = level.max_level_reached();
         level.level_up();
-        on_level(level.current_level());
+        // The original STR, INT and free points survive a death, including on quest reload.
+        if level.current_level() > highest {
+            on_level(level.current_level());
+        }
     }
 }
 
