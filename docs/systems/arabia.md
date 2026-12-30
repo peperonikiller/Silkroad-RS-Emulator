@@ -54,3 +54,19 @@ Baghdad, the fields around it with 1,347 places of monsters from level 121 to 13
 6. Take a collection and a delivery. The items lie in the bag and leave it at the end.
 7. Set the return point in Baghdad, and die in the field. The character stands up there.
 8. Sign out and in inside the field. The character stands in the same place with the same quests.
+
+## Tried with the official client
+
+On 2026-12-30, with one character of level 121 and `max-level = 140`:
+
+- The list of the gate in Alexandria offers Baghdad for 10,000 gold. The way works and takes the gold. The map says "Baghdad".
+- Quest 1448: the king gives it, Sheherazade takes it. The reward was 34,546,860 experience, 671 skill points and 47,050 gold, like the task text.
+- Quest 1455: both counters went to 390 of 390 from kills. They were set to 389 beforehand. It was not handed in.
+- Quest 1458: the wolves drop the masks, and the last one of 180 completed it (179 were given beforehand). The masks left the bag at the end, and quest 1463 opened.
+- Quest 1463: the parcel went to Specialty Trader Abutalip in Baghdad, and the reward came.
+- The gates inside the city list the other three, free. The smith opens his shop.
+- The Desert Rift (gate 243) leads to the Phantom Desert.
+- The main gate sets the return point. After a death in the field the character stands up in Baghdad.
+- After a lost connection the character came back with the same quests.
+
+Not tried: a character below level 116 or 121, buying, the way back through gate 244, the three uniques, the other quests.
