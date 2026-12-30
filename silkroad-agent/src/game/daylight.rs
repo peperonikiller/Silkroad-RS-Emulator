@@ -11,29 +11,47 @@ const DAY: i64 = 1440;
 const SYNC_MINUTES: i64 = 15;
 
 #[derive(Resource)]
-pub struct DaylightCycle(i64);
+pub struct DaylightCycle {
+    minute: i64,
+    offset: i64,
+    changed: bool,
+}
 
 impl DaylightCycle {
     fn at(utc_ms: i64) -> Self {
-        Self((utc_ms - NOON_MS).div_euclid(MINUTE_MS) + DAY / 2)
+        Self { minute: (utc_ms - NOON_MS).div_euclid(MINUTE_MS) + DAY / 2, offset: 0, changed: false }
     }
 
     pub fn now() -> Self {
         Self::at(chrono::Utc::now().timestamp_millis())
     }
 
+    /// Set only the simulated sky. Server schedules and real-time effects keep their clocks.
+    pub(crate) fn set_hour(&mut self, hour: u8) -> bool {
+        if hour >= 24 {
+            return false;
+        }
+        let delta = i64::from(hour) * 60 - self.minute.rem_euclid(DAY);
+        self.offset += delta;
+        self.minute += delta;
+        self.changed = true;
+        true
+    }
+
     pub fn snapshot(&self) -> CelestialSync {
-        let minute = self.0.rem_euclid(DAY);
+        let minute = self.minute.rem_euclid(DAY);
         CelestialSync {
-            day: self.0.div_euclid(DAY) as u16,
+            day: self.minute.div_euclid(DAY) as u16,
             hour: (minute / 60) as u8,
             minute: (minute % 60) as u8,
         }
     }
 
     fn refresh(&mut self, next: Self) -> Option<CelestialSync> {
-        let due = self.0.div_euclid(SYNC_MINUTES) != next.0.div_euclid(SYNC_MINUTES);
-        *self = next;
+        let minute = next.minute + self.offset;
+        let due = self.changed || self.minute.div_euclid(SYNC_MINUTES) != minute.div_euclid(SYNC_MINUTES);
+        self.minute = minute;
+        self.changed = false;
         due.then(|| self.snapshot())
     }
 }
@@ -73,7 +91,7 @@ mod tests {
                 minute: 0
             }
         );
-        assert_eq!(DaylightCycle(65536 * DAY).snapshot().day, 0);
+        assert_eq!(DaylightCycle { minute: 65536 * DAY, ..DaylightCycle::at(NOON_MS) }.snapshot().day, 0);
     }
 
     #[test]
@@ -83,6 +101,20 @@ mod tests {
         assert_eq!(clock.refresh(DaylightCycle::at(NOON_MS + 18_000)).unwrap().minute, 15);
         assert!(clock.refresh(DaylightCycle::at(NOON_MS + 18_001)).is_none());
         assert_eq!(clock.refresh(DaylightCycle::at(NOON_MS + 72_000)).unwrap().hour, 13);
+    }
+
+    #[test]
+    fn gm_clock_broadcasts_once_and_continues_through_midnight() {
+        let mut clock = DaylightCycle::at(NOON_MS);
+        assert!(!clock.set_hour(24));
+        assert_eq!(clock.snapshot().hour, 12);
+        assert!(clock.set_hour(23));
+        assert_eq!(clock.refresh(DaylightCycle::at(NOON_MS)), Some(CelestialSync { day: 0, hour: 23, minute: 0 }));
+        assert!(clock.refresh(DaylightCycle::at(NOON_MS + MINUTE_MS)).is_none());
+        assert_eq!(clock.snapshot().minute, 1);
+        assert_eq!(clock.refresh(DaylightCycle::at(NOON_MS + 60 * MINUTE_MS)), Some(CelestialSync { day: 1, hour: 0, minute: 0 }));
+        assert!(clock.set_hour(6));
+        assert_eq!(clock.refresh(DaylightCycle::at(NOON_MS + 61 * MINUTE_MS)).unwrap().hour, 6);
     }
 
     #[test]

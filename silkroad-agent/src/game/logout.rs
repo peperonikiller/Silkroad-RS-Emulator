@@ -31,6 +31,10 @@ pub(crate) enum ExitCommand {
 #[component(storage = "SparseSet")]
 pub(crate) struct Logout(Timer);
 
+/// A temporary in-world restriction. A lost connection still closes normally.
+#[derive(Component)]
+pub(crate) struct StaffHold(pub Duration);
+
 impl Logout {
     pub(crate) fn new(logout_duration: Duration) -> Self {
         Logout(Timer::new(logout_duration, TimerMode::Once))
@@ -101,7 +105,8 @@ fn countdown(settings: &GameConfig, bag: Option<&PlayerInventory>) -> u8 {
 }
 
 pub(crate) fn handle_logout(
-    query: Query<(Entity, &Client, Option<&PlayerInventory>, Has<Dead>)>,
+    query: Query<(Entity, &Client, Option<&PlayerInventory>, Has<Dead>, Option<&StaffHold>)>,
+    real: Option<Res<Time<Real>>>,
     settings: Res<GameConfig>,
     combats: Res<Combats>,
     time: Res<Time>,
@@ -109,10 +114,13 @@ pub(crate) fn handle_logout(
     mut reader: MessageReader<PlayerInputEvent<ExitCommand>>,
 ) {
     for event in reader.read() {
-        let Ok((entity, client, bag, dead)) = query.get(event.player) else {
+        let Ok((entity, client, bag, dead, hold)) = query.get(event.player) else {
             continue;
         };
         match event.input {
+            ExitCommand::Begin(_) if hold.is_some_and(|hold| real.as_ref().is_some_and(|now| now.elapsed() < hold.0)) => {
+                client.send(LogoutResponse::new(LogoutResult::error(IN_COMBAT)));
+            }
             ExitCommand::Begin(_) if !dead && combats.fighting(entity, time.elapsed()) => {
                 client.send(LogoutResponse::new(LogoutResult::error(IN_COMBAT)));
             }
@@ -192,6 +200,19 @@ mod tests {
         app.world_mut().resource_mut::<Time>().advance_by(Duration::from_secs(seconds));
         app.update();
         app.world_mut().resource_mut::<Messages<ClientDisconnectedEvent>>().drain().count() > 0
+    }
+
+    #[test]
+    fn gm_controls_logout_hold_expires_at_deadline() {
+        let mut app = app();
+        app.init_resource::<Time<Real>>();
+        let (player, peer) = join(&mut app);
+        let duration = Duration::from_secs(12);
+        app.world_mut().entity_mut(player).insert(StaffHold(duration));
+        assert_eq!(leave(&mut app, player, &peer), Err(IN_COMBAT));
+        assert!(app.world().get::<Logout>(player).is_none());
+        app.world_mut().resource_mut::<Time<Real>>().advance_by(duration);
+        assert_eq!(leave(&mut app, player, &peer), Ok(5));
     }
 
     #[test]
