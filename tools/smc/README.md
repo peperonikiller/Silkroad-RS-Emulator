@@ -2,6 +2,8 @@
 
 ## Local Windows server
 
+[Swarm multiplayer testing](SWARM.md) covers installation, starting and stopping test players, event registration, live consequences and limits.
+
 Use Node.js 20 or newer. Run these commands from the server repository. The local mode works without a managed profile or a public deployment receipt.
 
 * Add `& ".\tools\smc\Local-SMC.ps1"` to the host's startup script after starting the services. Repeating it checks and reuses the existing local dashboard. Add `-Stop` on shutdown to stop only that dashboard.

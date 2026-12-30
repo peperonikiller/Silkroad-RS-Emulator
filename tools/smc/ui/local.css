@@ -208,6 +208,15 @@ body .hero{background:linear-gradient(90deg,#000 20%,transparent 62%),#000 url(/
 @media(max-width:440px){.arenaFields{grid-template-columns:minmax(0,1fr)}.opsLinks{font-size:13px;justify-content:space-between}}
 
 /* Development / parity */
+#swarmForm input[type=checkbox]{width:auto;accent-color:var(--gold)}
+#swarmForm label{display:block;margin-top:12px}
+#swarmPage .grid>*{min-width:0}
+#swarmPage .metrics div{background:#131310}
+#swarmPage .metrics strong{color:var(--gold);font-size:clamp(18px,3vw,26px)}
+#swarmPage hr{border:none;border-top:1px solid var(--line);margin:24px 0}
+#swarmNotice,#swarmResult{color:var(--gold)}
+#swarmPage p{line-height:1.55}
+#swarmPage .buttons{flex-wrap:wrap}
 #parityPage{padding-bottom:30px}
 #parityPage a{color:var(--gold);text-underline-offset:3px}
 .parityActions,.paritySummary,#parityBreakdown{display:flex;gap:16px;align-items:center;flex-wrap:wrap}

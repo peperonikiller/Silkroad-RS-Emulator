@@ -38,6 +38,9 @@ pub struct View {
     pub grounded: i64,
     pub fell: i64,
     pub closed: bool,
+    /// Keep event transitions even when the next notice arrives in the same tick.
+    pub arena_team: Option<u8>,
+    pub event_fighting: bool,
     /// Every packet in full, for a phase that reads the answers.
     pub log: Vec<(u16, Vec<u8>)>,
     pub times: Vec<Instant>,
@@ -181,6 +184,13 @@ impl Peer {
                 view.times.push(Instant::now());
             }
             match (frame.opcode(), &frame.data()[..]) {
+                (0x34D2, [4, _, team]) => view.arena_team = Some(*team),
+                (0x34D2, [8, ..]) | (0x34B1, [4]) | (0x34B1, [255, 14, ..]) => view.event_fighting = true,
+                (0x34D2, [255, 240, .., team]) => {
+                    view.arena_team = Some(*team);
+                    view.event_fighting = true;
+                },
+                (0x34D2, [5 | 9, ..]) | (0x34B1, [9]) => view.event_fighting = false,
                 (0xB034, [1, 7, ..]) => {
                     view.grounded += 1;
                     view.fell += 1;
