@@ -255,9 +255,9 @@ async fn execute(
             }
             let mut results = vec![];
             for id in ids {
-                let n = sqlx::query(
-                    "DELETE FROM personal_mail WHERE id=$1 AND recipient=$2 AND (item_ref IS NULL OR claimed)",
-                )
+                // The client leaves out letters whose item nobody took, unless the player ticked
+                // that they may go too (00ED8E67).
+                let n = sqlx::query("DELETE FROM personal_mail WHERE id=$1 AND recipient=$2")
                 .bind(id as i64)
                 .bind(actor)
                 .execute(&mut *db)
@@ -711,7 +711,7 @@ async fn personal_mail_is_private() -> Result<(), sqlx::Error> {
         .bind(mail as i64)
         .execute(&mut *tx)
         .await?;
-    execute(&mut tx, 2, Command::Delete { ids: vec![mail] }).await?;
+    execute(&mut tx, 3, Command::Delete { ids: vec![mail] }).await?;
     assert!(matches!(
         execute(&mut tx, 2, Command::Check).await?,
         Outcome::Ok {
@@ -733,6 +733,9 @@ async fn personal_mail_is_private() -> Result<(), sqlx::Error> {
     assert_eq!(left, ["Sender", "New", "Else", "Guild"]);
     let listed = execute(&mut tx, 2, Command::List).await?;
     assert!(matches!(listed, Outcome::Ok { data: Data::Inbox { total: 3, more: 1, .. } }));
+    // Its owner may delete it with the item.
+    let deleted = execute(&mut tx, 2, Command::Delete { ids: vec![mail] }).await?;
+    assert!(matches!(deleted, Outcome::Ok { data: Data::Deleted { results, .. } } if results[0].result == 1));
     sqlx::raw_sql("DELETE FROM personal_mail WHERE sender IN ('New','Else','Guild')").execute(&mut *tx).await?;
     // Two characters of one account share a limit. Others still get through.
     let mut accepted = 0;

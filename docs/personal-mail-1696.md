@@ -48,7 +48,7 @@ Tried with the official client on 30 December: two masters form a union, one wri
 
 1.696 writes 0x70DF at 0xED9FF0 with a byte count and one or more 64-bit mail IDs. 0xDFE570 reads 0xB0DF with a success byte and a byte count of (ID, 32-bit field) pairs. 0x713FD0 sets opened and claimed flags and updates the same field as the second time value in the header. It is the end of the letter (see Dates). 0x713E30 uses 0x1062340 for message items. The header lists only reference IDs.
 
-Each server-issued post can carry one stack of an eligible consumable or one plain equipment item via item_ref and quantity. No item fields are trusted from the text composer. There is no player item sending, currency or enhanced equipment. Claims require one free bag slot per post. Database reservation, bag insertion and claim marking share one transaction. Unclaimed posts cannot be deleted. The Rust client claims one open post at a time. The agent also accepts batched IDs for the official client.
+Each server-issued post can carry one stack of an eligible consumable or one plain equipment item via item_ref and quantity. No item fields are trusted from the text composer. There is no player item sending, currency or enhanced equipment. Claims require one free bag slot per post. Database reservation, bag insertion and claim marking share one transaction. The client asks before it deletes letters with an item that nobody took, and leaves them out unless the player ticks that option (`00ED8E67`). So the server deletes every letter it is asked to. The Rust client claims one open post at a time. The agent also accepts batched IDs for the official client.
 
 
 ## Checks
