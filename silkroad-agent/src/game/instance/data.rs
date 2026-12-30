@@ -78,7 +78,7 @@ impl Arena {
     }
 
     pub(super) fn of_gate(gate: u32) -> Option<&'static Self> {
-        ARENAS.iter().chain(&super::tomb::DEPTHS).chain(&super::temple::PARTS).chain([&super::shadows::DUNGEON]).find(|arena| u32::from(arena.gate) == gate)
+        ARENAS.iter().chain(&super::tomb::DEPTHS).chain(&super::temple::PARTS).chain(&super::arabia::PARTS).chain([&super::shadows::DUNGEON]).find(|arena| u32::from(arena.gate) == gate)
     }
 
     pub(super) fn capacity(&self) -> usize {
@@ -153,6 +153,7 @@ pub(crate) struct DungeonConfig {
     pub(crate) battlefields: BTreeMap<String, FightConfig>,
     pub(crate) pharaoh_tomb: TombConfig,
     pub(crate) jupiter_temple: TombConfig,
+    pub(crate) arabia_dungeon: TombConfig,
     pub(crate) test_arena: super::trial::TestArenaConfig,
     pub(crate) forgotten_world: super::forgotten::ForgottenConfig,
     pub(crate) cave_of_discipline: super::cave::CaveConfig,

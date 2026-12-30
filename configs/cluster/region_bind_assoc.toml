@@ -64,9 +64,9 @@ ARABIA_TOWN = 1
 ARABIA_FIELD_01 = 1
 ARABIA_FIELD_02 = 1
 ARABIA_FIELD_03 = 1
-# The party dungeon and the hideout of Kalia, which are not built yet.
-ARABIA_DUNGEON = 0
-ARABIA_FIELD_02_BOSS = 0
+# The Baghdad dungeon and the hideout of Kalia, in copies for parties. Without them Kerim and the rift lead nowhere.
+ARABIA_DUNGEON = 1
+ARABIA_FIELD_02_BOSS = 1
 # The field of Jupiter, behind gate 207 in Constantinople, and its temple. A server whose highest level is below
 # 111 does not load them, whatever stands here.
 JUPITER_FIELD = 1

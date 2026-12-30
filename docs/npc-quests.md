@@ -13,11 +13,11 @@ The regional table uses the extracted Media data. Run `python tools/regional_que
 | Inventory expansions with monster drops | 6 |
 | Goods Supplier equipment gifts | 64 |
 | Egypt field quests | 116 |
-| Hunts, collections, deliveries and errands with limits, jobs or deeds | 656 |
+| Hunts, collections, deliveries and errands with limits, jobs or deeds | 667 |
 | Egypt temple | 27 |
 | Genie's Lamp, see [genie](systems/genie.md) | 35 |
 | Weekend gifts of Event So-Ok | 4 |
-| **Total rules** | **1,206** |
+| **Total rules** | **1,217** |
 
 The original regional records span CH, WC, EU, CA and KT. Of these, 108 records require at least one predecessor. A character must return to the specified NPC and complete the earlier quest to unlock the next step. The existing normal, non-party monster credit rule is retained. Media lists collection sources without disclosing server drop odds. The local policy is 100% for eligible kills, except for the existing 50% Movoi/Elemental Roots quest (1245). Earth Ghosts (1179) uses the monster named in the objective since its field marker includes three other enemy types.
 
@@ -52,7 +52,7 @@ The server offers five Chinese or nine European weapons. It resolves a six-piece
 
 ## Further quests
 
-`tools/more_quests.py` generates 656 rules: the way to the berserk level (28, see [Test Arena](systems/test-arena.md)), Tomb of Qin-Shi (59), Roc Mountain (38, six of them for the [key of the peak](#the-key-of-mount-roc)), Taklamakan (9), Egypt (83), [Forgotten World](systems/forgotten-world.md) (98), beginner support (6), job quests (96), trade markets (3), potion merchants (3), first steps (4), daily quests (30), Jupiter (129) and Arabia (71). Its tables name the quests and the speeches. Targets, amounts, people, limits and rewards come from the client data. Run `python tools/more_quests.py PATH_TO_TEXTDATA --check`. None of these quests was tested with the official client yet.
+`tools/more_quests.py` generates 667 rules: the way to the berserk level (28, see [Test Arena](systems/test-arena.md)), Tomb of Qin-Shi (59), Roc Mountain (38, six of them for the [key of the peak](#the-key-of-mount-roc)), Taklamakan (9), Egypt (83), [Forgotten World](systems/forgotten-world.md) (98), beginner support (6), job quests (96), trade markets (3), potion merchants (3), first steps (4), daily quests (30), Jupiter (129) and Arabia (82). Its tables name the quests and the speeches. Targets, amounts, people, limits and rewards come from the client data. Run `python tools/more_quests.py PATH_TO_TEXTDATA --check`. None of these quests was tested with the official client yet.
 
 **Repeats.** The limit is the one in the client text: once, a number of times, without limit, or once a day. `character_quests` counts the completions. A quest can be taken again only after the reward of the last time was stored. Giving up a repeated quest keeps the count.
 
@@ -199,7 +199,7 @@ The skill points for seeds and fruits are the numbers of the client. The next qu
 
 **915 to 1041, Jupiter.** 42 quests of the field and 85 of the temple, under the same condition. See [Jupiter](systems/jupiter.md) and its [temple](systems/jupiter-temple.md).
 
-**1448 to 1505 and 1752 to 1764, Arabia.** 71 quests, on a server with a highest level of 121 or more. The reward table has no rows for them, so the rewards come from the task texts. See [Arabia](systems/arabia.md).
+**1448 to 1516 and 1752 to 1764, Arabia.** 82 quests, on a server with a highest level of 121 or more. The reward table has no rows for them, so the rewards come from the task texts. See [Arabia](systems/arabia.md) and its [dungeons](systems/arabia-dungeon.md).
 
 ## Reproducing the live coverage count
 

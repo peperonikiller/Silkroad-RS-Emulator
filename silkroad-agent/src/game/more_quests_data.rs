@@ -4883,6 +4883,146 @@ const MORE: &[More] = &[
     },
     More {
         rule: HuntDefinition {
+            id: 1506, code: "QNO_AR_059", race: None, previous: &[],
+            giver: 40522, turn_in: 40522, turn_in_line: 5, ready_line: 6,
+            monsters: &[(40415, 1)], collection: None,
+            packages: &[], exp: 234173558, sp: 6404, item_reward: None,
+        },
+        talk: "QNO_AR_059", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[40522], receivers: &[40522],
+        sp_exp: 0, gold: 242500, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 1508, code: "QNO_AR_061", race: None, previous: &[],
+            giver: 40489, turn_in: 40489, turn_in_line: 5, ready_line: 6,
+            monsters: &[(40380, 70)], collection: Some(CollectionDefinition { items: &[40360], sources: &[(40380, 100), (40382, 100)] }),
+            packages: &[], exp: 66246965, sp: 1675, item_reward: None,
+        },
+        talk: "QNO_AR_061", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Unlimited, same_day: &[], givers: &[40489], receivers: &[40489],
+        sp_exp: 0, gold: 3395, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 1509, code: "QNO_AR_062", race: None, previous: &[],
+            giver: 40489, turn_in: 40489, turn_in_line: 5, ready_line: 6,
+            monsters: &[(40384, 70)], collection: Some(CollectionDefinition { items: &[40361], sources: &[(40384, 100), (40386, 100)] }),
+            packages: &[], exp: 66246965, sp: 1675, item_reward: None,
+        },
+        talk: "QNO_AR_062", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Unlimited, same_day: &[], givers: &[40489], receivers: &[40489],
+        sp_exp: 0, gold: 3395, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 1510, code: "QNO_AR_063", race: None, previous: &[],
+            giver: 40489, turn_in: 40489, turn_in_line: 5, ready_line: 6,
+            monsters: &[(40412, 390)], collection: Some(CollectionDefinition { items: &[40362], sources: &[(40412, 100)] }),
+            packages: &[], exp: 171846862, sp: 4006, item_reward: None,
+        },
+        talk: "QNO_AR_063", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Unlimited, same_day: &[], givers: &[40489], receivers: &[40489],
+        sp_exp: 0, gold: 18915, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 1511, code: "QNO_AR_064", race: None, previous: &[],
+            giver: 40489, turn_in: 40489, turn_in_line: 5, ready_line: 6,
+            monsters: &[(40411, 70)], collection: Some(CollectionDefinition { items: &[40363], sources: &[(40411, 100)] }),
+            packages: &[], exp: 33123483, sp: 872, item_reward: None,
+        },
+        talk: "QNO_AR_064", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Unlimited, same_day: &[], givers: &[40489], receivers: &[40489],
+        sp_exp: 0, gold: 3395, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 1512, code: "QNO_AR_065", race: None, previous: &[],
+            giver: 40489, turn_in: 40489, turn_in_line: 5, ready_line: 6,
+            monsters: &[(40407, 70)], collection: Some(CollectionDefinition { items: &[40364], sources: &[(40407, 100)] }),
+            packages: &[], exp: 33123483, sp: 872, item_reward: None,
+        },
+        talk: "QNO_AR_065", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Unlimited, same_day: &[], givers: &[40489], receivers: &[40489],
+        sp_exp: 0, gold: 3395, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 1513, code: "QNO_AR_066", race: None, previous: &[],
+            giver: 40489, turn_in: 40489, turn_in_line: 5, ready_line: 6,
+            monsters: &[(40414, 100)], collection: Some(CollectionDefinition { items: &[40365], sources: &[(40414, 100)] }),
+            packages: &[], exp: 45533747, sp: 1245, item_reward: None,
+        },
+        talk: "QNO_AR_066", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Unlimited, same_day: &[], givers: &[40489], receivers: &[40489],
+        sp_exp: 0, gold: 4850, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 1514, code: "QNO_AR_067", race: None, previous: &[],
+            giver: 40489, turn_in: 40489, turn_in_line: 5, ready_line: 6,
+            monsters: &[(40413, 100)], collection: Some(CollectionDefinition { items: &[40366], sources: &[(40413, 100)] }),
+            packages: &[], exp: 45533747, sp: 1245, item_reward: None,
+        },
+        talk: "QNO_AR_067", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Unlimited, same_day: &[], givers: &[40489], receivers: &[40489],
+        sp_exp: 0, gold: 4850, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 1515, code: "QNO_AR_068", race: None, previous: &[],
+            giver: 40489, turn_in: 40489, turn_in_line: 5, ready_line: 6,
+            monsters: &[(40417, 100)], collection: Some(CollectionDefinition { items: &[40367], sources: &[(40417, 100)] }),
+            packages: &[], exp: 45533747, sp: 1245, item_reward: None,
+        },
+        talk: "QNO_AR_068", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Unlimited, same_day: &[], givers: &[40489], receivers: &[40489],
+        sp_exp: 0, gold: 4850, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 1516, code: "QNO_AR_069", race: None, previous: &[],
+            giver: 40489, turn_in: 40489, turn_in_line: 5, ready_line: 6,
+            monsters: &[(40416, 1)], collection: Some(CollectionDefinition { items: &[40368], sources: &[(40416, 100)] }),
+            packages: &[], exp: 45533747, sp: 1245, item_reward: None,
+        },
+        talk: "QNO_AR_069", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Unlimited, same_day: &[], givers: &[40489], receivers: &[40489],
+        sp_exp: 0, gold: 24250, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
             id: 1528, code: "QSP_DAILY_01", race: None, previous: &[],
             giver: 40775, turn_in: 40775, turn_in_line: 5, ready_line: 6,
             monsters: &[(1983, 25)], collection: Some(CollectionDefinition { items: &[40739], sources: LEVEL_41_TO_50 }),
@@ -6601,6 +6741,20 @@ const MORE: &[More] = &[
         },
         talk: "QNO_AR_058", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 5, full: 4 },
         limit: QuestLimit::Once, same_day: &[], givers: &[40522], receivers: &[40471],
+        sp_exp: 0, gold: 48500, also: &[], returns: &[],
+        visits: &[
+        ],
+        job: None, deed: None, select: &[],
+    },
+    More {
+        rule: HuntDefinition {
+            id: 1507, code: "QNO_AR_060", race: None, previous: &[1506],
+            giver: 40522, turn_in: 40495, turn_in_line: 5, ready_line: 6,
+            monsters: &[(0, 1)], collection: None,
+            packages: &[], exp: 113834369, sp: 3113, item_reward: None,
+        },
+        talk: "QNO_AR_060", lines: Lines { offer: 1, again: 1, accepted: 2, refused: 3, progress: 4, full: 4 },
+        limit: QuestLimit::Once, same_day: &[], givers: &[40522], receivers: &[40495],
         sp_exp: 0, gold: 48500, also: &[], returns: &[],
         visits: &[
         ],

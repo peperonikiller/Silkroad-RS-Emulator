@@ -3,7 +3,7 @@
 //! the Forgotten World and the Dungeon of Vicious Shadows.
 //! The number of a copy is part of `Position`, so nothing in one copy is near
 //! anything in another. See docs/systems/dungeon-calls.md,
-//! docs/systems/battlefield-of-infinity.md, docs/systems/pharaoh-tomb.md,
+//! docs/systems/battlefield-of-infinity.md, docs/systems/pharaoh-tomb.md, docs/systems/arabia-dungeon.md,
 //! docs/systems/test-arena.md, docs/systems/white-viper.md, docs/systems/forgotten-world.md and docs/systems/vicious-shadows.md.
 use crate::comp::pos::Position;
 use crate::comp::npc::NPC;
@@ -23,6 +23,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 use std::time::Duration;
 
+mod arabia;
 mod calls;
 mod cave;
 mod clicks;
@@ -58,6 +59,7 @@ pub(crate) use trial::{EnterTrial, TrialSurvived, Warded};
 pub(crate) use vault::FoeFell;
 pub(crate) use scene::{keep_pace, Escort};
 pub(in crate::game) use scene::SHINMOO;
+pub(crate) use arabia::{in_arabia_dungeon, HIDEOUT_GATE};
 pub(crate) use temple::{has_party_monsters, in_temple};
 pub(crate) use tomb::{buildings, front_gate, in_tomb, is_god, TOMB_GATE};
 
@@ -68,9 +70,11 @@ pub(super) fn install(app: &mut App) {
     let battlefields = |settings: Res<GameConfig>| settings.systems.battlefield_of_infinity;
     let entered = |settings: Res<GameConfig>| {
         let systems = &settings.systems;
-        systems.battlefield_of_infinity || systems.pharaoh_tomb || systems.jupiter_temple || systems.vicious_shadows
+        systems.battlefield_of_infinity || systems.pharaoh_tomb || systems.jupiter_temple || systems.arabia_dungeon
+            || systems.vicious_shadows
     };
     let temple = |settings: Res<GameConfig>| settings.systems.jupiter_temple;
+    let arabia = |settings: Res<GameConfig>| settings.systems.arabia_dungeon;
     let shadows = |settings: Res<GameConfig>| settings.systems.vicious_shadows;
     let forgotten = |settings: Res<GameConfig>| settings.systems.forgotten_world;
     let trials = |settings: Res<GameConfig>| settings.systems.test_arena;
@@ -121,6 +125,7 @@ pub(super) fn install(app: &mut App) {
         .add_message::<crate::game::drop::SpawnDrop>()
         .add_systems(PostUpdate, (forgotten::haunt, forgotten::settle_pillars).run_if(forgotten))
         .add_systems(PostUpdate, temple::fall.run_if(temple))
+        .add_systems(PostUpdate, arabia::call_kalia.run_if(arabia))
         .add_systems(Update, temple::pass.run_if(temple).after(keep::keep));
 }
 
@@ -139,7 +144,11 @@ impl Arena {
         if self.shadows {
             systems.vicious_shadows
         } else if let Some(depth) = &self.tomb {
-            if depth.tier.is_some() { systems.jupiter_temple } else { systems.pharaoh_tomb }
+            match depth.front {
+                TOMB_GATE => systems.pharaoh_tomb,
+                temple::GATE => systems.jupiter_temple,
+                _ => systems.arabia_dungeon,
+            }
         } else {
             systems.battlefield_of_infinity
         }
@@ -153,18 +162,28 @@ pub(crate) fn one_map(from: Region, to: Region) -> bool {
 
 /// Whether this building in the field leads into copies, so that its menu shows the way.
 pub(crate) fn leads_inside(gate: u16, settings: &GameConfig) -> bool {
-    gate == TOMB_GATE && settings.systems.pharaoh_tomb || gate == temple::GATE && settings.systems.jupiter_temple
+    match gate {
+        TOMB_GATE => settings.systems.pharaoh_tomb,
+        temple::GATE => settings.systems.jupiter_temple,
+        HIDEOUT_GATE => settings.systems.arabia_dungeon,
+        _ => false,
+    }
 }
 
 /// Whether the switch of the copies behind this gate is off.
 pub(crate) fn closed(gate: u16, settings: &GameConfig) -> bool {
-    [TOMB_GATE, temple::GATE].contains(&gate) && !leads_inside(gate, settings)
+    [TOMB_GATE, temple::GATE, HIDEOUT_GATE].contains(&gate) && !leads_inside(gate, settings)
 }
 
-/// The same for a person in a town. The gate of the priest has its place inside the dungeon, so
-/// `NPC::travel` does not know it.
-pub(crate) fn guides_inside(npc: u32, settings: &GameConfig) -> bool {
+/// The one person who leads to the Vicious Shadows.
+pub(crate) fn is_shadow_priest(npc: u32, settings: &GameConfig) -> bool {
     npc == shadows::PRIEST && settings.systems.vicious_shadows
+}
+
+/// The same for a person in a town. The gate of the priest has its place inside the dungeon, and that
+/// of Kerim leads only into copies, so `NPC::travel` does not show them.
+pub(crate) fn guides_inside(npc: u32, settings: &GameConfig) -> bool {
+    is_shadow_priest(npc, settings) || npc == arabia::KERIM && settings.systems.arabia_dungeon
 }
 
 #[derive(Resource, Default)]

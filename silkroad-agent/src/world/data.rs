@@ -275,7 +275,7 @@ impl WorldData {
                 && building.common.service
                 && (building.common.type_id == silkroad_definitions::TypeId(4, 1, 1, 0)
                     && (gate.respawn_point || Self::city_gate(&gate.code) || crate::game::caves::is_entrance(gate)
-                        || gate.ref_id == crate::game::instance::TOMB_GATE)
+                        || [crate::game::instance::TOMB_GATE, crate::game::instance::HIDEOUT_GATE].contains(&gate.ref_id))
                     || building.common.type_id == silkroad_definitions::TypeId(4, 1, 1, 1)
                         && crate::game::fortress::catalog::is_gate(gate.ref_id)))
                 .then(|| (gate, building, fortresses.contains(&gate.code)))

@@ -276,6 +276,8 @@ pub(crate) struct SystemsConfig {
     pub(crate) pharaoh_tomb: bool,
     /// Only on a server whose highest level is above 110.
     pub(crate) jupiter_temple: bool,
+    /// The Baghdad dungeon and the hideout of Kalia, on a server whose highest level is above 120.
+    pub(crate) arabia_dungeon: bool,
     pub(crate) egypt_temple: bool,
     pub(crate) forgotten_world: bool,
     pub(crate) vicious_shadows: bool,
@@ -342,6 +344,7 @@ impl SystemsConfig {
             dungeon_calls: on,
             pharaoh_tomb: on,
             jupiter_temple: on,
+            arabia_dungeon: on,
             egypt_temple: on,
             forgotten_world: on,
             vicious_shadows: on,

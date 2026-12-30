@@ -36,7 +36,7 @@ fn temple_game() -> Game {
         let place = arena.entrance().position();
         let exits = arena.tomb.as_ref().unwrap().exits.iter().map(|&(gate, building)| (gate, building, place)).collect();
         let lifetime = Duration::from_secs(120 * 60);
-        (arena.gate, Arc::new(Tomb { lifetime, exits, nests: vec![], gods, people: vec![], passages }))
+        (arena.gate, Arc::new(Tomb { lifetime, exits, nests: vec![], gods, later: vec![], people: vec![], passages }))
     };
     let altar = || vec![Portal::for_test()];
     game.app.world_mut().resource_mut::<Instances>().tombs = Some([

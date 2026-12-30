@@ -675,7 +675,7 @@ fn gates_between_two_fields_stand_at_their_places_and_lead_on() {
         let plain = building.common.type_id == silkroad_definitions::TypeId(4, 1, 1, 0);
         if plain && !from.spawn_region.is_dungeon() && !to.spawn_region.is_dungeon() {
             // Only the copies of the tomb and of the temple put up their own gates.
-            let copied = matches!(from.ref_id, 165..=170 | 210..=224);
+            let copied = matches!(from.ref_id, 165..=170 | 210..=224 | 246..=248);
             assert_eq!(placed.contains(&from.ref_id), !copied, "{}", from.code);
         }
     }
@@ -845,9 +845,10 @@ fn arabia_has_gates_people_and_ground() {
     super::load(&media).unwrap();
     let shipped = include_str!("../../../configs/cluster/region_bind_assoc.toml");
     let on: Vec<&str> = shipped.lines().filter_map(|line| line.trim().strip_suffix(" = 1")).filter(|area| area.starts_with("ARABIA_")).collect();
-    assert_eq!(on, ["ARABIA_TOWN", "ARABIA_FIELD_01", "ARABIA_FIELD_02", "ARABIA_FIELD_03"]);
+    assert_eq!(on, ["ARABIA_TOWN", "ARABIA_FIELD_01", "ARABIA_FIELD_02", "ARABIA_FIELD_03", "ARABIA_DUNGEON", "ARABIA_FIELD_02_BOSS"]);
     let areas = areas(&media, &on);
-    let field = |region: Region| areas.is_region_enabled(region.id());
+    // The two dungeons have a test of their own.
+    let field = |region: Region| areas.is_region_enabled(region.id()) && !super::super::instance::in_arabia_dungeon(region);
     let alexandria = [23088u16, 23603].map(Region::from);
     let mesh = silkroad_navmesh::builder::NavmeshBuilder::build_filtered(&load("SILKROAD_DATA_PK2"), |region| {
         field(region) || alexandria.iter().any(|gate| gate.with_grid_neighbours().any(|near| near == region))
@@ -869,7 +870,7 @@ fn arabia_has_gates_people_and_ground() {
         assert!(open(gate, 116, 140) && !open(gate, 115, 140), "to the thieves and back, {gate}");
     }
     for gate in [245, 249] {
-        assert!(!open(gate, 140, 140), "the dungeons are closed, {gate}");
+        assert!(!open(gate, 140, 140), "only the copies are behind {gate}");
     }
     let (people, nests, lost) = census(&media, &navmesh, field);
     assert_eq!((people, nests), (80, 1347));

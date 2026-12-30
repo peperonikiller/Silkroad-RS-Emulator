@@ -1,6 +1,7 @@
 //! The Pharaoh's Tomb: three depths, each with copies for one party. The temple of Jupiter is
 //! built in the same way, see temple.rs. See docs/systems/pharaoh-tomb.md.
 use super::data::{Arena, DungeonConfig, LONGEST_MINUTES};
+use super::arabia;
 use super::temple::{self, Tier};
 use super::Instances;
 use crate::agent::component::Agent;
@@ -39,7 +40,7 @@ pub(super) enum Area {
 }
 
 /// What the game data says about one of the three copies' maps, or about one part of the temple
-/// of Jupiter.
+/// of Jupiter or of the dungeons in Arabia.
 #[derive(Debug, PartialEq)]
 pub(in crate::game) struct Depth {
     /// Its number in gameworlddata.txt.
@@ -102,7 +103,7 @@ fn depths() -> impl Iterator<Item = &'static Depth> {
 }
 
 fn all_parts() -> impl Iterator<Item = &'static Depth> {
-    depths().chain(temple::parts())
+    depths().chain(temple::parts()).chain(arabia::parts())
 }
 
 pub(super) fn one_depth(from: Region, to: Region) -> bool {
@@ -114,7 +115,7 @@ pub(crate) fn in_tomb(region: Region) -> bool {
     depths().any(|depth| depth.holds(region))
 }
 
-/// The gate outside of this part of the tomb or the temple of Jupiter.
+/// The gate outside of this part of the tomb, the temple of Jupiter or the dungeons in Arabia.
 pub(crate) fn front_gate(region: Region) -> Option<u16> {
     all_parts().find(|depth| depth.holds(region)).map(|depth| depth.front)
 }
@@ -124,13 +125,13 @@ pub(crate) fn buildings() -> impl Iterator<Item = u32> {
     all_parts().flat_map(|depth| depth.exits).map(|&(_, building)| building)
 }
 
-/// The five gods of each depth, and the bosses in the temple of Jupiter. There is one of each, and
+/// The five gods of each depth, and the bosses in the temple of Jupiter and in Arabia. There is one of each, and
 /// it does not come back.
 pub(crate) fn is_god(spawn: &silkroad_data::npc_pos::NpcPosition, monster: &RefCharacterData) -> bool {
     let kind = monster.rarity.kind();
     monster.common.service
         && (in_tomb(spawn.region.into()) && kind == EntityRarityType::Unique2
-            || temple::in_temple(spawn.region.into()) && matches!(kind, EntityRarityType::Unique | EntityRarityType::Unique2))
+            || (temple::in_temple(spawn.region.into()) || arabia::in_arabia_dungeon(spawn.region.into())) && matches!(kind, EntityRarityType::Unique | EntityRarityType::Unique2))
 }
 
 impl Depth {
@@ -161,6 +162,8 @@ pub(super) struct Tomb {
     pub(super) exits: Vec<(u16, u32, GlobalPosition)>,
     pub(super) nests: Vec<Nest>,
     pub(super) gods: Vec<(u32, GlobalPosition)>,
+    /// What comes when the first ones have fallen. Only in the hideout of Kalia.
+    pub(super) later: Vec<(u32, GlobalPosition)>,
     /// People, with their headings.
     pub(super) people: Vec<(u32, GlobalPosition, u16, Agent)>,
     pub(super) passages: Vec<temple::Portal>,
@@ -179,7 +182,7 @@ impl Tomb {
         }
         let rules = nest_rules();
         let headings = npc_headings();
-        let (mut nests, mut gods, mut people) = (Vec::new(), Vec::new(), Vec::new());
+        let (mut nests, mut gods, mut later, mut people) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
         let mut seen: Vec<&silkroad_data::npc_pos::NpcPosition> = Vec::new();
         for spawn in npcs.iter().filter(|spawn| depth.holds(spawn.region.into())) {
             let Some(monster) = WorldData::characters().find_id(spawn.npc_id) else { continue };
@@ -198,7 +201,11 @@ impl Tomb {
                     continue;
                 }
             }
-            if is_god(spawn, monster) {
+            let single = is_god(spawn, monster);
+            if arabia::is_hideout(depth) && (single || is_nest(spawn, monster)) {
+                let wave = if arabia::comes_with_kalia(spawn) { &mut later } else { &mut gods };
+                wave.push((monster.ref_id(), place));
+            } else if single {
                 gods.push((monster.ref_id(), place));
             } else if is_nest(spawn, monster) {
                 let key = nest_key(spawn.npc_id, spawn.region, spawn.x, spawn.y, spawn.z);
@@ -206,11 +213,12 @@ impl Tomb {
             }
         }
         let quiet = depth.tier.as_ref().is_some_and(Tier::is_quiet);
-        if nests.is_empty() || gods.is_empty() && !quiet {
+        let nested = !nests.is_empty() || !later.is_empty();
+        if !nested || gods.is_empty() && !quiet {
             return Err("its monsters are not in the client data".into());
         }
         let passages = depth.tier.as_ref().map_or(Ok(None), |tier| tier.first_portal(navmesh, depth))?;
-        Ok(Self { lifetime, exits, nests, gods, people, passages: passages.into_iter().collect() })
+        Ok(Self { lifetime, exits, nests, gods, later, people, passages: passages.into_iter().collect() })
     }
 
     /// Puts everything into the copy of this position. None if no unique ID is left.
@@ -274,17 +282,20 @@ pub(super) fn prepare(
     }
     let mut open = BTreeMap::new();
     if let Some(npcs) = npcs {
+        let arabia = settings.systems.arabia_dungeon
+            && arabia::parts().all(|depth| navmesh.has_region(depth.region.into()));
+        let arabia = arabia.then(|| (&arabia::PARTS[..], lifetime("arabia-dungeon", settings.dungeons.arabia_dungeon.minutes)));
         let tomb = settings.systems.pharaoh_tomb.then(|| (&DEPTHS[..], tomb_lifetime(&settings.dungeons)));
         // Below its level the server does not load the temple, and says so elsewhere.
         let temple = settings.systems.jupiter_temple && navmesh.has_region(temple::ENTRANCE_REGION.into());
         let temple = temple.then(|| (&temple::PARTS[..], lifetime("jupiter-temple", settings.dungeons.jupiter_temple.minutes)));
-        for (arena, lifetime) in tomb.into_iter().chain(temple).flat_map(|(parts, time)| parts.iter().map(move |part| (part, time))) {
+        for (arena, lifetime) in tomb.into_iter().chain(temple).chain(arabia).flat_map(|(parts, time)| parts.iter().map(move |part| (part, time))) {
             let Some(depth) = &arena.tomb else { continue };
             match Tomb::read(depth, lifetime, &npcs, &navmesh) {
                 Ok(tomb) => {
                     open.insert(arena.gate, Arc::new(tomb));
                 },
-                Err(reason) => tracing::warn!(name = arena.name, %reason, "A part of the tomb or the temple stays closed"),
+                Err(reason) => tracing::warn!(name = arena.name, %reason, "A part of the tomb, the temple or Arabia stays closed"),
             }
         }
     }

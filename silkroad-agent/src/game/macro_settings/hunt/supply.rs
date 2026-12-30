@@ -578,7 +578,7 @@ pub(crate) fn drive(
                 let priest = if aim.location().region().id()==0x801a {
                     if !plan.allow_keys || plan.offline {return Err("Enable ticket use and start online for Vicious Shadows")}
                     let (npc,ge,at,_)=npcs.iter().find(|(_,ge,at,_)|
-                        crate::game::instance::guides_inside(ge.ref_id,settings) && dungeon::same_map(pos,at)
+                        crate::game::instance::is_shadow_priest(ge.ref_id,settings) && dungeon::same_map(pos,at)
                     ).ok_or("Vicious Shadows priest unavailable")?;
                     aim=*at;
                     Some((npc,ge.unique_id))
