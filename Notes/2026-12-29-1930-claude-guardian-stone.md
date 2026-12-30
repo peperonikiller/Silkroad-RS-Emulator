@@ -1,6 +1,6 @@
 # The Guardian Stone in the Battlefield of Infinity
 
-Claude (RobinNoop) · In progress · Official-client compatibility, priority 12.
+Claude (RobinNoop) · Handoff · Official-client compatibility, priority 12.
 
 **Branch and pull request:** `feature/guardian-stone`, https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/235
 
@@ -17,7 +17,7 @@ Claude (RobinNoop) · In progress · Official-client compatibility, priority 12.
 
 ## Verification
 
-- The tests for the change are in the branch. The full check has not run yet.
+- Full check on `009edd27`: all that ran passed, 1931 and 372 tests, 12 play scenarios and the mall test. Not run, because files or packages are missing here: two winter boss tests, the GM slot test and seven portal test files.
 - **Official client:** played on the local server at level 110. The stone appears in the middle of the platform with its name and health bar. Six monsters went straight for it. Undefended, it fell in the third wave after about five and a half minutes, with the text of the client, and FoxTempt was back in the town. A shortened fight of two waves ended with "Mission Completed". A Battle Nostrum inside filled about 70% of both bars.
 - Drawing a monster away from the stone is only covered by a test. At level 110 a monster dies before a player reaches the hostility of the stone.
 
