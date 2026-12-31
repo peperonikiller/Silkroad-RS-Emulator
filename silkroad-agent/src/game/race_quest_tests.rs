@@ -302,9 +302,10 @@ impl Audit {
             game.turn_in(id, receiver);
             let mut wrong = Vec::new();
             // Nobody rises above the cap.
-            let due = if level == cap(id) { 0 } else { definition.exp };
+            // The bar of the last level fills up too, but not beyond its end.
+            let due = definition.exp.min(total_exp(cap(id) + 1, 0) - exp);
             let gained = earned(game) - exp;
-            if gained != due.min(total_exp(cap(id), 0) - exp) {
+            if gained != due {
                 wrong.push(format!("EXP {gained} instead of {due}"));
             }
             // The audit brings everything that these quests take, so they pay the highest step.

@@ -20,6 +20,7 @@ Two players in free PvP outside Jangan, level 140, sword skill 18950. Strike unt
 - Two rules that PR 266 changed by accident are back. Four packed tests had failed on main since then: a hidden player, Fear, taunt and Temptation.
   - A monster without any attack that has a chance uses its first one.
   - A monster that is not "wild" (guards of a fortress or a key, robbers, Styria) keeps its target while its attacks cool down.
+- The test that plays every quest expects the experience that PR 259 lets a character keep at the level cap. Two tests had failed on main since then.
 
 ## Verification
 
