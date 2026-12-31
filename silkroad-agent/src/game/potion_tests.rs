@@ -240,6 +240,41 @@ fn projected_full_bars_discard_redundant_healing_independently() {
 }
 
 #[test]
+fn a_full_bar_between_installments_stops_only_its_own_recovery() {
+    for hp_full in [true, false] {
+        let (mut game, who, _peer) = setup();
+        drink(&mut game, who, 17);
+        assert_eq!(advance(&mut game, who, 0), (142, 87));
+
+        // Taking off a bonus item can fill a bar before the next installment.
+        let world = game.app.world_mut();
+        if hp_full {
+            world.get_mut::<Health>(who).unwrap().increase_max(142);
+        } else {
+            world.get_mut::<Mana>(who).unwrap().increase_max(87);
+        }
+        assert_eq!(advance(&mut game, who, 500), (142, 87));
+        let world = game.app.world_mut();
+        world.get_mut::<Health>(who).unwrap().increase_max(2500);
+        world.get_mut::<Mana>(who).unwrap().increase_max(1500);
+
+        let expected = if hp_full { (142, 237) } else { (310, 87) };
+        assert_eq!(advance(&mut game, who, 3500), expected);
+    }
+}
+
+#[test]
+fn full_health_does_not_cancel_pending_zombie_damage() {
+    let (mut game, who, _peer) = setup();
+    drink(&mut game, who, 17);
+    let world = game.app.world_mut();
+    world.get_mut::<ActiveStatusEffects>(who).unwrap().bad_status.apply(BadStatusType::Zombie, 60000, 0, 1, 2);
+    world.get_mut::<Health>(who).unwrap().upgrade(2500);
+    assert_eq!(advance(&mut game, who, 500), (2500, 87));
+    assert_eq!(advance(&mut game, who, 500), (2458, 124));
+}
+
+#[test]
 fn zombie_changes_mid_dose_and_lethal_damage_cancels_the_tail() {
     let (mut game, who, _peer) = setup();
     drink(&mut game, who, 17);

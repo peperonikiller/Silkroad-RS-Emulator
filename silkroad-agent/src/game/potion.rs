@@ -116,6 +116,11 @@ impl PotionRecovery {
         if mp > 0 && mana.current_mana < mana.max_mana {
             mana.regenerate(mp);
         }
+        self.discard_full_bars(status, health, mana);
+        delta < 0
+    }
+
+    fn discard_full_bars(&mut self, status: &ActiveStatusEffects, health: &Health, mana: &Mana) {
         if health.is_dead()
             || (health.current_health >= health.max_health && !status.bad_status.has(BadStatusType::Zombie))
         {
@@ -124,7 +129,6 @@ impl PotionRecovery {
         if health.is_dead() || mana.current_mana >= mana.max_mana {
             self.mp.0.clear();
         }
-        delta < 0
     }
 }
 
@@ -166,6 +170,8 @@ pub(super) fn tick(
         let hp = doses.hp.advance(now);
         let mp = doses.mp.advance(now);
         if hp == 0 && mp == 0 {
+            // Equipment changes and other healing can fill a bar between installments.
+            doses.discard_full_bars(status, &health, &mana);
             continue;
         }
         doses.apply(hp, mp, status, &mut health, &mut mana);
