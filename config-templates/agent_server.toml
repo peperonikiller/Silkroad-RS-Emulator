@@ -36,6 +36,9 @@ data-location = "./Silkroad"
 # "configs/loot"); see docs/loot-tables.md for the full schema.
 # [game.loot]
 # rate = 1.0
+# MONSTER_DROP_LEVEL_GAP. At 6 the first blocked difference is +7.
+# monster-drop-level-gap = 6
+# bypass-gap-uniques-drops = false
 # Blue options and varied white stats on the equipment of monsters. The odds are
 # local, see docs/loot-tables.md.
 # local-drop-stats = true

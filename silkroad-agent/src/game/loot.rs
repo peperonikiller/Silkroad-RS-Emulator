@@ -1,6 +1,8 @@
+use crate::comp::exp::Leveled;
 use crate::comp::monster::{Monster, SpawnedBy};
 use crate::comp::pos::Position;
 use crate::comp::GameEntity;
+use crate::config::{GameConfig, LootConfig};
 use crate::event::EntityDeath;
 use crate::game::drop::SpawnDrop;
 use crate::game::party::Parties;
@@ -85,6 +87,7 @@ impl LootResource {
         items
     }
 
+    #[cfg(test)]
     pub(crate) fn has_plan(&self, monster_ref_id: u32) -> bool {
         self.0.has_plan(monster_ref_id)
     }
@@ -95,11 +98,21 @@ impl LootResource {
     }
 }
 
-/// Generates loot for every dead monster and emits one `SpawnDrop` per item
-/// through the existing drop pipeline.
+impl LootConfig {
+    pub(crate) fn allows_monster_loot(&self, level: u8, monster: u8, rarity: EntityRarity) -> bool {
+        use silkroad_definitions::rarity::EntityRarityType::{Unique, Unique2};
+        level.saturating_sub(monster) <= self.monster_drop_level_gap
+            || (self.bypass_gap_uniques_drops && matches!(rarity.kind(), Unique | Unique2))
+    }
+}
+
+/// Check the credited killer before sharing loot. Quest and event systems
+/// read the death independently and keep their own eligibility checks.
 pub(crate) fn generate_loot(
     mut deaths: MessageReader<EntityDeath>,
     monsters: Query<(&GameEntity, &Monster, &Position, Option<&SpawnedBy>), Without<super::companions::ambush::Raider>>,
+    levels: Query<&Leveled>,
+    settings: Res<GameConfig>,
     tables: Res<LootResource>,
     parties: Res<Parties>,
     mut drops: MessageWriter<SpawnDrop>,
@@ -116,6 +129,16 @@ pub(crate) fn generate_loot(
             continue;
         }
 
+        let Some(mob_level) = tables.0.monster_level(game_entity.ref_id) else {
+            warn_unknown_monster(game_entity.ref_id);
+            continue;
+        };
+        if let Some(level) = event.killer.and_then(|killer| levels.get(killer.0).ok()) {
+            if !settings.loot.allows_monster_loot(level.level_before_rewards(), mob_level, monster.rarity) {
+                continue;
+            }
+        }
+
         let kill = Kill {
             summoned: matches!(origin, Some(SpawnedBy::Monster(_))),
             region: Some(position.location().region().id()),
@@ -126,10 +149,7 @@ pub(crate) fn generate_loot(
             0
         };
         let items = tables.generate_scheduled(game_entity.ref_id, monster.rarity, kill, seconds);
-        if items.is_empty() && !tables.has_plan(game_entity.ref_id) {
-            warn_unknown_monster(game_entity.ref_id);
-            continue;
-        }
+
 
         let shared_party = event.killer.and_then(|killer| parties.loot_party(killer.0));
         if let Some(owner) = event.killer.filter(|_| matches!(origin, Some(SpawnedBy::None | SpawnedBy::Spawner(_)))) {
@@ -321,6 +341,7 @@ mod test {
             .add_message::<BoundGrant>()
             .add_message::<SpawnDrop>()
             .insert_resource(LootResource::new(fixture_tables()))
+            .init_resource::<GameConfig>()
             .init_resource::<Parties>()
             .insert_resource(RecordedDrops::default())
             .add_systems(Update, (generate_loot, record_drops).chain());
@@ -386,6 +407,56 @@ mod test {
             assert_eq!(after - before, count);
             before = after;
         }
+    }
+
+    #[test]
+    fn credited_level_controls_ordinary_and_unique_drops_before_sharing() {
+        use EntityRarityType::{Champion, Elite, Giant, Normal, Unique, Unique2};
+        let mut app = App::new();
+        app.add_message::<EntityDeath>()
+            .add_message::<BoundGrant>()
+            .add_message::<SpawnDrop>()
+            .insert_resource(LootResource::new(fixture_tables()))
+            .init_resource::<GameConfig>()
+            .init_resource::<Parties>()
+            .add_systems(Update, generate_loot);
+        let body = GameEntity { unique_id: 7, ref_id: 100 };
+        let monster = app.world_mut().spawn((
+            body,
+            Monster { target: None, rarity: Normal.into() },
+            Position::new(GlobalPosition(cgmath::Vector3::new(1.0, 2.0, 3.0)), Heading(0.0)),
+        )).id();
+        let actor = GameEntity { unique_id: 8, ref_id: 1907 };
+        let player = app.world_mut().spawn(actor).id();
+        let killer = EntityReference(player, actor);
+        let died = EntityReference(monster, body);
+        let mut kill = |level, kind, party, bypass, count| {
+            app.world_mut().resource_mut::<GameConfig>().loot.bypass_gap_uniques_drops = bypass;
+            app.world_mut().entity_mut(player).insert(level);
+            app.world_mut().get_mut::<Monster>(monster).unwrap().rarity = EntityRarity::new(party, kind);
+            app.world_mut().write_message(EntityDeath { died, killer: Some(killer) });
+            app.update();
+            let drops: Vec<_> = app.world_mut().resource_mut::<Messages<SpawnDrop>>().drain().collect();
+            assert_eq!(drops.len(), count, "{kind:?}, party={party}, bypass={bypass}");
+            assert!(drops.iter().all(|drop| drop.owner == Some(killer)));
+        };
+        // The fixture monster is level 10. Its normal and Unique gold rolls are guaranteed.
+        for party in [false, true] {
+            for kind in [Normal, Champion, Giant, Elite] {
+                kill(Leveled::new(1, 1), kind, party, false, 1);
+                kill(Leveled::new(16, 100), kind, party, false, 1);
+                kill(Leveled::new(17, 17), kind, party, false, 0);
+                kill(Leveled::new(140, 140), kind, party, true, 0);
+            }
+            for kind in [Unique, Unique2] {
+                kill(Leveled::new(16, 16), kind, party, false, 4);
+                kill(Leveled::new(17, 17), kind, party, false, 0);
+                kill(Leveled::new(17, 17), kind, party, true, 4);
+            }
+        }
+        let mut gained = Leveled::new(16, 16);
+        gained.level_up();
+        kill(gained, Normal, false, false, 1);
     }
 
     #[test]
@@ -535,6 +606,11 @@ mod test {
                 .unwrap()
         };
         assert!(read("").local_drop_stats);
+        assert_eq!(read("").monster_drop_level_gap, 6);
+        let custom = read("monster-drop-level-gap = 9\nbypass-gap-uniques-drops = true");
+        assert!(custom.allows_monster_loot(19, 10, EntityRarityType::Giant.into()));
+        assert!(!custom.allows_monster_loot(20, 10, EntityRarityType::Giant.into()));
+        assert!(custom.allows_monster_loot(140, 10, EntityRarityType::Unique.into()));
         let partial = read("rate = 2.0");
         assert!(partial.local_drop_stats && partial.rate == 2.0 && partial.directory == "configs/loot");
         assert!(!read("local-drop-stats = false").local_drop_stats);

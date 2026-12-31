@@ -76,6 +76,11 @@ impl LootTables {
         self.areas.regions.get(&region).copied().filter(|_| !Region::new(region).is_dungeon())
     }
 
+    /// Level used to compile the loot plan for this monster.
+    pub fn monster_level(&self, monster_ref_id: u32) -> Option<u8> {
+        self.plans.get(&monster_ref_id).map(|plan| plan.monster_level)
+    }
+
     pub fn has_plan(&self, monster_ref_id: u32) -> bool {
         self.plans.contains_key(&monster_ref_id)
     }
