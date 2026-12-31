@@ -229,6 +229,13 @@ impl Queue {
         }
     }
 
+    /// A breakup immediately clears the map used by the next 38F5/12.
+    pub(super) fn forget_alliance(&mut self, player: Entity) {
+        if let Some(sheet) = self.sheets.get_mut(&player) {
+            sheet.alliance = None;
+        }
+    }
+
     /// What the client of this member was sent last.
     pub(super) fn sheet(&self, player: Entity) -> Option<&Sheet> {
         self.sheets.get(&player)

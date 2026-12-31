@@ -40,6 +40,7 @@ It adds the guild notice, guild points, guild levels, member titles, guild stora
 | `70FD` | Request | u32 guild | Read | `00D3FCF0` |
 | `B0FD` | Reply | `1`, or `2` and u16 error | Read | `00DB97F0` |
 | `3102` | Push | u32 alliance, u32 crest, u32 leading guild, u8 count, then u32 guild, text name, u8 level, text master, u32 model, u8 members | Read | `007116F0` |
+| `38F5` kind `12` hex | Push | u8 1 then u32 guild leaving, u8 2 then u32 guild expelled, or u8 3 alone for breakup | Read. `00DBAD25`, `00DBAF38`, `00DBB0E4` |
 | `38F5` kind `5` | Push | u8 mask. `04` u8 level, `08` u32 points, `10` wide text title and notice | Read. Other bits are not sent | `00EB5B70` |
 | `38F5` kind `6` | Push | u32 member, u8 mask. `01` u8 level and u8 highest level, `02` u8 logged off, `08` u32 contribution, `80` u16 region | Read. Other bits are not sent | `00EB6400` |
 | `3101` | Push | The roster now carries level, points, title and notice. After the region of a member stand two dates: the last logout and the day of the highest level. The last byte of a member is the "logged off" flag. The roster ends with u8 count and, for each open vote, u32 key, u8 kind, u32 milliseconds | Read | `00712190`, `00721230` |
@@ -91,6 +92,7 @@ It adds the guild notice, guild points, guild levels, member titles, guild stora
 - A guild with items or gold in its storage cannot be disbanded. If a guild disappears because all its characters were deleted, the rows stay in `local_guild_storage` and `local_guild_storage_items`.
 - These two protections also apply while the switch is off.
 - **Alliances.** Both masters stand near each other. The first guild leads. Only its master can invite and expel. If the leading guild leaves, or one guild would remain, the alliance ends. An allied guild cannot be disbanded.
+- **Alliance departures.** After a confirmed commit and before the roster refresh, send one `38F5` kind `12` to online members who still know the old alliance. Leave and expulsion resolve the guild name through `0070BB90` without checking for a missing entry, so skip clients missing that guild. Breakup clears the map at `00DBB149`. The server chooses breakup whenever the transaction dissolves the alliance, including when only two guilds remained. This choice needs a live comparison.
 
 - **Live changes.** A change also reaches the online members of allied guilds, because their alliance page shows the level, the master and the size of each guild. If reading the guild fails, the server tries again after five seconds.
 - **Member list.** The last logout comes from `characters.last_logout`, in UTC. A date has 6 bits for the year since 2000, 4 month, 5 day, 5 hour, 6 minute and 6 second. Month and day start at 1 (`00707F54`), as in the character list. The other date (`00708078`) marks a new highest level for a week. The server does not store that day and sends 0, so the mark appears only while the window is loaded.
@@ -172,7 +174,7 @@ Use a copy of the database.
 5. Open the storage with one member and try it with a second. The second must see the name of the first. Move, split, store and take out items and gold. Close it and open it with the second member.
 6. Close the client while the storage is open. Another member must be able to open it, at the latest after five minutes.
 7. Try to disband the guild with an item in the storage.
-8. Form an alliance with a second guild. Decline once and let the prompt expire once. Then accept, look at the alliance page, leave it and expel a guild.
+8. Form an alliance with a second guild. Decline once and let the prompt expire once. Then accept, look at the alliance page, add a third guild and keep all three alliance windows open. Let the third guild leave, invite it back and expel it. Check the named notice and roster on all sides each time. Let the leader leave and check that the remaining windows clear immediately. Check again after reconnecting.
 9. Watch the member list while members log in and out.
 10. Stand next to a member of another guild and a player without a guild. All must see the guild name and the title. Invite the player, change a title, expel the player. The names must change without a new login.
 11. Raise the level of an allied guild and look at the alliance page of the other guild.
