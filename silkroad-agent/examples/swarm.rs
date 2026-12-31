@@ -399,6 +399,7 @@ struct Stats {
     peak: usize,
     left: usize,
     sessions: u64,
+    total_slots: Option<u64>,
     reservations: u64,
     latency: Vec<u64>,
     frames: u64,
@@ -705,6 +706,7 @@ async fn refresh_sessions(w: &World, stats: &Shared) -> Result<(), Failure> {
         return Err("agent draining".into());
     }
     let mut state = stats.lock().unwrap();
+    state.total_slots = v["total_slots"].as_u64();
     state.sessions = v["sessions"].as_u64().ok_or("missing sessions")?;
     state.reservations = v["reservations"].as_u64().ok_or("missing reservations")?;
     Ok(())
@@ -712,7 +714,7 @@ async fn refresh_sessions(w: &World, stats: &Shared) -> Result<(), Failure> {
 
 fn admission_budget(state: &mut Stats) -> Result<usize, Failure> {
     let used = state.sessions.saturating_add(state.reservations);
-    let cap = POPULATION_LIMIT as u64;
+    let cap = state.total_slots.unwrap_or(1000).saturating_sub(25);
     if used > cap {
         let mut ids: Vec<_> = state.online.keys().copied().collect();
         ids.sort_unstable();
@@ -735,6 +737,17 @@ fn admission_budget(state: &mut Stats) -> Result<usize, Failure> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn configured_slots_keep_twenty_five_free() {
+        let mut s = Stats { total_slots: Some(100), sessions: 74, ..Stats::default() };
+        assert_eq!(admission_budget(&mut s).unwrap(), 1);
+        s.total_slots = Some(10);
+        assert_eq!(admission_budget(&mut s).unwrap(), 0);
+        s.total_slots = Some(10_000);
+        s.sessions = 9970;
+        assert_eq!(admission_budget(&mut s).unwrap(), 5);
+    }
 
     #[test]
     fn account_for_reservations_in_flight_logins_and_pause() {

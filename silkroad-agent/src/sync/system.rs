@@ -5,6 +5,7 @@ use crate::comp::exp::{Experienced, Leveled, SP};
 use crate::comp::gold::GoldPouch;
 use crate::comp::inventory::PlayerInventory;
 use crate::comp::mastery::MasteryKnowledge;
+use crate::comp::monster::Monster;
 use crate::comp::net::Client;
 use crate::comp::player::{Player, StatPoints};
 use crate::comp::pos::Position;
@@ -55,7 +56,7 @@ pub(crate) fn synchronize_updates(
 ) {
     let concealed = sight.concealed();
     let sees_scorner = |victim: Entity, view: &Visibility, buff: &BuffAdded| view.entities_in_radius.iter()
-        .any(|seen| seen.1.unique_id == buff.scorned_by && sight.can_see(victim, seen.0));
+        .any(|seen| seen.1.unique_id == buff.scorned_by && !view.unannounced.contains(seen) && sight.can_see(victim, seen.0));
     for update in update_collector.collect_updates() {
         if let Ok((client, visibility, identity)) = source_query.get(update.source) {
             if let Some(client) = client {
@@ -98,7 +99,8 @@ pub(crate) fn synchronize_updates(
                     // The source sees this player, but may be hidden or just
                     // taken away from their client. 3038 and 3039 for an unknown
                     // character stop the official client (00A0C8AC).
-                    if !view.entities_in_radius.contains(&source) || !sight.can_see(viewer, update.source) {
+                    if !view.entities_in_radius.contains(&source) || view.unannounced.contains(&source)
+                        || !sight.can_see(viewer, update.source) {
                         continue;
                     }
                     if motion && player.character.state != silkroad_game_base::SpawningState::Finished {
@@ -112,7 +114,7 @@ pub(crate) fn synchronize_updates(
                     if matches!(&other_packet, OtherUpdate::BuffAdded(buff) if announced(view, buff)) {
                         continue;
                     }
-                    let Some(packet) = stealth::without_unseen(&other_packet, &concealed, |target| sight.can_see(viewer, target)) else {
+                    let Some(packet) = stealth::without_unseen(&other_packet, &concealed, view, |target| sight.can_see(viewer, target)) else {
                         continue;
                     };
                     client.send(packet);
@@ -160,7 +162,15 @@ pub(crate) fn synchronize_updates(
 pub(crate) fn system_collect_bars_update(
     collector: Res<SynchronizationCollector>,
     mut query: Query<(Entity, &GameEntity, &Health, &Mana), Or<(Changed<Health>, Changed<Mana>)>>,
+    monsters: Query<(Entity, &GameEntity, &Health), (Changed<Health>, With<Monster>, Without<Mana>)>,
 ) {
+    // A monster has no mana. Its losses are told with the hit, only what it regains is new.
+    for (entity, monster, health) in &monsters {
+        if health.collect_change().is_some_and(|change| change > 0) && !health.is_dead() {
+            let update = EntityBarsUpdate::hp(monster.unique_id, EntityBarUpdateSource::Regen, health.current_health);
+            collector.send_update(Update::others_update(entity, update));
+        }
+    }
     for (entity, game_entity, health, mana) in query.iter_mut() {
         match (health.collect_change(), mana.collect_change()) {
             (Some(change_hp), Some(change_mp)) if change_hp > 0 && change_mp > 0 => {
@@ -575,6 +585,9 @@ pub(crate) fn collect_movement_update(
             continue;
         };
 
+        // An idle turn must address the same vehicle as the preceding ride.
+        #[cfg(feature = "riding-horses")]
+        let game_entity = &rides.as_deref().map_or(*game_entity, |r| r.actor(entity, *game_entity));
         let packet = create_movement_packet(game_entity, update);
         collector.send_update(Update::update_all(entity, packet));
     }

@@ -26,6 +26,7 @@ const STRENGTH: std::ops::RangeInclusive<u64> = 30..=80;
 struct Climate {
     wet: WeatherType,
     area: u64,
+    winter: bool,
 }
 
 static CLIMATES: OnceLock<HashMap<u16, Climate>> = OnceLock::new();
@@ -49,6 +50,7 @@ fn climates(text: &str) -> HashMap<u16, Climate> {
                 "Oasis_Kingdom" | "West_China" if has(&["Karakoram", "Pamir"]) => WeatherType::Snow,
                 "West_China" if !has(&["Desert", "Waste", "Tarim"]) => WeatherType::Rain,
                 "CHINA" | "Eu" | "Am" | "Ca" | "FORT_JA_AREA" | "FORT_BJ_AREA" | "FORT_CT_AREA" => WeatherType::Rain,
+                "Oasis_Kingdom" | "West_China" => WeatherType::Clear,
                 _ => return None,
             };
             // A fortress has the sky of the land around it.
@@ -57,10 +59,19 @@ fn climates(text: &str) -> HashMap<u16, Climate> {
                 "FORT_CT_AREA" => "Eu",
                 area => area,
             };
+            let winter = !area.starts_with("FORT_");
             let area = land.bytes().fold(wet as u64, |sum, byte| sum.wrapping_mul(31).wrapping_add(byte.into()));
-            Some((region as u16, Climate { wet, area }))
+            Some((region as u16, Climate { wet, winter, area }))
         })
         .collect()
+}
+
+fn seasonal_sky(climate: Option<Climate>, now: i64, winter: bool) -> (WeatherType, u8) {
+    if winter && climate.is_some_and(|c| c.winter) {
+        (WeatherType::Snow, 60)
+    } else {
+        sky(climate, now)
+    }
 }
 
 /// The same for everybody in an area, also after a restart.
@@ -68,6 +79,7 @@ fn sky(climate: Option<Climate>, now: i64) -> (WeatherType, u8) {
     let Some(climate) = climate else {
         return (WeatherType::Clear, 0);
     };
+    if climate.wet == WeatherType::Clear { return (WeatherType::Clear, 0); }
     let mut roll = climate.area ^ (now.div_euclid(SPELL) as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
     roll = (roll ^ (roll >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
     roll = (roll ^ (roll >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
@@ -81,6 +93,7 @@ fn sky(climate: Option<Climate>, now: i64) -> (WeatherType, u8) {
 
 /// Says it again after every loading screen, because the client starts anew there.
 fn announce(
+    season: Option<Res<super::events::seasonal::Seasonal>>,
     mut loaded: MessageReader<PlayerInputEvent<FinishLoading>>,
     players: Query<(Entity, &Client, &Player, &Position, Has<Recovery>)>,
     mut told: Local<HashMap<Entity, (WeatherType, u8)>>,
@@ -97,7 +110,8 @@ fn announce(
             continue;
         }
         let climate = climates.and_then(|climates| climates.get(&position.location().region().id()).copied());
-        let sky = sky(climate, now);
+        let winter = season.as_ref().is_some_and(|s| s.winter_active()) && position.copy_number() == 0;
+        let sky = seasonal_sky(climate, now, winter);
         if told.get(&entity) != Some(&sky) {
             client.send(WeatherUpdate::new(sky.0, sky.1));
         }
@@ -125,12 +139,26 @@ mod tests {
     #[test]
     fn deserts_caves_and_arenas_stay_dry_and_mountains_get_snow() {
         let climates = climates(TABLE);
-        let wet = |region: u16| climates.get(&region).map(|climate| climate.wet);
+        let wet = |region: u16| climates.get(&region).map(|climate| climate.wet).filter(|w| *w != WeatherType::Clear);
         assert_eq!([100, 101, 102, 301].map(wet), [Some(WeatherType::Rain); 4]);
         assert_eq!(wet(200), Some(WeatherType::Snow));
         assert_eq!([201, 300, 400, (-32767i16) as u16].map(wet), [None; 4]);
-        assert_eq!(climates[&100], climates[&102], "a fortress shares the sky around it");
+        assert_eq!(climates[&100].area, climates[&102].area, "a fortress shares the sky around it");
         assert_ne!(climates[&100].area, climates[&301].area);
+    }
+
+    #[test]
+    fn winter_snow_is_outdoors_and_seasonal() {
+        let map = climates(TABLE);
+        for id in [100, 201, 300, 301] {
+            let c = map.get(&id).copied();
+            assert_eq!(seasonal_sky(c, 0, true), (WeatherType::Snow, 60));
+            assert_eq!(seasonal_sky(c, 0, false), sky(c, 0));
+        }
+        for id in [102, 400, 0x8001] {
+            let c = map.get(&id).copied();
+            assert_eq!(seasonal_sky(c, 0, true), sky(c, 0));
+        }
     }
 
     #[test]

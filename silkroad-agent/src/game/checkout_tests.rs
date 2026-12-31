@@ -1215,7 +1215,7 @@ fn berserk_refill_commits_gauge_and_stack_together() -> Result<(), sqlx::Error> 
             magic: [0; 11], advanced: 0, sockets: [-1; 3], reference: items.find_id(id).unwrap(),
             variance: None, type_data: ItemTypeData::Consumable { amount: if id == 24778 { 2 } else { 1 } },
         }).unwrap();
-        assert_eq!(plan(&inv, &request, 2).is_ok(), !matches!(id, 5921 | 10485 | 41709), "item {id}");
+        assert_eq!(plan(&inv, &request, 2).is_ok(), id != 41709, "item {id}");
     }
     assert!(plan(&inv, &request, 5).is_err());
     for bad in [

@@ -39,3 +39,12 @@ test("caravan overrides are bounded integers and reach the game configuration", 
         assert.throws(()=>config(invalid));
     }
 });
+
+test("server slots have one shared integer limit", async () => {
+    const { fields } = await import("./settings.mjs");
+    const key = "max-player-count";
+    assert.equal(fields.find(f => f.key === key).default, 1000);
+    const slots = n => agentOverlay(validateSettings({ overrides: { [key]: n }, zones: [] }))[key];
+    for (const n of [1, 1000, 10000]) assert.equal(slots(n), n);
+    for (const n of [0, 1.5, 10001]) assert.throws(() => slots(n));
+});

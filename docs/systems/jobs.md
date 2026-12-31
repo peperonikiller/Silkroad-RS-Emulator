@@ -70,6 +70,43 @@ The client reads a player with a hunter or thief outfit differently: three more 
 - When the outfit changes, the player disappears for everybody nearby and comes back one tick later. The client reads the name and guild only when a player appears. Until then nearby clients get nothing that names the player. The client reads 3038 and 3039 without checking that it knows the character (00DD7AD8, 00DD7F93, 00A0C8AC), so either of them in between stops it. The new appearance already carries the outfit. `synchronize_updates` therefore asks each viewer whether it knows the source. The `-Outfit` switch of `tools/recovery/Test-Recovery1696.ps1` checks the order with two connections.
 - The database answers before the player sees a result. If the answer is lost, wallet and bag stay locked and the player is disconnected.
 
+## Job equipment
+
+The job window has eleven cells for the gear that hunters and thieves [craft](crafting.md): item types 3/4/1 to 3/4/3 for a hunter and 3/4/4 to 3/4/6 for a thief. It is part of the `jobs` switch and needs no migration.
+
+| Cell | Piece | Saved in slot |
+| --- | --- | --- |
+| 0 head, 1 chest, 2 shoulders, 3 hands, 4 legs, 5 feet | 3/4/1 and 3/4/4 | 242 to 247 |
+| 6 weapon | 3/4/2 and 3/4/5 | 248 |
+| 7 earring, 8 necklace, 9 and 10 rings | 3/4/3 and 3/4/6 | 249 to 252 |
+
+The cells are read from `00AEDAE5` to `00AEDBE2` and the table `00AEE080`. A right click names cell 10 for a ring only if 9 is taken and 10 is free.
+
+| ID | Direction | Layout | Evidence | Client address |
+| --- | --- | --- | --- | --- |
+| `7034` op `2F` | Request | u8 raw bag slot, u8 cell, u16 | Read. The client writes the u16 but never sets it, so the server ignores it | `00881C36`, codec `008782C0` |
+| `7034` op `30` | Request | u8 cell, u8 raw bag slot, u16 | The same | `00884239`, codec `008782C0` |
+| `B034` op `2F`, `30` | Reply | The same two bytes and u16 amount. No list of further rows, unlike avatar clothes | Read | `00D98C68`, `00D98C76`, `00DB303B` |
+| `3013` | Own character | Fourth item list: size 11, count, then u8 cell and the complete item each | Read | |
+| `B533` code `9015` | Refusal | A character of the account still wears job equipment | Read | `00CDACFF` |
+
+- **Read:** the first requirement of every piece is of type 4 (hunter) or 3 (thief) with 20, 50, 80, 100 or 120. The client has "job level too low" (`188F`, `00CDF2A9`) in the list of this reply, so it is the job level.
+- **Read:** a job cannot be left while any character of the account wears such a piece.
+- **Local reading:** the gear adds to the values of the character only while the outfit of the same job is worn. The client's texts call it equipment for the job, but no text says when it counts.
+- **Local reading:** it can be changed everywhere and without the outfit. The limits of the outfit (town, party, pause) are not applied to it.
+- Other players do not see it. `3038` and `3039` are not sent.
+- Worn pieces are no bag items and no other message can name them.
+
+| Refusal | Code |
+| --- | --- |
+| No job equipment, or the wrong cell | `180E` |
+| Gear of the other job, or no job | `18A3` |
+| Job level too low | `188F` |
+| Empty cell or no bag cell | `03` |
+| Dead, busy or trading | `181E` |
+
+An older build cannot load a character with rows in 242 to 252. Before going back, move them to free bag slots.
+
 ## Job experience
 
 What the client's data says:

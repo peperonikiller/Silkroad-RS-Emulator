@@ -7,6 +7,7 @@ use crate::game::events::claims::{Claim, Claims};
 use crate::game::collection::Talisman;
 use crate::game::quest::QuestJournal;
 use crate::game::stall::Decoration;
+use silkroad_agent_persistence::SavedStats;
 
 /// The new values are complete, not differences, so that the stored state
 /// equals the live state from which the change was planned.
@@ -24,6 +25,8 @@ pub(in crate::game) enum Progress {
     Boost(Vec<Boost>),
     StallDecoration(Decoration),
     Talisman(Talisman),
+    /// Strength and intelligence that become free points again, and the values that remain.
+    Stats { strength: u16, intelligence: u16, left: SavedStats },
 }
 
 pub(super) type ProgressParts = (
@@ -142,6 +145,16 @@ impl Progress {
                 .execute(&mut **tx)
                 .await?
             },
+            // The stats are saved now and then, so the row can be older.
+            Self::Stats { left, .. } => {
+                sqlx::query("UPDATE characters SET strength = $2, intelligence = $3, stat_points = $4 WHERE id = $1")
+                    .bind(character)
+                    .bind(left.strength as i16)
+                    .bind(left.intelligence as i16)
+                    .bind(left.points as i16)
+                    .execute(&mut **tx)
+                    .await?
+            },
             // A page that is in the book already changes no row.
             Self::Talisman(talisman) => {
                 sqlx::query(
@@ -227,6 +240,8 @@ impl Progress {
                 }
                 return;
             },
+            // `checkout::finish` holds the stats.
+            Self::Stats { .. } => return,
             Self::Event(claim) => {
                 if let Some(claims) = claims {
                     claims.record(claim);

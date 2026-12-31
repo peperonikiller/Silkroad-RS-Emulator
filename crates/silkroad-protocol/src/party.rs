@@ -118,6 +118,9 @@ pub enum PartyInvitation {
     Join { inviter: u32, settings: u8 },
     #[silkroad(value = 4)]
     Resurrection { inviter: u32 },
+    /// 1.696 at 00DC2CB2 asks for consent to the special resurrection's mutation.
+    #[silkroad(value = 8)]
+    SpecialResurrection { inviter: u32 },
     #[silkroad(value = 5)]
     Guild { uid: u32, sender: String, guild: String },
     /// The guardian must be in view of the invited player.
@@ -407,6 +410,29 @@ pub fn register_agent_packets(builder: PacketRegistryBuilder) -> PacketRegistryB
 mod tests {
     use super::*;
     use skrillax_serde::SerdeContext;
+
+    #[test]
+    fn v1696_special_resurrection_uses_the_shared_invitation_answer() {
+        let ctx = SerdeContext::default();
+        let inviter = 0x12345678;
+        for (prompt, kind) in [
+            (PartyInvitation::Resurrection { inviter }, 4),
+            (PartyInvitation::SpecialResurrection { inviter }, 8),
+        ] {
+            let mut bytes = bytes::BytesMut::new();
+            prompt.write_to(&mut bytes, &ctx).unwrap();
+            assert_eq!(bytes.as_ref(), &[kind, 0x78, 0x56, 0x34, 0x12]);
+        }
+
+        // 0086614B and 00866172 write 01 followed by the dialog result, even for No.
+        for result in [0u8, 1] {
+            let wire = [1, result];
+            let mut input = &wire[..];
+            let reply = InvitationAnswer::read_from(&mut input, &ctx).unwrap();
+            assert!(matches!(reply, InvitationAnswer::Accept { answer } if answer == result));
+            assert!(input.is_empty());
+        }
+    }
 
     #[test]
     fn the_width_of_shared_loot_depends_on_the_item() {

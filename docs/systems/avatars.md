@@ -14,7 +14,7 @@ Read from `00AE9560`. The item data gives the type.
 | 3 other clothes | 3/1/13/4 | 253 |
 | 4 Devil's Spirit | 3/1/14/1 | 16 |
 
-All of them are rows of `character_items`, so a change of clothes is stored in one transaction with the bag. Slot 253 exists because the bag starts at 17 and spirits were already in 16. The bag ends at 252 at the latest, and the client itself knows no bag slot above 119.
+All of them are rows of `character_items`, so a change of clothes is stored in one transaction with the bag. Slot 253 exists because the bag starts at 17 and spirits were already in 16. The bag ends at 241 at the latest, because 242 to 252 hold [job equipment](jobs.md#job-equipment), and the client itself knows no bag slot above 119.
 
 ## Messages
 

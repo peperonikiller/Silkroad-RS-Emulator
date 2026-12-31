@@ -428,14 +428,14 @@ pub(crate) fn handle_character_join_received(
         let quest_journal = QuestJournal::restore(&mut loaded, &starter_quests, settings.max_level);
         let berserk_level = BerserkLevel(loaded.berserk_level);
         let macro_session = MacroSession::restore(std::mem::take(&mut loaded.macro_settings));
-        let player = Player::from_loaded(playing.0.clone(), &loaded, &inventory);
+        let player = Player::from_loaded(playing.0.clone(), &loaded);
         let gold = GoldPouch::new(loaded.gold);
         // Normalize legacy Rust shortcuts without discarding unknown client actions.
         for (_, kind, data) in &mut loaded.hotbar {
             if *kind == 2 {
                 *kind = HotbarItem::SKILL;
             } else if *kind == 1 {
-                if let Some(item) = loaded.items.iter().find(|it| (17..=252).contains(&it.slot) && it.reference_id == *data) {
+                if let Some(item) = loaded.items.iter().find(|it| (17..=241).contains(&it.slot) && it.reference_id == *data) {
                     *kind = HotbarItem::INVENTORY;
                     *data = u32::from(item.slot);
                 }
@@ -468,25 +468,35 @@ pub(crate) fn handle_character_join_received(
         };
         let last_synchronized_equipment = LastSynchronizedEquipment::from_inventory(&inventory);
 
-        let dead = player.character.current_hp == 0;
+        let bundle = PlayerBundle::new(
+            player,
+            game_entity,
+            inventory,
+            gold,
+            agent,
+            position,
+            Visibility::with_radius(500.),
+            hotbar,
+        );
+        let dead = bundle.player.character.current_hp == 0;
         client.send(CharacterJoinResponse::success());
         let markers = send_spawn(
             client,
-            &game_entity,
-            &player.character,
-            &player.user,
-            player.preferences.guide_flags,
+            &bundle.game_entity,
+            &bundle.player.character,
+            &bundle.player.user,
+            bundle.player.preferences.guide_flags,
             berserk_level,
             BodyState::None,
             0,
             crate::game::arena::TeamMarks::default(),
-            &inventory,
-            &position,
-            &agent,
+            &bundle.inventory,
+            &bundle.pos,
+            &bundle.agent,
             settings.max_level,
             crate::game::events::client_flags(&settings),
             &settings.masteries,
-            &hotbar,
+            &bundle.hotbar,
             &macro_session,
             &quest_journal,
             &starter_quests,
@@ -500,16 +510,7 @@ pub(crate) fn handle_character_join_received(
 
         cmd.entity(entity)
             .insert((
-                PlayerBundle::new(
-                    player,
-                    game_entity,
-                    inventory,
-                    gold,
-                    agent,
-                    position,
-                    Visibility::with_radius(500.),
-                    hotbar,
-                ),
+                bundle,
                 last_synchronized_equipment,
                 quest_journal,
                 quest_session,
@@ -751,18 +752,26 @@ pub(crate) fn send_spawn(
 
     let mut inventory_items = Vec::new();
     let mut avatar_items = Vec::new();
+    let mut job_items = Vec::new();
     for (slot, item) in inventory.items() {
         let avatar = crate::game::avatars::cell(slot);
+        let job = crate::game::jobs::gear::cell(slot);
         let mut content_data = crate::game::chest::build_item_content_data(item);
         if let Some(state) = pets.and_then(|pets| pets.resting_scroll(item)) {
             content_data.pet_state = Some(state);
         }
         let entry = InventoryItemData {
-            slot: avatar.unwrap_or_else(|| slot.into()),
+            slot: avatar.or(job).unwrap_or_else(|| slot.into()),
             rent_data: crate::game::devil::rent(item),
             content_data,
         };
-        if avatar.is_some() { avatar_items.push(entry); } else { inventory_items.push(entry); }
+        if avatar.is_some() {
+            avatar_items.push(entry);
+        } else if job.is_some() {
+            job_items.push(entry);
+        } else {
+            inventory_items.push(entry);
+        }
     }
 
     let mut skills = skills::SpawnSkills::new(&character_data.skills, WorldData::skills(), crate::agent::chain::is_follow_up);
@@ -818,6 +827,7 @@ pub(crate) fn send_spawn(
         user.permissions.can_open_console(),
         skills.shortcuts(hotbar),
     );
+    spawn.job_bag = BagContent::new(crate::game::jobs::gear::CELLS, job_items);
     if let Some(career) = career {
         spawn.specialty_bag = career.specialty_bag(user.job, character_data.skills.iter().copied());
     }

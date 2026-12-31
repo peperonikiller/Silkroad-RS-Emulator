@@ -66,3 +66,27 @@ Install the matching game agent, apply migration `20261231220000_world_sightings
 Display preferences and up to 80 saved topics are local to the signed-in account on this browser. Forum reads still enforce access checks.
 
 The F10 cart belongs to one ten-minute game shop session. Opening a new session clears it. Add up to 30 packs, adjust quantities and review both Silk totals before confirming once. Each pack is delivered to the Item Chest. The database rolls back the entire order if any delivery or debit fails. Single-item Review is still available.
+
+## Optional Discord integration
+
+Use the public website over HTTPS. Review the public Terms of Service at /community/discord-terms and privacy policy at /community/discord-privacy before adding their full HTTPS URLs in the Discord Developer Portal. Customize the operator, support links and service rules for your deployment.
+
+Apply the game migration for community activity. On an existing website apply discord.sql once as the database owner. Fresh provisioning includes it. Keep the portal and agent on the same shard. Install the locked dependencies with npm ci --ignore-scripts --omit=dev.
+
+Create a Discord application, add the exact HTTPS redirect /community/discord/callback on the public host, and leave the Interactions Endpoint URL empty. Run Discord-Setup.ps1 locally as the Windows account hosting the website. Supply -GuildId for the server and -StatsId, -StatusId and -GlobalsId for the three text channels. The form reads the public host from community.json. Invite the bot with bot and applications.commands scopes. Only View Channels and Send Messages are needed, with no privileged intents. Restrict those permissions to the intended channels. The protected settings stay in the Windows user's SMC directory. The website reloads them automatically.
+
+Players sign in normally, open Manage account, enter their current password and approve Discord. One Discord identity maps to one account. Only identify is requested. Login and unlink use the normal HTTPS site. Discord sessions cannot administer the website. Unlinking ends those sessions. Discord sign-in never changes the game password or secondary code.
+
+Use /stats in #rusty-bot for a private reply. The highest level and guild reflect the highest active character. The current shard's active characters contribute to totals. Kills and gameplay gold changes start at the migration date. Transfers, storage, dropped gold and real money are excluded. Counters are asynchronous and not an accounting ledger.
+
+#server-status has a single editable status post with an online count, transition notices and restart warnings from the shard. The bot polls for health and updates the count at most once per minute. #globals carries only accepted public Global chat scrolls. It suppresses mentions and uses yellow ANSI formatting on clients that support it. Item links become [item]. During downtime the relay lease expires after 30 seconds. On reconnect the bot discards lines more than 90 seconds old. Joining Discord does not automatically link an account.
+
+### Optional membership roles
+
+Enable Server Members Intent in the Discord Developer Portal and grant the bot Manage Roles. Keep the bot above Members, Player and [GM] and below privileged roles. These three automatic roles need zero server permissions. Use channel overrides for access. Give the bot explicit View Channel and Send Messages access in the protected category so it can still post and handle commands. Deny View Channel to @everyone and allow it for Player and Staff. Test before hiding existing channels.
+
+In the local SMC settings directory, create discord-roles-GUILDID.json with the actual guild ID in its filename. Set the JSON keys `members`, `player`, `gm` and `staff` to the respective Discord role IDs as strings. Reload the portal. The file is optional and belongs outside source control. No message content intent is required.
+
+After startup and every 30 seconds after each pass, the bot reconciles human members who have completed screening. Members is automatic. Player mirrors the website link and [GM] mirrors Staff. Assign Staff, Developer, Lead Developer and Supporter manually. Never use the managed labels for privileged access. During downtime role removal waits for the next successful pass. If sync fails, verify names, IDs, permissions and hierarchy. Disabling sync leaves existing assignments in place.
+
+Run node --test discord.test.mjs discord-roles.test.mjs against a disposable portal database as described above. Discord replies are mocked. To verify a deployment, link a test account, sign out, sign in with Discord, run /stats from that account, and compare a single Global scroll in game and in #globals. Check that unlinking invalidates the Discord session.

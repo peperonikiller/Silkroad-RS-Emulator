@@ -61,7 +61,7 @@ pub(super) fn fight(
     mut requests: MessageReader<PlayerInputEvent<CompanionRequest>>,
     mut companions: ResMut<Companions>,
     #[cfg(feature = "riding-horses")] rides: Option<Res<crate::game::mounts::Rides>>,
-    owners: Query<(Collector, &Visibility), Without<Recovery>>,
+    owners: Query<(Collector, &Visibility), (Without<Recovery>, Without<crate::game::arrival::Untouchable>)>,
     monsters: Query<Prey, (With<Monster>, Without<Dead>)>,
     clients: Query<&Client, Without<Recovery>>,
     (lookup, nav, ids, time): (Res<EntityLookup>, Res<Navmesh>, Res<ActionIdCounter>, Res<Time>),

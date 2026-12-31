@@ -17,7 +17,7 @@ A monster death costs 2% of the current level requirement by default. The rate a
 
 ## Getting it back
 
-A resurrection returns part of the actual EXP lost. If the refund fills the lower bar, the character regains the level and keeps the excess EXP. The reset carries the restored level and EXP together.
+A resurrection returns part of the actual EXP lost. If the refund fills the lower bar, the character regains the level and keeps the excess EXP. The client gets the gain as `3056`.
 
 | Way | Part | Source |
 | --- | --- | --- |
@@ -26,6 +26,15 @@ A resurrection returns part of the actual EXP lost. If the refund fills the lowe
 | Return point, free revival of beginners | nothing | |
 
 The amount is kept in memory. Signing out while dead forgets it.
+
+## Standing up on the spot
+
+A resurrection skill, a resurrection scroll and the free revival of beginners raise the character where the body lies. There is no loading screen. Only the way back to town, and the starting places of an arena, a fortress war or the temple, load the world again with `34B5`.
+
+1. `30BF` with 0 and 1 goes to the player and everybody nearby. For the own character the client also closes the death window (`00DDA4D6`).
+2. `3057` brings the new HP and MP.
+3. `3056` brings the returned experience as a gain. If it gives the lost level back, the client counts up by itself.
+4. `B0BD` shows the status that the special resurrection of the Cleric leaves behind.
 
 ## Free revival at the present point
 
@@ -44,11 +53,12 @@ could revive on the spot. The other two could wait for help or return to town.
 | ID | Direction | Layout | Evidence | Client address |
 | --- | --- | --- | --- | --- |
 | `3053` | request | u8 mode, `81` for the return point or `82` for free revival on the spot | Death dialog and RebirthRequest | `00BB3C49` (eligibility) |
+| `30BF` | update | u32 character, u8 0, u8 life: 1 stands up, 2 is dead | Read | `00DDA3E0` |
 | `3056` | update | u32 source, i64 experience, i64 skill experience, u8 flags and more | Read | `00DDB810` |
 
 - A negative experience takes the branch at `00DDBCD4`. The client lowers the bar and prints `UIIT_MSG_STATE_LOSE_EXP`, "[%I64d] experience points lost."
 - If the experience falls below zero, the client itself goes down a level, with assertions that the level was above 5. Send the whole loss once, including any shortfall taken from the prior level.
-- What a resurrection returns comes with the character data after the reset, without a message.
+- What a resurrection returns is a positive `3056`. The client prints the gained experience.
 - The Rust client reads the field as unsigned. It has to treat it as signed to show a loss.
 
 ## Test with the official client
@@ -58,7 +68,7 @@ could revive on the spot. The other two could wait for help or return to town.
 3. Die at level 4. Nothing is lost.
 4. Turn free PvP on, wait for the cape, and let a monster kill you. The loss is the same. Repeat with a job outfit.
 5. Let a second player with a cape kill you. Nothing is lost.
-6. Die and let a Force or Cleric character resurrect you, then use a scroll of 60 percent after another death. The bar shows the returned part on arrival.
+6. Die and let a Force or Cleric character resurrect you, then use a scroll of 60 percent after another death. You stand up on the spot without a loading screen and the bar shows the returned part.
 7. Sign out and in. The experience is the same.
 
 ## Party resurrection in the official client

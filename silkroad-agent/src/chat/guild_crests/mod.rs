@@ -337,7 +337,7 @@ pub(crate) async fn web_write(
         || order.picture.is_some() != pixels.is_some() { return Ok(false); }
     let stored: Option<(i16,i16)> = sqlx::query_as(
         "SELECT slot,amount FROM character_items WHERE character_id=$1 AND item_obj_id=$2
-         AND slot BETWEEN 17 AND 252 AND amount>0 ORDER BY slot LIMIT 1 FOR UPDATE"
+         AND slot BETWEEN 17 AND 241 AND amount>0 ORDER BY slot LIMIT 1 FOR UPDATE"
     ).bind(actor).bind(id as i32).fetch_optional(&mut *db).await?;
     let Some(item) = stored.and_then(|(slot,n)| Spend::stored_crest(slot,id as i32,n)) else { return Ok(false) };
     Ok(store::write(db, actor, guild, &order, item).await? == Outcome::Done)

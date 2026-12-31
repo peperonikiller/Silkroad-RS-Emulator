@@ -69,6 +69,10 @@ impl CapacityController {
         }
     }
 
+    pub(crate) fn total_slots(&self) -> u16 {
+        self.inner.max
+    }
+
     pub fn usage(&self) -> f32 {
         self.inner.usage()
     }

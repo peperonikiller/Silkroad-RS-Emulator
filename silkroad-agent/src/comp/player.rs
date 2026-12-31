@@ -45,14 +45,13 @@ impl Player {
         enabled && level.max(highest) <= 20
     }
 
-    pub fn from_loaded(mut user: ServerUser, loaded: &WorldJoinCharacter, inventory: &PlayerInventory) -> Self {
+    pub fn from_loaded(mut user: ServerUser, loaded: &WorldJoinCharacter) -> Self {
         user.permissions = user.permissions.for_character(loaded.game_master, &loaded.name);
         let race = match loaded.race {
             LoadedRace::Chinese => Race::Chinese,
             LoadedRace::European => Race::European,
         };
         let stats = Stats::new_preallocated(loaded.strength, loaded.intelligence);
-        let (hp, mp) = crate::game::combat_stats::equipment_bonuses(Some(inventory)).limits(stats, loaded.level);
         let character = Character {
             id: loaded.id,
             name: loaded.name.clone(),
@@ -65,8 +64,8 @@ impl Player {
             sp_exp: loaded.skill_experience,
             stats,
             stat_points: loaded.stat_points,
-            current_hp: loaded.current_hp.min(hp),
-            current_mp: loaded.current_mp.min(mp),
+            current_hp: loaded.current_hp,
+            current_mp: loaded.current_mp,
             berserk_points: loaded.berserk_points,
             gold: loaded.gold,
             beginner_mark: Self::beginner_mark(loaded.beginner_mark, loaded.level, loaded.max_level),
@@ -191,12 +190,12 @@ pub(crate) struct FlowerBuff {
 
 #[derive(Bundle)]
 pub(crate) struct PlayerBundle {
-    player: Player,
-    inventory: PlayerInventory,
+    pub(crate) player: Player,
+    pub(crate) inventory: PlayerInventory,
     gold: GoldPouch,
-    game_entity: GameEntity,
-    agent: Agent,
-    pos: Position,
+    pub(crate) game_entity: GameEntity,
+    pub(crate) agent: Agent,
+    pub(crate) pos: Position,
     buff: Buffed,
     visibility: Visibility,
     state_queue: AgentStateQueue,
@@ -213,14 +212,25 @@ pub(crate) struct PlayerBundle {
     masteries: MasteryKnowledge,
     skills: SkillBook,
     race: CharacterRace,
-    hotbar: Hotbar,
+    pub(crate) hotbar: Hotbar,
     status: ActiveStatusEffects,
     natural_recovery: crate::game::natural_recovery::NaturalRecovery,
 }
 
+fn login_vitals(character: &mut Character, points: &StatPoints, status: &ActiveStatusEffects) -> (Health, Mana) {
+    let (max_health, max_mana) =
+        crate::game::combat_stats::vital_limits(character.level, points, status.equipment, Some(status));
+    character.current_hp = character.current_hp.min(max_health);
+    character.current_mp = character.current_mp.min(max_mana);
+    (
+        Health { current_health: character.current_hp, max_health, change: None },
+        Mana { current_mana: character.current_mp, max_mana, change: None },
+    )
+}
+
 impl PlayerBundle {
     pub fn new(
-        player: Player,
+        mut player: Player,
         game_entity: GameEntity,
         inventory: PlayerInventory,
         gold: GoldPouch,
@@ -231,17 +241,15 @@ impl PlayerBundle {
     ) -> Self {
         let stat_points = StatPoints::new(player.character.stats, player.character.stat_points);
         let level = player.character.level;
-        let (max_hp, max_mana) =
-            crate::game::combat_stats::equipment_bonuses(Some(&inventory)).limits(stat_points.stats(), level);
-        let initial_hp = player.character.current_hp.min(max_hp);
-        let initial_mp = player.character.current_mp.min(max_mana);
         let sp = player.character.sp;
         let sp_exp = player.character.sp_exp;
         let exp = player.character.exp;
-        let max_level = player.character.max_level;
+        let level = Leveled::new(level, player.character.max_level);
         let master_knowledge = MasteryKnowledge::new(&player.character.masteries);
         let skills = SkillBook::new(&player.character.skills);
         let race = player.character.race.into();
+        let status = crate::game::passive::on_login(&skills, &inventory, &level, &stat_points);
+        let (health, mana) = login_vitals(&mut player.character, &stat_points, &status);
         Self {
             player,
             game_entity,
@@ -254,18 +262,10 @@ impl PlayerBundle {
             state_queue: Default::default(),
             speed: MovementState::default_player(),
             damage_receiver: DamageReceiver::default(),
-            health: Health {
-                current_health: initial_hp,
-                max_health: max_hp,
-                change: None,
-            },
-            mana: Mana {
-                current_mana: initial_mp,
-                max_mana,
-                change: None,
-            },
+            health,
+            mana,
             sp: SP::new(sp),
-            level: Leveled::new(level, max_level),
+            level,
             exp: Experienced::new(exp, sp_exp as u64),
             goal: GoalTracker::default(),
             persistence: Persistable,
@@ -274,7 +274,7 @@ impl PlayerBundle {
             skills,
             race,
             hotbar,
-            status: ActiveStatusEffects::default(),
+            status,
             natural_recovery: Default::default(),
         }
     }
@@ -339,6 +339,14 @@ impl StatPoints {
         self.has_gained_points = true;
     }
 
+    /// Spent points become free again. A point that was spent meanwhile stays spent.
+    pub(crate) fn take_back(&mut self, strength: u16, intelligence: u16) {
+        let taken = (strength.min(self.stats.strength()), intelligence.min(self.stats.intelligence()));
+        self.stats = Stats::new(self.stats.strength() - taken.0, self.stats.intelligence() - taken.1);
+        self.has_spent_points = true;
+        self.gain_points(taken.0.saturating_add(taken.1));
+    }
+
     /// Official Silkroad level-up stat award (verified SR_GameServer.exe Phase 1D):
     /// +1 base STR, +1 base INT, and +3 allocatable free stat points.
     pub(crate) fn apply_level_up(&mut self) {
@@ -362,5 +370,62 @@ impl Reset for StatPoints {
     fn reset(&mut self) {
         self.has_gained_points = false;
         self.has_spent_points = false;
+    }
+}
+
+#[cfg(test)]
+mod login_tests {
+    use super::*;
+    use crate::game::status::{build_skill_buff, tests::dummy_skill};
+    use silkroad_data::skilldata::{SkillParam, SkillType};
+
+    #[test]
+    fn login_preserves_passive_vitals_without_healing_or_reviving() {
+        let skill = dummy_skill(
+            SkillType::Passive,
+            vec![
+                SkillParam::IncreaseHP { absolute: 102, percent: 0 },
+                SkillParam::IncreaseMP { absolute: 80, percent: 0 },
+            ],
+        );
+        let mut status = ActiveStatusEffects::default();
+        status.passives.push(build_skill_buff(&skill, 0, 1277, 1277));
+        let mut character = Player::for_test("Passive").character;
+        character.level = 40;
+        character.stats = Stats::new_preallocated(59, 59);
+        let points = StatPoints::new(character.stats, 117);
+        for (saved, expected) in [
+            ((1379, 1357), (1379, 1357)),
+            ((1300, 1290), (1300, 1290)),
+            ((1474, 2000), (1379, 1357)),
+            ((0, 0), (0, 0)),
+        ] {
+            (character.current_hp, character.current_mp) = saved;
+            let (hp, mp) = login_vitals(&mut character, &points, &status);
+            assert_eq!((hp.max_health, mp.max_mana), (1379, 1357));
+            assert_eq!((hp.current_health, mp.current_mana), expected);
+            assert_eq!((character.current_hp, character.current_mp), expected);
+            assert_eq!((hp.change, mp.change), (None, None));
+        }
+    }
+
+    #[test]
+    #[ignore = "requires the local Media pack"]
+    fn login_tracks_cheolsam_rank_after_withdrawal() {
+        let mut character = Player::for_test("Cheolsam").character;
+        character.level = 40;
+        let points = StatPoints::new(Stats::new_preallocated(59, 59), 117);
+        let inv = PlayerInventory::for_test(22);
+        let level = Leveled::new(40, 40);
+        for (rank, expected) in [(2, 1474), (1, 1379), (0, 1277)] {
+            let skills = if rank == 0 { SkillBook::new(&[]) } else { SkillBook::new(&[(215, rank)]) };
+            let status = crate::game::passive::passives_for_test(
+                crate::world::packed_test_skills(), &skills, &inv, &level, &points,
+            );
+            character.current_hp = 1474;
+            let (hp, mp) = login_vitals(&mut character, &points, &status);
+            assert_eq!((character.current_hp, hp.current_health, hp.max_health), (expected, expected, expected));
+            assert_eq!(mp.max_mana, 1277);
+        }
     }
 }

@@ -602,6 +602,59 @@ fn rogues(app: &mut App, skills: &[&RefSkillData]) -> ([Entity; 3], Vec<skrillax
     (people, peers)
 }
 
+#[test]
+#[ignore = "requires local Media.pk2"]
+fn packed_party_buff_walks_only_for_a_nearby_member_and_pays_once() {
+    use crate::game::party::Parties;
+    load_packed();
+    let runtime = Arc::new(tokio::runtime::Runtime::new().unwrap());
+    // Cleric Strength and Warrior Physical Fence both reach 15 metres.
+    for id in [10380, 7217] {
+        let skill = WorldData::skills().find_id(id).unwrap();
+        let mut app = world(&runtime);
+        let ([caster, ally, stranger], _peers) = rogues(&mut app, &[skill]);
+        let party = || Parties::for_test(&[caster, ally], 0);
+        app.insert_resource(party());
+        let set = |app: &mut App, who: Entity, x| { app.world_mut().entity_mut(who).insert(at(x)); };
+        let moving = |app: &App| app.world().get::<Moving>(caster).is_some();
+        let paid = |app: &App| 5_000 - app.world().get::<Mana>(caster).unwrap().current_mana;
+        set(&mut app, caster, 0.);
+        set(&mut app, stranger, 300.);
+        ask_for(&mut app, caster, skill, ActionTarget::Entity(3));
+        assert!(!moving(&app));
+        set(&mut app, ally, 751.);
+        ask_for(&mut app, caster, skill, ActionTarget::Entity(2));
+        assert!(!moving(&app));
+
+        set(&mut app, ally, 750.);
+        ask_for(&mut app, caster, skill, ActionTarget::Entity(2));
+        assert!(moving(&app), "{}", skill.id);
+        app.insert_resource(Parties::default());
+        step(&mut app);
+        assert!(!moving(&app));
+        assert!(!app.world().get::<GoalTracker>(caster).unwrap().has_goal());
+
+        app.insert_resource(party());
+        set(&mut app, ally, 300.);
+        ask_for(&mut app, caster, skill, ActionTarget::Entity(2));
+        set(&mut app, ally, 340.);
+        set(&mut app, caster, 189.);
+        step(&mut app);
+        step(&mut app);
+        assert!(moving(&app));
+        assert_eq!(paid(&app), 0);
+        assert!(!app.world().get::<Player>(caster).unwrap().timers.blocked(skill.group, app.world().resource::<Time>().elapsed()));
+        set(&mut app, caster, 190.);
+        step(&mut app);
+        step(&mut app);
+        wait(&mut app, skill.timings.preparation_time + skill.timings.cast_time + 100);
+        assert!(!moving(&app));
+        assert_eq!(paid(&app), skill.consumed_mp);
+        assert_eq!(app.world().get::<ActiveStatusEffects>(ally).unwrap().buffs.len(), 1);
+        assert!(app.world_mut().resource_mut::<Messages<DamageReceiveEvent>>().drain().next().is_none());
+    }
+}
+
 fn ask_for(app: &mut App, who: Entity, skill: &RefSkillData, target: ActionTarget) {
     let request = PerformAction::Do(DoActionType::UseSkill { ref_id: skill.ref_id, target });
     app.world_mut().write_message(PlayerInputEvent::new(who, request));
@@ -891,4 +944,37 @@ fn packed_weapons_reach_a_tower_from_its_edge() {
         }
     }
     assert!(longest > 100., "a bow is among them");
+}
+
+#[test]
+fn arrival_rejects_attack_and_skill_input_without_queuing_or_spending() {
+    use crate::game::{arrival, recovery::Recovery};
+    let runtime = Arc::new(tokio::runtime::Runtime::new().unwrap());
+    let mut app = world(&runtime);
+    app.init_resource::<Time<Real>>()
+        .add_systems(PostUpdate, arrival::protect);
+    let [(a, own), (b, other)] = [1, 2].map(|uid| {
+        let (connection, peer) = Connection::detached();
+        let e = app.world_mut().spawn((
+            (Client(connection), Player::for_test("player"), GameEntity { unique_id: uid, ref_id: 1907 }, at(0.)),
+            (AgentStateQueue::default(), ActiveStatusEffects::default(), GoalTracker::default()),
+            (Health::new(100), Mana::with_max(100), PlayerInventory::for_test(20), Idle),
+        )).id();
+        app.world_mut().resource_mut::<EntityLookup>().add_entity(uid, e);
+        (e, peer)
+    });
+    app.world_mut().entity_mut(a).insert(Recovery::for_test()).remove::<Recovery>();
+    step(&mut app);
+    for (actor, action) in [
+        (a, DoActionType::Attack { target: ActionTarget::Entity(2) }),
+        (a, DoActionType::UseSkill { ref_id: 41, target: ActionTarget::Entity(2) }),
+        (b, DoActionType::Attack { target: ActionTarget::Entity(1) }),
+    ] {
+        app.world_mut().write_message(PlayerInputEvent::new(actor, PerformAction::Do(action)));
+        step(&mut app);
+        assert!(!app.world().get::<GoalTracker>(actor).unwrap().has_goal());
+        assert_eq!(app.world().get::<Mana>(actor).unwrap().current_mana, 100);
+    }
+    assert_eq!(refusals(&own), ["Untouchable", "Untouchable"]);
+    assert_eq!(refusals(&other), ["Untouchable"]);
 }

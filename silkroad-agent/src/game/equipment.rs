@@ -178,7 +178,8 @@ pub(super) fn plan_move(
 ) -> Result<InventoryOperationResponseData, Error> {
     use MainInventorySlot::{Bag, Equipment};
     // The avatar window has operations of its own, see `avatars::change`.
-    if [source, target].into_iter().any(|slot| super::avatars::cell(slot).is_some()) {
+    // So does the one for job equipment, see `jobs::gear::change`.
+    if [source, target].into_iter().any(|slot| slot.is_job() || super::avatars::cell(slot).is_some()) {
         return Err(Error::InvalidTarget);
     }
     // A weapon change that stows the off-hand moves one weapon regardless

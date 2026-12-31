@@ -318,6 +318,21 @@ pub(crate) fn handle_inventory_input(
                     Err(error) => client.send(InventoryOperationResult::Failure(error)),
                 }
             },
+            InventoryOperationRequest::EquipJob { bag, cell, .. } | InventoryOperationRequest::UnequipJob { bag, cell, .. } => {
+                if player.character.state != silkroad_game_base::SpawningState::Finished || shop_context.0.is_dead() {
+                    client.send(InventoryOperationResult::Failure(InventoryOperationError::Busy));
+                    continue;
+                }
+                let equip = matches!(event.input.data, InventoryOperationRequest::EquipJob { .. });
+                let mut draft = checkout::Draft::new(&inventory, *gold);
+                let result = wardrobe.career(event.player).ok_or(InventoryOperationError::OutfitNotAllowed)
+                    .and_then(|career| super::jobs::gear::change(&mut draft.inventory, career, player.user.job, bag, cell, equip));
+                tracing::info!(bag, cell, equip, accepted=result.is_ok(), "7034 job equipment move");
+                match result {
+                    Ok(reply) => store.submit(event.player, player, &mut inventory, draft, checkout::Receipt::Trade(reply), client),
+                    Err(error) => client.send(InventoryOperationResult::Failure(error)),
+                }
+            },
             InventoryOperationRequest::Move { source, target, amount } => {
                 if player.character.state != silkroad_game_base::SpawningState::Finished {
                     client.send(InventoryOperationResult::Failure(InventoryOperationError::Busy));
@@ -728,6 +743,11 @@ fn answered_word(request: &ItemUseRequest, used: [u8; 4]) -> [u8; 4] {
 const BATTLE_NOSTRUM: u32 = 39746;
 /// The skill of the Combat Essence (24169), a reward on Mount Roc: an hour of hit and parry rate.
 const COMBAT_ESSENCE: u32 = 31108;
+/// Quest and event scrolls for hit rate, parry rate, HP and MP, and what they raise.
+const HIT_SCROLLS: [u32; 5] = [COMBAT_ESSENCE, 3681, 3965, 3967, 31821];
+const PARRY_SCROLLS: [u32; 4] = [COMBAT_ESSENCE, 3964, 3967, 31820];
+const VITAL_SCROLLS: [u32; 3] = [3674, 3968, 3969];
+const STAT_SCROLLS: [u32; 4] = [31133, 31134, 31167, 31168];
 const NOSTRUM_TYPE: [u8; 4] = [0x30, 0x0c, 1, 13];
 
 // Only consume a paid buff when all of its effects can be applied. Do not
@@ -736,24 +756,29 @@ fn mall_buff(
     skill: &'static silkroad_data::skilldata::RefSkillData,
     status: &ActiveStatusEffects,
 ) -> Result<ItemUseEffect, u16> {
-    let essence = skill.ref_id == COMBAT_ESSENCE;
-    if !(essence || skill.id.starts_with("SKILL_MALL_"))
+    let (hit, parry) = (HIT_SCROLLS.contains(&skill.ref_id), PARRY_SCROLLS.contains(&skill.ref_id));
+    let stat = STAT_SCROLLS.contains(&skill.ref_id);
+    if !(hit || parry || stat || VITAL_SCROLLS.contains(&skill.ref_id) || skill.id.starts_with("SKILL_MALL_"))
         || !matches!(skill.params.as_slice(), [SkillParam::ItemBuff, SkillParam::Duration(1..), _, ..])
     {
         return Err(INVALID_ITEM);
     }
     for param in &skill.params[2..] {
         let conflict = match param {
-            // Skills raise these too, so only another essence is in the way.
-            SkillParam::IncreaseHitRate { .. } | SkillParam::IncreaseEvasion { .. } if essence =>
-                status.buffs.iter().any(|b| b.skill_id == skill.ref_id),
+            // Skills raise these too, so only another scroll is in the way.
+            SkillParam::IncreaseHitRate { .. } if hit => status.buffs.iter().any(|b| HIT_SCROLLS.contains(&b.skill_id)),
+            SkillParam::IncreaseEvasion { .. } if parry => status.buffs.iter().any(|b| PARRY_SCROLLS.contains(&b.skill_id)),
+            SkillParam::IncreaseStr { amount: 1.., .. } if stat =>
+                status.buffs.iter().any(|b| STAT_SCROLLS.contains(&b.skill_id) && b.mods.strength.0 > 0),
+            SkillParam::IncreaseInt { amount: 1.., .. } if stat =>
+                status.buffs.iter().any(|b| STAT_SCROLLS.contains(&b.skill_id) && b.mods.intelligence.0 > 0),
             SkillParam::IncreaseDamage { phys: 1.., mag: 1.. } =>
                 status.buffs.iter().any(|b| b.mods.phy_atk_pct > 0.0 || b.mods.mag_atk_pct > 0.0),
             SkillParam::AbsorbDamage { level: 15, percent: 1.. } =>
                 status.buffs.iter().any(|b| b.mods.absorb_physical_pct > 0.0 || b.mods.absorb_magical_pct > 0.0),
-            SkillParam::IncreaseHP { absolute: 1.., percent: 0 } =>
+            SkillParam::IncreaseHP { absolute: 1.., percent: 0 } | SkillParam::IncreaseHP { absolute: 0, percent: 1.. } =>
                 status.buffs.iter().any(|b| b.bonus_hp > 0),
-            SkillParam::IncreaseMP { absolute: 1.., percent: 0 } =>
+            SkillParam::IncreaseMP { absolute: 1.., percent: 0 } | SkillParam::IncreaseMP { absolute: 0, percent: 1.. } =>
                 status.buffs.iter().any(|b| b.bonus_mp > 0),
             _ => return Err(INVALID_ITEM),
         };
@@ -797,7 +822,9 @@ fn take_usable_item(
             ObjectConsumable::ItemMall(ObjectConsumableItemMall::Buff) => {
                 let skill_code = item.reference.linked_skill.as_deref().ok_or(INVALID_ITEM)?;
                 let skill = WorldData::skills().find_code(skill_code).ok_or(INVALID_ITEM)?;
-                if matches!(skill.ref_id, 3109..=3122 | 32880..=32887 | COMBAT_ESSENCE) {
+                if matches!(skill.ref_id, 3109..=3122 | 32880..=32887 | 31165 | 31166)
+                    || HIT_SCROLLS.contains(&skill.ref_id) || PARRY_SCROLLS.contains(&skill.ref_id)
+                    || VITAL_SCROLLS.contains(&skill.ref_id) || STAT_SCROLLS.contains(&skill.ref_id) {
                     if !request.extra.is_empty() || request.kind() != item.reference.common.type_id.to_packed_le_bytes() {
                         return Err(INVALID_ITEM);
                     }
@@ -1235,6 +1262,20 @@ pub(crate) fn handle_item_use_input(
         }
         if health.is_dead() || (channeling && channel>0) {
             client.send(ItemUseResponse::Failure{error_code:INVALID_ITEM});continue
+        }
+        if super::remaking::handles(reference) {
+            let allowed = player.character.state == silkroad_game_base::SpawningState::Finished
+                && !channeling && !pending_return_point && !status.is_action_blocked();
+            let planned = match points {
+                _ if !allowed => Err(NOT_NOW),
+                Some(points) => super::remaking::plan(WorldData::items(), &inventory, *gold, &event.input, level.max_level_reached(), points),
+                None => Err(INVALID_ITEM),
+            };
+            match planned {
+                Ok((draft, receipt)) => store.submit(event.player, &player, &mut inventory, draft, receipt, client),
+                Err(error_code) => client.send(ItemUseResponse::Failure { error_code }),
+            }
+            continue;
         }
         if super::devil::handles(reference.common.type_id) {
             let mut draft = checkout::Draft::new(&inventory, *gold);
@@ -1903,6 +1944,76 @@ mod item_use_tests {
         assert!(mall_buff(skill, &status).is_err());
     }
 
+    #[test]
+    #[ignore = "requires SILKROAD_MEDIA_PK2"]
+    fn packed_quest_buff_scrolls_work_and_do_not_replace_each_other() {
+        let items = crate::world::packed_test_items();
+        let skills = crate::world::packed_test_skills();
+        let skill = |id| skills.find_code(items.find_id(id).unwrap().linked_skill.as_deref().unwrap()).unwrap();
+        let running = |id| {
+            let mut status = ActiveStatusEffects::default();
+            status.add_or_replace_buff(super::super::status::build_skill_buff(skill(id), 1, 1000, 2000));
+            status
+        };
+        for (id, hours, hit, parry, hp, mp) in [
+            (5915, 2, 20.0, 0.0, 0, 0), (5942, 3, 0.0, 0.0, 200, 400), (6098, 1, 0.0, 30.0, 0, 0),
+            (6099, 1, 30.0, 0.0, 0, 0), (6101, 1, 30.0, 30.0, 0, 0),
+        ] {
+            assert!(mall_buff(skill(id), &ActiveStatusEffects::default()).is_ok(), "{id}");
+            let status = running(id);
+            let buff = &status.buffs[0];
+            assert_eq!((buff.remaining_ms, buff.mods.hit_rate_flat, buff.mods.parry_rate_flat), (hours * 3_600_000, hit, parry), "{id}");
+            assert_eq!((buff.bonus_hp, buff.bonus_mp), (hp, mp), "{id}");
+            for next in [5915, 5942, 6098, 6099, 6101, 24169] {
+                let both = [hit > 0.0, parry > 0.0, hp > 0];
+                let raises = |id| match id { 5915 | 6099 => [true, false, false], 6098 => [false, true, false], 5942 => [false, false, true], _ => [true, true, false] };
+                let overlap = both.iter().zip(raises(next)).any(|(a, b)| *a && b);
+                assert_eq!(mall_buff(skill(next), &status).is_err(), overlap, "{id} then {next}");
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "requires SILKROAD_MEDIA_PK2"]
+    fn packed_event_and_quest_scrolls_apply_what_their_text_promises() {
+        let items = crate::world::packed_test_items();
+        let skills = crate::world::packed_test_skills();
+        let skill = |id| skills.find_code(items.find_id(id).unwrap().linked_skill.as_deref().unwrap()).unwrap();
+        let start = |id| super::super::status::build_skill_buff(skill(id), 1, 1000, 2000);
+        let own = silkroad_game_base::Stats::new_preallocated(100, 90);
+        // Item, minutes, STR, INT, HP, MP, hit rate, parry rate, damage and absorption in percent.
+        for (id, minutes, expected) in [
+            (6102, 30, [0, 0, 500, 0, 0, 0, 0, 0]), (6103, 30, [0, 0, 0, 500, 0, 0, 0, 0]),
+            (24330, 60, [5, 0, 0, 0, 0, 0, 0, 0]), (24331, 60, [0, 5, 0, 0, 0, 0, 0, 0]),
+            (24619, 30, [0, 0, 0, 0, 0, 0, 1, 0]), (24620, 30, [0, 0, 0, 0, 0, 0, 0, 1]),
+            (24621, 30, [3, 0, 0, 0, 0, 0, 0, 0]), (24622, 30, [0, 3, 0, 0, 0, 0, 0, 0]),
+            (41445, 60, [0, 0, 0, 0, 100, 0, 0, 0]), (41446, 60, [0, 0, 0, 0, 0, 100, 0, 0]),
+        ] {
+            let (mut bag, slot) = inventory_with(ObjectConsumable::ItemMall(ObjectConsumableItemMall::Buff));
+            bag.set_item(slot, Item { reference: items.find_id(id).unwrap(), ..*bag.get_item_at(slot).unwrap() }).unwrap();
+            let level = bag.get_item_at(slot).unwrap().reference.required_level.map_or(1, |level| level.get());
+            assert_eq!(items.find_id(id).unwrap().common.type_id.to_packed_le_bytes(), [0x30, 0x0c, 13, 1], "{id}");
+            assert!(mall_buff(skill(id), &ActiveStatusEffects::default()).is_ok() && level <= 140, "{id}");
+            let mut status = ActiveStatusEffects::default();
+            status.add_or_replace_buff(start(id));
+            let buff = &status.buffs[0];
+            let gear = status.blessed(Default::default(), own);
+            let found = [gear.strength.into(), gear.intelligence.into(), buff.bonus_hp, buff.bonus_mp,
+                buff.mods.hit_rate_flat as u32, buff.mods.parry_rate_flat as u32,
+                buff.mods.phy_atk_pct as u32, buff.mods.absorb_physical_pct as u32];
+            assert_eq!((buff.remaining_ms, found), (minutes * 60_000, expected), "{id}");
+            assert!(matches!(mall_buff(skill(id), &status), Err(NOT_NOW)), "{id} twice");
+        }
+        // The same value from another scroll waits, another value does not.
+        for (first, next, refused) in [(24330, 24621, true), (24330, 24331, false), (24622, 24331, true),
+            (6099, 41445, true), (41446, 6101, true), (41445, 41446, false), (6102, 5942, true), (6102, 6103, false)] {
+            let mut status = ActiveStatusEffects::default();
+            status.add_or_replace_buff(start(first));
+            assert_eq!(mall_buff(skill(next), &status).is_err(), refused, "{first} then {next}");
+        }
+        assert!(items.find_id(10526).unwrap().is_repair_hammer());
+    }
+
     fn use_request(slot: MainInventorySlot, type_id: [u8; 4]) -> ItemUseRequest {
         ItemUseRequest { slot: slot.as_raw() | 0x80, type_id, extra: Vec::new() }
     }
@@ -2273,7 +2384,8 @@ mod item_use_tests {
 
     #[test]
     fn portable_repair_is_valid_for_bag_only_and_rejects_stale_or_unrelated_uses() {
-        for code in ["ITEM_EVENT_REPAIR_HAMMER", "ITEM_PRE_MALL_REPAIR_HAMMER", "ITEM_EVENT_REPAIR_HAMMER_SUPPORT"] {
+        for code in ["ITEM_EVENT_REPAIR_HAMMER", "ITEM_PRE_MALL_REPAIR_HAMMER", "ITEM_EVENT_REPAIR_HAMMER_SUPPORT",
+            "ITEM_QNO_TQ_FINDTHIEF_2_02"] {
             let (mut inv, mut req) = hammer_case(code);
             assert!(matches!(take_repair_hammer(&mut inv, &req, 1), Err(NOTHING_TO_REPAIR)));
             add_worn_gear(&mut inv, 18, 2, 31);

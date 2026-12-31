@@ -447,6 +447,7 @@ pub(crate) fn tick_status_and_buffs(
             Option<&Invincible>,
             Has<PerformingSkill>,
             Has<Recovery>,
+            Has<super::arrival::Untouchable>,
             Has<super::instance::Warded>,
         ),
         Without<Dead>,
@@ -470,6 +471,7 @@ pub(crate) fn tick_status_and_buffs(
         invincible,
         is_performing_skill,
         recovering,
+        protected,
         warded,
     ) in query.iter_mut()
     {
@@ -522,8 +524,8 @@ pub(crate) fn tick_status_and_buffs(
         let mut remaining = health.current_health;
         let mut last_source = 0;
         let outcome = status.bad_status.tick_with_damage(dt_ms, |uid, damage| {
-            let removed = damage.min(remaining);
-            if removed == 0 || invincible.is_some() || recovering { return; }
+            let removed = super::events::seasonal::hit_damage(game_entity.ref_id, damage).min(remaining);
+            if removed == 0 || invincible.is_some() || recovering || protected { return; }
             remaining -= removed;
             last_source = uid;
             if uid != 0 {
@@ -532,8 +534,8 @@ pub(crate) fn tick_status_and_buffs(
         });
         // Direct hits already skip a loading player. Damage over time must too:
         // a death here would be lost in the world reset.
-        if outcome.dot_damage > 0 && invincible.is_none() && !recovering {
-            let dot_dmg = outcome.dot_damage.min(health.current_health);
+        if outcome.dot_damage > 0 && invincible.is_none() && !recovering && !protected {
+            let dot_dmg = health.current_health - remaining;
             health.reduce(dot_dmg);
             if health.is_dead() {
                 if let Some(goal) = goal_tracker.as_deref_mut() {

@@ -540,6 +540,9 @@ async fn alias_promotion_and_leaving_are_stored_as_one_step() {
         .unwrap();
     let leave = Write::Leave { fee: LEAVE_FEE, outfits: Arc::new([63]), goods: Arc::new([43102]) };
     assert_eq!(store::commit(&pool, one, &leave).await, Outcome::Refused(JobError::LeaveWithOutfit));
+    // Job equipment without the outfit holds the job as well.
+    sqlx::query("UPDATE character_items SET slot = 250").execute(&pool).await.unwrap();
+    assert_eq!(store::commit(&pool, one, &leave).await, Outcome::Refused(JobError::LeaveWithEquipment));
     sqlx::query("DELETE FROM character_items").execute(&pool).await.unwrap();
     // It also left goods in a transport.
     sqlx::raw_sql(

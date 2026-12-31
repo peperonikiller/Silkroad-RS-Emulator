@@ -69,13 +69,14 @@ pub struct FollowingGoal {
 /// Local choice: the pause after each search for a way around a wall.
 const SEARCH_PAUSE: Duration = Duration::from_millis(500);
 
-/// Local choice: those without a client come this much closer than they have to, and keep a leg until
+/// Local choice: followers come this much closer than they have to, and keep a leg until
 /// its end is this far from the best place. A leg that ends in the tick of its start is never sent
 /// (`collect_movement_starts`), and a new one with every tick would be a B021 with every tick.
 const LEG: f32 = 10.;
 
-/// Walk until a debuff reaches its target, then request the skill again.
+/// Walk until a targeted skill reaches its recipient, then request it again.
 pub struct CastingGoal {
+    party_buff: bool,
     pub(crate) target: Entity,
     pub(crate) skill: &'static RefSkillData,
 }
@@ -136,7 +137,11 @@ impl AgentGoal {
     }
 
     pub fn casting(target: Entity, skill: &'static RefSkillData) -> Self {
-        Self::Casting(CastingGoal { target, skill })
+        Self::Casting(CastingGoal { target, skill, party_buff: false })
+    }
+
+    pub fn party_buff(target: Entity, skill: &'static RefSkillData) -> Self {
+        Self::Casting(CastingGoal { target, skill, party_buff: true })
     }
 
     pub fn is_none(&self) -> bool {
@@ -308,6 +313,7 @@ pub(crate) fn apply_goal(
     target_query: Query<(&Position, Option<&Dead>, Has<Monster>, Has<Player>), Without<Recovery>>,
     identities: Query<&GameEntity>,
     fighters: crate::game::free_pvp::Fighters,
+    parties: Option<Res<crate::game::party::Parties>>,
     mut requests: MessageWriter<PlayerInputEvent<PerformAction>>,
     settings: Res<GameConfig>,
     navmesh: Res<Navmesh>,
@@ -641,7 +647,7 @@ pub(crate) fn apply_goal(
                     goal.reset();
                 } else if !rooted && distance_to_target > args.distance_squared {
                     let distance = args.distance_squared.sqrt();
-                    let behind = if client.is_none() { (distance - LEG).max(distance / 2.) } else { distance };
+                    let behind = (distance - LEG).max(distance / 2.);
                     let mut target_location = position.location().point_in_line_with_range(target_pos.location(), behind);
                     // Nobody else leads those without a client around the walls of a dungeon.
                     if client.is_none() && position.location().region().is_dungeon() && navmesh.separated(position, target_pos) {
@@ -658,7 +664,7 @@ pub(crate) fn apply_goal(
                     }
                     let good = |leg: &Moving| matches!(leg.parameter, MovementTarget::Location(end)
                         if end.to_location().0.distance2(target_location.0) < LEG * LEG);
-                    if client.is_none() && moving.is_some_and(good) {
+                    if moving.is_some_and(good) {
                         continue;
                     }
                     let height = match navmesh.footing(position.position(), target_location) {
@@ -672,12 +678,21 @@ pub(crate) fn apply_goal(
             },
             AgentGoal::Casting(args) => {
                 let target = target_query.get(args.target).ok().filter(|(target_pos, dead, monster, player)| {
-                    dead.is_none()
-                        && (*monster || *player && fighters.allowed(entity, args.target))
-                        && !is_town(position.location().region())
-                        && !is_town(target_pos.location().region())
+                    if dead.is_some() { return false; }
+                    if args.party_buff {
+                        *player && fighters.sees(entity, args.target)
+                            && parties.as_ref().and_then(|p| p.members(entity)).is_some_and(|m| m.contains(&args.target))
+                            && crate::game::party::in_range(position, target_pos)
+                    } else {
+                        (*monster || *player && fighters.allowed(entity, args.target))
+                            && !is_town(position.location().region())
+                            && !is_town(target_pos.location().region())
+                    }
                 });
                 let (Some((target_pos, ..)), Ok(identity)) = (target, identities.get(args.target)) else {
+                    if args.party_buff && moving.is_some() {
+                        state.push(Transition::force(AgentState::Idle));
+                    }
                     if let Some(client) = client {
                         client.reject_action(PerformActionError::InvalidTarget);
                     }
@@ -689,7 +704,11 @@ pub(crate) fn apply_goal(
                     continue;
                 }
                 let weapon = inventory.and_then(|bag| bag.weapon()).map(|item| item.reference);
-                let range = crate::game::training::curse_reach(status, args.skill, weapon) + 15.0;
+                let range = if args.party_buff {
+                    f32::from(args.skill.range)
+                } else {
+                    crate::game::training::curse_reach(status, args.skill, weapon) + 15.0
+                };
                 if position.distance_to(target_pos).is_infinite() {
                     if let Some(client) = client {
                         client.reject_action(PerformActionError::InvalidTarget);
@@ -697,7 +716,7 @@ pub(crate) fn apply_goal(
                     goal.reset();
                     continue;
                 }
-                if position.distance_to(target_pos) <= range * range && !navmesh.separated(position, target_pos) {
+                if position.distance_to(target_pos) <= range * range && (args.party_buff || !navmesh.separated(position, target_pos)) {
                     // Nothing is paid yet. The ordinary request path checks everything again.
                     requests.write(PlayerInputEvent::new(entity, PerformAction::Do(DoActionType::UseSkill {
                         ref_id: args.skill.ref_id,

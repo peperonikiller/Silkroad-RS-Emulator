@@ -77,6 +77,22 @@ pub(in crate::game) fn select_members(
 }
 
 impl Cast {
+    /// Only close a distance gap. A wall, a different floor or a non-party
+    /// target must not turn a refused cast into a follow command.
+    pub fn can_approach(&self, actor: Entity, positions: &Query<&mut Position>, parties: &Parties, nav: &Navmesh) -> bool {
+        let (Ok(from), Ok(to)) = (positions.get(actor), positions.get(self.main)) else { return false };
+        self.skill.requires_target && self.skill.range > 0
+            && (self.timed() || links::of(self.skill).is_some())
+            && parties.members(actor).is_some_and(|members| members.contains(&self.main))
+            && from.distance_to(to) > self.reach.powi(2)
+            && crate::game::party::in_range(from, to)
+            && nav.clear_segment(from, to, |_| true)
+    }
+
+    fn timed(&self) -> bool {
+        self.skill.params.iter().any(|v| matches!(v, SkillParam::Duration(ms) if *ms > 0))
+    }
+
     pub fn resolve(
         &self,
         actor: Entity,
@@ -113,17 +129,21 @@ impl Cast {
         let (Ok(from), Ok(center)) = (positions.get(actor), positions.get(self.main)) else {
             return Err(invalid);
         };
+        let linked = links::of(self.skill).is_some();
+        if linked {
+            let status = |entity| actors.get(entity).ok().map(|(_, _, _, _, _, _, _, status, ..)| (entity, status));
+            let (Some(caster), Some(target)) = (status(actor), status(self.main)) else { return Err(invalid) };
+            let refusal = links::refusal(self.skill, group.contains(&self.main), caster, target);
+            if let Some(error) = refusal { return Err(error); }
+        }
         if actor != self.main
             && (from.distance_to(center) > self.reach.powi(2)
                 || !nav.clear_segment(from, center, |_| true))
         {
             return Err(PerformActionError::InvalidDistance);
         }
-        if links::of(self.skill).is_some() {
-            let status = |entity| actors.get(entity).ok().map(|(_, _, _, _, _, _, _, status, ..)| (entity, status));
-            let (Some(caster), Some(target)) = (status(actor), status(self.main)) else { return Err(invalid) };
-            let refusal = links::refusal(self.skill, group.contains(&self.main), caster, target);
-            return refusal.map_or(Ok(vec![(self.main, 100)]), Err);
+        if linked {
+            return Ok(vec![(self.main, 100)]);
         }
         let Some((radius, limit, loss)) = area(self.skill) else {
             return Ok(vec![(self.main, 100)]);
@@ -196,10 +216,7 @@ impl Cast {
             (Cycle::new(skill, base), base, status.map(|status| status.attack_values.clone()).unwrap_or_default())
         };
         let cure = Cure::of_skill(skill);
-        let timed = skill
-            .params
-            .iter()
-            .any(|v| matches!(v,SkillParam::Duration(ms) if *ms>0));
+        let timed = self.timed();
         for &(e, scale) in targets {
             let Ok((Some(_), entity, _, _, Some(_), mut hp, mut mp, mut status, ..)) = actors.get_mut(e) else {
                 continue;

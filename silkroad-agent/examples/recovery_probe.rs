@@ -649,6 +649,7 @@ async fn verify_party_matching(leader: bool, reader: &mut Reader, writer: &mut W
         }).await?;
         let formed = receive::<PartySnapshot>(reader).await;
         assert!(formed.members.len() == 2 && formed.members.iter().any(|member| member.uid == approved.applicant_uid));
+        let own = formed.members.iter().find(|member| member.uid != approved.applicant_uid).unwrap().uid;
         if verify_loot {
             writer.write_packet(GmCommand::Invincible).await?;
             assert!(matches!(receive::<GmResponse>(reader).await.result, GmResponseResult::Success(_)));
@@ -660,7 +661,8 @@ async fn verify_party_matching(leader: bool, reader: &mut Reader, writer: &mut W
                             if let GroupSpawnDataContent::Spawn {
                                 data: EntityTypeSpawnData::ConsumableItem { ref_id: 38989, unique_id, owner, .. },
                             } = entry {
-                                assert_eq!(owner, None);
+                                // Each member sees a shared item as their own, so that pets collect it.
+                                assert_eq!(owner, Some(own));
                                 return unique_id;
                             }
                         }
@@ -1391,9 +1393,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 let mut token_uid = None;
                 for entry in packet.content {
                     match entry {
-                        GroupSpawnDataContent::Spawn { data: EntityTypeSpawnData::GoldItem { .. } } => {
-                            panic!("low-level monster emitted legacy gold");
-                        }
                         GroupSpawnDataContent::Spawn {
                             data: EntityTypeSpawnData::ConsumableItem { ref_id: 38989, unique_id, owner, .. },
                         } => {

@@ -234,9 +234,9 @@ impl Draft {
     ) -> Result<(Self, Receipt), u16> {
         let (slot, item) = usable_slot(inventory, request, level)?;
         let reference = item.reference;
-        // The same subtype also contains quest items and a deferred mall item.
+        // The same subtype also contains a deferred mall item (41709).
         if from >= 5 || !reference.common.service || reference.params[0] != 5
-            || !matches!(reference.common.ref_id, 23274 | 23441 | 24336 | 24778 | 32897 | 40377 | 40378 | 41617)
+            || !matches!(reference.common.ref_id, 5921 | 10485 | 23274 | 23441 | 24336 | 24778 | 32897 | 40377 | 40378 | 41617)
             || request.kind() != BERSERK_REFILL_TYPE || !request.is_for(reference.common.type_id)
             || !request.extra.is_empty()
             || !matches!(item.type_data, ItemTypeData::Consumable { amount } if (1..=reference.max_stack_size).contains(&amount))
@@ -712,6 +712,7 @@ pub(crate) fn finish(
         ProgressParts,
         Option<&mut AccountChest>,
         Option<&mut GuildStorage>,
+        Option<&mut crate::comp::player::StatPoints>,
     )>,
     mut keepers: Query<&mut PetKeeper>,
     entities: Query<Entity>,
@@ -750,8 +751,8 @@ pub(crate) fn finish(
         let stale_chest = matches!(result, Outcome::Saved)
             && job.draft.storage.as_ref().is_some_and(
                 |transfer| match (players.get(entity), job.draft.guild) {
-                    (Ok((.., Some(room))), Some(guild)) => room.guild != guild || !transfer.matches(&room.room),
-                    (Ok((.., Some(chest), _)), None) => !transfer.matches(chest),
+                    (Ok((.., Some(room), _)), Some(guild)) => room.guild != guild || !transfer.matches(&room.room),
+                    (Ok((.., Some(chest), _, _)), None) => !transfer.matches(chest),
                     _ => true,
                 },
             );
@@ -777,7 +778,7 @@ pub(crate) fn finish(
         if let (Outcome::Saved, Some(bill), Some(spent)) = (&result, draft.bill, &mut spent) {
             spent.0.push(bill.guild);
         }
-        if let Ok((mut bag, mut wallet, client, mut player, mut parts, mut chest, guild_room)) = players.get_mut(entity) {
+        if let Ok((mut bag, mut wallet, client, mut player, mut parts, mut chest, guild_room, mut stats)) = players.get_mut(entity) {
             bag.quest_pending = false;
             // A recipe and an event count have no hold. The one that is there belongs to another transaction.
             if draft.progress.as_ref().is_some_and(Progress::moves_points) {
@@ -842,6 +843,9 @@ pub(crate) fn finish(
                 if let Some(progress) = draft.progress {
                     if let (Progress::Styria(gain), Some(client)) = (&progress, client) {
                         client.send(silkroad_protocol::jobs::JobProgress::new(gain.after.0, gain.after.1));
+                    }
+                    if let (Progress::Stats { strength, intelligence, .. }, Some(points)) = (&progress, stats.as_mut()) {
+                        points.take_back(*strength, *intelligence);
                     }
                     progress.apply(&mut parts, player.as_deref_mut());
                 }

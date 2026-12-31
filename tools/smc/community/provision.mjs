@@ -54,6 +54,7 @@ try{
         }
         await db.query(readFileSync(new URL("./moderation.sql",import.meta.url),"utf8"));
         await db.query(readFileSync(new URL("./bug-status.sql",import.meta.url),"utf8"));
+        await db.query(readFileSync(new URL("./discord.sql",import.meta.url),"utf8"));
         writeFileSync(target,encrypted,{flag:"wx",mode:0o600});
         wrote=true;
     });

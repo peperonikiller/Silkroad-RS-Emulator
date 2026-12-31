@@ -8,7 +8,6 @@ pub(crate) struct DamageReceiver {
     threat_scores: HashMap<u32, u64>,
     // Only threat is split. XP and kills use the owner's actual HP contribution.
     pet_owners: HashMap<u32, u32>,
-    pub(crate) waiting_since: Option<std::time::Duration>,
 }
 
 impl DamageReceiver {
@@ -97,6 +96,12 @@ impl DamageReceiver {
             }
             true
         });
+    }
+
+    /// Nobody is hated any more. The shares of the kill stay.
+    pub(crate) fn calm_down(&mut self) {
+        self.threat_scores.clear();
+        self.pet_owners.clear();
     }
 
     pub(crate) fn has_threat(&self) -> bool {

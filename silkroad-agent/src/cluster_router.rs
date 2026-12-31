@@ -349,6 +349,7 @@ fn notices_are_bounded_single_lines() {
 /// Bevy system: updates live cluster metrics and broadcasts SMC Global Notices to online players.
 pub(crate) fn sync_cluster_metrics_and_notices(
     bridge: Res<AgentClusterBridge>,
+    mut broadcasts: Option<ResMut<crate::game::community::Broadcasts>>,
     players: Query<(&Client, &Player)>,
     monsters: Query<(), With<Monster>>,
 ) {
@@ -364,6 +365,7 @@ pub(crate) fn sync_cluster_metrics_and_notices(
         }
     }
     for msg in notices {
+        if let Some(relay) = broadcasts.as_mut() { relay.notice(&msg); }
         info!(players = player_count, bytes = msg.len(), "3026 server notice broadcast");
         for (client, player) in &players {
             crate::chat::web::record(client, "Log", "", "", &msg);

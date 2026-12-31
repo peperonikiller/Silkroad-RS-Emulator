@@ -2,7 +2,7 @@ use crate::agent::component::MovementState;
 use crate::agent::goal::{AgentGoal, GoalTracker};
 use crate::agent::state::{AgentState, AgentStateQueue, Dead, Idle, Transition};
 use crate::comp::damage::DamageReceiver;
-use crate::comp::monster::{Monster, RandomStroll};
+use crate::comp::monster::{Mending, Monster, RandomStroll};
 use crate::comp::player::Player;
 use crate::comp::pos::Position;
 use crate::comp::status::ActiveStatusEffects;
@@ -37,7 +37,7 @@ pub(crate) fn movement_monster(
         ),
         (Without<Dead>, Without<Player>),
     >,
-    players: Query<(Entity, &Position, &Health, &Player, Option<&ActiveStatusEffects>, Option<&Contests>), (Without<Monster>, Without<Recovery>, Without<Invisible>, Without<crate::game::stealth::Hidden>)>,
+    players: Query<(Entity, &Position, &Health, &Player, Option<&ActiveStatusEffects>, Option<&Contests>), (Without<Monster>, Without<Recovery>, Without<super::arrival::Untouchable>, Without<Invisible>, Without<crate::game::stealth::Hidden>)>,
     carts: Query<(&super::companions::raid::Cart, &Position, &Health), Without<Monster>>,
     stones: Query<(&Position, &Health), (With<GuardianStone>, Without<Monster>)>,
     delta: Res<Time>,
@@ -167,8 +167,7 @@ pub(crate) fn movement_monster(
         let current = goal.attack_target();
         let previous = current.or(monster.target);
         // A crowded-out attacker keeps its damage and retries even if passive.
-        let waiting_for_slot = previous.is_none() && scan && damage_receiver.has_threat()
-            && damage_receiver.waiting_since.is_none();
+        let waiting_for_slot = previous.is_none() && scan && damage_receiver.has_threat();
         let mut lost_waiting_target = false;
         if !stroll.returning && stroll.in_pursuit_area(pos.location())
             && (waiting_for_slot || previous.is_some() && (scan || !current.is_some_and(eligible)))
@@ -227,8 +226,8 @@ pub(crate) fn movement_monster(
                     && stroll.in_pursuit_area(place.location())
             });
             if valid && stroll.in_pursuit_area(pos.location()) {
-                if damage_receiver.waiting_since.is_some() {
-                    damage_receiver.waiting_since = None;
+                if stroll.mending.is_some() {
+                    stroll.mending = None;
                 }
                 if **speed != MovementSpeed::Running {
                     **speed = MovementSpeed::Running;
@@ -244,10 +243,7 @@ pub(crate) fn movement_monster(
             }
         }
 
-        // A solo death on the spawn point must not instantly erase a Unique
-        // fight. Allow re-engagement while idle and reset HP and credit together.
-        let waiting = damage_receiver.waiting_since;
-        if stroll.returning || waiting.is_some() {
+        if stroll.returning {
             let distance = pos.location().0.distance2(stroll.home.0);
             // A reserved alternative can finish up to two rings away.
             // Never count an intervening dungeon wall or another floor.
@@ -256,18 +252,10 @@ pub(crate) fn movement_monster(
             if distance <= 4.0 || settled {
                 stroll.returning = false;
                 goal.reset();
-                if super::unique::has_timer(monster.rarity.kind()) && damage_receiver.total_damage() > 0 {
-                    let since = *damage_receiver.waiting_since.get_or_insert(delta.elapsed());
-                    if delta.elapsed().saturating_sub(since) < Duration::from_secs(30) {
-                        continue;
-                    }
-                }
-                // Restore full HP and clear threat when a leashed monster returns home.
-                if health.current_health < health.max_health {
-                    let missing = health.max_health - health.current_health;
-                    health.regenerate(missing);
-                }
-                *damage_receiver = DamageReceiver::default();
+                // The fight is over, but the wounds and the shares of the kill stay
+                // until it has healed. A solo death must not erase a Unique fight.
+                damage_receiver.calm_down();
+                stroll.mending = Some(Mending::new(delta.elapsed(), damage_receiver.total_damage()));
             } else if !goal.has_goal() {
                 if **speed != MovementSpeed::Running {
                     **speed = MovementSpeed::Running;
@@ -277,6 +265,18 @@ pub(crate) fn movement_monster(
                 }
             }
             continue;
+        }
+
+        if let Some(mending) = &mut stroll.mending {
+            let missing = health.max_health.saturating_sub(health.current_health);
+            let step = mending.due(delta.elapsed(), damage_receiver.total_damage(), missing).min(missing);
+            if step > 0 {
+                health.regenerate(step);
+            }
+            if step == missing {
+                stroll.mending = None;
+                *damage_receiver = DamageReceiver::default();
+            }
         }
 
         if scan && stroll.sight > 0.0 && stroll.sight_delay.is_zero() && stroll.in_pursuit_area(pos.location()) {

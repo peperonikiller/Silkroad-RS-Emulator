@@ -272,6 +272,8 @@ fn dispatch_events(packet: DynamicPacket, cmd: &mut Commands, entity: Entity) ->
             silkroad_protocol::companions::PetReleaseRequest,
             silkroad_protocol::companions::SellTransport,
             silkroad_protocol::christmas::SockRequest,
+            silkroad_protocol::egypt_temple::TemplePointsRequest,
+            silkroad_protocol::egypt_temple::TemplePointsRefresh,
             silkroad_protocol::world::CancelBerserkLook,
             silkroad_protocol::guild_extras::MercenaryAbilityRequest,
             silkroad_protocol::companions::DismissMercenaries,
@@ -350,6 +352,15 @@ pub(crate) fn handle_packet_inputs(
                         continue;
                     }
 
+                    if let Some(req) = packet.as_packet::<silkroad_protocol::addons::Subscribe>() {
+                        if health.is_some() && req.version == 1 {
+                            cmd.entity(entity).insert(crate::comp::net::CombatFeed);
+                            client.send(silkroad_protocol::addons::Damage { actor: 0, skill: 0, removed: 0 });
+                        } else {
+                            cmd.entity(entity).remove::<crate::comp::net::CombatFeed>();
+                        }
+                        continue;
+                    }
                     if packet.opcode() == MentorPageRequest::ID && health.is_some() && !settings.systems.academy {
                         if let Some(request) = packet.as_packet::<MentorPageRequest>() {
                             tracing::debug!(page = request.page, "Mentor matching list requested");
@@ -390,8 +401,11 @@ pub(crate) fn handle_packet_inputs(
 }
 
 fn accepts_player_packet(opcode: u16, health: Option<&Health>, recovery: Option<&Recovery>, now: std::time::Duration) -> bool {
-    // The client asks for its consignment list once, right behind FinishLoading, also when it is dead.
-    if matches!(opcode, KeepAlive::ID | LogoutRequest::ID | CancelLogout::ID | ConsignmentList::ID) {
+    // The client sends these right behind FinishLoading, also when it is dead, and most of them once per visit.
+    // Without the trade setting nobody could trade with the player until the next login.
+    let follows_entry = matches!(opcode, ConsignmentList::ID | silkroad_protocol::mail::MailRequest::ID | UpdateGameGuide::ID
+        | silkroad_protocol::inventory::TradesAllowedResponse::ID);
+    if follows_entry || matches!(opcode, KeepAlive::ID | LogoutRequest::ID | CancelLogout::ID) {
         return true;
     }
     if let Some(recovery) = recovery {
@@ -565,6 +579,24 @@ mod tests {
         (app, client, peer)
     }
 
+    #[test]
+    fn addons_only_subscribe_in_game_and_with_supported_version() {
+        use silkroad_protocol::addons::{Subscribe, Damage};
+        for joined in [false, true] {
+            let (mut app, client, peer) = app(joined);
+            for version in [2, 1, 0] {
+                assert!(peer.push(Subscribe { version }));
+                app.update();
+                let enabled = joined && version == 1;
+                assert_eq!(app.world().get::<crate::comp::net::CombatFeed>(client).is_some(), enabled);
+                if enabled {
+                    assert_eq!(peer.sent().unwrap().as_packet::<Damage>().unwrap().removed, 0);
+                }
+                assert!(peer.sent().is_none());
+            }
+        }
+    }
+
     fn flood(joined: bool, budget: usize) {
         let (mut app, _, peer) = app(joined);
         for page in 0..100 {
@@ -625,12 +657,14 @@ mod tests {
     }
 
     #[test]
-    fn the_only_consignment_list_request_passes_while_dead_or_loading() {
+    fn requests_that_follow_world_entry_pass_while_dead_or_loading() {
         let (now, recovery) = (Duration::ZERO, Recovery::for_test());
         let mut dead = Health::new(100);
         dead.current_health = 0;
         for (health, recovery) in [(None, None), (Some(&dead), None), (Some(&dead), Some(&recovery))] {
-            assert!(accepts_player_packet(ConsignmentList::ID, health, recovery, now));
+            for opcode in [0x750E, 0x70DE, 0x70EA, 0x3537] {
+                assert!(accepts_player_packet(opcode, health, recovery, now), "{opcode:#06x}");
+            }
         }
         assert!(!accepts_player_packet(ItemUseRequest::ID, Some(&dead), None, now));
         assert!(!accepts_player_packet(ItemUseRequest::ID, None, Some(&recovery), now));

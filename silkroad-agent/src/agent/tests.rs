@@ -1338,6 +1338,35 @@ fn the_reuse_time_counts_from_the_start_of_the_cast() {
     assert_eq!(again(&mut app, 250).0, 1);
 }
 
+/// Trace a player moving at exactly our speed. A one-tick step to the old
+/// follow distance ends before the movement broadcast can name a destination.
+#[test]
+fn trace_sends_walking_destinations_to_the_leader() {
+    use crate::comp::{net::Client, visibility::Visibility};
+    use silkroad_game_base::LocalPosition;
+    let mut app = world();
+    let leader = spawn(&mut app, 1, 0.);
+    let follower = spawn(&mut app, 2, 0.);
+    let [peer, _own] = [(leader, 30.), (follower, 0.)].map(|(entity, x)| {
+        let (connection, peer) = skrillax_server::Connection::detached();
+        let region = silkroad_definitions::Region::new(32771);
+        let pos = LocalPosition(region, Vector3::new(x, 0., 0.)).to_global();
+        let mut player = Player::for_test("walker");
+        player.character.state = silkroad_game_base::SpawningState::Finished;
+        app.world_mut().entity_mut(entity).insert((
+            Client(connection), player, Position::new(pos, Heading(0.)), Visibility::with_radius(500.),
+        ));
+        peer
+    });
+    app.world_mut().get_mut::<GoalTracker>(follower).unwrap().switch_goal(AgentGoal::follow(leader, 30.));
+    let shown = crate::sync::follower_steps(&mut app, leader, &peer, 2);
+    assert!((1..20).contains(&shown.messages), "{} movement messages in three seconds", shown.messages);
+    assert!(shown.gap < 5., "{} units from the advertised route", shown.gap);
+    let gap = app.world().get::<Position>(leader).unwrap().distance_to(app.world().get::<Position>(follower).unwrap());
+    assert!((20. * 20. ..=30. * 30.).contains(&gap), "stopped at {}", gap.sqrt());
+    assert!(app.world().get::<Idle>(follower).is_some());
+}
+
 /// Somebody without a client who goes behind a player, with a wall between them.
 #[test]
 fn a_companion_finds_the_way_around_a_wall_in_a_dungeon() {

@@ -83,8 +83,48 @@ pub struct RandomStroll {
     /// One delay per spawn, independent of wandering and the player's arrival.
     pub(crate) sight_delay: Duration,
     pub(crate) returning: bool,
+    /// Runs from the way home until the monster is healed or fights again.
+    pub(crate) mending: Option<Mending>,
     pub(crate) movement_timer_range: Range<u64>,
     pub(crate) check_timer: Timer,
+}
+
+/// How a monster heals after a fight: nothing for a while, then evenly to full health.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Mending {
+    since: Duration,
+    /// Damage it had taken by then. More of it is a new attack.
+    damage: u64,
+    missing: u32,
+    healed: u32,
+}
+
+impl Mending {
+    pub(crate) const REST: Duration = Duration::from_secs(30);
+    pub(crate) const LENGTH: Duration = Duration::from_secs(60);
+
+    pub(crate) fn new(now: Duration, damage: u64) -> Self {
+        Self { since: now, damage, missing: 0, healed: 0 }
+    }
+
+    /// The health that is due now, in steps of a second. An attack starts the rest again.
+    pub(crate) fn due(&mut self, now: Duration, damage: u64, missing: u32) -> u32 {
+        if damage > self.damage {
+            *self = Self::new(now, damage);
+        }
+        self.damage = damage;
+        let Some(healing) = now.saturating_sub(self.since).checked_sub(Self::REST) else { return 0 };
+        if self.missing == 0 {
+            self.missing = missing;
+        }
+        if healing >= Self::LENGTH {
+            return missing;
+        }
+        let total = (u64::from(self.missing) * healing.as_secs() / Self::LENGTH.as_secs()) as u32;
+        let step = total - self.healed;
+        self.healed = total;
+        step
+    }
 }
 
 impl RandomStroll {
@@ -98,6 +138,7 @@ impl RandomStroll {
             sight: 0.0,
             sight_delay: Duration::from_secs(5),
             returning: false,
+            mending: None,
             movement_timer_range: timer_range.clone(),
             check_timer: Timer::new(Duration::from_secs(rng().random_range(timer_range)), TimerMode::Once),
         }

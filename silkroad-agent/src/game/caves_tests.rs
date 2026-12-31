@@ -519,14 +519,15 @@ fn present_point_uses_the_highest_level_reached() {
         app.world_mut().entity_mut(player).remove::<Idle>()
             .insert((crate::agent::state::Dead, Leveled::new(current, highest)));
         let request = RebirthRequest { mode: RebirthRequest::PRESENT_POINT };
-        // A double click can start at most one reset.
+        // Standing up on the spot needs no loading screen.
         for _ in 0..2 {
             app.world_mut().write_message(crate::input::PlayerInputEvent::new(player, request));
         }
         tick(&mut app, 16);
-        let recovery = app.world().get::<Recovery>(player);
-        assert_eq!(recovery.is_some(), allowed, "level {current}, highest {highest}");
-        assert_eq!(sent::<WorldReset>(&peer), usize::from(allowed));
+        let body = app.world().entity(player);
+        assert_eq!(body.contains::<recovery::Rising>(), allowed, "level {current}, highest {highest}");
+        assert!(!body.contains::<Recovery>());
+        assert_eq!(sent::<WorldReset>(&peer), 0);
         app.world_mut().despawn(player);
     }
 }
@@ -562,8 +563,13 @@ fn a_dead_player_in_a_cave_rises_there_or_in_town() {
         tick(&mut app, 16);
         assert!(!app.world().entity(player).contains::<crate::game::boosters::Risen>());
         let destination = app.world().get::<Recovery>(player).and_then(Recovery::destination);
-        assert_eq!(destination.map(|p| local(&p)), expected.map(|p| local(&p)));
-        assert_eq!(sent::<WorldReset>(&peer), usize::from(expected.is_some()));
+        // Only the way back to town loads the world again.
+        let home = expected.filter(|_| mode == RebirthRequest::RETURN_POINT && !scroll);
+        assert_eq!(destination.map(|p| local(&p)), home.map(|p| local(&p)));
+        assert_eq!(sent::<WorldReset>(&peer), usize::from(home.is_some()));
+        let rises = app.world().entity(player).contains::<recovery::Rising>();
+        assert_eq!(rises, expected.is_some() && home.is_none());
+        assert_eq!(local(&at(&app, player)), local(&spot));
         app.world_mut().despawn(player);
     }
 }

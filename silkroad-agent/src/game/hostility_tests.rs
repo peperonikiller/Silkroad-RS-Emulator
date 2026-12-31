@@ -614,6 +614,76 @@ fn proximity_handoff_and_unique_reset_follow_living_bodies() {
     field.0.world_mut().entity_mut(owner.0).insert(Ground::at(2_000.));
     tick(&mut field, 1);
     tick(&mut field, 30_001);
+    assert_eq!(health(&field, mob), 700);
+    assert_eq!(field.0.world().get::<DamageReceiver>(mob.0).unwrap().total_damage(), 301);
+    tick(&mut field, 60_000);
+    assert_eq!(health(&field, mob), 1_000);
+    assert_eq!(field.0.world().get::<DamageReceiver>(mob.0).unwrap().total_damage(), 0);
+}
+
+#[test]
+fn a_monster_back_home_rests_heals_slowly_and_stops_when_attacked() {
+    use crate::agent::{component::MovementState, state::Idle};
+    use std::time::Duration;
+    let mut field = Ground::new();
+    field.0.init_resource::<crate::config::GameConfig>()
+        .add_systems(PreUpdate, crate::game::movement::movement_monster);
+    field.0.init_resource::<SynchronizationCollector>()
+        .add_systems(PostUpdate, crate::sync::system_collect_bars_update);
+    let [near, far] = [(1, 100.), (2, 2_000.)].map(|(uid, x)| field.player(uid, x));
+    let mob = field.mob(11, 0.);
+    field.0.world_mut().entity_mut(mob.0).insert((Idle, MovementState::default_monster()));
+    let tick = |field: &mut Ground, ms| {
+        field.0.world_mut().resource_mut::<Time>().advance_by(Duration::from_millis(ms));
+        // It may wander while it heals.
+        field.0.world_mut().get_mut::<GoalTracker>(mob.0).unwrap().reset();
+        field.0.update();
+    };
+    let life = |field: &mut Ground, who: EntityReference, hp| {
+        field.0.world_mut().get_mut::<Health>(who.0).unwrap().current_health = hp;
+    };
+    // The enemy dies: no health at once, then nothing for 30 seconds.
+    field.hit(near, mob, 600, skill(vec![]));
+    assert_eq!(field.chases(mob), Some(near.0));
+    life(&mut field, near, 0);
+    field.0.update();
+    assert_eq!((field.chases(mob), health(&field, mob)), (None, 400));
+    tick(&mut field, 29_900);
+    assert_eq!(health(&field, mob), 400);
+    // Then 600 points in a minute.
+    tick(&mut field, 100);
+    tick(&mut field, 10_000);
+    assert_eq!(health(&field, mob), 500);
+    field.0.world_mut().resource_mut::<SynchronizationCollector>().collect_updates();
+    field.0.world_mut().get_mut::<Health>(mob.0).unwrap().change = None;
+    tick(&mut field, 20_000);
+    assert_eq!(health(&field, mob), 700);
+    // Everybody around sees the bar grow.
+    let told: Vec<_> = field.0.world_mut().resource_mut::<SynchronizationCollector>().collect_updates()
+        .iter().map(|update| format!("{update:?}")).filter(|line| line.contains("EntityBarsUpdate")).collect();
+    assert!(told.len() == 1 && told[0].contains("700") && told[0].contains("Regen"), "{told:?}");
+    // An attack ends it, and the fight goes on with the shares so far.
+    life(&mut field, near, 1_000);
+    field.hit(near, mob, 100, skill(vec![]));
+    assert_eq!(field.chases(mob), Some(near.0));
+    for _ in 0..10 {
+        field.0.world_mut().resource_mut::<Time>().advance_by(Duration::from_secs(10));
+        field.0.update();
+        assert_eq!((field.chases(mob), health(&field, mob)), (Some(near.0), 600));
+    }
+    assert_eq!(field.0.world().get::<DamageReceiver>(mob.0).unwrap().total_damage_of(1), 700);
+    // Somebody it cannot pursue interrupts it too, and the rest begins again.
+    life(&mut field, near, 0);
+    field.0.update();
+    tick(&mut field, 30_000);
+    tick(&mut field, 30_000);
+    assert_eq!(health(&field, mob), 800);
+    field.hit(far, mob, 50, skill(vec![]));
+    tick(&mut field, 1_000);
+    tick(&mut field, 29_000);
+    assert_eq!((field.chases(mob), health(&field, mob)), (None, 750));
+    tick(&mut field, 1_000);
+    tick(&mut field, 60_000);
     assert_eq!(health(&field, mob), 1_000);
     assert_eq!(field.0.world().get::<DamageReceiver>(mob.0).unwrap().total_damage(), 0);
 }
