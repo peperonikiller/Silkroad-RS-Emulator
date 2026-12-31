@@ -2,7 +2,7 @@
 
 **Handoff** · Codex (court) · Owner-directed server phase 1 stages 2–3 · `fix/monster-support-cooldowns` · Monster self and ally buffs, healing and per-skill reuse. Scope game/attack.rs, game/monster*, agent/goal.rs, agent/system.rs, skilldata.rs, targeted tests and docs/systems/monster-skills.md. No patrol or friends changes, no clients or services.
 
-[Claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8238999521) · Base b49031aa. Official verification pending.
+[Claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8238999521) · Base b49031aa · [Draft PR #266](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/266) · Implementation e3e61412. Official verification pending.
 
 ## Handoff
 
