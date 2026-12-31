@@ -284,9 +284,21 @@ impl Audit {
                 }
                 game.fulfil(id);
             }
+            let ready_marker = |game: &Game| {
+                game.player::<QuestJournal, _>(|journal| {
+                    let rule = game.rule(id);
+                    let guide = rule.guidance_in(journal, level, quest_day(), 25000)?;
+                    (guide.marker.id == id && guide.marker.kind == 3 && guide.monster.is_none()
+                        && rule.turn_in_markers.contains(&guide.marker)).then_some(guide.marker)
+                })
+            };
+            let marker = ready_marker(game).ok_or_else(|| format!("missing ready marker for {id}"))?;
             // Whoever signs out loses a captured monster.
             if captive::of(id).is_none() {
                 game.relog();
+                if ready_marker(game) != Some(marker) {
+                    return Err(format!("lost turn-in marker after reconnect for {id}"));
+                }
             }
             game.equip(id);
             let receivers = more.map_or(vec![definition.turn_in], |more| more.receivers.to_vec());

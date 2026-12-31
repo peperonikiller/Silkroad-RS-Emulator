@@ -340,6 +340,27 @@ mod tests {
     }
 
     #[test]
+    fn ready_quest_globe_reads_a_byte_count_then_npc_reference_ids() {
+        let ctx = SerdeContext::default();
+        let packet = QuestProgressUpdate::Add(QuestProgress {
+            id: 1251,
+            detail: QuestProgressDetail {
+                count: 0,
+                state: 0,
+                flags: 0x58,
+                timer: None,
+                extra: Some(8),
+                objectives: Some(QuestObjectives(vec![])),
+                extra_values: Some(QuestValues(vec![7508])),
+            },
+        });
+        let mut bytes = BytesMut::new();
+        packet.write_to(&mut bytes, &ctx).unwrap();
+        assert_eq!(&bytes[..], &[1, 0xe3, 4, 0, 0, 0, 0, 0, 0, 0x58, 8, 0, 1, 0x54, 0x1d, 0, 0]);
+        assert_eq!(QuestProgressUpdate::read_from(&mut &bytes[..], &ctx).unwrap(), packet);
+    }
+
+    #[test]
     fn v1696_position_marker_omits_uid_until_the_link_flag_is_set() {
         let ctx = SerdeContext::default();
         let mut marker = QuestMapMarker {

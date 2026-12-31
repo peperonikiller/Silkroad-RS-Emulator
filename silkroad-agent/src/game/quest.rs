@@ -46,7 +46,7 @@ use silkroad_navmesh::GlobalNavmesh;
 use silkroad_protocol::quest::{
     AbandonQuest, AbandonQuestResult, QuestDialogue, QuestDialogueChoices, QuestDialogueSelection, QuestMapMarker,
     QuestNotice, QuestObjective, QuestObjectives, QuestProgress, QuestProgressDetail, QuestProgressUpdate,
-    RemoveQuestMarker,
+    QuestValues, RemoveQuestMarker,
 };
 use silkroad_protocol::world::{NpcTalkRequest, NPC_MENU_BIT_TALK_START, NPC_OPTION_TALK_START};
 use std::collections::{BTreeMap, VecDeque};
@@ -193,7 +193,7 @@ struct StarterQuest {
     data: &'static QuestDefinition,
     objectives: Vec<HuntObjective>,
     offer_marker: Option<QuestMapMarker>,
-    turn_in_marker: Option<QuestMapMarker>,
+    turn_in_markers: Vec<QuestMapMarker>,
     /// Nobody can begin it or go into the Test Arena for it. Whoever has it can give it up.
     closed: bool,
     /// Only for the quests with fixed hours, while one of these is open.
@@ -296,7 +296,10 @@ impl StarterQuests {
             let anybody = |ids: &[u32]| ids.iter().find_map(|&id| person(id));
             let giver_pos = anybody(more.map_or(&[definition.giver], |more| more.givers));
             let original_giver = giver_pos.or_else(|| positions.positions_of(definition.giver).next());
-            let turn_in_pos = anybody(more.map_or(&[definition.turn_in], |more| more.receivers));
+            let receivers = more.map_or(std::slice::from_ref(&definition.turn_in), |more| more.receivers);
+            let turn_in_pos = anybody(receivers);
+            let turn_in_markers = receivers.iter().filter_map(|&id| person(id))
+                .map(|p| place_marker(definition.id, 3, p)).collect();
             let objectives = definition
                 .monsters
                 .iter()
@@ -334,7 +337,7 @@ impl StarterQuests {
                 data,
                 objectives,
                 offer_marker: giver_pos.map(|p| place_marker(definition.id, 1, p)),
-                turn_in_marker: turn_in_pos.map(|p| place_marker(definition.id, 3, p)),
+                turn_in_markers,
                 closed: false,
                 gift_hour: None,
             });
@@ -377,7 +380,7 @@ impl StarterQuests {
         }
         let today = quest_day();
         self.for_race(race)
-            .filter(|quest|quest.definition.unlocked(journal)).filter_map(|quest| quest.guidance_in(journal, level, today))
+            .filter(|quest|quest.definition.unlocked(journal)).filter_map(|quest| quest.guidance_in(journal, level, today, region))
             .map(|guide| guide.marker)
             .collect()
     }
@@ -410,8 +413,8 @@ impl StarterQuests {
 
     pub(crate) fn register_npc(&mut self, spawn: &NpcPosition, uid: u32) {
         for quest in &mut self.0 {
-            for marker in [&mut quest.offer_marker, &mut quest.turn_in_marker] {
-                let Some(point) = *marker else { continue };
+            for marker in quest.offer_marker.iter_mut().chain(&mut quest.turn_in_markers) {
+                let point = *marker;
                 let expected = match (quest.more, point.kind) {
                     (Some(more), 1) => more.givers,
                     (Some(more), _) => more.receivers,
@@ -427,7 +430,7 @@ impl StarterQuests {
                             spawn.z.round() as i32,
                         )
                 {
-                    *marker = Some(with_link(point, Some(uid)));
+                    *marker = with_link(point, Some(uid));
                 }
             }
         }
@@ -601,7 +604,7 @@ impl StarterQuest {
             // soldier when the introductory NPC is absent from the world.
             && (self.offer_marker.is_some() || matches!(self.id(), 1128 | 1237))
             && self.objectives.iter().all(|objective| objective.marker.is_some())
-            && self.turn_in_marker.is_some()
+            && !self.turn_in_markers.is_empty()
     }
 
     /// Whether somebody could start the quest on a server with this highest level.
@@ -623,25 +626,25 @@ impl StarterQuest {
     }
 
     /// The marker of this quest, for somebody with these other quests.
-    fn guidance_in(&self, journal: &QuestJournal, level: u8, today: i32) -> Option<Guidance> {
+    fn guidance_in(&self, journal: &QuestJournal, level: u8, today: i32, region: u16) -> Option<Guidance> {
         let row = journal.quests.get(&self.id());
         if self.had_by_account(journal)
             || self.more.is_some() && !row.is_some_and(StoredQuest::active) && !self.open(journal, today)
         {
             return None;
         }
-        self.guidance(row, level)
+        self.guidance(row, level, region)
     }
 
-    fn guidance(&self, row: Option<&StoredQuest>, level: u8) -> Option<Guidance> {
+    fn guidance(&self, row: Option<&StoredQuest>, level: u8, region: u16) -> Option<Guidance> {
         let offered = !row.is_some_and(StoredQuest::active);
-        if self.more.is_some_and(|more| more.unmarked() || offered && !more.shows_offer(row)) {
+        if self.more.is_some_and(|more| offered && !more.shows_offer(row)) {
             return None;
         }
         let (marker, monster) = match row.map(|row| row.state).filter(|_| !offered || self.more.is_none()) {
             None if self.can_offer(level) => (
                 self.offer_marker.or_else(|| {
-                    self.turn_in_marker.map(|mut marker| {
+                    self.turn_in_markers.first().copied().map(|mut marker| {
                         marker.kind = 1;
                         marker
                     })
@@ -649,13 +652,26 @@ impl StarterQuest {
                 None,
             ),
             Some(QuestState::Hunting) => {
+                // Multi-town collections can use any monster in a level range.
+                if self.more.is_some_and(|more| more.unmarked()) { return None; }
                 let row = row?;
                 let (_, objective) = self.objectives.iter().enumerate().find(|(index, objective)| {
                     self.count(row, *index) < objective.needed && objective.marker.is_some()
                 })?;
                 (objective.marker?, Some(objective.monster))
             },
-            Some(QuestState::Ready) => (self.turn_in_marker?, None),
+            Some(QuestState::Ready) => {
+                // One marker per quest. Prefer the nearest outdoor region with
+                // an eligible receiver, keeping table order for equal distances.
+                let here = silkroad_definitions::Region::new(region);
+                let marker = self.turn_in_markers.iter().min_by_key(|point| {
+                    let there = silkroad_definitions::Region::new(point.region);
+                    let dx = i32::from(here.x()) - i32::from(there.x());
+                    let dy = i32::from(here.y()) - i32::from(there.y());
+                    dx * dx + dy * dy
+                })?;
+                (*marker, None)
+            },
             _ => return None,
         };
         Some(Guidance { marker, monster })
@@ -668,13 +684,21 @@ impl StarterQuest {
             QuestState::Ready => 8,
             QuestState::Completed => return None,
         };
+        // The 1.696 globe uses the ready quest's NPC reference list, even
+        // when a separate map marker already carries the coordinates.
+        let receivers = (row.state == QuestState::Ready).then(|| {
+            let ids = self.more.map_or(std::slice::from_ref(&self.definition.turn_in), |more| more.receivers);
+            QuestValues(ids.iter().map(|&id| {
+                if id == super::instance::SHINMOO { LEEBAEK } else { id }
+            }).collect())
+        });
         Some(QuestProgress {
             id: self.id(),
             detail: QuestProgressDetail {
                 // How often it was done before.
                 count: row.completions.min(u16::MAX.into()) as u16,
                 state: 0,
-                flags: 0x18,
+                flags: if receivers.is_some() { 0x58 } else { 0x18 },
                 timer: None,
                 extra: Some(content_status),
                 objectives: Some(QuestObjectives(
@@ -689,7 +713,7 @@ impl StarterQuest {
                         })
                         .collect(),
                 )),
-                extra_values: None,
+                extra_values: receivers,
             },
         })
     }
@@ -2380,7 +2404,7 @@ pub(crate) fn apply_writes(
             let previous = player.journal.quests.get(&id);
             let old_state = previous.map(|row| row.state);
             let today = quest_day();
-            let old_guide = quest.guidance_in(&player.journal, player.level.current_level(), today);
+            let old_guide = quest.guidance_in(&player.journal, player.level.current_level(), today, player.position.position().region().id());
             let committed = matches!(&result, Ok(Ok(QuestWriteResult::Saved(row))) if
                 previous != Some(row) && matches!((action, row.state),
                     (QuestTransition::Accept | QuestTransition::AcceptDelivery, QuestState::Hunting | QuestState::Ready)
@@ -2529,7 +2553,7 @@ pub(crate) fn apply_writes(
                     continue;
                 },
             };
-            let new_guide = quest.guidance_in(&player.journal, player.level.current_level(), today);
+            let new_guide = quest.guidance_in(&player.journal, player.level.current_level(), today, player.position.position().region().id());
             if old_guide != new_guide && !player.position.position().region().is_dungeon() {
                 player
                     .session
@@ -2593,7 +2617,7 @@ pub(crate) fn refresh_hunt_guidance(
             let id = quest.id();
             if !quest.definition.unlocked(journal){continue;}
             let marker = quest
-                .guidance_in(journal, level.current_level(), today)
+                .guidance_in(journal, level.current_level(), today, position.position().region().id())
                 .map(|guide| {
                     let Some(monster_ref) = guide.monster else {
                         return guide.marker;

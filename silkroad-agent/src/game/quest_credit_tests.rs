@@ -46,7 +46,7 @@ impl Hunt {
             data,
             objectives,
             offer_marker: None,
-            turn_in_marker: None,
+            turn_in_markers: vec![],
             closed: false, gift_hour: None,
         }
     }

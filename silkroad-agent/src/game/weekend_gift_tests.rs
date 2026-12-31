@@ -322,7 +322,7 @@ fn an_account_gets_each_gift_once_a_day() {
     assert!(!game.offers(420), "the account had it");
     assert!(game.rule(420).guidance_in(&game.player::<QuestJournal, _>(|journal| QuestJournal {
         account_days: journal.account_days.clone(), ..QuestJournal::default()
-    }), LEVEL, quest_day()).is_none(), "and no marker shows the way");
+    }), LEVEL, quest_day(), 25000).is_none(), "and no marker shows the way");
     // Somebody else is not concerned.
     game.account = Some(8);
     game.change_to(3, &mut others);
