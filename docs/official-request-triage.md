@@ -4,11 +4,11 @@ The [request index](official-request-review.md) covers **215 fixed IDs**. The se
 
 ## Routing checks
 
-At `be7a7770`, 185 IDs match a protocol type by name in [agent input](../silkroad-agent/src/input/system.rs). Of the 30 without a match, 21 go through separate classifiers, seven have known exclusions and two need a dispatch check.
+187 IDs match a protocol type by name in [agent input](../silkroad-agent/src/input/system.rs). Of the 28 without a match, 21 go through separate classifiers and seven have known exclusions.
 
 - **21 delegated IDs.** The agent calls [exchange](../silkroad-agent/src/game/exchange/input.rs) for `7081-7084`, [stalls](../silkroad-agent/src/game/stall/mod.rs) for `70B1-70B5`, `70BA` and `7461-7463`, and [consignment](../silkroad-agent/src/game/consignment/mod.rs) for `7506-750D`.
 - **Seven exclusions.** The console command `3555`, deferred F10 request `7121`, server merge rename `7450` and item locks `3585`, `7580`, `7581`, `7583` have no ordinary player route here.
-- **Two possible gaps.** For `74DF` and `74E0`, [the protocol](../crates/silkroad-protocol/src/egypt_temple.rs) registers both packets and [the points window](../silkroad-agent/src/game/egypt_temple/news.rs) reads both events. I found no conversion from the received packets to those events in `dispatch_events`. The [temple test](../silkroad-agent/src/game/egypt_temple/tests.rs) injects events directly. Check opening and refreshing the points window through the network path.
+- **Temple points.** The [packet input test](../silkroad-agent/src/game/egypt_temple/tests.rs) decodes the NPC, icon and refresh requests through the agent registry. The [dispatcher](../silkroad-agent/src/input/system.rs) forwards them to the [points window](../silkroad-agent/src/game/egypt_temple/news.rs).
 
 ## Newly indexed requests
 
@@ -218,8 +218,8 @@ The original Ghidra pass covered 113 IDs at 173 send sites, with 147 candidate w
 | 7483 | 1 | 00866070 | 00DFFCB0 | Academy · `UIIT_MSG_TC_RECIEVE_BUFF` | Handled, see [academy](systems/academy.md) |
 | 74B2 | 1 | 00D2B060 | — | Capture the flag, register or cancel | Built, on by default. See [capture the flag](systems/capture-the-flag.md) |
 | 74D3 | 2 | 00D2B060, 00E40350 | — | Battle arena, register or cancel | Built, on by default. See [battle arena](systems/battle-arena.md) |
-| 74DF | 1 | 00D47CD0 | 00E05240 | List of temple points | Dispatch unconfirmed. See routing checks above and [Egypt temple](systems/egypt-temple.md) |
-| 74E0 | 1 | 00D47C30 | 00E051B0 | Refreshes temple points | Dispatch unconfirmed. See routing checks above and [Egypt temple](systems/egypt-temple.md) |
+| 74DF | 1 | 00D47CD0 | 00E05240 | List of temple points | B4DF standings for members or refusal. See [Egypt temple](systems/egypt-temple.md) |
+| 74E0 | 1 | 00D47C30 | 00E051B0 | Refreshes temple points | B4E0 totals for members. No civilian update. |
 | 74F6 | 1 | 00D3E950 | 00DFABC0 | Event entry · `UIIT_MSG_ENTER_FOR_EVENT_SUCCESS` | Built, closed until the owner sets dates and offers. See [prize draw](systems/prize-draw.md) |
 | 74F8 | 1 | 00885220 | 00DE4DE0 | Scroll of Skill Restore, absolute bag slot | [Validation and refusals](systems/skill-recall.md). Full reset pending |
 | 7501 | 1 | 00D40340 | 00DBC6D0 | History of spent guild points | Built, on by default. See [guild extras](systems/guild-extras.md) |

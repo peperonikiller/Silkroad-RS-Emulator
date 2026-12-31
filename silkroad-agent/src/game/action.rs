@@ -652,6 +652,11 @@ pub(crate) fn handle_action(
                         let cast=support::Cast{skill,target:uid,main,reach};
                         match cast.resolve(event.player,&actors,&positions,&parties,&navmesh){
                             Ok(recipients)=>friendly=Some((cast,recipients)),
+                            Err(PerformActionError::InvalidDistance)
+                                if cast.can_approach(event.player, &positions, &parties, &navmesh) =>
+                            {
+                                approach = Some(AgentGoal::party_buff(main, skill));
+                            }
                             Err(err)=>{client.reject_action(err);continue}
                         }
                     } else if !opponent && !skill.target.intersects(T::ENEMY_MONSTER){
@@ -680,7 +685,7 @@ pub(crate) fn handle_action(
                         }
                         match debuff_reach(skill, weapon, own, from, to) {
                             Reach::Ready => {},
-                            Reach::Approach => approach = Some(main),
+                            Reach::Approach => approach = Some(AgentGoal::casting(main, skill)),
                             Reach::Forbidden => {
                                 client.reject_action(PerformActionError::InvalidDistance);
                                 continue;
@@ -736,9 +741,9 @@ pub(crate) fn handle_action(
                     }
                     // Only the distance is missing. Pay nothing until the
                     // request comes back from there and passes every check.
-                    if let Some(target) = approach {
+                    if let Some(goal) = approach {
                         if let Some(mut mind) = mind {
-                            mind.switch_goal(AgentGoal::casting(target, skill));
+                            mind.switch_goal(goal);
                         }
                         continue;
                     }

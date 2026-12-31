@@ -114,6 +114,7 @@ pub(crate) fn visibility_update(
 }
 
 pub(crate) fn player_visibility_update(
+    #[cfg(feature = "riding-horses")] rides: Option<Res<super::mounts::Rides>>,
     plates: Res<crate::chat::guild_extras::Plates>,
     guilds: Res<crate::chat::guild::Directory>,
     parties: Res<super::party::Parties>,
@@ -131,7 +132,7 @@ pub(crate) fn player_visibility_update(
             Option<&NPC>,
             (Has<ReturnGate>, Option<&super::instance::HoleGate>),
             Has<Dead>,
-            Option<&Moving>,
+            Option<Ref<Moving>>,
             Has<crate::agent::state::Sitting>,
             Option<&MovementState>,
             Option<&ActiveStatusEffects>,
@@ -145,6 +146,8 @@ pub(crate) fn player_visibility_update(
         let mut spawns = Vec::new();
         let mut announced = Vec::new();
         let mut appearances = Vec::new();
+        let mut routes = Vec::new();
+        let ready = account.character.state == silkroad_game_base::SpawningState::Finished;
         let mut states = Vec::new();
         let mut skipped = Vec::new();
         for reference in visibility.added_entities.iter() {
@@ -159,14 +162,34 @@ pub(crate) fn player_visibility_update(
                         Some(MovementSpeed::Walking) => MovementType::Walking,
                         _ => MovementType::Running,
                     };
-                    match moving.map(|moving| moving.parameter) {
-                        Some(MovementTarget::Location(destination)) if !dead => {
-                            crate::comp::pos::seen_moving(mode, destination.to_local())
-                        },
-                        _ => EntityMovementState::standing(mode, 0, pos.rotation().into()),
+                    let destination = moving.as_deref().filter(|_| !dead).and_then(|motion| match motion.parameter {
+                        MovementTarget::Location(end) => Some(end),
+                        // A new observer missed the B021 that started this leg.
+                        MovementTarget::Direction(_) => motion.direction_waypoint,
+                    });
+                    match destination {
+                        Some(end) => crate::comp::pos::seen_moving(mode, end.to_local()),
+                        None => EntityMovementState::standing(mode, 0, pos.rotation().into()),
                     }
                 };
                 if let Some((player, agent)) = player_opt.zip(agent_opt) {
+                    // The native observer can leave a runner standing even with a moving
+                    // spawn. Start the remaining leg after the group is complete. A new
+                    // or refreshed leg already goes out in normal movement distribution.
+                    #[cfg(feature = "riding-horses")]
+                    let on_foot = !rides.as_ref().is_some_and(|rides| rides.mounted(added));
+                    #[cfg(not(feature = "riding-horses"))]
+                    let on_foot = true;
+                    if let Some(end) = moving.as_ref()
+                        .filter(|run| ready && on_foot && !dead && !run.is_changed())
+                        .and_then(|run| run.direction_waypoint)
+                    {
+                        routes.push(silkroad_protocol::movement::PlayerMovementResponse::new(
+                            entity.unique_id,
+                            crate::comp::pos::destination(end.to_local()),
+                            Some(crate::comp::pos::source(pos.position().to_local())),
+                        ));
+                    }
                     let teams = super::arena::TeamMarks::of(contestant);
                     if let Some(flags) = player.preferences.appearance {
                         appearances.push(silkroad_protocol::world::AppearanceUpdate { uid: entity.unique_id, flags });
@@ -375,11 +398,15 @@ pub(crate) fn player_visibility_update(
             // Neither 3057 nor B402 creates the actor it refers to.
             states.retain(|update| update.unique_id != unique_id);
             appearances.retain(|update| update.uid != unique_id);
+            routes.retain(|route| route.player_id != unique_id);
             let visibility = &mut *visibility;
             let lost = visibility.added_entities.iter().filter(|added| added.1.unique_id == unique_id);
             visibility.unannounced.extend(lost);
         }
         send_group_spawn_packet(client, GroupSpawnType::Spawn, spawns);
+        for route in routes {
+            client.send(route);
+        }
         visibility.announced_buffs.extend(announced);
         for update in states {
             client.send(update);
