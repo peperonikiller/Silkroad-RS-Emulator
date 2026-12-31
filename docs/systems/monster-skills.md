@@ -19,7 +19,7 @@ Every monster has up to ten skills in the character data (columns 83 to 92). Unt
 Set by the owner on 31 December. It holds for every monster that walks home, also uniques and fortress guards.
 
 - A monster whose enemies are dead, hidden or out of its area goes home with the health it has left.
-- For 30 seconds at home nothing comes back. Then the missing health returns evenly within a minute, in steps of a second.
+- For 30 seconds at home nothing comes back. Then the missing health returns evenly within a minute, in steps of a second. Everybody around sees the bar grow (`3057`).
 - It wanders and attacks as usual meanwhile. When it gets an enemy or takes damage, the healing stops. The next one starts with 30 seconds at home again.
 - Back home it hates nobody any more. The shares of the damage stay until it has full health, so somebody who comes back or takes over does not lose or steal the kill. This part is a local choice.
 

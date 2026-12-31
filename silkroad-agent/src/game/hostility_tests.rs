@@ -596,6 +596,8 @@ fn a_monster_back_home_rests_heals_slowly_and_stops_when_attacked() {
     let mut field = Ground::new();
     field.0.init_resource::<crate::config::GameConfig>()
         .add_systems(PreUpdate, crate::game::movement::movement_monster);
+    field.0.init_resource::<SynchronizationCollector>()
+        .add_systems(PostUpdate, crate::sync::system_collect_bars_update);
     let [near, far] = [(1, 100.), (2, 2_000.)].map(|(uid, x)| field.player(uid, x));
     let mob = field.mob(11, 0.);
     field.0.world_mut().entity_mut(mob.0).insert((Idle, MovementState::default_monster()));
@@ -620,8 +622,14 @@ fn a_monster_back_home_rests_heals_slowly_and_stops_when_attacked() {
     tick(&mut field, 100);
     tick(&mut field, 10_000);
     assert_eq!(health(&field, mob), 500);
+    field.0.world_mut().resource_mut::<SynchronizationCollector>().collect_updates();
+    field.0.world_mut().get_mut::<Health>(mob.0).unwrap().change = None;
     tick(&mut field, 20_000);
     assert_eq!(health(&field, mob), 700);
+    // Everybody around sees the bar grow.
+    let told: Vec<_> = field.0.world_mut().resource_mut::<SynchronizationCollector>().collect_updates()
+        .iter().map(|update| format!("{update:?}")).filter(|line| line.contains("EntityBarsUpdate")).collect();
+    assert!(told.len() == 1 && told[0].contains("700") && told[0].contains("Regen"), "{told:?}");
     // An attack ends it, and the fight goes on with the shares so far.
     life(&mut field, near, 1_000);
     field.hit(near, mob, 100, skill(vec![]));
