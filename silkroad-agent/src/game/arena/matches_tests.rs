@@ -344,6 +344,25 @@ fn a_match_without_a_flag_has_no_objects() {
 }
 
 #[test]
+fn capture_clock_shows_remaining_staging_time_then_resets_for_combat() {
+    let mut play = Play::called(Game::Capture, [1, 1]);
+    play.wait(CALL);
+    play.wait(Duration::from_secs(7));
+    let red = play.players[0];
+    let mut acts = Vec::new();
+    play.game.arrived(red, play.now, &mut acts);
+    assert_eq!(acts, [Act::Capture(red, FlagEvent::Notice(FlagNotice::Timer { elapsed_ms: 1_147_000 }))]);
+    play.load();
+    let started = play.wait(Duration::from_secs(53)).1;
+    assert!(started.contains(&Act::Capture(red, FlagEvent::Started)));
+    assert!(heard(&started, red, FlagNotice::Timer { elapsed_ms: 900_000 }));
+    play.wait(Duration::from_secs(3));
+    acts.clear();
+    play.game.arrived(red, play.now, &mut acts);
+    assert!(heard(&acts, red, FlagNotice::Timer { elapsed_ms: 903_000 }));
+}
+
+#[test]
 fn the_event_goes_from_the_key_to_the_pole() {
     let mut play = Play::called(Game::Capture, [1, 1]);
     assert!(play.wait(CALL).1.iter().all(|act| matches!(act, Act::Enter { .. })));
