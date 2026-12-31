@@ -26,6 +26,11 @@ fn percent_of(value: u64, percent: u8) -> u64 {
 }
 
 impl LostExperience {
+    #[cfg(test)]
+    pub(super) fn for_test(amount: u64) -> Self {
+        Self { amount, lower_bar: None }
+    }
+
     fn charge(
         level: &mut Leveled,
         xp: &mut Experienced,
@@ -55,9 +60,20 @@ impl LostExperience {
         Self { amount, lower_bar }
     }
 
-    /// The reset sends the final level and EXP together. Regaining a level grants no new stats.
-    pub(super) fn refund(&self, percent: u8, level: &mut Leveled, xp: &mut Experienced) {
-        xp.restore(percent_of(self.amount, percent));
+    /// Regaining a level grants no new stats. A reset sends the final level and EXP together.
+    /// `on_the_spot` there is none, so the client gets the gain as 0x3056.
+    pub(super) fn refund(&self, percent: u8, level: &mut Leveled, xp: &mut Experienced, on_the_spot: bool) {
+        let back = percent_of(self.amount, percent);
+        if on_the_spot {
+            if back > 0 {
+                xp.receive(back, 0, None);
+            }
+            if let Some(bar) = self.lower_bar {
+                xp.try_level_up(bar, level);
+            }
+            return;
+        }
+        xp.restore(back);
         if let Some(bar) = self.lower_bar {
             if xp.consume_bar(bar) {
                 level.level_up();

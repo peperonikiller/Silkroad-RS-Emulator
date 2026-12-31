@@ -8,7 +8,7 @@ use crate::sync::reset::AppResetExt;
 use crate::sync::system::{
     collect_body_states, collect_deaths, collect_gold_changes, collect_mastery_changes,
     collect_movement_speed_change, collect_movement_update, collect_pickup_animation, collect_stat_changes,
-    system_collect_bars_update, system_collect_exp_update, system_collect_level_up,
+    system_collect_level_up,
     system_collect_sp_update,
 };
 use bevy::prelude::*;
@@ -35,7 +35,7 @@ mod reset;
 mod system;
 
 pub(crate) use equipment::LastSynchronizedEquipment;
-pub(crate) use system::synchronize_updates;
+pub(crate) use system::{synchronize_updates, system_collect_bars_update, system_collect_exp_update};
 
 #[cfg(test)]
 pub(crate) fn install_movement_sync(app: &mut App) {

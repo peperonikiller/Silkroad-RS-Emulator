@@ -308,6 +308,7 @@ impl Plugin for GamePlugin {
                         recovery::finish_return_point,
                         recovery::appoint_return_point,
                         recovery::begin_recovery,
+                        recovery::rise_in_place,
                         recovery::begin_gate_travel,
                         recovery::finish_reset,
                         recovery::expire_recovery,
