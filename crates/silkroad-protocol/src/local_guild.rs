@@ -195,6 +195,9 @@ pub enum GuildChange {
     Guild { info: crate::guild_extras::GuildInfo },
     #[silkroad(value = 6)]
     Member { info: crate::guild_extras::MemberInfo },
+    /// 00DBAD25 resolves departing guilds against the previous 3102 roster.
+    #[silkroad(value = 0x12)]
+    Alliance { change: crate::guild_extras::AllianceDeparture },
     /// Reader 00DBB1AC. 00EAD380 asserts that nobody has points yet.
     #[silkroad(value = 0x19)]
     WarStarted { entry: crate::guild_war::WarEntry },
