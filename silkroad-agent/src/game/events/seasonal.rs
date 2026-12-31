@@ -19,7 +19,12 @@ const TEMPLATE: &str = include_str!("../../../../tools/smc/seasons.json");
 const FLAKE: u32 = 28244;
 const BOX_ID: u32 = 40753;
 const LETTERS: &str = "THANKS";
-const SNOW: u32 = 28122;
+pub(crate) const SNOW: u32 = 28122;
+pub(crate) const SNOW_HP: u32 = 5;
+
+pub(crate) fn hit_damage(id: u32, damage: u32) -> u32 {
+    if id == SNOW { damage.min(1) } else { damage }
+}
 // Only ground-tradable prizes. A bound So-Ok item would disappear on spawn.
 const BOSS_DROPS: [u32; 5] = [10129, 41444, 41445, 41446, 43789];
 const KINDS: [&str; 3] = ["winter", "lucky", "letters"];
@@ -259,6 +264,10 @@ pub(crate) struct Seasonal {
     told: bool,
 }
 impl Seasonal {
+    pub(crate) fn winter_active(&self) -> bool {
+        self.live & 1 != 0
+    }
+
     /// The notice that is due. More time for a running bonus is no new start.
     fn bonus_notice(&mut self, now: i64) -> Option<GameNotification> {
         let runs = self.progress.until > now;
@@ -713,7 +722,7 @@ pub(super) fn spawns(
         if p.character.state != SpawningState::Finished
             || hp.is_dead()
             || pos.copy_number() != 0
-            || at.region().is_dungeon()
+            || (at.region().is_dungeon() && !matches!(at.region().id(), 0x8004..=0x8007))
             || is_town(at.region())
             || snow.iter().any(|a| a.distance_to(pos) < 300. * 300.)
         {
@@ -725,7 +734,8 @@ pub(super) fn spawns(
                 GlobalLocation(at.0 + cgmath::Vector2::new(angle.cos(), angle.sin()) * rng.random_range(120.0..280.0));
             if is_town(location.region())
                 || settings.disabled_regions.contains(&location.region().id())
-                || nav.walkable_height_near(location, pos.position().y).is_none()
+                || (at.region().is_dungeon() && at.region() != location.region())
+                || nav.footing(pos.position(), location).is_none()
                 || !nav.clear_segment(pos, location, |_| true)
             {
                 continue;
@@ -1150,4 +1160,83 @@ mod tests {
             assert!(skills.find_id(id).is_some(), "missing skill {id}");
         }
     }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) struct Counter {
+    start: i64,
+    bucket: i64,
+    current: u32,
+    goal: u32,
+}
+
+impl Counter {
+    fn sample(p: &Progress, now: i64, last: Option<Self>) -> Option<Self> {
+        // The next goal is loaded asynchronously on rollover.
+        if p.goal == 0 {
+            return last.filter(|old| old.start == p.start);
+        }
+        let goal = p.goal.min(i32::MAX as u64) as u32;
+        let current = p.flakes.min(u64::from(goal)) as u32;
+        let bucket = now.div_euclid(300);
+        if let Some(old) = last {
+            if old.start == p.start && old.goal == goal && old.bucket == bucket && old.current <= current {
+                return last;
+            }
+        }
+        Some(Self { start: p.start, bucket, current, goal })
+    }
+}
+
+pub(super) fn tracker(
+    s: Res<Seasonal>,
+    players: Query<(Entity, &Client, &Player, Has<crate::game::recovery::Recovery>)>,
+    mut loads: MessageReader<crate::input::PlayerInputEvent<silkroad_protocol::character::FinishLoading>>,
+    mut told: Local<std::collections::HashMap<Entity, Counter>>,
+) {
+    use silkroad_protocol::world::LunarEventInfo;
+    for event in loads.read() {
+        told.remove(&event.player);
+    }
+    if !s.winter_active() && told.is_empty() {
+        return;
+    }
+    let now = chrono::Utc::now().timestamp();
+    told.retain(|entity, _| players.contains(*entity));
+    for (entity, client, player, loading) in &players {
+        if loading || player.character.state != SpawningState::Finished {
+            told.remove(&entity);
+            continue;
+        }
+        if !s.winter_active() {
+            if told.remove(&entity).is_some() {
+                client.send(LunarEventInfo::hide_snow_flakes());
+            }
+            continue;
+        }
+        let last = told.get(&entity).copied();
+        if let Some(next) = Counter::sample(&s.progress, now, last) {
+            if last.map(|v| (v.current, v.goal, v.start)) != Some((next.current, next.goal, next.start)) {
+                client.send(LunarEventInfo::snow_flakes(next.current, next.goal));
+            }
+            told.insert(entity, next);
+        }
+    }
+}
+
+#[test]
+fn winter_damage_and_counter() {
+    assert_eq!([0, 2, 50000, 1, 900, 1].map(|n| hit_damage(SNOW, n)).iter().sum::<u32>(), SNOW_HP);
+    assert_eq!(hit_damage(1, 2000), 2000);
+    let mut p = Progress::default();
+    assert!(Counter::sample(&p, 0, None).is_none());
+    p.goal = 54_082;
+    p.flakes = 48_382;
+    let old = Counter::sample(&p, 0, None);
+    p.flakes += 690;
+    assert_eq!(Counter::sample(&p, 299, old).unwrap().current, 48_382);
+    assert_eq!(Counter::sample(&p, 299, None).unwrap().current, 49_072);
+    assert_eq!(Counter::sample(&p, 300, old).unwrap().current, 49_072);
+    p.flakes = 3;
+    assert_eq!(Counter::sample(&p, 3, old).unwrap().current, 3);
 }

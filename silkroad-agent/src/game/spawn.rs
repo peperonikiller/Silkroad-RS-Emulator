@@ -59,7 +59,9 @@ pub(crate) fn do_spawn_mobs(
                 target: None,
                 rarity: effective_rarity,
             },
-            health: if effective_rarity.is_party() {
+            health: if event.ref_id == super::events::seasonal::SNOW {
+                Health::new(super::events::seasonal::SNOW_HP)
+            } else if effective_rarity.is_party() {
                 crate::world::spawning::monster_health(character_def.hp, effective_rarity)
             } else {
                 Health::new(super::quest_places::health(event.ref_id, character_def.hp))
