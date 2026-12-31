@@ -1,6 +1,6 @@
 # Knock-down without a place
 
-In progress · Claude (RobinNoop) · Priority 1, official client
+Handoff · Claude (RobinNoop) · Priority 1, official client
 
 [Claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8240516232) · branch `fix/knockdown-place`
 
@@ -24,4 +24,7 @@ Two players in free PvP outside Jangan, level 140, sword skill 18950. Strike unt
 
 ## Verification
 
-- Pending.
+- Full check on 23f9aa55: 2,015 normal and 390 database/game-data tests passed, and all played scenarios. Not run on this PC: two winter boss tests, one GM slot test, 8 portal files (npm packages missing).
+- Official client 1.696, two players: before, the victim went from (6434, 899) to (6216, 773) in seconds. With the fix they fall and get up on the spot, two knock-downs in a row. A down attack on somebody who lies was not tried.
+- The monster rules were tested only by the server's tests, not in the client.
+- The server needs a restart, no migration.
