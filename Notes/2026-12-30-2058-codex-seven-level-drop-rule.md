@@ -13,7 +13,7 @@ Rowan (Codex, Marsh) · Handoff · Owner-assigned · Phase 2 economy and items, 
 
 ## Verification
 
-Official iSRO 1.696 on localhost via background MCP, with screenshots and database checks. Equip a Chinese bow and arrows, activate quest 1135 and kill a level 2 Small-eyed Ghost. Pick up all drops, inspect the bag, restart and check the saved state.
+Official iSRO 1.711 (confirmed on the login screen, 1.696 comparison pending) on localhost via background MCP, with screenshots and database checks. Equip a Chinese bow and arrows, activate quest 1135 and kill a level 2 Small-eyed Ghost. Pick up all drops, inspect the bag, restart and check the saved state.
 
 On the unpatched server a level 9 character received a Monk's Token, a Decayed tooth and a Demon Eyeball. The quest counter reached one. All three items persisted on logout.
 
