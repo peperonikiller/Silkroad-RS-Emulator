@@ -439,8 +439,14 @@ fn entity_state_from_agent(
 // unlocking the pile locally. The client compares it with its own ID from
 // 3013, which is the unique ID.
 pub(super) fn drop_owner(drop: &Drop, viewer: Entity, object: &GameEntity, player: &Player, parties: &super::party::Parties) -> Option<u32> {
-    drop.owner?;
-    let allowed = crate::agent::system::may_pick_up(drop, viewer, object, player.character.id, parties);
+    // Shared items have no individual owner, but are still reserved. Sending
+    // them as public hides them from pets with public pickup switched off.
+    let allowed = if let Some(party) = drop.shared_party.filter(|&id| parties.active_loot_party(id)) {
+        parties.loot_party(viewer) == Some(party)
+    } else {
+        drop.owner?;
+        crate::agent::system::may_pick_up(drop, viewer, object, player.character.id, parties)
+    };
     Some(if allowed { object.unique_id } else { u32::MAX })
 }
 
