@@ -9,6 +9,49 @@ use crate::world::EntityLookup;
 use silkroad_data::skilldata::SkillType;
 use silkroad_game_base::{GlobalPosition, Heading, Stats};
 
+#[test]
+fn special_resurrection_asks_before_applying_the_linked_effect() {
+    let mut skill = dummy_skill(SkillType::Action, vec![SkillParam::Heal {
+        hp_abs: 152,
+        hp_percentage: 0,
+        mp_abs: 152,
+        mp_percentage: 0,
+    }]);
+    let plain = Cast::new(&skill, 20, 100).unwrap();
+    assert!(matches!(plain.invitation(10), PartyInvitation::Resurrection { inviter: 10 }));
+    skill.params.push(SkillParam::Extension { tag: "rmut".into(), values: vec![10275] });
+    let special = Cast::new(&skill, 20, 100).unwrap();
+    assert!(matches!(special.invitation(10), PartyInvitation::SpecialResurrection { inviter: 10 }));
+
+    let target = Entity::PLACEHOLDER;
+    let mut offers = Offers::default();
+    for answer in [0, 1] {
+        offers.0.insert(target, (Duration::from_secs(30), special.restore));
+        let result = offers.answer(target, Duration::ZERO, InvitationAnswer::Accept { answer });
+        assert_eq!(result.and_then(|effect| effect.followup), (answer == 1).then_some(10275));
+        assert!(!offers.has_prompt(target, Duration::ZERO));
+    }
+}
+
+#[test]
+#[ignore = "requires local Media.pk2"]
+fn packed_special_resurrection_prompts_match_the_cleric_ranks() {
+    let mut special = Vec::new();
+    for skill in crate::world::packed_test_skills().iter() {
+        if !skill.params.iter().any(|p| matches!(p, SkillParam::Resurrect { .. })) {
+            continue;
+        }
+        let Some(cast) = Cast::new(skill, 20, 100) else { continue };
+        let mutation = matches!(cast.invitation(10), PartyInvitation::SpecialResurrection { inviter: 10 });
+        assert_eq!(mutation, skill.id.starts_with("SKILL_EU_CLERIC_REBIRTHA_SPECIAL_"), "{}", skill.id);
+        if mutation {
+            special.push(skill.ref_id);
+        }
+    }
+    special.sort_unstable();
+    assert_eq!(special, [10263, 10264, 10265, 10266, 10267, 10273, 10274]);
+}
+
 fn risen_buff() -> ActiveSkillBuff {
     let tag = |tag: &str, values: &[u32]| SkillParam::Extension { tag: tag.into(), values: values.to_vec() };
     build_skill_buff(&dummy_skill(SkillType::Action, vec![
