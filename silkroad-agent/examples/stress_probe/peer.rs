@@ -41,10 +41,80 @@ pub struct View {
     /// Keep event transitions even when the next notice arrives in the same tick.
     pub arena_team: Option<u8>,
     pub event_fighting: bool,
+    pub capture: CaptureView,
     /// Every packet in full, for a phase that reads the answers.
     pub log: Vec<(u16, Vec<u8>)>,
     pub times: Vec<Instant>,
     pub logging: bool,
+}
+
+/// So-Ok objects can share a model, so track their world IDs separately.
+#[derive(Default)]
+pub struct CaptureView {
+    pub team: Option<u8>,
+    pub objects: HashMap<u32, (u32, i32, i32)>,
+    pub open: bool,
+    pub carrier: Option<String>,
+    pub busy: Option<Instant>,
+    pub planted: Option<u8>,
+    pub clocks: u32,
+    pub result: Option<u8>,
+    pub rejected: u32,
+    pub attacks: u32,
+    pub keys_seen: bool,
+    pub channels: u32,
+}
+impl CaptureView {
+    fn spawn(&mut self, data: &EntityTypeSpawnData) {
+        match data {
+            EntityTypeSpawnData::NPC {
+                ref_id,
+                unique_id,
+                position,
+                ..
+            }
+            | EntityTypeSpawnData::Monster {
+                ref_id,
+                unique_id,
+                position,
+                ..
+            } if position.region == 0x8009 && matches!(*ref_id,24135..=24144 | 24344..=24349) => {
+                self.keys_seen |= *ref_id == 24135;
+                self.objects.insert(
+                    *unique_id,
+                    (*ref_id, position.pos_x.round() as i32, position.pos_z.round() as i32),
+                );
+            },
+            _ => {},
+        }
+    }
+    pub fn notice(&mut self, data: &[u8]) {
+        match data {
+            [255, 14, _, _, _, _] => self.clocks += 1,
+            [255, 11, _, _, _, _, team, ..] if Some(*team) == self.team => self.open = true,
+            [10, _, _, _, _] => {
+                self.busy = Some(Instant::now());
+                self.channels += 1;
+            },
+            [255, 9, a, b, name @ ..] if u16::from_le_bytes([*a, *b]) as usize == name.len() => {
+                self.carrier = Some(String::from_utf8_lossy(name).into_owned());
+                self.planted = None;
+                self.busy = None;
+            },
+            [255, 10 | 15] => {
+                self.carrier = None;
+                self.planted = None;
+                self.busy = None;
+            },
+            [255, 16, team, ..] => {
+                self.carrier = None;
+                self.planted = Some(*team);
+                self.busy = None;
+            },
+            [255, v @ (17 | 22 | 23)] => self.result = Some(*v),
+            _ => {},
+        }
+    }
 }
 
 impl View {
@@ -56,29 +126,33 @@ impl View {
         for entry in group.content {
             match entry {
                 GroupSpawnDataContent::Despawn { id } => {
+                    self.capture.objects.remove(&id);
                     self.players.remove(&id);
                     self.monsters.remove(&id);
                     self.items.remove(&id);
                 },
-                GroupSpawnDataContent::Spawn { data } => match data {
-                    EntityTypeSpawnData::Character { unique_id, .. } => {
-                        self.players.insert(unique_id);
-                    },
-                    EntityTypeSpawnData::Monster { unique_id, .. } => {
-                        self.monsters.insert(unique_id);
-                    },
-                    EntityTypeSpawnData::GoldItem { unique_id, .. }
-                    | EntityTypeSpawnData::EquipmentItem { unique_id, .. }
-                    | EntityTypeSpawnData::ConsumableItem { unique_id, .. } => {
-                        self.items.insert(unique_id);
-                    },
-                    EntityTypeSpawnData::NPC { ref_id, unique_id, .. } => {
-                        self.npcs.insert(ref_id, unique_id);
-                    },
-                    EntityTypeSpawnData::TeleportGate { ref_id, unique_id, .. } => {
-                        self.gates.insert(ref_id, unique_id);
-                    },
-                    _ => {},
+                GroupSpawnDataContent::Spawn { data } => {
+                    self.capture.spawn(&data);
+                    match data {
+                        EntityTypeSpawnData::Character { unique_id, .. } => {
+                            self.players.insert(unique_id);
+                        },
+                        EntityTypeSpawnData::Monster { unique_id, .. } => {
+                            self.monsters.insert(unique_id);
+                        },
+                        EntityTypeSpawnData::GoldItem { unique_id, .. }
+                        | EntityTypeSpawnData::EquipmentItem { unique_id, .. }
+                        | EntityTypeSpawnData::ConsumableItem { unique_id, .. } => {
+                            self.items.insert(unique_id);
+                        },
+                        EntityTypeSpawnData::NPC { ref_id, unique_id, .. } => {
+                            self.npcs.insert(ref_id, unique_id);
+                        },
+                        EntityTypeSpawnData::TeleportGate { ref_id, unique_id, .. } => {
+                            self.gates.insert(ref_id, unique_id);
+                        },
+                        _ => {},
+                    }
                 },
             }
         }
@@ -150,6 +224,7 @@ fn reading() -> PacketRegistry {
         .register::<CharacterJoinRequest>()
         .register::<CharacterJoinResponse>()
         .register::<CharacterSpawn>()
+        .register::<silkroad_protocol::spawn::EntitySpawn>()
         .register::<GroupEntitySpawnStart>()
         .register::<GroupEntitySpawnData>()
         .register::<GroupEntitySpawnEnd>()
@@ -183,9 +258,22 @@ impl Peer {
                 view.log.push((frame.opcode(), frame.data().to_vec()));
                 view.times.push(Instant::now());
             }
+            if frame.opcode() == 0x34B1 {
+                view.capture.notice(frame.data());
+            }
             match (frame.opcode(), &frame.data()[..]) {
+                (RESET, _) => {
+                    view.capture.objects.clear();
+                    view.capture.team = None;
+                    view.capture.busy = None;
+                },
+                (0x3016, [a, b, c, d]) => {
+                    view.capture.objects.remove(&u32::from_le_bytes([*a, *b, *c, *d]));
+                },
+                (0xb070, [1, ..]) if view.capture.team.is_some() => view.capture.attacks += 1,
+                (0xb070, [2, ..]) if view.capture.team.is_some() => view.capture.rejected += 1,
                 (0x34D2, [4, _, team]) => view.arena_team = Some(*team),
-                (0x34D2, [8, ..]) | (0x34B1, [4]) | (0x34B1, [255, 14, ..]) => view.event_fighting = true,
+                (0x34D2, [8, ..]) | (0x34B1, [4]) => view.event_fighting = true,
                 (0x34D2, [255, 240, .., team]) => {
                     view.arena_team = Some(*team);
                     view.event_fighting = true;
@@ -214,9 +302,17 @@ impl Peer {
                             shared.lock().unwrap().learn(group);
                         }
                     },
+                    Ok(packet) if packet.opcode() == silkroad_protocol::spawn::EntitySpawn::ID => {
+                        if let Some(spawn) = packet.as_packet::<silkroad_protocol::spawn::EntitySpawn>() {
+                            shared.lock().unwrap().capture.spawn(&spawn.data);
+                        }
+                    },
                     Ok(packet) if packet.opcode() == CharacterSpawn::ID => {
                         if let Some(spawn) = packet.as_packet::<CharacterSpawn>() {
-                            shared.lock().unwrap().uid = spawn.unique_id;
+                            let mut v = shared.lock().unwrap();
+                            v.uid = spawn.unique_id;
+                            v.capture.team =
+                                (spawn.position.region == 0x8009).then_some(u8::from(spawn.position.pos_x < 960.));
                         }
                     },
                     Ok(packet) if packet.opcode() == AuthResponse::ID => {
@@ -275,7 +371,10 @@ impl Peer {
         if until == Until::Joining {
             return Ok(peer);
         }
-        peer.wait(30, "CharacterJoinResponse", |view| view.last.contains_key(&CharacterJoinResponse::ID)).await?;
+        peer.wait(30, "CharacterJoinResponse", |view| {
+            view.last.contains_key(&CharacterJoinResponse::ID)
+        })
+        .await?;
         if peer.last(CharacterJoinResponse::ID) != [1] {
             return Err("the agent refused the character".into());
         }
@@ -349,8 +448,12 @@ impl Peer {
     pub async fn finish_reset(&mut self, before: u32) -> Result<(), Failure> {
         self.answer(RESET, before, 20).await?;
         let loaded = self.count(LOADED);
+        let spawned = self.count(CharacterSpawn::ID);
         self.send(RESET_READY, &[]).await?;
-        self.wait(20, "the new place", |view| view.count(CharacterSpawn::ID) > 1 || view.count(LOADED) > loaded).await?;
+        self.wait(20, "the new place", |view| {
+            view.count(CharacterSpawn::ID) > spawned || view.count(LOADED) > loaded
+        })
+        .await?;
         self.send(FINISH_LOADING, &[]).await
     }
 }
