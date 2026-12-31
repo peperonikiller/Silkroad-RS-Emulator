@@ -92,6 +92,15 @@ pub(super) struct Cast {
     pub restore: RevivalEffect,
 }
 impl Cast {
+    fn invitation(&self, inviter: u32) -> PartyInvitation {
+        // In 1.696 only the Cleric's special resurrection ranks carry rmut.
+        if self.restore.followup.is_some() {
+            PartyInvitation::SpecialResurrection { inviter }
+        } else {
+            PartyInvitation::Resurrection { inviter }
+        }
+    }
+
     pub fn new(skill: &RefSkillData, target: u32, cap: u8) -> Option<Self> {
         let restore = skill.params.iter().find_map(|p| match *p {
             SkillParam::Heal {
@@ -173,11 +182,7 @@ impl Revival<'_, '_> {
         for &e in &cast.recipients {
             if self.valid(actor, e, cast, pos, nav) {
                 self.offers.0.insert(e, (now + Duration::from_secs(30), cast.restore));
-                self.dead
-                    .get(e)
-                    .unwrap()
-                    .0
-                    .send(PartyInvitation::Resurrection { inviter: uid });
+                self.dead.get(e).unwrap().0.send(cast.invitation(uid));
             }
         }
     }
