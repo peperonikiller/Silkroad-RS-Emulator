@@ -185,6 +185,13 @@ fn unique_drop_audit() {
                     32769..=32770 => assert_eq!((silver, gold_coins), (0, 3)),
                     26681 => assert_eq!((silver, gold_coins), (0, 4)),
                     26683 => assert_eq!((silver, gold_coins), (0, 6)),
+                    _ if matches!(m.common.id.as_str(),
+                        "MOB_BOSS_DUNGEON_CH_TIGERWOMAN" | "MOB_BOSS_DUNGEON_EU_KERBEROS" |
+                        "MOB_BOSS_DUNGEON_AM_IVY" | "MOB_BOSS_DUNGEON_OA_URUCHI" |
+                        "MOB_BOSS_DUNGEON_KK_ISYUTARU") => {
+                        assert_eq!(silver, 0);
+                        assert!(gold_coins <= 1);
+                    },
                     _ => assert_eq!((silver, gold_coins), (0, 0)),
                 }
                 let expected_cards = match id {
@@ -305,6 +312,41 @@ fn packed_fields_only_drop_the_equipment_of_their_people() {
             let codes = codes(region);
             assert!(["_CH_", "_EU_"].iter().all(|people| codes.iter().any(|code| code.contains(people))));
         }
+    }
+}
+
+// These rare paths cannot be verified by waiting for a natural drop.
+#[test]
+#[ignore = "requires SILKROAD_MEDIA_PK2"]
+fn packed_supplementary_drops_keep_unallocated_probability() {
+    struct Select(f64, bool);
+    impl silkroad_loot::LootRandom for Select {
+        fn below(&mut self, _: u64) -> u64 { 0 }
+        fn probability(&mut self, chance: f64) -> bool { chance == self.0 }
+        fn range(&mut self, min: u32, max: u32) -> u32 { if self.1 { max } else { min } }
+    }
+    let media = pk2_sync::sync::readonly::Pk2::open_readonly(
+        std::env::var_os("SILKROAD_MEDIA_PK2").unwrap(),
+        crate::world::BLOWFISH_KEY,
+    ).unwrap();
+    let monsters = Box::leak(Box::new(silkroad_data::characterdata::load_character_map(&media).unwrap()));
+    let gold = Box::leak(Box::new(silkroad_data::gold::load_gold_map(&media).unwrap()));
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../configs/loot");
+    let tables = LootTables::load_and_compile(&dir, 0.0, crate::world::packed_test_items(), monsters, gold).unwrap();
+    let hunter = monsters.find_code("MOB_TK_BONEHUNTER").unwrap();
+    for (chance, expected) in [(0.0, 0), (0.000005, 0), (0.00000001, 0), (4.45e-11, 1), (1.5e-14, 1)] {
+        let drops = tables.generate(hunter.common.ref_id, hunter.rarity, &mut Select(chance, true));
+        let gear = drops.iter().filter(|i| matches!(i.type_data, ItemTypeData::Equipment { .. })).collect::<Vec<_>>();
+        assert_eq!(gear.len(), expected);
+        for item in gear {
+            assert_eq!(item.reference.combat.degree(), 9);
+            assert!(item.reference.public_drop && matches!(item.reference.rarity, RefItemRarity::Seal));
+        }
+    }
+    let boss = monsters.find_code("MOB_BOSS_DUNGEON_CH_TIGERWOMAN").unwrap();
+    for (chance, high, expected) in [(0.0, true, 0), (0.1, false, 0), (0.1, true, 1)] {
+        let drops = tables.generate(boss.common.ref_id, boss.rarity, &mut Select(chance, high));
+        assert_eq!(drops.iter().filter(|i| i.reference.common.id == "ITEM_ETC_SD_TOKEN_04").count(), expected);
     }
 }
 

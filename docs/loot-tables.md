@@ -323,20 +323,20 @@ The owner's **Rate analysis.zip** raw CSVs take priority. **Drop tables silkroad
 supplies additional assignments and the Coin class. These are server reference exports.
 They do not establish the live iSRO economy. The global server rate, rarity and party multipliers,
 fixed Unique overrides, area rules and local crafting rewards remain in place. No executable
-multiplier preset is applied. The base profile is a fallback outside the 1?190 level bands.
+multiplier preset is applied. The base profile is a fallback outside the 1-190 level bands.
 
 ### Level rolls
 
-- Gold rolls at 70% for levels 1?39 and 90% thereafter. All 140 inclusive ranges match
+- Gold rolls at 70% for levels 1-39 and 90% thereafter. All 140 inclusive ranges match
   1.696 Media. Only the shipped configuration opts into `extend_gold_to_190`. Missing rows
-  141?190 repeat the last twenty levels, adding 70 minimum and 147 maximum per cycle.
+  141-190 repeat the last twenty levels, adding 70 minimum and 147 maximum per cycle.
   The same deltas hold for every twenty-level pair in the export. A real Media row wins.
 - Ordinary equipment uses the Equip group chance with the existing level and area selector.
   RareEquip contains values above one, so retain the existing Seal split. Plus weights use
   differences of cumulative thresholds in millionths through +10 before rarity bonuses.
   The export does not define how to enforce ReqOnlineTime. No online-time gate was added.
 - The four B elixirs begin at level 15 (0.0896%) and reach 0.16% at level 70.
-  R progression tokens use 96.6667% for 1?23, 21?43 and 41?70. Overlap means two rolls.
+  R progression tokens use 96.6667% for 1-23, 21-43 and 41-70. Overlap means two rolls.
 - Use one roll per nonzero class group. Ammo and return scrolls each combine mutually
   exclusive tiers into a single roll with proportional weights, preserving each marginal
   chance and the 128-object budget. Relative times absolute is a local weighting choice
@@ -346,23 +346,54 @@ multiplier preset is applied. The base profile is a fallback outside the 1?190 l
   are treated as missing progression by owner request. Repeat the last populated ten levels
   in order. Reuse the preceding tier's weights for tradeable codes that exist in the next
   degree, starting with degree 12. Cap tablets at degree 12 and stones at degree 15.
-  These extensions and the 181?190 continuation of constant classes are local estimates.
+  These extensions and the 181-190 continuation of constant classes are local estimates.
 
 ### Named rewards
 
 Direct item rolls are independent, once per kill without world modifiers. The 991 primary
 rows and 77 additional R rows cover 422 monster codes. The primary wins 22 conflicting
-Envy key rows. A uniform 0?1 quantity halves the positive drop chance. Four Bone Roc scrolls
-each use a 3?9 stack plus one to three stacks of seven. This gives every quantity 10?30
+Envy key rows. A uniform 0-1 quantity halves the positive drop chance. Four Bone Roc scrolls
+each use a 3-9 stack plus one to three stacks of seven. This gives every quantity 10-30
 with equal probability without exceeding ten per stack. Vicious Shadows copies field
 materials only. The field token paths remain separate.
 
 The 97 primary group paths comprise 53 encounter targets, 16 Shipwreck targets and 28
 existing Togui and Flame collection paths. Keep Haroeris and Seth proxy rewards on the boss.
 Use the existing group draw logic. Overlap and magic group definitions are incomplete.
-Do not normalize the two R SOX groups with incomplete totals or add job, rune, mall,
-summon or lottery rewards from the supplementary database. Reserved custom conditions
-and pet-specific class behavior require independent verification.
+Reserved custom conditions and pet-specific class behavior require independent verification.
+
+### Partial R groups
+
+Of 206 reviewed assignments, 161 are in `partial-groups.ron` and 45 remain excluded.
+The R export leaves the final item probability blank for incomplete groups. Locally we
+interpret each SelectRatio as an absolute share of one draw. The remainder produces no
+item. Multiply DropRatio by the eligible share sum before using the engine's equal-weight
+selection. This preserves the chance of every retained item even when another is restricted.
+These are modeled chances for eligible kills, with no player or world multipliers.
+
+| Group | Targets | Calculation | Effective chance per kill |
+|---|---:|---|---:|
+| 107, degree 9 Seal clothing and jewelry | 78 | 0.000005 times 89 shares of 0.0000001 | 0.00000000445% |
+| 111, degree 9 Seal weapons and shields | 78 | 0.00000001 times 15 shares of 0.0000001 | 0.0000000000015% |
+| GOLD_COIN, Vicious Shadows | 5 | 1 times 0.1, then a uniform zero or one copy | 5% |
+
+Both Seal groups target the same monsters and roll independently. Two restricted event
+necklaces in group 107 retain no-drop shares. These exceptional equipment rolls are in
+addition to ordinary Seal selection. Event or proxy templates may bypass generic loot.
+Treating the shares as relative weights instead would increase the group 107 chance
+to one in 200,000 and group 111 to one in 100 million, and raise the coin chance to 50%.
+No verified draw logic supports that increase.
+
+Keep the following 45 supplement rows disabled.
+
+- Eight Temple assignments replace an economy that zeroes original token rolls in R.
+  Retain primary rewards as a set to avoid stacking guaranteed coins on the original rolls.
+- Fourteen summon and daily login card assignments lack the exact 1.696 item codes.
+  Require a verified equivalent and working item action before substitution.
+- Eighteen event, gacha and rune assignments use nontradeable items. A separate bound
+  grant path would need ownership, pickup and usage checks.
+- Five premium pet gear assignments have 21 shares totaling 210%. The assigned gear
+  generator does not support these pre-mall codes. Verify selection and gear handling first.
 
 ### Regeneration
 
@@ -373,10 +404,11 @@ Encounter and progression mappings are reviewed separately against the group exp
 ```text
 python tools/import_world_drops.py "Rate analysis.zip" "Drop tables silkroad R.zip" path/to/textdata
 python tools/import_direct_drops.py "Rate analysis.zip" "Drop tables silkroad R.zip" --conflicts conflicts.csv
+python tools/import_partial_groups.py "Drop tables silkroad R.zip" --report reviewed.csv
 cargo test -p silkroad-loot
 ```
 
-With SILKROAD_MEDIA_PK2 set, run the ignored agent tests `unique_drop_audit`,
+With SILKROAD_MEDIA_PK2 set, run the ignored agent tests `packed_supplementary_drops_keep_unallocated_probability`, `unique_drop_audit`,
 `packed_fields_only_drop_the_equipment_of_their_people` and
 `monsters_above_level_100_drop_crafting_materials_and_scrolls` before deployment.
 

@@ -1052,6 +1052,45 @@ fn named_group_is_scoped_and_validates_before_startup() {
 }
 
 #[test]
+fn partial_groups_preserve_the_exported_member_chances() {
+    use std::collections::HashSet;
+    let file: crate::definition::LootFileV1 =
+        ron::from_str(include_str!("../../../../configs/loot/partial-groups.ron")).unwrap();
+    assert_eq!(file.assigned_groups.len(), 3);
+    let mut gear_targets = Vec::new();
+    for group in &file.assigned_groups {
+        let (items, targets, chance, minimum) = match group.name.as_str() {
+            "BYMRNZ_SOX_A_RARE_DROPGROUP" => (89, 78, 4.45e-11, 1),
+            "BYMRNZ_SOX_A_RARE_WEAPON_DROPGROUP" => (15, 78, 1.5e-14, 1),
+            "GOLD_COIN" => (1, 5, 0.1, 0),
+            _ => panic!("unreviewed group {}", group.name),
+        };
+        assert_eq!(group.items.len(), items);
+        for (item, weight) in &group.items {
+            assert_eq!(*weight, 1);
+            if minimum == 0 {
+                assert_eq!(item, "ITEM_ETC_SD_TOKEN_04");
+            } else {
+                assert!(item.starts_with("ITEM_CH_") || item.starts_with("ITEM_EU_"));
+                assert!(item.contains("_09_") && item.ends_with("_A_RARE"));
+            }
+        }
+        let mut names = HashSet::new();
+        for (monster, p, min, max) in &group.targets {
+            assert_eq!((*p, *min, *max), (chance, minimum, 1));
+            assert!(names.insert(monster));
+            assert_eq!(monster.starts_with("MOB_BOSS_DUNGEON_"), minimum == 0);
+        }
+        assert_eq!(names.len(), targets);
+        if minimum != 0 {
+            gear_targets.push(names);
+        }
+    }
+    assert_eq!(gear_targets.len(), 2);
+    assert_eq!(gear_targets[0], gear_targets[1]);
+}
+
+#[test]
 fn named_encounters_keep_the_world_and_existing_rewards_separate() {
     let file: crate::definition::LootFileV1 = ron::from_str(include_str!("../../../../configs/loot/encounters.ron")).unwrap();
     assert_eq!(file.assigned_groups.len(), 33);
