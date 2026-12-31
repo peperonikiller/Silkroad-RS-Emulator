@@ -145,16 +145,14 @@ pub(crate) fn player_visibility_update(
         let mut announced = Vec::new();
         let mut appearances = Vec::new();
         let mut states = Vec::new();
+        let mut skipped = Vec::new();
         for reference in visibility.added_entities.iter() {
             let added = reference.0;
             let entity = reference.1;
             if let Ok((pos, inventory_opt, agent_opt, player_opt, monster_opt, item_opt, npc_opt, (gate, hole), dead, moving, seated, speed, status_opt, consumables, (dress, pvp, stall, level, titles, ground, structure, berserk, disguise, contestant, captive, guard, mercenary, escort, stone))) =
                 lookup.get(added)
             {
-                // The spawn has no field for burns, poison and the like.
-                if let Some(status) = status_opt.filter(|status| !dead && status.bad_status.bitmask_u32() != 0) {
-                    states.push(status.bars_update(entity.unique_id));
-                }
+                let before = spawns.len();
                 let spawn_motion = || {
                     let mode = match speed.map(|speed| **speed) {
                         Some(MovementSpeed::Walking) => MovementType::Walking,
@@ -167,8 +165,7 @@ pub(crate) fn player_visibility_update(
                         _ => EntityMovementState::standing(mode, 0, pos.rotation().into()),
                     }
                 };
-                if let Some(player) = player_opt {
-                    let Some(agent) = agent_opt else { continue };
+                if let Some((player, agent)) = player_opt.zip(agent_opt) {
                     let teams = super::arena::TeamMarks::of(contestant);
                     if let Some(flags) = player.preferences.appearance {
                         appearances.push(silkroad_protocol::world::AppearanceUpdate { uid: entity.unique_id, flags });
@@ -233,8 +230,7 @@ pub(crate) fn player_visibility_update(
                         state,
                         (guard.guild, guard.name.clone()),
                     )));
-                } else if let Some(monster) = monster_opt {
-                    let agent = agent_opt.unwrap();
+                } else if let Some((monster, agent)) = monster_opt.zip(agent_opt) {
                     let state = entity_state_from_agent(agent, dead, status_opt, entity.unique_id);
                     announced.extend(state.active_buffs.iter().map(|buff| buff.token));
                     spawns.push(GroupSpawnDataContent::spawn(EntityTypeSpawnData::monster(
@@ -270,8 +266,7 @@ pub(crate) fn player_visibility_update(
                         state: 1,
                         runtime_data: [0; 2],
                     }));
-                } else if let Some(mercenary) = mercenary {
-                    let Some(agent) = agent_opt else { continue };
+                } else if let Some((mercenary, agent)) = mercenary.zip(agent_opt) {
                     let owner = &mercenary.owner;
                     let master = lookup.get(owner.0).ok().and_then(|(_, _, _, player, .., (dress, ..))| {
                         player.map(|player| (dress.public_name(&player.character.name), dress.side().map_or(0, |side| side as u8)))
@@ -291,8 +286,7 @@ pub(crate) fn player_visibility_update(
                         owner: owner.1.unique_id,
                         spawn_event: None,
                     }));
-                } else if let Some(captive) = captive {
-                    let Some(agent) = agent_opt else { continue };
+                } else if let Some((captive, agent)) = captive.zip(agent_opt) {
                     let owner = &captive.owner;
                     let name = lookup.get(owner.0).ok().and_then(|(_, _, _, player, .., (dress, ..))| {
                         player.map(|player| dress.public_name(&player.character.name))
@@ -308,8 +302,7 @@ pub(crate) fn player_visibility_update(
                         owner: owner.1.unique_id,
                         spawn_event: None,
                     }));
-                } else if let Some(escort) = escort {
-                    let Some(agent) = agent_opt else { continue };
+                } else if let Some((escort, agent)) = escort.zip(agent_opt) {
                     spawns.push(GroupSpawnDataContent::spawn(EntityTypeSpawnData::Escort {
                         ref_id: entity.ref_id,
                         unique_id: entity.unique_id,
@@ -320,8 +313,7 @@ pub(crate) fn player_visibility_update(
                         owner: escort.owner.1.unique_id,
                         spawn_event: None,
                     }));
-                } else if let Some((_, health)) = stone {
-                    let Some(agent) = agent_opt else { continue };
+                } else if let Some(((_, health), agent)) = stone.zip(agent_opt) {
                     spawns.push(GroupSpawnDataContent::spawn(EntityTypeSpawnData::GuardianStone {
                         ref_id: entity.ref_id,
                         health: health.current_health,
@@ -332,8 +324,7 @@ pub(crate) fn player_visibility_update(
                         interaction_options: InteractOptions::None,
                         spawn_event: None,
                     }));
-                } else if let Some((structure, health)) = structure {
-                    let Some(agent) = agent_opt else { continue };
+                } else if let Some(((structure, health), agent)) = structure.zip(agent_opt) {
                     let mut position = pos.as_protocol();
                     position.heading = structure.heading;
                     spawns.push(GroupSpawnDataContent::spawn(EntityTypeSpawnData::structure(
@@ -348,8 +339,7 @@ pub(crate) fn player_visibility_update(
                         entity_state_from_agent(agent, false, None, entity.unique_id),
                         structure.camp_guild(),
                     )));
-                } else if let Some(npc) = npc_opt {
-                    let agent = agent_opt.unwrap();
+                } else if let Some((npc, agent)) = npc_opt.zip(agent_opt) {
                     let mut position = pos.as_protocol();
                     position.heading = npc.raw_heading;
                     let movement = EntityMovementState::standing(MovementType::Running, 0, npc.raw_heading);
@@ -366,11 +356,24 @@ pub(crate) fn player_visibility_update(
                         InteractOptions::None,
                     )));
                 }
+                if spawns.len() == before {
+                    skipped.push(*reference);
+                } else if let Some(status) = status_opt.filter(|status| !dead && status.bad_status.bitmask_u32() != 0) {
+                    // The spawn has no field for burns, poison and the like.
+                    states.push(status.bars_update(entity.unique_id));
+                }
+            } else {
+                skipped.push(*reference);
             }
         }
 
+        visibility.unannounced.extend(skipped);
         for (unique_id, ref_id) in take_unwritable(&mut spawns) {
             tracing::error!(unique_id, ref_id, "This object has no spawn message, so the client does not see it");
+            // These follow-ups were queued before the group was serialized.
+            // Neither 3057 nor B402 creates the actor it refers to.
+            states.retain(|update| update.unique_id != unique_id);
+            appearances.retain(|update| update.uid != unique_id);
             let visibility = &mut *visibility;
             let lost = visibility.added_entities.iter().filter(|added| added.1.unique_id == unique_id);
             visibility.unannounced.extend(lost);
@@ -388,6 +391,9 @@ pub(crate) fn player_visibility_update(
         let mut despawns = Vec::new();
         let seen = &mut *visibility;
         for reference in seen.removed_entities.iter() {
+            // An attack can be queued before visibility and sent after this group.
+            // Retain even a skipped spawn's ID until distribution ends.
+            seen.retired.insert(reference.1.unique_id);
             if seen.unannounced.remove(reference) {
                 continue;
             }
@@ -475,6 +481,7 @@ fn spawndata_from_item(
 pub(crate) fn clear_visibility(mut query: Query<(&mut Visibility, Has<Player>)>) {
     for (mut visibility, is_player) in query.iter_mut() {
         visibility.announced_buffs.clear();
+        visibility.retired.clear();
         if !is_player {
             visibility.added_entities.clear();
             visibility.removed_entities.clear();
