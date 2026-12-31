@@ -99,7 +99,7 @@ fn a_box_brings_one_row_and_is_gone() {
     let bag = stocked(21);
     let mut first = 0;
     for _ in 0..4_000 {
-        let (mut draft, reply) = tried(&bag, &config(), ask(7, 0)).unwrap();
+        let (mut draft, reply) = tried(&bag, &config(), ask(7, 17)).unwrap();
         assert_eq!(held(&draft.inventory, 17), Some((reply.item, 1)));
         assert_eq!(draft.debits.len(), 2, "the box disappears before the item appears");
         let changes = draft.inventory.changes();
@@ -112,11 +112,27 @@ fn a_box_brings_one_row_and_is_gone() {
 }
 
 #[test]
+fn opening_a_recipe_box_never_spends_the_box_seventeen_slots_later() {
+    let mut bag = stocked(40);
+    put(&mut bag, 18, RECIPES, 1);
+    put(&mut bag, 35, RECIPES, 1);
+    let (draft, reply) = tried(&bag, &config(), ask(7, 18)).unwrap();
+    assert_eq!(held(&draft.inventory, 18), Some((reply.item, 1)));
+    assert_eq!(held(&draft.inventory, 35), Some((RECIPES, 1)));
+    assert_eq!(held(&bag, 18), Some((RECIPES, 1)));
+
+    let (draft, reply) = tried(&bag, &config(), ask(7, 35)).unwrap();
+    assert_eq!(held(&draft.inventory, 35), None);
+    assert_eq!(held(&draft.inventory, 21), Some((reply.item, 1)));
+    assert_eq!(held(&draft.inventory, 18), Some((RECIPES, 1)));
+}
+
+#[test]
 fn a_moonlight_box_brings_a_part_or_ten_potions() {
     let bag = stocked(40);
     let mut parts = 0;
     for _ in 0..4_000 {
-        let (draft, reply) = tried(&bag, &config(), ask(8, 1)).unwrap();
+        let (draft, reply) = tried(&bag, &config(), ask(8, 18)).unwrap();
         match reply.item {
             HAT => {
                 parts += 1;
@@ -128,19 +144,19 @@ fn a_moonlight_box_brings_a_part_or_ten_potions() {
     assert!((850..1_150).contains(&parts), "{parts} of 4000 at 25 percent");
     for percent in [None, Some(-1.0), Some(101.0), Some(f64::NAN)] {
         let config = BoxConfig { moonlight_avatar_percent: percent, ..config() };
-        assert_eq!(tried(&bag, &config, ask(8, 1)).err(), Some(UNUSABLE));
+        assert_eq!(tried(&bag, &config, ask(8, 18)).err(), Some(UNUSABLE));
     }
 }
 
 #[test]
 fn wrong_requests_and_closed_boxes_cost_nothing() {
     let bag = stocked(40);
-    assert_eq!(tried(&bag, &BoxConfig::default(), ask(7, 0)).err(), Some(UNUSABLE), "not in the list");
+    assert_eq!(tried(&bag, &BoxConfig::default(), ask(7, 17)).err(), Some(UNUSABLE), "not in the list");
     for (why, request) in [
-        ("the kind of another box", ask(8, 0)),
-        ("an inventory slot instead of a bag slot", ask(7, 17)),
-        ("no box", ask(7, 2)),
-        ("empty", ask(7, 9)),
+        ("the kind of another box", ask(8, 17)),
+        ("a bag index instead of an inventory slot", ask(7, 0)),
+        ("no box", ask(7, 19)),
+        ("empty", ask(7, 26)),
         ("no such slot", ask(7, 255)),
         ("worn", ask(1, 6)),
         ("contents that cannot be placed", ask(1, 20)),
@@ -180,7 +196,7 @@ fn app() -> (App, Entity, DetachedPeer) {
 }
 
 fn refused(app: &mut App, player: Entity, peer: &DetachedPeer) -> Option<u16> {
-    app.world_mut().write_message(PlayerInputEvent::new(player, ask(7, 0)));
+    app.world_mut().write_message(PlayerInputEvent::new(player, ask(7, 17)));
     app.update();
     let mut replies = std::iter::from_fn(|| peer.sent()).filter_map(|p| p.as_packet::<OpenBoxReply>().map(|r| *r));
     let first = replies.next();

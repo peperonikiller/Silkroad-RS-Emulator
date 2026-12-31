@@ -16,13 +16,12 @@ pub const fn kind_of(type_id4: u8) -> Option<u8> {
     }
 }
 
-/// Writers 008873E6 to 008879B8, and 00EC04DC for kind 4 with a second slot.
+/// Writers 008873E6 to 00887A31, and 00EC04DC for kind 4 with a second slot.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, ByteSize, Packet, PartialEq, Eq)]
 #[packet(opcode = 0x7680)]
 pub struct OpenBoxRequest {
     pub kind: u8,
-    /// Kinds 1 to 4 name the inventory slot, the others count from the first
-    /// slot of the bag.
+    /// Inventory slot, including the 17 equipment slots before the bag.
     pub slot: u8,
     #[silkroad(when = "kind == 4")]
     pub target: Option<u8>,
@@ -63,6 +62,9 @@ mod tests {
     fn layouts_match_the_client() {
         let read = |raw: &[u8]| OpenBoxRequest::read_from(&mut &raw[..], &SerdeContext::default()).unwrap();
         assert_eq!(read(&[1, 17]), OpenBoxRequest { kind: 1, slot: 17, target: None });
+        for kind in [7, 8] {
+            assert_eq!(read(&[kind, 18]), OpenBoxRequest { kind, slot: 18, target: None });
+        }
         assert_eq!(read(&[4, 17, 18]), OpenBoxRequest { kind: 4, slot: 17, target: Some(18) });
         assert_eq!(bytes(&OpenBoxReply::Success { kind: 1, item: Some(0x0102) }), [1, 1, 2, 1, 0, 0]);
         assert_eq!(bytes(&OpenBoxReply::Success { kind: 8, item: None }), [1, 8]);
