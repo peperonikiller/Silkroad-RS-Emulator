@@ -123,6 +123,16 @@ async fn portal_global_spends_one_scroll_and_rejects_replay_and_other_accounts()
 }
 
 #[test]
+fn relay_gets_one_accepted_scroll_regardless_of_audience_and_no_refused_lines() {
+    use crate::game::community::Broadcasts;
+    let mut game = game(2);
+    game.app.init_resource::<Broadcasts>();
+    assert!(game.say(0, "").is_err());
+    assert_eq!(game.say(0, "Greetings"), Ok(1));
+    assert_eq!(game.app.world().resource::<Broadcasts>().queued(), &[(Some("P1".into()), "Greetings".into())]);
+}
+
+#[test]
 fn one_scroll_reaches_every_player_who_is_in_the_world() {
     let mut game = game(2);
     let sender = game.people[0].0;

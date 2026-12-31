@@ -19,6 +19,11 @@ pub(crate) struct Cursor(Tallied);
 pub(crate) struct Broadcasts(Vec<(Option<String>, String)>);
 
 impl Broadcasts {
+    #[cfg(test)]
+    pub(crate) fn queued(&self) -> &[(Option<String>, String)] {
+        &self.0
+    }
+
     pub(crate) fn global(&mut self, name: &str, body: &str) {
         self.0.push((Some(name.to_owned()), body.to_owned()));
     }
