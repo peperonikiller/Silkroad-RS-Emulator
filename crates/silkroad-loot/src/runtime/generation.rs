@@ -14,6 +14,7 @@ pub(crate) const MAX_DROPS_PER_DEATH: usize = 128;
 
 /// Immutable, precompiled runtime representation of all loot definitions.
 pub struct LootTables {
+    pub(crate) character: HashMap<u32, Vec<crate::character::Draw>>,
     plans: HashMap<u32, CompiledMonsterPlan>,
     gold_items: GoldItemReferences,
     modifiers: CompiledModifiers,
@@ -47,6 +48,7 @@ impl LootTables {
         areas: AreaEquipment,
     ) -> Self {
         Self {
+            character: HashMap::new(),
             plans,
             gold_items,
             modifiers,
@@ -101,6 +103,19 @@ impl LootTables {
         kill: Kill,
         rng: &mut impl LootRandom,
     ) -> Vec<Item> {
+        self.generate_with_respawn(monster_ref_id, rarity, kill, 0, rng)
+    }
+
+    /// Pass zero for unscheduled kills. The mean comes from the server's
+    /// configured interval, never the timer remaining at the moment of death.
+    pub fn generate_with_respawn(
+        &self,
+        monster_ref_id: u32,
+        rarity: EntityRarity,
+        kill: Kill,
+        mean_seconds: u64,
+        rng: &mut impl LootRandom,
+    ) -> Vec<Item> {
         let Some(plan) = self.plans.get(&monster_ref_id) else {
             return Vec::new();
         };
@@ -118,11 +133,13 @@ impl LootTables {
             * party_modifier.map_or(1.0, |m| m.stack_amount_multiplier);
 
         // Reserve space even when a high global world rate saturates the cap.
-        let reserved = plan.reserved_drops();
-        let world_limit = MAX_DROPS_PER_DEATH.saturating_sub(reserved);
         let mut items = Vec::new();
         let is_unique = matches!(rarity.kind(), EntityRarityType::Unique | EntityRarityType::Unique2);
         let unique = plan.unique.as_ref().filter(|_| is_unique && !kill.summoned);
+        let bonus = unique.and_then(|u| u.bonuses.iter().rev().find(|(seconds, _)| *seconds <= mean_seconds))
+            .map(|(_, profile)| profile);
+        let extra = bonus.into_iter().flat_map(|p| &p.rolls).map(|r| r.attempts as usize).sum::<usize>();
+        let world_limit = MAX_DROPS_PER_DEATH.saturating_sub(plan.reserved_drops() + extra);
         let people = kill.region.and_then(|region| self.people(region));
         'outer: for profile in unique.map_or(&plan.profiles, |unique| &unique.profiles) {
             for roll in &profile.rolls {
@@ -169,7 +186,7 @@ impl LootTables {
             }
         }
         // Fixed counts. Only the gold amount and the plus level keep the Unique bonus.
-        for roll in unique.iter().flat_map(|unique| &unique.drops.rolls) {
+        for roll in unique.iter().flat_map(|unique| &unique.drops.rolls).chain(bonus.into_iter().flat_map(|p| &p.rolls)) {
             for _ in 0..roll.attempts {
                 if roll.chance >= 1.0 || (roll.chance > 0.0 && rng.probability(roll.chance)) {
                     let gold = kind_modifier.map_or(1.0, |m| m.gold_amount_multiplier);

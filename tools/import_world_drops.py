@@ -83,7 +83,8 @@ tokens = defaultdict(list)
 for level, category, group, chance in rows("Class rates by level", secondary):
     if category == "Coin" and group != "All":
         name = ["monks", "soldiers", "generals"][int(group) - 1]
-        tokens[int(level)].append((name + "-token", Decimal(chance.rstrip("%")) / 100))
+        # Owner keeps the original server token chance and the exported level bands.
+        tokens[int(level)].append((name + "-token", Decimal("0.2")))
 
 
 def pool_name(category, group):

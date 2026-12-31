@@ -72,7 +72,7 @@ A profile contains rolls. Each roll names a pool and has a positive integer `att
 For each configured attempt:
 
 ```text
-expected selections = chance Ã— global rate Ã— chance modifiers
+expected selections = chance Ãƒâ€” global rate Ãƒâ€” chance modifiers
 ```
 
 The expected value is split into `floor(expected)` guaranteed selections plus one extra selection made with probability
@@ -151,8 +151,8 @@ Items with set identifiers, set names or exchange rarities stay out of the share
 
 See `progression.ron`. Each `extra_rewards` source names monsters or an inclusive level band
 and Unique flag. A matching profile runs separately after ordinary loot. Its copy count is an
-inclusive range. For example, guaranteed silver with 15–25 copies creates separate one-coin
-ground items. One 35% roll for 1–3 enhancers uses a single copy and a uniform item quantity.
+inclusive range. For example, guaranteed silver with 15â€“25 copies creates separate one-coin
+ground items. One 35% roll for 1â€“3 enhancers uses a single copy and a uniform item quantity.
 Ordinary loot multipliers do not change these chances or amounts. Named assignments and level
 bands may both apply. Test the combined totals whenever adding profiles.
 
@@ -166,8 +166,28 @@ monster's ordinary profiles and the named profile runs instead. All other rolls 
 - Gold amounts and plus levels keep the rarity bonus. Item stacks do not.
 - A monster that another monster summoned (`SpawnedBy::Monster`) never uses this profile.
 
-Shipped values, which are a local choice: 10 pieces of equipment, 10 elixirs and 15 gold drops per
-kill. Each piece of equipment has a 5% chance to be a Seal item, against 0.1% elsewhere.
+The owner requested greater rewards for less frequent spawns. The values below are
+local tuning. The mean of the configured minimum and maximum respawn times selects
+the highest applicable bonus in `respawn_bonuses` (seconds). The remaining countdown,
+the 15-second alive poll and the elapsed fight time do not affect rewards.
+
+| Minimum mean interval | Gear rolls | Elixirs | Gold piles | Additional Seal | Mean Seals |
+|---|---:|---:|---:|---|---:|
+| Base | 10 | 10 | 15 | None | 0.50 |
+| 90 minutes | 12 | 12 | 15 | 10% for one | 0.70 |
+| 3 hours | 13 | 13 | 17 | 20% for one | 0.85 |
+| 4 hours | 15 | 15 | 18 | 35% for one | 1.10 |
+| 6 hours | 16 | 16 | 20 | 50% for one | 1.30 |
+| 12 hours | 18 | 18 | 20 | One guaranteed | 1.90 |
+| 24 hours | 20 | 20 | 21 | Two guaranteed | 3.00 |
+
+Each regular Unique gear roll retains its 5% Seal chance. Counts assume eligible gear.
+The bonus only applies to an open-world timer ID with no summoner. Instances and
+unscheduled kills retain their normal rules. World overrides feed the same timer
+registry. The 29 shipped world timers average 45, 135, 180 or 270 minutes before
+overrides. The 24-hour band is available without lengthening any timers. No bonus
+multiplies named loot, character rewards or party modifiers. Compilation reserves
+room for the largest applicable bonus and encounter rewards within 128 drops.
 
 ### Equipment by area
 
@@ -322,7 +342,7 @@ A fuller example demonstrating consumables, equipment, level bands, a monster-sp
 The owner's **Rate analysis.zip** raw CSVs take priority. **Drop tables silkroad R.zip**
 supplies additional assignments and the Coin class. These are server reference exports.
 They do not establish the live iSRO economy. The global server rate, rarity and party multipliers,
-fixed Unique overrides, area rules and local crafting rewards remain in place. No executable
+Unique base profiles, area rules and local crafting rewards remain in place. No executable
 multiplier preset is applied. The base profile is a fallback outside the 1-190 level bands.
 
 ### Level rolls
@@ -336,7 +356,7 @@ multiplier preset is applied. The base profile is a fallback outside the 1-190 l
   differences of cumulative thresholds in millionths through +10 before rarity bonuses.
   The export does not define how to enforce ReqOnlineTime. No online-time gate was added.
 - The four B elixirs begin at level 15 (0.0896%) and reach 0.16% at level 70.
-  R progression tokens use 96.6667% for 1-23, 21-43 and 41-70. Overlap means two rolls.
+  Progression tokens retain the owner-selected 20% for 1-23, 21-43 and 41-70. Overlap means two rolls.
 - Use one roll per nonzero class group. Ammo and return scrolls each combine mutually
   exclusive tiers into a single roll with proportional weights, preserving each marginal
   chance and the 128-object budget. Relative times absolute is a local weighting choice
@@ -364,7 +384,7 @@ Reserved custom conditions and pet-specific class behavior require independent v
 
 ### Partial R groups
 
-Of 206 reviewed assignments, 161 are in `partial-groups.ron` and 45 remain excluded.
+Of 206 reviewed assignments, 161 use `partial-groups.ron`, 18 use character checkout and 27 remain excluded.
 The R export leaves the final item probability blank for incomplete groups. Locally we
 interpret each SelectRatio as an absolute share of one draw. The remainder produces no
 item. Multiply DropRatio by the eligible share sum before using the engine's equal-weight
@@ -384,14 +404,34 @@ Treating the shares as relative weights instead would increase the group 107 cha
 to one in 200,000 and group 111 to one in 100 million, and raise the coin chance to 50%.
 No verified draw logic supports that increase.
 
-Keep the following 45 supplement rows disabled.
+### Character-only rewards
+
+The separate `character-rewards.ron` list is opt-in for custom configs. These 18
+R assignments grant to the credited character through inventory checkout. The
+client receives ordinary gain packets after commit. They never use party loot,
+the ground or an account chest. Draw once per copy with unused shares awarding
+nothing. This is a local interpretation of the partial groups.
+
+- White Snake rolls one or two draws. Each has 1.4% each for reverse return,
+  global chat or a reinforcement catalyst.
+- Seven field bosses roll one draw, except Bone Lord (two) and Tahomet (three).
+  Each draw has 8.14% regular and 5.14% premium event card chances.
+- Five Vicious Shadows bosses roll the two sealed runes separately. Each has
+  a 50% gate, 10% item share and uniform zero or one copy, or 2.5% effective.
+
+The seven consumables have no wire variance. A server-only stack marker in the
+existing persisted variance field separates them from ordinary copies. Login
+restores restrictions on the marked stack only. Block account and pet storage,
+sale, public drops and exchange. Keep the original item action and item ID.
+A full or busy bag queues the original bundle in memory for that login.
+Free space before disconnecting. Unsubmitted rewards do not survive logout.
+
+Keep the following 27 supplement rows disabled.
 
 - Eight Temple assignments replace an economy that zeroes original token rolls in R.
   Retain primary rewards as a set to avoid stacking guaranteed coins on the original rolls.
 - Fourteen summon and daily login card assignments lack the exact 1.696 item codes.
   Require a verified equivalent and working item action before substitution.
-- Eighteen event, gacha and rune assignments use nontradeable items. A separate bound
-  grant path would need ownership, pickup and usage checks.
 - Five premium pet gear assignments have 21 shares totaling 210%. The assigned gear
   generator does not support these pre-mall codes. Verify selection and gear handling first.
 
@@ -430,6 +470,6 @@ Compatible stacks can still be filled without an empty slot.
 
 ## Monster equipment and reinforcement balance
 
-Every shipped level band rolls equipment once per attempt. Inside a successful slot, general and Seal entries have weights 999 and 1. This approximates the [SRO Codex gear-slot reference](https://srocodex.com/mechanics/drops). The exact iSRO 1.696 server odds are unconfirmed. Global and rarity multipliers affect the number of selections, not this split. The existing level-specific equipment and reinforcement chances and enhancement weights are retained. Deploy base.ron and level-tokens.ron together.
+Every shipped level band rolls equipment once per attempt. Inside a successful slot, general and Seal entries have weights 999 and 1. This approximates the [SRO Codex gear-slot reference](https://srocodex.com/mechanics/drops). The [Codex methodology](https://srocodex.com/about) describes IronSro v3.2. No Joymax 1.696 probability was verified. This estimate applies to successful world gear selections, separate from custom R groups and Unique bonuses. Global and rarity multipliers affect the number of selections, not this split. Deploy the loot directory with its matching server build.
 
 Equipment from monsters rolls every white stat uniformly from 0 to 31 and has 75/20/5 percent chances of zero, one or two eligible blue options: STR, INT, HP, MP, attack rate or parry rate. The odds are the same at every level. The item's degree sets the range of a blue. Client data does not establish these weights, so they are a local choice, on by default since 29 December 2026. Set `local-drop-stats = false` under `[game.loot]` to turn them off. Rolled values are generated before spawn and retained on pickup and save. Player discards, quest rewards and purchases are not rerolled.

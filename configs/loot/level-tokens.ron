@@ -968,7 +968,7 @@
             (pool: "world-alchemy_magicstone-01", attempts: 1, chance: 0.00035),
             (pool: "world-alchemy_tablet-01", attempts: 1, chance: 0.007),
             (pool: "equipment-general", attempts: 1, chance: 0.033333),
-            (pool: "monks-token", attempts: 1, chance: 0.966667),
+            (pool: "monks-token", attempts: 1, chance: 0.2),
         ]),
         (name: "rigid-lv2-2", rolls: [
             (pool: "gold", attempts: 1, chance: 0.7),
@@ -982,7 +982,7 @@
             (pool: "world-alchemy_magicstone-01", attempts: 1, chance: 0.000394),
             (pool: "world-alchemy_tablet-01", attempts: 1, chance: 0.007875),
             (pool: "equipment-general", attempts: 1, chance: 0.033333),
-            (pool: "monks-token", attempts: 1, chance: 0.966667),
+            (pool: "monks-token", attempts: 1, chance: 0.2),
         ]),
         (name: "rigid-lv3-3", rolls: [
             (pool: "gold", attempts: 1, chance: 0.7),
@@ -996,7 +996,7 @@
             (pool: "world-alchemy_magicstone-01", attempts: 1, chance: 0.000438),
             (pool: "world-alchemy_tablet-01", attempts: 1, chance: 0.00875),
             (pool: "equipment-general", attempts: 1, chance: 0.029412),
-            (pool: "monks-token", attempts: 1, chance: 0.966667),
+            (pool: "monks-token", attempts: 1, chance: 0.2),
         ]),
         (name: "rigid-lv4-4", rolls: [
             (pool: "gold", attempts: 1, chance: 0.7),
@@ -1010,7 +1010,7 @@
             (pool: "world-alchemy_magicstone-01", attempts: 1, chance: 0.000481),
             (pool: "world-alchemy_tablet-01", attempts: 1, chance: 0.009625),
             (pool: "equipment-general", attempts: 1, chance: 0.029412),
-            (pool: "monks-token", attempts: 1, chance: 0.966667),
+            (pool: "monks-token", attempts: 1, chance: 0.2),
         ]),
         (name: "rigid-lv5-5", rolls: [
             (pool: "gold", attempts: 1, chance: 0.7),
@@ -1024,7 +1024,7 @@
             (pool: "world-alchemy_magicstone-01", attempts: 1, chance: 0.000525),
             (pool: "world-alchemy_tablet-01", attempts: 1, chance: 0.0105),
             (pool: "equipment-general", attempts: 1, chance: 0.026316),
-            (pool: "monks-token", attempts: 1, chance: 0.966667),
+            (pool: "monks-token", attempts: 1, chance: 0.2),
         ]),
         (name: "rigid-lv6-6", rolls: [
             (pool: "gold", attempts: 1, chance: 0.7),
@@ -1038,7 +1038,7 @@
             (pool: "world-alchemy_magicstone-01", attempts: 1, chance: 0.000569),
             (pool: "world-alchemy_tablet-01", attempts: 1, chance: 0.011375),
             (pool: "equipment-general", attempts: 1, chance: 0.026316),
-            (pool: "monks-token", attempts: 1, chance: 0.966667),
+            (pool: "monks-token", attempts: 1, chance: 0.2),
         ]),
         (name: "rigid-lv7-7", rolls: [
             (pool: "gold", attempts: 1, chance: 0.7),
@@ -1052,7 +1052,7 @@
             (pool: "world-alchemy_magicstone-01", attempts: 1, chance: 0.000613),
             (pool: "world-alchemy_tablet-01", attempts: 1, chance: 0.01225),
             (pool: "equipment-general", attempts: 1, chance: 0.026316),
-            (pool: "monks-token", attempts: 1, chance: 0.966667),
+            (pool: "monks-token", attempts: 1, chance: 0.2),
         ]),
         (name: "rigid-lv8-8", rolls: [
             (pool: "gold", attempts: 1, chance: 0.7),
@@ -1066,7 +1066,7 @@
             (pool: "world-alchemy_magicstone-02", attempts: 1, chance: 0.000352),
             (pool: "world-alchemy_tablet-02", attempts: 1, chance: 0.007031),
             (pool: "equipment-general", attempts: 1, chance: 0.022727),
-            (pool: "monks-token", attempts: 1, chance: 0.966667),
+            (pool: "monks-token", attempts: 1, chance: 0.2),
         ]),
         (name: "rigid-lv9-9", rolls: [
             (pool: "gold", attempts: 1, chance: 0.7),
@@ -1080,7 +1080,7 @@
             (pool: "world-alchemy_magicstone-02", attempts: 1, chance: 0.000375),
             (pool: "world-alchemy_tablet-02", attempts: 1, chance: 0.0075),
             (pool: "equipment-general", attempts: 1, chance: 0.022727),
-            (pool: "monks-token", attempts: 1, chance: 0.966667),
+            (pool: "monks-token", attempts: 1, chance: 0.2),
         ]),
         (name: "rigid-lv10-10", rolls: [
             (pool: "gold", attempts: 1, chance: 0.7),
@@ -1094,7 +1094,7 @@
             (pool: "world-alchemy_magicstone-02", attempts: 1, chance: 0.000398),
             (pool: "world-alchemy_tablet-02", attempts: 1, chance: 0.007969),
             (pool: "equipment-general", attempts: 1, chance: 0.020833),
-            (pool: "monks-token", attempts: 1, chance: 0.966667),
+            (pool: "monks-token", attempts: 1, chance: 0.2),
         ]),
         (name: "rigid-lv11-11", rolls: [
             (pool: "gold", attempts: 1, chance: 0.7),
@@ -1108,7 +1108,7 @@
             (pool: "world-alchemy_magicstone-02", attempts: 1, chance: 0.000422),
             (pool: "world-alchemy_tablet-02", attempts: 1, chance: 0.008438),
             (pool: "equipment-general", attempts: 1, chance: 0.020833),
-            (pool: "monks-token", attempts: 1, chance: 0.966667),
+            (pool: "monks-token", attempts: 1, chance: 0.2),
         ]),
         (name: "rigid-lv12-12", rolls: [
             (pool: "gold", attempts: 1, chance: 0.7),
@@ -1122,7 +1122,7 @@
             (pool: "world-alchemy_magicstone-02", attempts: 1, chance: 0.000445),
             (pool: "world-alchemy_tablet-02", attempts: 1, chance: 0.008906),
             (pool: "equipment-general", attempts: 1, chance: 0.020833),
-            (pool: "monks-token", attempts: 1, chance: 0.966667),
+            (pool: "monks-token", attempts: 1, chance: 0.2),
         ]),
         (name: "rigid-lv13-13", rolls: [
             (pool: "gold", attempts: 1, chance: 0.7),
@@ -1136,7 +1136,7 @@
             (pool: "world-alchemy_magicstone-02", attempts: 1, chance: 0.000469),
             (pool: "world-alchemy_tablet-02", attempts: 1, chance: 0.009375),
             (pool: "equipment-general", attempts: 1, chance: 0.018519),
-            (pool: "monks-token", attempts: 1, chance: 0.966667),
+            (pool: "monks-token", attempts: 1, chance: 0.2),
         ]),
         (name: "rigid-lv14-14", rolls: [
             (pool: "gold", attempts: 1, chance: 0.7),
@@ -1150,7 +1150,7 @@
             (pool: "world-alchemy_magicstone-02", attempts: 1, chance: 0.000492),
             (pool: "world-alchemy_tablet-02", attempts: 1, chance: 0.009844),
             (pool: "equipment-general", attempts: 1, chance: 0.018519),
-            (pool: "monks-token", attempts: 1, chance: 0.966667),
+            (pool: "monks-token", attempts: 1, chance: 0.2),
         ]),
         (name: "rigid-lv15-15", rolls: [
             (pool: "gold", attempts: 1, chance: 0.7),
@@ -1165,7 +1165,7 @@
             (pool: "world-alchemy_tablet-02", attempts: 1, chance: 0.010313),
             (pool: "elixirs-reinforce", attempts: 1, chance: 0.000896),
             (pool: "equipment-general", attempts: 1, chance: 0.018519),
-            (pool: "monks-token", attempts: 1, chance: 0.966667),
+            (pool: "monks-token", attempts: 1, chance: 0.2),
         ]),
         (name: "rigid-lv16-16", rolls: [
             (pool: "gold", attempts: 1, chance: 0.7),
@@ -1180,7 +1180,7 @@
             (pool: "world-alchemy_tablet-03", attempts: 1, chance: 0.00702),
             (pool: "elixirs-reinforce", attempts: 1, chance: 0.000903),
             (pool: "equipment-general", attempts: 1, chance: 0.016667),
-            (pool: "monks-token", attempts: 1, chance: 0.966667),
+            (pool: "monks-token", attempts: 1, chance: 0.2),
         ]),
         (name: "rigid-lv17-17", rolls: [
             (pool: "gold", attempts: 1, chance: 0.7),
@@ -1195,7 +1195,7 @@
             (pool: "world-alchemy_tablet-03", attempts: 1, chance: 0.007326),
             (pool: "elixirs-reinforce", attempts: 1, chance: 0.000911),
             (pool: "equipment-general", attempts: 1, chance: 0.016667),
-            (pool: "monks-token", attempts: 1, chance: 0.966667),
+            (pool: "monks-token", attempts: 1, chance: 0.2),
         ]),
         (name: "rigid-lv18-18", rolls: [
             (pool: "gold", attempts: 1, chance: 0.7),
@@ -1210,7 +1210,7 @@
             (pool: "world-alchemy_tablet-03", attempts: 1, chance: 0.007631),
             (pool: "elixirs-reinforce", attempts: 1, chance: 0.000918),
             (pool: "equipment-general", attempts: 1, chance: 0.015625),
-            (pool: "monks-token", attempts: 1, chance: 0.966667),
+            (pool: "monks-token", attempts: 1, chance: 0.2),
         ]),
         (name: "rigid-lv19-19", rolls: [
             (pool: "gold", attempts: 1, chance: 0.7),
@@ -1225,7 +1225,7 @@
             (pool: "world-alchemy_tablet-03", attempts: 1, chance: 0.007936),
             (pool: "elixirs-reinforce", attempts: 1, chance: 0.000926),
             (pool: "equipment-general", attempts: 1, chance: 0.015625),
-            (pool: "monks-token", attempts: 1, chance: 0.966667),
+            (pool: "monks-token", attempts: 1, chance: 0.2),
         ]),
         (name: "rigid-lv20-20", rolls: [
             (pool: "gold", attempts: 1, chance: 0.7),
@@ -1240,7 +1240,7 @@
             (pool: "world-alchemy_tablet-03", attempts: 1, chance: 0.008241),
             (pool: "elixirs-reinforce", attempts: 1, chance: 0.000933),
             (pool: "equipment-general", attempts: 1, chance: 0.015625),
-            (pool: "monks-token", attempts: 1, chance: 0.966667),
+            (pool: "monks-token", attempts: 1, chance: 0.2),
         ]),
         (name: "rigid-lv21-21", rolls: [
             (pool: "gold", attempts: 1, chance: 0.7),
@@ -1255,8 +1255,8 @@
             (pool: "world-alchemy_tablet-03", attempts: 1, chance: 0.008546),
             (pool: "elixirs-reinforce", attempts: 1, chance: 0.000941),
             (pool: "equipment-general", attempts: 1, chance: 0.014286),
-            (pool: "monks-token", attempts: 1, chance: 0.966667),
-            (pool: "soldiers-token", attempts: 1, chance: 0.966667),
+            (pool: "monks-token", attempts: 1, chance: 0.2),
+            (pool: "soldiers-token", attempts: 1, chance: 0.2),
         ]),
         (name: "rigid-lv22-22", rolls: [
             (pool: "gold", attempts: 1, chance: 0.7),
@@ -1271,8 +1271,8 @@
             (pool: "world-alchemy_tablet-03", attempts: 1, chance: 0.008852),
             (pool: "elixirs-reinforce", attempts: 1, chance: 0.000949),
             (pool: "equipment-general", attempts: 1, chance: 0.014286),
-            (pool: "monks-token", attempts: 1, chance: 0.966667),
-            (pool: "soldiers-token", attempts: 1, chance: 0.966667),
+            (pool: "monks-token", attempts: 1, chance: 0.2),
+            (pool: "soldiers-token", attempts: 1, chance: 0.2),
         ]),
         (name: "rigid-lv23-23", rolls: [
             (pool: "gold", attempts: 1, chance: 0.7),
@@ -1287,8 +1287,8 @@
             (pool: "world-alchemy_tablet-03", attempts: 1, chance: 0.009157),
             (pool: "elixirs-reinforce", attempts: 1, chance: 0.000957),
             (pool: "equipment-general", attempts: 1, chance: 0.014286),
-            (pool: "monks-token", attempts: 1, chance: 0.966667),
-            (pool: "soldiers-token", attempts: 1, chance: 0.966667),
+            (pool: "monks-token", attempts: 1, chance: 0.2),
+            (pool: "soldiers-token", attempts: 1, chance: 0.2),
         ]),
         (name: "rigid-lv24-24", rolls: [
             (pool: "gold", attempts: 1, chance: 0.7),
@@ -1303,7 +1303,7 @@
             (pool: "world-alchemy_tablet-04", attempts: 1, chance: 0.007015),
             (pool: "elixirs-reinforce", attempts: 1, chance: 0.000966),
             (pool: "equipment-general", attempts: 1, chance: 0.013158),
-            (pool: "soldiers-token", attempts: 1, chance: 0.966667),
+            (pool: "soldiers-token", attempts: 1, chance: 0.2),
         ]),
         (name: "rigid-lv25-25", rolls: [
             (pool: "gold", attempts: 1, chance: 0.7),
@@ -1318,7 +1318,7 @@
             (pool: "world-alchemy_tablet-04", attempts: 1, chance: 0.007241),
             (pool: "elixirs-reinforce", attempts: 1, chance: 0.000974),
             (pool: "equipment-general", attempts: 1, chance: 0.013158),
-            (pool: "soldiers-token", attempts: 1, chance: 0.966667),
+            (pool: "soldiers-token", attempts: 1, chance: 0.2),
         ]),
         (name: "rigid-lv26-26", rolls: [
             (pool: "gold", attempts: 1, chance: 0.7),
@@ -1333,7 +1333,7 @@
             (pool: "world-alchemy_tablet-04", attempts: 1, chance: 0.007468),
             (pool: "elixirs-reinforce", attempts: 1, chance: 0.000983),
             (pool: "equipment-general", attempts: 1, chance: 0.012134),
-            (pool: "soldiers-token", attempts: 1, chance: 0.966667),
+            (pool: "soldiers-token", attempts: 1, chance: 0.2),
         ]),
         (name: "rigid-lv27-27", rolls: [
             (pool: "gold", attempts: 1, chance: 0.7),
@@ -1348,7 +1348,7 @@
             (pool: "world-alchemy_tablet-04", attempts: 1, chance: 0.007694),
             (pool: "elixirs-reinforce", attempts: 1, chance: 0.000991),
             (pool: "equipment-general", attempts: 1, chance: 0.012134),
-            (pool: "soldiers-token", attempts: 1, chance: 0.966667),
+            (pool: "soldiers-token", attempts: 1, chance: 0.2),
         ]),
         (name: "rigid-lv28-28", rolls: [
             (pool: "gold", attempts: 1, chance: 0.7),
@@ -1363,7 +1363,7 @@
             (pool: "world-alchemy_tablet-04", attempts: 1, chance: 0.00792),
             (pool: "elixirs-reinforce", attempts: 1, chance: 0.001),
             (pool: "equipment-general", attempts: 1, chance: 0.012134),
-            (pool: "soldiers-token", attempts: 1, chance: 0.966667),
+            (pool: "soldiers-token", attempts: 1, chance: 0.2),
         ]),
         (name: "rigid-lv29-29", rolls: [
             (pool: "gold", attempts: 1, chance: 0.7),
@@ -1378,7 +1378,7 @@
             (pool: "world-alchemy_tablet-04", attempts: 1, chance: 0.008147),
             (pool: "elixirs-reinforce", attempts: 1, chance: 0.001009),
             (pool: "equipment-general", attempts: 1, chance: 0.00966),
-            (pool: "soldiers-token", attempts: 1, chance: 0.966667),
+            (pool: "soldiers-token", attempts: 1, chance: 0.2),
         ]),
         (name: "rigid-lv30-30", rolls: [
             (pool: "gold", attempts: 1, chance: 0.7),
@@ -1393,7 +1393,7 @@
             (pool: "world-alchemy_tablet-04", attempts: 1, chance: 0.008373),
             (pool: "elixirs-reinforce", attempts: 1, chance: 0.001018),
             (pool: "equipment-general", attempts: 1, chance: 0.00966),
-            (pool: "soldiers-token", attempts: 1, chance: 0.966667),
+            (pool: "soldiers-token", attempts: 1, chance: 0.2),
         ]),
         (name: "rigid-lv31-31", rolls: [
             (pool: "gold", attempts: 1, chance: 0.7),
@@ -1408,7 +1408,7 @@
             (pool: "world-alchemy_tablet-04", attempts: 1, chance: 0.008599),
             (pool: "elixirs-reinforce", attempts: 1, chance: 0.001028),
             (pool: "equipment-general", attempts: 1, chance: 0.00966),
-            (pool: "soldiers-token", attempts: 1, chance: 0.966667),
+            (pool: "soldiers-token", attempts: 1, chance: 0.2),
         ]),
         (name: "rigid-lv32-32", rolls: [
             (pool: "gold", attempts: 1, chance: 0.7),
@@ -1423,7 +1423,7 @@
             (pool: "world-alchemy_tablet-05", attempts: 1, chance: 0.007012),
             (pool: "elixirs-reinforce", attempts: 1, chance: 0.001037),
             (pool: "equipment-general", attempts: 1, chance: 0.007615),
-            (pool: "soldiers-token", attempts: 1, chance: 0.966667),
+            (pool: "soldiers-token", attempts: 1, chance: 0.2),
         ]),
         (name: "rigid-lv33-33", rolls: [
             (pool: "gold", attempts: 1, chance: 0.7),
@@ -1438,7 +1438,7 @@
             (pool: "world-alchemy_tablet-05", attempts: 1, chance: 0.007192),
             (pool: "elixirs-reinforce", attempts: 1, chance: 0.001047),
             (pool: "equipment-general", attempts: 1, chance: 0.007615),
-            (pool: "soldiers-token", attempts: 1, chance: 0.966667),
+            (pool: "soldiers-token", attempts: 1, chance: 0.2),
         ]),
         (name: "rigid-lv34-34", rolls: [
             (pool: "gold", attempts: 1, chance: 0.7),
@@ -1453,7 +1453,7 @@
             (pool: "world-alchemy_tablet-05", attempts: 1, chance: 0.007372),
             (pool: "elixirs-reinforce", attempts: 1, chance: 0.001057),
             (pool: "equipment-general", attempts: 1, chance: 0.007615),
-            (pool: "soldiers-token", attempts: 1, chance: 0.966667),
+            (pool: "soldiers-token", attempts: 1, chance: 0.2),
         ]),
         (name: "rigid-lv35-35", rolls: [
             (pool: "gold", attempts: 1, chance: 0.7),
@@ -1468,7 +1468,7 @@
             (pool: "world-alchemy_tablet-05", attempts: 1, chance: 0.007551),
             (pool: "elixirs-reinforce", attempts: 1, chance: 0.001067),
             (pool: "equipment-general", attempts: 1, chance: 0.006155),
-            (pool: "soldiers-token", attempts: 1, chance: 0.966667),
+            (pool: "soldiers-token", attempts: 1, chance: 0.2),
         ]),
         (name: "rigid-lv36-36", rolls: [
             (pool: "gold", attempts: 1, chance: 0.7),
@@ -1483,7 +1483,7 @@
             (pool: "world-alchemy_tablet-05", attempts: 1, chance: 0.007731),
             (pool: "elixirs-reinforce", attempts: 1, chance: 0.001077),
             (pool: "equipment-general", attempts: 1, chance: 0.006155),
-            (pool: "soldiers-token", attempts: 1, chance: 0.966667),
+            (pool: "soldiers-token", attempts: 1, chance: 0.2),
         ]),
         (name: "rigid-lv37-37", rolls: [
             (pool: "gold", attempts: 1, chance: 0.7),
@@ -1498,7 +1498,7 @@
             (pool: "world-alchemy_tablet-05", attempts: 1, chance: 0.007911),
             (pool: "elixirs-reinforce", attempts: 1, chance: 0.001087),
             (pool: "equipment-general", attempts: 1, chance: 0.006155),
-            (pool: "soldiers-token", attempts: 1, chance: 0.966667),
+            (pool: "soldiers-token", attempts: 1, chance: 0.2),
         ]),
         (name: "rigid-lv38-38", rolls: [
             (pool: "gold", attempts: 1, chance: 0.7),
@@ -1513,7 +1513,7 @@
             (pool: "world-alchemy_tablet-05", attempts: 1, chance: 0.008091),
             (pool: "elixirs-reinforce", attempts: 1, chance: 0.001098),
             (pool: "equipment-general", attempts: 1, chance: 0.005164),
-            (pool: "soldiers-token", attempts: 1, chance: 0.966667),
+            (pool: "soldiers-token", attempts: 1, chance: 0.2),
         ]),
         (name: "rigid-lv39-39", rolls: [
             (pool: "gold", attempts: 1, chance: 0.7),
@@ -1528,7 +1528,7 @@
             (pool: "world-alchemy_tablet-05", attempts: 1, chance: 0.008271),
             (pool: "elixirs-reinforce", attempts: 1, chance: 0.001109),
             (pool: "equipment-general", attempts: 1, chance: 0.005164),
-            (pool: "soldiers-token", attempts: 1, chance: 0.966667),
+            (pool: "soldiers-token", attempts: 1, chance: 0.2),
         ]),
         (name: "rigid-lv40-40", rolls: [
             (pool: "gold", attempts: 1, chance: 0.9),
@@ -1543,7 +1543,7 @@
             (pool: "world-alchemy_tablet-05", attempts: 1, chance: 0.00845),
             (pool: "elixirs-reinforce", attempts: 1, chance: 0.00112),
             (pool: "equipment-general", attempts: 1, chance: 0.005164),
-            (pool: "soldiers-token", attempts: 1, chance: 0.966667),
+            (pool: "soldiers-token", attempts: 1, chance: 0.2),
         ]),
         (name: "rigid-lv41-41", rolls: [
             (pool: "gold", attempts: 1, chance: 0.9),
@@ -1558,8 +1558,8 @@
             (pool: "world-alchemy_tablet-05", attempts: 1, chance: 0.00863),
             (pool: "elixirs-reinforce", attempts: 1, chance: 0.001131),
             (pool: "equipment-general", attempts: 1, chance: 0.005164),
-            (pool: "soldiers-token", attempts: 1, chance: 0.966667),
-            (pool: "generals-token", attempts: 1, chance: 0.966667),
+            (pool: "soldiers-token", attempts: 1, chance: 0.2),
+            (pool: "generals-token", attempts: 1, chance: 0.2),
         ]),
         (name: "rigid-lv42-42", rolls: [
             (pool: "gold", attempts: 1, chance: 0.9),
@@ -1574,8 +1574,8 @@
             (pool: "world-alchemy_tablet-06", attempts: 1, chance: 0.007021),
             (pool: "elixirs-reinforce", attempts: 1, chance: 0.001143),
             (pool: "equipment-general", attempts: 1, chance: 0.004112),
-            (pool: "soldiers-token", attempts: 1, chance: 0.966667),
-            (pool: "generals-token", attempts: 1, chance: 0.966667),
+            (pool: "soldiers-token", attempts: 1, chance: 0.2),
+            (pool: "generals-token", attempts: 1, chance: 0.2),
         ]),
         (name: "rigid-lv43-43", rolls: [
             (pool: "gold", attempts: 1, chance: 0.9),
@@ -1590,8 +1590,8 @@
             (pool: "world-alchemy_tablet-06", attempts: 1, chance: 0.007164),
             (pool: "elixirs-reinforce", attempts: 1, chance: 0.001155),
             (pool: "equipment-general", attempts: 1, chance: 0.004112),
-            (pool: "soldiers-token", attempts: 1, chance: 0.966667),
-            (pool: "generals-token", attempts: 1, chance: 0.966667),
+            (pool: "soldiers-token", attempts: 1, chance: 0.2),
+            (pool: "generals-token", attempts: 1, chance: 0.2),
         ]),
         (name: "rigid-lv44-44", rolls: [
             (pool: "gold", attempts: 1, chance: 0.9),
@@ -1606,7 +1606,7 @@
             (pool: "world-alchemy_tablet-06", attempts: 1, chance: 0.007308),
             (pool: "elixirs-reinforce", attempts: 1, chance: 0.001167),
             (pool: "equipment-general", attempts: 1, chance: 0.004112),
-            (pool: "generals-token", attempts: 1, chance: 0.966667),
+            (pool: "generals-token", attempts: 1, chance: 0.2),
         ]),
         (name: "rigid-lv45-45", rolls: [
             (pool: "gold", attempts: 1, chance: 0.9),
@@ -1621,7 +1621,7 @@
             (pool: "world-alchemy_tablet-06", attempts: 1, chance: 0.007451),
             (pool: "elixirs-reinforce", attempts: 1, chance: 0.001179),
             (pool: "equipment-general", attempts: 1, chance: 0.003491),
-            (pool: "generals-token", attempts: 1, chance: 0.966667),
+            (pool: "generals-token", attempts: 1, chance: 0.2),
         ]),
         (name: "rigid-lv46-46", rolls: [
             (pool: "gold", attempts: 1, chance: 0.9),
@@ -1636,7 +1636,7 @@
             (pool: "world-alchemy_tablet-06", attempts: 1, chance: 0.007594),
             (pool: "elixirs-reinforce", attempts: 1, chance: 0.001191),
             (pool: "equipment-general", attempts: 1, chance: 0.003491),
-            (pool: "generals-token", attempts: 1, chance: 0.966667),
+            (pool: "generals-token", attempts: 1, chance: 0.2),
         ]),
         (name: "rigid-lv47-47", rolls: [
             (pool: "gold", attempts: 1, chance: 0.9),
@@ -1651,7 +1651,7 @@
             (pool: "world-alchemy_tablet-06", attempts: 1, chance: 0.007737),
             (pool: "elixirs-reinforce", attempts: 1, chance: 0.001204),
             (pool: "equipment-general", attempts: 1, chance: 0.003491),
-            (pool: "generals-token", attempts: 1, chance: 0.966667),
+            (pool: "generals-token", attempts: 1, chance: 0.2),
         ]),
         (name: "rigid-lv48-48", rolls: [
             (pool: "gold", attempts: 1, chance: 0.9),
@@ -1666,7 +1666,7 @@
             (pool: "world-alchemy_tablet-06", attempts: 1, chance: 0.007881),
             (pool: "elixirs-reinforce", attempts: 1, chance: 0.001217),
             (pool: "equipment-general", attempts: 1, chance: 0.003034),
-            (pool: "generals-token", attempts: 1, chance: 0.966667),
+            (pool: "generals-token", attempts: 1, chance: 0.2),
         ]),
         (name: "rigid-lv49-49", rolls: [
             (pool: "gold", attempts: 1, chance: 0.9),
@@ -1681,7 +1681,7 @@
             (pool: "world-alchemy_tablet-06", attempts: 1, chance: 0.008024),
             (pool: "elixirs-reinforce", attempts: 1, chance: 0.001231),
             (pool: "equipment-general", attempts: 1, chance: 0.003034),
-            (pool: "generals-token", attempts: 1, chance: 0.966667),
+            (pool: "generals-token", attempts: 1, chance: 0.2),
         ]),
         (name: "rigid-lv50-50", rolls: [
             (pool: "gold", attempts: 1, chance: 0.9),
@@ -1696,7 +1696,7 @@
             (pool: "world-alchemy_tablet-06", attempts: 1, chance: 0.008167),
             (pool: "elixirs-reinforce", attempts: 1, chance: 0.001244),
             (pool: "equipment-general", attempts: 1, chance: 0.003034),
-            (pool: "generals-token", attempts: 1, chance: 0.966667),
+            (pool: "generals-token", attempts: 1, chance: 0.2),
         ]),
         (name: "rigid-lv51-51", rolls: [
             (pool: "gold", attempts: 1, chance: 0.9),
@@ -1711,7 +1711,7 @@
             (pool: "world-alchemy_tablet-06", attempts: 1, chance: 0.008311),
             (pool: "elixirs-reinforce", attempts: 1, chance: 0.001258),
             (pool: "equipment-general", attempts: 1, chance: 0.003034),
-            (pool: "generals-token", attempts: 1, chance: 0.966667),
+            (pool: "generals-token", attempts: 1, chance: 0.2),
         ]),
         (name: "rigid-lv52-52", rolls: [
             (pool: "gold", attempts: 1, chance: 0.9),
@@ -1726,7 +1726,7 @@
             (pool: "world-alchemy_tablet-07", attempts: 1, chance: 0.007027),
             (pool: "elixirs-reinforce", attempts: 1, chance: 0.001273),
             (pool: "equipment-general", attempts: 1, chance: 0.002513),
-            (pool: "generals-token", attempts: 1, chance: 0.966667),
+            (pool: "generals-token", attempts: 1, chance: 0.2),
         ]),
         (name: "rigid-lv53-53", rolls: [
             (pool: "gold", attempts: 1, chance: 0.9),
@@ -1741,7 +1741,7 @@
             (pool: "world-alchemy_tablet-07", attempts: 1, chance: 0.007146),
             (pool: "elixirs-reinforce", attempts: 1, chance: 0.001287),
             (pool: "equipment-general", attempts: 1, chance: 0.002513),
-            (pool: "generals-token", attempts: 1, chance: 0.966667),
+            (pool: "generals-token", attempts: 1, chance: 0.2),
         ]),
         (name: "rigid-lv54-54", rolls: [
             (pool: "gold", attempts: 1, chance: 0.9),
@@ -1756,7 +1756,7 @@
             (pool: "world-alchemy_tablet-07", attempts: 1, chance: 0.007265),
             (pool: "elixirs-reinforce", attempts: 1, chance: 0.001302),
             (pool: "equipment-general", attempts: 1, chance: 0.002513),
-            (pool: "generals-token", attempts: 1, chance: 0.966667),
+            (pool: "generals-token", attempts: 1, chance: 0.2),
         ]),
         (name: "rigid-lv55-55", rolls: [
             (pool: "gold", attempts: 1, chance: 0.9),
@@ -1771,7 +1771,7 @@
             (pool: "world-alchemy_tablet-07", attempts: 1, chance: 0.007384),
             (pool: "elixirs-reinforce", attempts: 1, chance: 0.001318),
             (pool: "equipment-general", attempts: 1, chance: 0.002513),
-            (pool: "generals-token", attempts: 1, chance: 0.966667),
+            (pool: "generals-token", attempts: 1, chance: 0.2),
         ]),
         (name: "rigid-lv56-56", rolls: [
             (pool: "gold", attempts: 1, chance: 0.9),
@@ -1786,7 +1786,7 @@
             (pool: "world-alchemy_tablet-07", attempts: 1, chance: 0.007503),
             (pool: "elixirs-reinforce", attempts: 1, chance: 0.001333),
             (pool: "equipment-general", attempts: 1, chance: 0.002096),
-            (pool: "generals-token", attempts: 1, chance: 0.966667),
+            (pool: "generals-token", attempts: 1, chance: 0.2),
         ]),
         (name: "rigid-lv57-57", rolls: [
             (pool: "gold", attempts: 1, chance: 0.9),
@@ -1801,7 +1801,7 @@
             (pool: "world-alchemy_tablet-07", attempts: 1, chance: 0.007622),
             (pool: "elixirs-reinforce", attempts: 1, chance: 0.001349),
             (pool: "equipment-general", attempts: 1, chance: 0.002096),
-            (pool: "generals-token", attempts: 1, chance: 0.966667),
+            (pool: "generals-token", attempts: 1, chance: 0.2),
         ]),
         (name: "rigid-lv58-58", rolls: [
             (pool: "gold", attempts: 1, chance: 0.9),
@@ -1816,7 +1816,7 @@
             (pool: "world-alchemy_tablet-07", attempts: 1, chance: 0.007742),
             (pool: "elixirs-reinforce", attempts: 1, chance: 0.001366),
             (pool: "equipment-general", attempts: 1, chance: 0.002096),
-            (pool: "generals-token", attempts: 1, chance: 0.966667),
+            (pool: "generals-token", attempts: 1, chance: 0.2),
         ]),
         (name: "rigid-lv59-59", rolls: [
             (pool: "gold", attempts: 1, chance: 0.9),
@@ -1831,7 +1831,7 @@
             (pool: "world-alchemy_tablet-07", attempts: 1, chance: 0.007861),
             (pool: "elixirs-reinforce", attempts: 1, chance: 0.001383),
             (pool: "equipment-general", attempts: 1, chance: 0.002096),
-            (pool: "generals-token", attempts: 1, chance: 0.966667),
+            (pool: "generals-token", attempts: 1, chance: 0.2),
         ]),
         (name: "rigid-lv60-60", rolls: [
             (pool: "gold", attempts: 1, chance: 0.9),
@@ -1846,7 +1846,7 @@
             (pool: "world-alchemy_tablet-07", attempts: 1, chance: 0.00798),
             (pool: "elixirs-reinforce", attempts: 1, chance: 0.0014),
             (pool: "equipment-general", attempts: 1, chance: 0.001798),
-            (pool: "generals-token", attempts: 1, chance: 0.966667),
+            (pool: "generals-token", attempts: 1, chance: 0.2),
         ]),
         (name: "rigid-lv61-61", rolls: [
             (pool: "gold", attempts: 1, chance: 0.9),
@@ -1861,7 +1861,7 @@
             (pool: "world-alchemy_tablet-07", attempts: 1, chance: 0.008099),
             (pool: "elixirs-reinforce", attempts: 1, chance: 0.001418),
             (pool: "equipment-general", attempts: 1, chance: 0.001798),
-            (pool: "generals-token", attempts: 1, chance: 0.966667),
+            (pool: "generals-token", attempts: 1, chance: 0.2),
         ]),
         (name: "rigid-lv62-62", rolls: [
             (pool: "gold", attempts: 1, chance: 0.9),
@@ -1876,7 +1876,7 @@
             (pool: "world-alchemy_tablet-07", attempts: 1, chance: 0.008218),
             (pool: "elixirs-reinforce", attempts: 1, chance: 0.001436),
             (pool: "equipment-general", attempts: 1, chance: 0.001798),
-            (pool: "generals-token", attempts: 1, chance: 0.966667),
+            (pool: "generals-token", attempts: 1, chance: 0.2),
         ]),
         (name: "rigid-lv63-63", rolls: [
             (pool: "gold", attempts: 1, chance: 0.9),
@@ -1891,7 +1891,7 @@
             (pool: "world-alchemy_tablet-07", attempts: 1, chance: 0.008337),
             (pool: "elixirs-reinforce", attempts: 1, chance: 0.001455),
             (pool: "equipment-general", attempts: 1, chance: 0.001798),
-            (pool: "generals-token", attempts: 1, chance: 0.966667),
+            (pool: "generals-token", attempts: 1, chance: 0.2),
         ]),
         (name: "rigid-lv64-64", rolls: [
             (pool: "gold", attempts: 1, chance: 0.9),
@@ -1906,7 +1906,7 @@
             (pool: "world-alchemy_tablet-08", attempts: 1, chance: 0.00706),
             (pool: "elixirs-reinforce", attempts: 1, chance: 0.001474),
             (pool: "equipment-general", attempts: 1, chance: 0.00121),
-            (pool: "generals-token", attempts: 1, chance: 0.966667),
+            (pool: "generals-token", attempts: 1, chance: 0.2),
         ]),
         (name: "rigid-lv65-65", rolls: [
             (pool: "gold", attempts: 1, chance: 0.9),
@@ -1921,7 +1921,7 @@
             (pool: "world-alchemy_tablet-08", attempts: 1, chance: 0.007159),
             (pool: "elixirs-reinforce", attempts: 1, chance: 0.001493),
             (pool: "equipment-general", attempts: 1, chance: 0.00121),
-            (pool: "generals-token", attempts: 1, chance: 0.966667),
+            (pool: "generals-token", attempts: 1, chance: 0.2),
         ]),
         (name: "rigid-lv66-66", rolls: [
             (pool: "gold", attempts: 1, chance: 0.9),
@@ -1936,7 +1936,7 @@
             (pool: "world-alchemy_tablet-08", attempts: 1, chance: 0.007258),
             (pool: "elixirs-reinforce", attempts: 1, chance: 0.001513),
             (pool: "equipment-general", attempts: 1, chance: 0.00121),
-            (pool: "generals-token", attempts: 1, chance: 0.966667),
+            (pool: "generals-token", attempts: 1, chance: 0.2),
         ]),
         (name: "rigid-lv67-67", rolls: [
             (pool: "gold", attempts: 1, chance: 0.9),
@@ -1951,7 +1951,7 @@
             (pool: "world-alchemy_tablet-08", attempts: 1, chance: 0.007358),
             (pool: "elixirs-reinforce", attempts: 1, chance: 0.001534),
             (pool: "equipment-general", attempts: 1, chance: 0.00121),
-            (pool: "generals-token", attempts: 1, chance: 0.966667),
+            (pool: "generals-token", attempts: 1, chance: 0.2),
         ]),
         (name: "rigid-lv68-68", rolls: [
             (pool: "gold", attempts: 1, chance: 0.9),
@@ -1966,7 +1966,7 @@
             (pool: "world-alchemy_tablet-08", attempts: 1, chance: 0.007457),
             (pool: "elixirs-reinforce", attempts: 1, chance: 0.001556),
             (pool: "equipment-general", attempts: 1, chance: 0.000845),
-            (pool: "generals-token", attempts: 1, chance: 0.966667),
+            (pool: "generals-token", attempts: 1, chance: 0.2),
         ]),
         (name: "rigid-lv69-69", rolls: [
             (pool: "gold", attempts: 1, chance: 0.9),
@@ -1981,7 +1981,7 @@
             (pool: "world-alchemy_tablet-08", attempts: 1, chance: 0.007557),
             (pool: "elixirs-reinforce", attempts: 1, chance: 0.001578),
             (pool: "equipment-general", attempts: 1, chance: 0.000845),
-            (pool: "generals-token", attempts: 1, chance: 0.966667),
+            (pool: "generals-token", attempts: 1, chance: 0.2),
         ]),
         (name: "rigid-lv70-70", rolls: [
             (pool: "gold", attempts: 1, chance: 0.9),
@@ -1996,7 +1996,7 @@
             (pool: "world-alchemy_tablet-08", attempts: 1, chance: 0.007656),
             (pool: "elixirs-reinforce", attempts: 1, chance: 0.0016),
             (pool: "equipment-general", attempts: 1, chance: 0.000845),
-            (pool: "generals-token", attempts: 1, chance: 0.966667),
+            (pool: "generals-token", attempts: 1, chance: 0.2),
         ]),
         (name: "rigid-lv71-71", rolls: [
             (pool: "gold", attempts: 1, chance: 0.9),

@@ -211,6 +211,7 @@ impl Plugin for GamePlugin {
             .add_message::<UniqueKilledEvent>()
             .init_resource::<Combats>()
             .add_message::<SpawnDrop>()
+            .add_message::<loot::BoundGrant>()
             .add_message::<quest::QuestPickup>()
             .add_message::<quest::Captured>()
             .add_message::<DamageReceiveEvent>()
@@ -317,7 +318,7 @@ impl Plugin for GamePlugin {
                     handle_monster_death.after(handle_damage),
                     unique::record_unique_kills.after(handle_damage),
                     distribute_experience.after(handle_damage),
-                    loot::generate_loot.after(handle_damage),
+                    (loot::generate_loot, loot::deliver).chain().after(handle_damage),
                     receive_experience.after(distribute_experience),
                     death::lose_experience.after(receive_experience),
                     reset_health_mana_on_level.after(receive_experience),

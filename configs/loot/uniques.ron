@@ -53,6 +53,14 @@
                 ),
             ],
         ),
+        (name: "timed-unique-seal", entries: [
+            (weight: 1, generator: Equipment((
+                origins: [Chinese, European],
+                kinds: [Weapon, Shield, Clothing, Jewelry],
+                item_rarities: [Seal],
+                upgrade: Fixed(0),
+            ))),
+        ]),
     ],
     profiles: [
         (name: "unique-loot", rolls: [
@@ -60,9 +68,53 @@
             (pool: "elixirs-reinforce", attempts: 10, chance: 1.0),
             (pool: "gold", attempts: 15, chance: 1.0),
         ]),
+        // Local bonuses. Only the highest qualifying interval applies.
+        (name: "bonus-90m", rolls: [
+            (pool: "unique-equipment", attempts: 2, chance: 1.0),
+            (pool: "elixirs-reinforce", attempts: 2, chance: 1.0),
+            (pool: "timed-unique-seal", attempts: 1, chance: 0.1),
+        ]),
+        (name: "bonus-180m", rolls: [
+            (pool: "unique-equipment", attempts: 3, chance: 1.0),
+            (pool: "elixirs-reinforce", attempts: 3, chance: 1.0),
+            (pool: "gold", attempts: 2, chance: 1.0),
+            (pool: "timed-unique-seal", attempts: 1, chance: 0.2),
+        ]),
+        (name: "bonus-240m", rolls: [
+            (pool: "unique-equipment", attempts: 5, chance: 1.0),
+            (pool: "elixirs-reinforce", attempts: 5, chance: 1.0),
+            (pool: "gold", attempts: 3, chance: 1.0),
+            (pool: "timed-unique-seal", attempts: 1, chance: 0.35),
+        ]),
+        (name: "bonus-360m", rolls: [
+            (pool: "unique-equipment", attempts: 6, chance: 1.0),
+            (pool: "elixirs-reinforce", attempts: 6, chance: 1.0),
+            (pool: "gold", attempts: 5, chance: 1.0),
+            (pool: "timed-unique-seal", attempts: 1, chance: 0.5),
+        ]),
+        (name: "bonus-720m", rolls: [
+            (pool: "unique-equipment", attempts: 8, chance: 1.0),
+            (pool: "elixirs-reinforce", attempts: 8, chance: 1.0),
+            (pool: "gold", attempts: 5, chance: 1.0),
+            (pool: "timed-unique-seal", attempts: 1, chance: 1.0),
+        ]),
+        (name: "bonus-1440m", rolls: [
+            (pool: "unique-equipment", attempts: 10, chance: 1.0),
+            (pool: "elixirs-reinforce", attempts: 10, chance: 1.0),
+            (pool: "gold", attempts: 6, chance: 1.0),
+            (pool: "timed-unique-seal", attempts: 2, chance: 1.0),
+        ]),
     ],
     unique_loot: Some((
         profile: "unique-loot",
+        respawn_bonuses: [
+            (5400, "bonus-90m"),
+            (10800, "bonus-180m"),
+            (14400, "bonus-240m"),
+            (21600, "bonus-360m"),
+            (43200, "bonus-720m"),
+            (86400, "bonus-1440m"),
+        ],
         replaces: ["equipment-general", "elixirs-reinforce", "gold"],
     )),
 )

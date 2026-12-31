@@ -364,6 +364,21 @@ impl LootCompiler<'_> {
     ) -> HashMap<u32, CompiledMonsterPlan> {
         let mut plans = HashMap::new();
         let unique_drops = self.unique_drops(profiles, issues);
+        let mut bonuses = Vec::new();
+        if let Some(named) = &self.definitions.unique_loot {
+            for (seconds, name) in &named.value.respawn_bonuses {
+                let Some(entry) = profiles.get(name) else {
+                    issues.push(Self::issue_at(named.source.clone(), "unique bonus", Some(name.clone()), "unknown profile".into()));
+                    continue;
+                };
+                if *seconds == 0 || bonuses.last().is_some_and(|(prev, _)| prev >= seconds) {
+                    issues.push(Self::issue_at(named.source.clone(), "unique bonus", Some(name.clone()),
+                        "respawn thresholds must be positive and increasing".into()));
+                }
+                bonuses.push((*seconds, entry.profile.clone()));
+            }
+        }
+        let bonuses: std::sync::Arc<[(u64, CompiledProfile)]> = bonuses.into();
 
         for character in self.monsters.iter() {
             if !is_monster(character) {
@@ -412,11 +427,13 @@ impl LootCompiler<'_> {
             let unique = unique_drops.as_ref().filter(|_| is_lootable_unique(character)).map(|drops| UniqueLoot {
                 profiles: executed.iter().map(|name| self.without_replaced(name, &profiles[*name].profile)).collect(),
                 drops: drops.clone(),
+                bonuses: bonuses.clone(),
             });
 
             let uses_gold = compiled_profiles
                 .iter()
                 .chain(unique.iter().map(|unique| &*unique.drops))
+                .chain(unique.iter().flat_map(|unique| unique.bonuses.iter().map(|(_, profile)| profile)))
                 .flat_map(|profile| profile.rolls.iter())
                 .any(|roll| {
                     roll.pool
@@ -453,6 +470,9 @@ impl LootCompiler<'_> {
 
             self.validate_equipment_matches(character, &compiled_profiles, executed_source.as_ref(), issues);
             if let (Some(unique), Some(named)) = (&unique, &self.definitions.unique_loot) {
+                for (_, profile) in unique.bonuses.iter() {
+                    self.validate_equipment_matches(character, std::slice::from_ref(profile), Some(&named.source), issues);
+                }
                 self.validate_equipment_matches(
                     character,
                     std::slice::from_ref(&*unique.drops),
@@ -508,7 +528,10 @@ impl LootCompiler<'_> {
         // Unique with every optional reward must leave room for ordinary drops.
         self.attach_assigned_groups(&mut plans, issues);
         for (id, plan) in &plans {
-            if plan.reserved_drops() >= MAX_DROPS_PER_DEATH {
+            let bonus = plan.unique.iter().flat_map(|u| u.bonuses.iter())
+                .map(|(_, p)| p.rolls.iter().fold(0usize, |n, r| n.saturating_add(r.attempts as usize)))
+                .max().unwrap_or(0);
+            if plan.reserved_drops().saturating_add(bonus) >= MAX_DROPS_PER_DEATH {
                 issues.push(self.issue("plan", Some(id.to_string()), "assigned rewards leave no room for world drops".into()));
             }
         }

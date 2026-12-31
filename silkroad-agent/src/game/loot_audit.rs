@@ -350,6 +350,60 @@ fn packed_supplementary_drops_keep_unallocated_probability() {
     }
 }
 
+#[test]
+#[ignore = "requires SILKROAD_MEDIA_PK2"]
+fn packed_character_draws_and_unique_timer_bands() {
+    struct Pick(u64, bool);
+    impl silkroad_loot::LootRandom for Pick {
+        fn below(&mut self, bound: u64) -> u64 { self.0 % bound }
+        fn probability(&mut self, _: f64) -> bool { false }
+        fn range(&mut self, min: u32, max: u32) -> u32 { if self.1 { max } else { min } }
+    }
+    let media = pk2_sync::sync::readonly::Pk2::open_readonly(
+        std::env::var_os("SILKROAD_MEDIA_PK2").unwrap(),
+        crate::world::BLOWFISH_KEY,
+    ).unwrap();
+    let monsters = Box::leak(Box::new(silkroad_data::characterdata::load_character_map(&media).unwrap()));
+    let gold = Box::leak(Box::new(silkroad_data::gold::load_gold_map(&media).unwrap()));
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../configs/loot");
+    let tables = LootTables::load_and_compile(&dir, 0.0, crate::world::packed_test_items(), monsters, gold).unwrap();
+    let draw = |code, roll, high| {
+        let id = monsters.find_code(code).unwrap().common.ref_id;
+        tables.character_rewards(id, &mut Pick(roll, high))
+    };
+    assert_eq!(draw("MOB_CH_TIGERWOMAN", 813, true), ["ITEM_EVENT_GACHA_CARD"]);
+    assert_eq!(draw("MOB_RM_TAHOMET", 814, true), ["ITEM_EVENT_GACHA_CARD_PRE"; 3]);
+    assert!(draw("MOB_TK_BONELORD", 1328, true).is_empty());
+    assert_eq!(draw("MOB_TQ_WHITESNAKE", 140, true), ["ITEM_EVENT_GLOBAL_CHATTING"; 2]);
+    assert_eq!(draw("MOB_TQ_WHITESNAKE", 419, false), ["ITEM_EVENT_ARCHEMY_REINFORCE_RATIO_100"]);
+    assert!(draw("MOB_TQ_WHITESNAKE", 420, true).is_empty());
+    assert_eq!(draw("MOB_BOSS_DUNGEON_AM_IVY", 499, true).len(), 2);
+    assert!(draw("MOB_BOSS_DUNGEON_AM_IVY", 500, true).is_empty());
+    assert!(draw("MOB_BOSS_DUNGEON_AM_IVY", 0, false).is_empty());
+
+    let boss = monsters.find_code("MOB_CH_TIGERWOMAN").unwrap();
+    let counts = |seconds, summoned| {
+        let items = tables.generate_with_respawn(boss.common.ref_id, boss.rarity,
+            Kill { summoned, region: None }, seconds, &mut Pick(0, false));
+        assert!(items.len() <= 128);
+        assert!(!items.iter().any(|i| silkroad_loot::CHARACTER_ITEMS.contains(&i.reference.common.id.as_str())));
+        let gear = items.iter().filter(|i| matches!(i.type_data, ItemTypeData::Equipment { .. })).count();
+        let seals = items.iter().filter(|i| matches!(i.reference.rarity, RefItemRarity::Seal)).count();
+        let elixirs = items.iter().filter(|i| i.reference.common.id.contains("REINFORCE_RECIPE")).count();
+        let heaps = items.iter().filter(|i| matches!(i.type_data, ItemTypeData::Gold { .. })).count();
+        (gear, seals, elixirs, heaps)
+    };
+    // No optional chances succeed. Guaranteed bonus Seals still appear.
+    for (minutes, expected) in [
+        (0, (10, 0, 10, 15)), (89, (10, 0, 10, 15)), (90, (12, 0, 12, 15)),
+        (180, (13, 0, 13, 17)), (270, (15, 0, 15, 18)), (360, (16, 0, 16, 20)),
+        (720, (19, 1, 18, 20)), (1440, (22, 2, 20, 21)),
+    ] {
+        assert_eq!(counts(minutes * 60, false), expected, "{minutes} minutes");
+    }
+    assert_eq!(counts(86400, true), (0, 0, 0, 0));
+}
+
 struct Natural<'a>(&'a mut StdRng);
 impl silkroad_loot::LootRandom for Natural<'_> {
     fn below(&mut self, bound: u64) -> u64 {

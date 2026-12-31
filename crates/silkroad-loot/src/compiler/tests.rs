@@ -981,7 +981,7 @@ fn world_drop_boundaries_and_extrapolation() {
             assert_eq!(rate(level, "elixirs-reinforce"), 0.0016);
         }
         for (name, range) in [("monks-token", 1..=23), ("soldiers-token", 21..=43), ("generals-token", 41..=70)] {
-            assert_eq!(rate(level, name), if range.contains(&level) { 0.966667 } else { 0.0 });
+            assert_eq!(rate(level, name), if range.contains(&level) { 0.2 } else { 0.0 });
         }
     }
     assert_eq!(rate(14, "elixirs-reinforce"), 0.0);
@@ -1197,6 +1197,28 @@ fn unique_loot_has_fixed_counts_and_skips_summoned_uniques() {
         assert_eq!(count(tables.generate_for(100, EntityRarity::new(false, kind), summoned, rng)), (attempts, attempts));
     }
     // The spawned rarity and the kind of monster must both be Unique.
+    let timed = file.replace("replaces:[\"gold\"]", "replaces:[\"gold\"],respawn_bonuses:[(7200,\"unique\")]");
+    write_definitions(dir.path(), &timed);
+    let tiered = compile_in(dir.path(), &catalog).unwrap();
+    let boss = EntityRarity::new(false, EntityRarityType::Unique);
+    for (seconds, expected) in [(7199, 15), (7200, 30), (86400, 30)] {
+        let items = tiered.generate_with_respawn(100, boss, crate::Kill::default(), seconds, rng);
+        assert_eq!(count(items), (expected, 3));
+    }
+    assert_eq!(count(tiered.generate_with_respawn(100, boss, summoned, 86400, rng)), (3, 3));
+    for invalid in [
+        timed.replace("7200", "0"),
+        timed.replace("7200,\"unique\"", "7200,\"unknown\""),
+        timed.replace("7200,\"unique\"", "7200,\"unique\"),(3600,\"unique\""),
+        timed.replace("attempts:15", "attempts:64"),
+        file.replace("version: 1", r#"version: 1, character_rewards: [
+            (name: "unapproved", items: [("ITEM_ETC_HP_POTION_01", 100)], targets: [("MOB_TEST_YOUNG", 1, 1)])
+        ]"#),
+    ] {
+        write_definitions(dir.path(), &invalid);
+        assert!(compile_in(dir.path(), &catalog).is_err(), "{invalid}");
+    }
+    // Ordinary templates and spawned normal monsters keep the world rolls.
     assert_eq!(count(tables.generate(100, EntityRarity::new(false, EntityRarityType::Normal), rng)), (1, 1));
     assert_eq!(count(tables.generate(101, EntityRarity::new(false, EntityRarityType::Unique), rng)), (3, 3));
 

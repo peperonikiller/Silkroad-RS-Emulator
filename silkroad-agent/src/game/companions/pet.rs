@@ -116,6 +116,9 @@ impl PetBag {
     /// Fill matching stacks first, then empty slots. Either the whole item
     /// fits or nothing changes. Returns the final content of each slot.
     pub fn add(&mut self, item: Item) -> Option<Vec<(u8, Item)>> {
+        if crate::game::loot::is_bound_reward(&item) {
+            return None;
+        }
         let max = item.reference.max_stack_size.max(1);
         let mut left = item.stack_size();
         let mut changes = Vec::new();
@@ -191,11 +194,36 @@ pub(super) fn transfer(source: Item, target: Option<Item>, amount: u16) -> Resul
 /// Quest items stay where the quest log counts them. A scroll in a pet bag
 /// could hold the pet that carries it.
 pub(super) fn may_be_carried(item: &Item) -> Result<(), Error> {
-    if crate::game::quest::is_quest_item(item) || is_companion_scroll(item.reference) || is_trade_goods(item.reference)
+    if crate::game::loot::is_bound_reward(item)
+        || crate::game::quest::is_quest_item(item)
+        || is_companion_scroll(item.reference)
+        || is_trade_goods(item.reference)
     {
         return Err(Error::CannotBeStored);
     }
     Ok(())
+}
+
+#[test]
+fn bound_reward_cannot_be_carried_or_swapped_into_a_pet_bag() {
+    let mut ordinary = super::tests::item(24423, TypeId(3, 3, 3, 3), 2);
+    let mut def = ordinary.reference.clone();
+    def.common.id = "ITEM_EVENT_REVERSE_RETURN_SCROLL".into();
+    ordinary.reference = Box::leak(Box::new(def));
+    let reward = Item { variance: Some(crate::game::loot::BOUND_REWARD), ..ordinary };
+    assert!(may_be_carried(&ordinary).is_ok());
+    assert!(matches!(may_be_carried(&reward), Err(Error::CannotBeStored)));
+    let mut bag = PetBag::new(2);
+    assert!(bag.add(ordinary).is_some());
+    assert!(bag.add(reward).is_none());
+    assert_eq!(bag.get(0).unwrap().stack_size(), 2);
+    assert!(bag.get(1).is_none());
+    // On withdrawal commands::plan_operation checks the item going back into the pet.
+    let (back, placed) = transfer(ordinary, Some(reward), 2).unwrap();
+    let back = back.unwrap();
+    assert!(!back.same_stack_kind(&ordinary));
+    assert!(matches!(may_be_carried(&back), Err(Error::CannotBeStored)));
+    assert_eq!(placed.variance, None);
 }
 
 #[derive(Clone)]
