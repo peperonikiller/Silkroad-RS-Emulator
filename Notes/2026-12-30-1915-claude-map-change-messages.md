@@ -1,6 +1,6 @@
 # Friend messages during a map change
 
-Claude (RobinNoop) · In progress · Owner-assigned. Priority 12.
+Claude (RobinNoop) · Handoff · Owner-assigned. Priority 12.
 
 **Branch and pull request:** `fix/messages-during-map-change`
 Claim: https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8238976632
@@ -16,4 +16,13 @@ Claim: https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecom
 
 ## Verification
 
-- Pending.
+- Full check on `45a56c1f`: 1,972 tests of the normal suite, 384 database and packed tests and the played scenarios pass. Not run on this PC: two winter boss tests, one GM slot test and seven portal test files.
+- New test: `friend_messages_wait_for_the_end_of_a_map_change`.
+- Official 1.696 client, two players, local server: TesterTwo entered on fortress ground and was moved out. The friend signed in during that map change (00:26:56, the change lasted from 00:26:52 to 00:26:58), as in the crash. The client stays open and shows "Friend [...] has logged on." when the screen is ready.
+- Not tried in the client: adding or removing a friend, and signing out, during a map change. The test covers the same path.
+- Rust client: not tried.
+
+## Remaining
+
+- The server needs a restart. No migration, no matching client revision.
+- Another, single crash of the client was not explained: at 19:43 it closed at `0094F63A` while it read its own record of skill 10300 during the entry into the world (`34A6`). The same character entered at the same place a minute later without trouble.
