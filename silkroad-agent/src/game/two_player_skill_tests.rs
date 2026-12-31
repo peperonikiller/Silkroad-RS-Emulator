@@ -622,9 +622,9 @@ fn recovery_effect(s: &'static RefSkillData) -> bool {
         let hp = revival::Restore::points(flat, percent, max);
         println!("Revival {} group={} restored HP {hp}/{max}", s.group, cast.group);
         return hp > 0 && cast.group == s.id.contains("REBIRTH_GROUP")
-            && game.app.world().get::<recovery::Recovery>(b).is_some_and(|r| r.revives_for_test())
+            && game.app.world().entity(b).contains::<recovery::Rising>()
             && !game.app.world().resource::<revival::Offers>().has_prompt(b, now)
-            && std::iter::from_fn(|| friend.peer.sent()).any(|p| p.as_packet::<WorldReset>().is_some());
+            && !std::iter::from_fn(|| friend.peer.sent()).any(|p| p.as_packet::<WorldReset>().is_some());
     }
     if s.id.contains("CURE") { return !game.status(b).bad_status.has(BadStatusType::Poison); }
     if s.id.contains("CYCLE") { game.run(5000); }

@@ -33,7 +33,7 @@ use silkroad_agent_persistence::{CharacterOwner, CharacterWriteError};
 use silkroad_game_base::{Heading, LocalLocation, LocalPosition, MovementSpeed, Race, SpawningState};
 use silkroad_data::teleport::TeleportLink;
 use silkroad_protocol::character::FinishLoading;
-use silkroad_protocol::world::{GateTravel, GateTravelResult, GateTravelTarget, JobType, RebirthRequest, SetReturnPoint, SetReturnPointResult, WorldReset, WorldResetReady};
+use silkroad_protocol::world::{AliveState, EntityUpdateState, GateTravel, GateTravelResult, GateTravelTarget, JobType, RebirthRequest, SetReturnPoint, SetReturnPointResult, WorldReset, WorldResetReady};
 use skrillax_packet::Packet;
 use std::collections::HashSet;
 use std::time::Duration;
@@ -548,6 +548,7 @@ pub(crate) fn begin_recovery(
     for (entity, _) in &risen {
         commands.entity(entity).try_remove::<super::boosters::Risen>();
     }
+    let mut raised = HashSet::new();
     // A paid scroll comes first. The other ways need no payment.
     for (entity,req,answer) in risen.iter().map(|(player,_)|(player,None,None))
         .chain(requests.read().map(|r|(r.player,Some(&r.input),None)))
@@ -580,16 +581,139 @@ pub(crate) fn begin_recovery(
             };
             point
         };
+        if !raised.insert(entity) {
+            continue;
+        }
+        offers.clear(entity);
+        if present && !siege {
+            commands.entity(entity).try_insert(Rising(restore));
+            continue;
+        }
         let region = destination.position().region().id();
         player.character.state = SpawningState::Loading;
         super::visibility::leave_world(client, &mut visibility);
-        offers.clear(entity);
         commands.entity(entity).try_remove::<Target>().try_insert(Recovery {
             phase: Phase::AwaitingReset { destination, fare: None, restore_vitals: Some(restore) },
             deadline: time.elapsed() + Duration::from_secs(settings.client_timeout.into()),
         });
         client.send(WorldReset { region });
     }
+}
+
+/// Stands up where the body lies. The world stays loaded.
+#[derive(Component)]
+pub(crate) struct Rising(super::revival::RevivalEffect);
+
+#[derive(QueryData)]
+#[query_data(mutable)]
+pub(crate) struct RisingPlayer {
+    entity: Entity,
+    player: &'static Player,
+    object: &'static GameEntity,
+    rising: &'static Rising,
+    position: &'static Position,
+    health: &'static mut Health,
+    mana: &'static mut Mana,
+    goals: &'static mut GoalTracker,
+    queue: &'static mut AgentStateQueue,
+    damage: &'static mut DamageReceiver,
+    status: &'static mut crate::comp::status::ActiveStatusEffects,
+    level: &'static mut Leveled,
+    exp: &'static mut Experienced,
+    lost: Option<&'static super::death::LostExperience>,
+    stats: &'static StatPoints,
+    gold: &'static GoldPouch,
+}
+
+/// 30BF with life 1 makes the client stand the character up and close the death
+/// window (00DDA4D6). The bars, the experience and the buff follow as they always do.
+pub(crate) fn rise_in_place(
+    mut players: Query<RisingPlayer>,
+    tokens: Res<crate::ext::ActionIdCounter>,
+    collector: Res<crate::sync::SynchronizationCollector>,
+    tasks: Res<TaskCreator>,
+    pool: Res<DbPool>,
+    mut vital_writes: ResMut<VitalWrites>,
+    mut writes: ResMut<ProgressionWrites>,
+    mut commands: Commands,
+) {
+    for mut one in &mut players {
+        let effect = one.rising.0;
+        let uid = one.object.unique_id;
+        commands.entity(one.entity).try_remove::<(Rising, super::death::LostExperience)>();
+        let mana = one.mana.current_mana;
+        revive_vitals(
+            effect, one.lost, true, &mut one.level, &mut one.exp, one.stats, &one.status, &mut one.health, &mut one.mana,
+        );
+        one.health.change = Some(one.health.current_health.min(i32::MAX as u32) as i32);
+        if one.mana.current_mana != mana {
+            one.mana.change = Some((i64::from(one.mana.current_mana) - i64::from(mana)) as i32);
+        }
+        one.goals.reset();
+        one.queue.clear();
+        *one.damage = DamageReceiver::default();
+        settle_life(&mut commands.entity(one.entity), &one.health);
+        collector.send_update(crate::sync::Update::update_all(one.entity, EntityUpdateState::life(uid, AliveState::Alive)));
+        if let Some(buff) = followup_buff(effect, &tokens, &one.health, &one.mana) {
+            super::action::apply_buff(one.entity, uid, &mut one.status, buff, &collector);
+        }
+        vital_writes.enqueue(
+            &mut writes,
+            &tasks,
+            &pool,
+            one.player.user.id,
+            one.player.character.id,
+            VitalSnapshot::new(one.position, &one.health, &one.mana, one.gold),
+        );
+    }
+}
+
+/// HP and MP of a revival, and its part of the lost experience.
+#[allow(clippy::too_many_arguments)]
+fn revive_vitals(
+    effect: super::revival::RevivalEffect,
+    lost: Option<&super::death::LostExperience>,
+    on_the_spot: bool,
+    level: &mut Leveled,
+    exp: &mut Experienced,
+    stats: &StatPoints,
+    status: &crate::comp::status::ActiveStatusEffects,
+    health: &mut Health,
+    mana: &mut Mana,
+) {
+    use super::revival::Restore;
+    if let Some(lost) = lost {
+        let before = level.current_level();
+        lost.refund(effect.experience, level, exp, on_the_spot);
+        if level.current_level() != before {
+            let (hp, mp) = super::combat_stats::vital_limits(level.current_level(), stats, status.equipment, Some(status));
+            health.increase_max(hp);
+            mana.increase_max(mp);
+        }
+    }
+    let Restore(h, hp, m, mp) = effect.vitals;
+    health.current_health = Restore::points(h, hp, health.max_health).max(1);
+    if m != 0 || mp != 0 {
+        mana.current_mana = Restore::points(m, mp, mana.max_mana);
+        mana.change = None;
+    }
+    health.change = None;
+}
+
+/// The status that the special resurrection of the Cleric leaves behind.
+fn followup_buff(
+    effect: super::revival::RevivalEffect,
+    tokens: &crate::ext::ActionIdCounter,
+    health: &Health,
+    mana: &Mana,
+) -> Option<crate::comp::status::ActiveSkillBuff> {
+    let skill = effect.followup
+        .and_then(|id| WorldData::skills().find_id(id))
+        .filter(|s| super::revival::is_followup(&s.id))?;
+    let token = match tokens.next() { 0 => tokens.next(), n => n };
+    let mut buff = super::status::build_skill_buff(skill, token, health.max_health, mana.max_mana);
+    buff.origin.skill = Some(skill);
+    Some(buff)
 }
 
 #[derive(QueryData)]
@@ -669,32 +793,12 @@ pub(crate) fn finish_reset(
             player.gold.spend(fare);
         }
         if let Some(effect) = restore_vitals {
-            if let Some(lost) = player.lost {
-                let before = player.level.current_level();
-                lost.refund(effect.experience, &mut player.level, &mut player.exp);
-                if player.level.current_level() != before {
-                    let (hp, mp) = super::combat_stats::vital_limits(
-                        player.level.current_level(), player.stats, player.status.equipment, Some(&player.status),
-                    );
-                    player.health.increase_max(hp);
-                    player.mana.increase_max(mp);
-                }
-                commands.entity(request.player).try_remove::<super::death::LostExperience>();
-            }
-            let super::revival::Restore(h, hp, m, mp) = effect.vitals;
-            player.health.current_health=super::revival::Restore::points(h,hp,player.health.max_health).max(1);
-            if m!=0 || mp!=0 {
-                player.mana.current_mana=super::revival::Restore::points(m,mp,player.mana.max_mana);
-                player.mana.change=None;
-            }
-            player.health.change = None;
-            if let Some(skill) = effect.followup
-                .and_then(|id| crate::world::WorldData::skills().find_id(id))
-                .filter(|s| super::revival::is_followup(&s.id))
-            {
-                let token = match tokens.next() { 0 => tokens.next(), n => n };
-                let mut buff = super::status::build_skill_buff(skill, token, player.health.max_health, player.mana.max_mana);
-                buff.origin.skill = Some(skill);
+            revive_vitals(
+                effect, player.lost, false, &mut player.level, &mut player.exp, player.stats, &player.status,
+                &mut player.health, &mut player.mana,
+            );
+            commands.entity(request.player).try_remove::<super::death::LostExperience>();
+            if let Some(buff) = followup_buff(effect, &tokens, &player.health, &player.mana) {
                 player.status.add_or_replace_buff(buff);
             }
         }
@@ -904,6 +1008,61 @@ mod tests {
         assert_eq!(ghost.get::<Health>().unwrap().current_health, 100);
         assert_eq!(ghost.get::<DamageReceiver>().unwrap().total_damage(), 0);
         assert!(status.bad_status.is_empty() && status.curses.is_empty() && status.buffs.is_empty());
+    }
+
+    /// The body stays where it lies: life first, then the bars and the experience, and no reset.
+    #[test]
+    fn a_revival_on_the_spot_needs_no_loading_screen() {
+        use crate::game::death::LostExperience;
+        use crate::game::revival::{Restore, RevivalEffect};
+        let runtime = std::sync::Arc::new(tokio::runtime::Runtime::new().unwrap());
+        let _guard = runtime.enter();
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .connect_lazy_with(sqlx::postgres::PgConnectOptions::new().host("127.0.0.1").port(1));
+        let mut app = App::new();
+        app.init_resource::<SynchronizationCollector>()
+            .init_resource::<crate::ext::ActionIdCounter>()
+            .init_resource::<ProgressionWrites>()
+            .init_resource::<VitalWrites>()
+            .insert_resource(TaskCreator::from(runtime.clone()))
+            .insert_resource::<DbPool>(pool.into())
+            .add_systems(Update, rise_in_place)
+            .add_systems(PostUpdate, (crate::sync::system_collect_bars_update, crate::sync::system_collect_exp_update).chain());
+        for (vitals, percent, hp, mp, told) in [
+            (Restore(0, 100, 0, 0), 60, 100, 30, Some(60)),
+            (Restore(0, 40, 0, 40), 0, 40, 40, None),
+        ] {
+            let position = Position::new(GlobalPosition(Vector3::new(1., 0., 1.)), Heading(0.));
+            let mut health = Health::new(100);
+            health.current_health = 0;
+            let mut mana = Mana::with_max(100);
+            mana.current_mana = 30;
+            let mut player = Player::for_test("Fallen");
+            player.character.state = SpawningState::Finished;
+            let fallen = app.world_mut().spawn((
+                (player, GameEntity { unique_id: 7, ref_id: 1907 }, position, health, mana, Dead),
+                (GoalTracker::default(), AgentStateQueue::default(), DamageReceiver::default(), ActiveStatusEffects::default()),
+                (Leveled::new(20, 20), Experienced::new(500, 0), GoldPouch::new(0)),
+                (StatPoints::new(silkroad_game_base::Stats::new_preallocated(20, 20), 0), LostExperience::for_test(100)),
+                Rising(RevivalEffect { vitals, experience: percent, followup: None }),
+            )).id();
+            app.update();
+            let body = app.world().entity(fallen);
+            assert!(body.contains::<Idle>() && !body.contains::<Dead>() && !body.contains::<Rising>());
+            assert!(!body.contains::<Recovery>() && !body.contains::<LostExperience>());
+            assert!(body.get::<Player>().unwrap().character.state == SpawningState::Finished);
+            assert_eq!((body.get::<Health>().unwrap().current_health, body.get::<Mana>().unwrap().current_mana), (hp, mp));
+            assert_eq!(body.get::<Experienced>().unwrap().experience(), 500 + told.unwrap_or(0));
+            let updates = app.world_mut().resource_mut::<SynchronizationCollector>().collect_updates();
+            // The owner and everybody nearby, and life before the bars.
+            let sent: Vec<_> = updates.iter().map(|update| format!("{update:?}")).collect();
+            assert_eq!(sent[0].matches("Life(Alive)").count(), 2, "{sent:?}");
+            assert_eq!(sent[1].matches("EntityBarsUpdate(").count(), 2, "{sent:?}");
+            let gains: Vec<_> = sent.iter().filter(|line| line.contains("ReceiveExperience(")).collect();
+            assert_eq!(gains.len(), usize::from(told.is_some()), "{sent:?}");
+            assert!(told.is_none_or(|exp| gains[0].contains(&format!("experience: {exp},"))), "{sent:?}");
+            app.world_mut().despawn(fallen);
+        }
     }
 
     #[test]
