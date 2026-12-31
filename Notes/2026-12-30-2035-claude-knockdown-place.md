@@ -1,0 +1,23 @@
+# Knock-down without a place
+
+In progress · Claude (RobinNoop) · Priority 1, official client
+
+[Claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8240516232) · branch `fix/knockdown-place`
+
+## What was wrong
+
+A player who was knocked down slid away on their own screen and on the attacker's. The server kept them in place and went on hitting them. The client reads a place after a knock-down in `B070`/`B071`, and the server sent none. The same holds for monsters.
+
+## Reproduction
+
+Two players in free PvP outside Jangan, level 140, sword skill 18950. Strike until a knock-down lands.
+
+- Before: the victim went from (6434, 899) to (6216, 773) in about 15 seconds, and in a longer fight to (5824, 549). The server saved (6434, 899).
+
+## Change
+
+- `SkillPartDamage::KnockDown` carries the place of the victim.
+
+## Verification
+
+- Pending.

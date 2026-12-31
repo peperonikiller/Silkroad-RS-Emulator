@@ -255,7 +255,8 @@ pub enum SkillPartDamage {
     #[silkroad(value = 0x02)]
     Block,
     #[silkroad(value = 0x04)]
-    KnockDown(DamageValue),
+    /// The client slides the victim to this place (01052933), as for a push.
+    KnockDown(DamageValue, SkillPoint),
     #[silkroad(value = 0x05)]
     Knockback(DamageValue, SkillPoint),
     #[silkroad(value = 0x80)]
@@ -535,6 +536,26 @@ mod tests {
         assert_eq!(bytes.len(), result.byte_size());
         assert_eq!(bytes[0], 8);
         assert_eq!(&bytes[1..], &wire);
+    }
+
+    #[test]
+    fn a_knockdown_carries_the_place_of_the_victim_before_the_next_hit() {
+        let ctx = SerdeContext::default();
+        let place = SkillPoint { region: 0x60a8, x: 985, y: -10, z: 1310 };
+        let hit = SkillPartDamage::KnockDown(DamageValue::new(DamageKind::Critical, 30), place);
+        let mut bytes = BytesMut::new();
+        hit.write_to(&mut bytes, &ctx).unwrap();
+        assert_eq!(bytes.len(), hit.byte_size());
+        assert_eq!(bytes.as_ref(), &[
+            4, 2, 30, 0, 0, 0, 0, 0, 0,
+            0xa8, 0x60, 0xd9, 3, 0, 0, 0xf6, 0xff, 0xff, 0xff, 0x1e, 5, 0, 0,
+        ]);
+        SkillPartDamage::Block.write_to(&mut bytes, &ctx).unwrap();
+        let mut input = &bytes[..];
+        assert!(matches!(SkillPartDamage::read_from(&mut input, &ctx).unwrap(),
+            SkillPartDamage::KnockDown(v, p) if p == place && v.amount == 30));
+        assert!(matches!(SkillPartDamage::read_from(&mut input, &ctx).unwrap(), SkillPartDamage::Block));
+        assert!(input.is_empty());
     }
 
     #[test]
