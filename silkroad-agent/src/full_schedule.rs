@@ -211,6 +211,8 @@ fn the_ghosts_of_the_ritual_leave_their_fragment(app: &mut App) {
             .find(|(_, body, at)| body.ref_id == ghost_ref && at.copy_number() == place.copy_number())
             .map(|(entity, body, at)| (EntityReference(entity, *body), *at));
         let (ghost, grave) = ghost.expect("the ghost has come");
+        // Who arrives cannot fight for the first five seconds, see game/arrival.rs.
+        world.entity_mut(hunter).remove::<crate::game::arrival::Untouchable>();
         while peer.sent().is_some() {}
         let skill = crate::world::WorldData::skills().find_id(7128).unwrap();
         world.write_message(DamageReceiveEvent {
