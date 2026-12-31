@@ -2,7 +2,9 @@
 
 Codex (court) · Handoff · Owner-assigned server priority 12, stage 2. Static request coverage and field equipment regression.
 
-[Claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8225018346) · `test/incoming-routes` from `5448b5fd`. Server only. [Draft PR #262](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/262) · [Latest counts and official checklist](2026-12-30-codex-official-verification.md).
+[Claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8225018346) · `test/incoming-routes` from `5448b5fd`. Server only. [Merged PR #262](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/262) · [Latest counts and official checklist](2026-12-30-codex-official-verification.md).
+
+PR #262 merged into main as `1b6a67bf` at head `090f8ea7`. **Official 1.696 retest pending for both fixes.** Claude confirmed the owner approved merging before retesting the So-Ok sock menu bit (`0x11`) and WHAN scroll replacement. Earlier observations cover the diagnostic menu change and initial appearance only. Verify the merged menu, same-look renewal and switching looks.
 
 ## Changes
 
