@@ -191,13 +191,20 @@ fn quest_potion(kind: u8) -> &'static RefItemData {
     Box::leak(Box::new(row.join("\t").parse().unwrap()))
 }
 
-/// Whether one click on the menu entry gets 3204. The refusal is B046.
+/// Each 7046 gets one B046. Only a successful reply is followed by 3204.
 fn click(app: &mut App, player: Entity, peer: &skrillax_server::DetachedPeer) -> bool {
     app.world_mut().entity_mut(player).insert(WindowWanted);
     app.update();
     let packet = peer.sent().expect("every click gets an answer");
-    let opened = packet.as_packet::<OpenWithdrawal>().is_some();
-    assert!(opened || packet.as_packet::<NpcTalkResponse>().is_some());
+    let opened = match packet.as_packet::<NpcTalkResponse>().expect("B046 must come first") {
+        NpcTalkResponse::Success { option } => {
+            assert_eq!(*option, silkroad_protocol::world::NPC_OPTION_TALK_START);
+            assert!(peer.sent().unwrap().as_packet::<OpenWithdrawal>().is_some());
+            true
+        },
+        NpcTalkResponse::Failure { .. } => false,
+    };
+    assert!(peer.sent().is_none(), "unexpected extra NPC response");
     opened
 }
 
@@ -213,7 +220,7 @@ fn change(app: &mut App, player: Entity, change: fn(&mut Commands, Entity)) {
 }
 
 #[test]
-fn the_window_opens_again_only_after_the_client_surely_closed_it() {
+fn merchant_withdrawal_acknowledges_dialogue_and_reopens_only_after_close() {
     use crate::chat::fixture::join;
     let mut app = window_app();
     let (player, peer) = join(&mut app, 1, "Buyer");
