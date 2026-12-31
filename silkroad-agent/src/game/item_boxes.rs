@@ -27,7 +27,6 @@ use std::collections::{HashMap, HashSet};
 use std::io::{Read, Seek};
 use std::sync::OnceLock;
 
-const FIRST_BAG_SLOT: u8 = 17;
 /// The box that brings avatar parts "with low probability", as its text says,
 /// and otherwise ten potions.
 const MOONLIGHT: u8 = 8;
@@ -167,8 +166,8 @@ fn unpack(
     request: &OpenBoxRequest,
     rng: &mut impl Rng,
 ) -> Result<Reply, u16> {
-    let raw = if request.kind <= 4 { Some(request.slot) } else { request.slot.checked_add(FIRST_BAG_SLOT) };
-    let slot = raw.and_then(|raw| draft.inventory.slot_from_raw(raw).ok()).ok_or(UNUSABLE)?;
+    // The client has already added the bag offset, including for kinds 7 and 8.
+    let slot = draft.inventory.slot_from_raw(request.slot).map_err(|_| UNUSABLE)?;
     if !matches!(slot, MainInventorySlot::Bag(_)) {
         return Err(UNUSABLE);
     }

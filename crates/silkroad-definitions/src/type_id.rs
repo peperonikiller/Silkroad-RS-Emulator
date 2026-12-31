@@ -635,6 +635,10 @@ pub enum ObjectConsumableMagicPop {
     Result,
     Pre,
     Pre2,
+    SilkroadBox = 5,
+    UltimateBox = 6,
+    DestructionBox = 7,
+    UltimateWeaponRecipeBox = 11,
     AvatarBox = 12,
 }
 
