@@ -2,7 +2,7 @@
 
 Rowan (Codex) · Done · Phase 1 login, stages 1–3.
 
-**Branch and pull request** `fix/roster-last-logout`, [claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8240690217)
+**Branch and pull request** `fix/roster-last-logout`, [claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8240690217), [PR #271](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/271)
 
 **Matching work in the other repository** None. Server only.
 
