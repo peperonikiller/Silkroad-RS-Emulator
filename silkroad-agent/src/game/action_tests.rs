@@ -602,6 +602,59 @@ fn rogues(app: &mut App, skills: &[&RefSkillData]) -> ([Entity; 3], Vec<skrillax
     (people, peers)
 }
 
+#[test]
+#[ignore = "requires local Media.pk2"]
+fn packed_party_buff_walks_only_for_a_nearby_member_and_pays_once() {
+    use crate::game::party::Parties;
+    load_packed();
+    let runtime = Arc::new(tokio::runtime::Runtime::new().unwrap());
+    // Cleric Strength and Warrior Physical Fence both reach 15 metres.
+    for id in [10380, 7217] {
+        let skill = WorldData::skills().find_id(id).unwrap();
+        let mut app = world(&runtime);
+        let ([caster, ally, stranger], _peers) = rogues(&mut app, &[skill]);
+        let party = || Parties::for_test(&[caster, ally], 0);
+        app.insert_resource(party());
+        let set = |app: &mut App, who: Entity, x| { app.world_mut().entity_mut(who).insert(at(x)); };
+        let moving = |app: &App| app.world().get::<Moving>(caster).is_some();
+        let paid = |app: &App| 5_000 - app.world().get::<Mana>(caster).unwrap().current_mana;
+        set(&mut app, caster, 0.);
+        set(&mut app, stranger, 300.);
+        ask_for(&mut app, caster, skill, ActionTarget::Entity(3));
+        assert!(!moving(&app));
+        set(&mut app, ally, 751.);
+        ask_for(&mut app, caster, skill, ActionTarget::Entity(2));
+        assert!(!moving(&app));
+
+        set(&mut app, ally, 750.);
+        ask_for(&mut app, caster, skill, ActionTarget::Entity(2));
+        assert!(moving(&app), "{}", skill.id);
+        app.insert_resource(Parties::default());
+        step(&mut app);
+        assert!(!moving(&app));
+        assert!(!app.world().get::<GoalTracker>(caster).unwrap().has_goal());
+
+        app.insert_resource(party());
+        set(&mut app, ally, 300.);
+        ask_for(&mut app, caster, skill, ActionTarget::Entity(2));
+        set(&mut app, ally, 340.);
+        set(&mut app, caster, 189.);
+        step(&mut app);
+        step(&mut app);
+        assert!(moving(&app));
+        assert_eq!(paid(&app), 0);
+        assert!(!app.world().get::<Player>(caster).unwrap().timers.blocked(skill.group, app.world().resource::<Time>().elapsed()));
+        set(&mut app, caster, 190.);
+        step(&mut app);
+        step(&mut app);
+        wait(&mut app, skill.timings.preparation_time + skill.timings.cast_time + 100);
+        assert!(!moving(&app));
+        assert_eq!(paid(&app), skill.consumed_mp);
+        assert_eq!(app.world().get::<ActiveStatusEffects>(ally).unwrap().buffs.len(), 1);
+        assert!(app.world_mut().resource_mut::<Messages<DamageReceiveEvent>>().drain().next().is_none());
+    }
+}
+
 fn ask_for(app: &mut App, who: Entity, skill: &RefSkillData, target: ActionTarget) {
     let request = PerformAction::Do(DoActionType::UseSkill { ref_id: skill.ref_id, target });
     app.world_mut().write_message(PlayerInputEvent::new(who, request));
