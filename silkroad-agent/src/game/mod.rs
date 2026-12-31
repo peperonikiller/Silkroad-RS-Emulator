@@ -136,6 +136,7 @@ pub(crate) mod academy;
 pub(crate) mod caves;
 pub(crate) mod desert;
 mod renaming;
+mod remaking;
 pub(crate) mod union;
 pub(crate) mod stealth;
 pub(crate) mod trace;

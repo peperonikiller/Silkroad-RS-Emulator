@@ -117,6 +117,8 @@ impl ItemCombatStats {
 
 /// Kind of the first two requirements of a scroll that names a lowest and a highest level.
 const LEVEL_SPAN: &str = "1025";
+/// The scrolls that take back skill or stat points name both levels as plain character levels.
+const CHARACTER_LEVEL: &str = "1";
 /// Kind of the second requirement of the energy of life, a lowest berserk level.
 const BERSERK_LEVEL: &str = "769";
 /// The same for the level of a fellow pet.
@@ -364,7 +366,8 @@ impl FromStr for RefItemData {
             EquipmentRequirements {
                 level: required_level,
                 up_to: match (elements.get(32), elements.get(34), elements.get(35)) {
-                    (Some(&LEVEL_SPAN), Some(&LEVEL_SPAN), Some(highest))
+                    (Some(&CHARACTER_LEVEL), Some(&CHARACTER_LEVEL), Some(highest))
+                    | (Some(&LEVEL_SPAN), Some(&LEVEL_SPAN), Some(highest))
                     | (Some(&FELLOW_LEVEL_SPAN), Some(&FELLOW_LEVEL_SPAN), Some(highest)) => NonZeroU8::new(highest.parse()?),
                     _ => None,
                 },

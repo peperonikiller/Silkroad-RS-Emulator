@@ -165,6 +165,9 @@ pub struct BagItemUpdate {
     kind: u8,
     pub slot: u8,
     flags: u16,
+    /// The item becomes another one and keeps the rest of its record (00DC39B2).
+    #[silkroad(when = "flags & 0x0001 != 0")]
+    pub item: Option<u32>,
     /// The client announces a gain only if the amount grows (00DC3B71, 00DC3C73).
     #[silkroad(when = "flags & 0x0002 != 0")]
     pub amount: Option<u16>,
@@ -177,8 +180,12 @@ pub struct BagItemUpdate {
 }
 
 impl BagItemUpdate {
+    pub fn item(slot: u8, item: u32) -> Self {
+        Self { kind: 0, slot, flags: 1, item: Some(item), amount: None, bindings: None, remaining_seconds: None, scroll_state: None }
+    }
+
     pub fn amount(slot: u8, amount: u16) -> Self {
-        Self { kind: 0, slot, flags: 2, amount: Some(amount), bindings: None, remaining_seconds: None, scroll_state: None }
+        Self { kind: 0, slot, flags: 2, item: None, amount: Some(amount), bindings: None, remaining_seconds: None, scroll_state: None }
     }
 }
 
@@ -198,7 +205,7 @@ impl BagItemUpdate {
     /// Replaces all four lists. For an awakening item the client then tells the
     /// player the new level and the time (00DC4644).
     pub fn bindings(slot: u8, bindings: ItemBindings) -> Self {
-        Self { kind: 0, slot, flags: 0x0100, amount: None, bindings: Some(bindings), remaining_seconds: None, scroll_state: None }
+        Self { kind: 0, slot, flags: 0x0100, item: None, amount: None, bindings: Some(bindings), remaining_seconds: None, scroll_state: None }
     }
 
     const REMAINING_TIME: u16 = 0x0200;
@@ -213,7 +220,7 @@ impl BagItemUpdate {
         };
         let remaining_seconds = record.and_then(|record| record.remaining_seconds);
         let time = if remaining_seconds.is_some() { Self::REMAINING_TIME } else { 0 };
-        Self { kind: 0, slot, flags: Self::SCROLL_STATE | time, amount: None, bindings: None, remaining_seconds, scroll_state: Some(state) }
+        Self { kind: 0, slot, flags: Self::SCROLL_STATE | time, item: None, amount: None, bindings: None, remaining_seconds, scroll_state: Some(state) }
     }
 }
 
@@ -421,6 +428,7 @@ mod tests {
     fn a_smaller_stack_names_only_its_slot_and_amount() {
         assert_eq!(BagItemUpdate::ID, 0x3040);
         exact(BagItemUpdate::amount(18, 0x0102), &[0, 18, 2, 0, 2, 1]);
+        exact(BagItemUpdate::item(18, 0x0102_0304), &[0, 18, 1, 0, 4, 3, 2, 1]);
     }
 
     /// The registry has one encoder for each opcode. A second type with the same
