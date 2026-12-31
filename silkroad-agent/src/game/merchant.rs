@@ -1029,6 +1029,79 @@ pub(super) mod tests {
         }
     }
 
+    #[tokio::test]
+    #[ignore = "requires local Media.pk2 and SILKROAD_TEST_DATABASE_URL, temporary tables only"]
+    async fn potion_purchase_fills_the_last_stack_and_charges_only_for_new_units() -> Result<(), sqlx::Error> {
+        let media = pk2_sync::sync::readonly::Pk2::open_readonly(
+            std::env::var_os("SILKROAD_MEDIA_PK2").unwrap(), crate::world::BLOWFISH_KEY,
+        ).unwrap();
+        WorldData::load_data_from(&media).unwrap();
+        // The 1.711 UI required a free slot to complete the purchase.
+        check_herb_purchase(false).await?;
+        // Also exercise direct requests with every slot occupied.
+        check_herb_purchase(true).await
+    }
+
+    async fn check_herb_purchase(full: bool) -> Result<(), sqlx::Error> {
+        let pool = checkout::merchant_test_pool().await?;
+        let mut inv = PlayerInventory::for_test(49);
+        let potion = Item {
+            reference: WorldData::items().find_id(12).unwrap(),
+            type_data: ItemTypeData::Consumable { amount: 50 },
+            variance: None,
+            magic: [0; 11],
+            advanced: 0,
+            sockets: [-1; 3],
+        };
+        let herbs = Item {
+            reference: WorldData::items().find_id(4).unwrap(),
+            type_data: ItemTypeData::Consumable { amount: 47 },
+            ..potion
+        };
+        let first = if full { 17 } else { 18 };
+        for raw in first..=48 {
+            let slot = inv.slot_from_raw(raw).unwrap();
+            inv.put_item_at(slot, if raw == 48 { herbs } else { potion }).unwrap();
+        }
+        sqlx::query("INSERT INTO characters VALUES (1,5,NULL,10000)").execute(&pool).await?;
+        crate::comp::inventory::save_inventory(&pool, 1, &inv.changes(), None).await?;
+        let slot = inv.slot_from_raw(48).unwrap();
+        let mut draft = checkout::Draft::new(&inv, GoldPouch::new(10_000));
+        let buy = |amount| InventoryOperationRequest::BuyItem {
+            tab: 0, slot: 0, amount, npc_unique_id: 9,
+        };
+
+        if full {
+            assert!(matches!(trade(&mut draft, 2005, buy(4), None), Err(Error::InventoryFull)));
+            assert_eq!(draft.gold.amount(), 10_000);
+            assert_eq!(draft.inventory.get_item_at(slot).unwrap().stack_size(), 47);
+        }
+
+        let reply = trade(&mut draft, 2005, buy(3), None).unwrap();
+        assert!(matches!(reply, InventoryOperationResponseData::BuyItem {
+            amount: 50, destinations, ..
+        } if destinations == [48]));
+        assert_eq!(draft.gold.amount(), 9_820);
+        assert_eq!(draft.inventory.get_item_at(slot).unwrap().stack_size(), 50);
+        assert_eq!(inv.get_item_at(slot).unwrap().stack_size(), 47);
+        checkout::persist_test_draft(&pool, &inv, &mut draft).await?;
+
+        if full {
+            let mut retry = checkout::Draft::new(&draft.inventory, draft.gold);
+            assert!(matches!(trade(&mut retry, 2005, buy(3), None), Err(Error::InventoryFull)));
+            assert_eq!(retry.gold.amount(), 9_820);
+            assert!(retry.inventory.changes().is_empty());
+        }
+
+        let saved = sqlx::query_as::<_, (i64, i16, i64)>(
+            "SELECT gold, amount, (SELECT count(*) FROM character_items)
+             FROM characters JOIN character_items ON character_id = id
+             WHERE slot = 48 AND item_obj_id = 4",
+        ).fetch_one(&pool).await?;
+        assert_eq!(saved, (9_820, 50, if full { 32 } else { 31 }));
+        Ok(())
+    }
+
     #[test]
     fn variable_quantity_purchase_replies_with_stack_total_and_charges_only_the_difference() {
         let item = stack(1, 230, Some(5));

@@ -54,7 +54,11 @@ The 1.696 reader at `00D9C7A0` treats ordinary consumables with component Data z
 
 For positive Data the same reader iterates once per purchased package. `00876080` reads a byte count and all slot bytes. Each iteration then reads its own rent record through `01063120` and copies the fixed contents into the specified slot. The agent reserves a separate empty slot for each package after planning token deductions. One unavailable slot rejects the entire transaction. The existing limit of one stack's worth of units per order remains in effect. The two clients need matching server and Rust revisions for the changed response.
 
-Run the merchant and buy_item tests, including the optional disposable database rollback test. In the official client, buy 3 potions from NPC 2005 tab 0 slot 0 with 47 already in the bag. Verify 50 and a deduction of 180 gold. At NPC 38655 tab 9 slot 4, buy two packages with 14 tokens of type 38990. Check for two separate stacks of ten items of type 39019. Repeat with insufficient room after token deductions. Compare counts and costs after reconnect. These UI checks are pending.
+In the official 1.711 client at Herbalist Yangyun (NPC 2005, tab 0, slot 0), start with 10,000 gold, 47 HP Recovery Herbs in slot 48 and all 31 other bag slots filled with 50 Small MP Recovery Potions each. With every slot occupied, orders of four, three and one herb showed "The inventory is full." The saved count and gold stayed unchanged. Selling the stack in slot 17 for zero gold freed one cell. Buying three herbs then left slot 17 empty, raised slot 48 to 50 and reduced the balance to 9,820 gold. The client and database agreed after reconnecting.
+
+The server test `potion_purchase_fills_the_last_stack_and_charges_only_for_new_units` checks that purchase with a free cell and with every cell occupied. A direct call to the merchant with a full bag accepts three, refuses four and refuses another three after the stack fills. The UI result alone does not establish whether the full-bag requests reached the server. Set `SILKROAD_MEDIA_PK2` and `SILKROAD_TEST_DATABASE_URL` for this opt-in check. It uses temporary PostgreSQL tables.
+
+The 1.696 UI check is pending. Also test NPC 38655 tab 9 slot 4 with 14 tokens of type 38990. Buy two packages and check for two separate stacks of ten items of type 39019. Repeat with insufficient room after token deductions. Compare counts and costs after reconnect.
 
 ### Zero-gold sales and protected items
 
