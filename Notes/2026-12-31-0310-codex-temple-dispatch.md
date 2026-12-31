@@ -19,3 +19,5 @@ The prior #297 and #298 notes are now Done. The item audit and combined test rep
 ## Stage 3 pending
 
 In the official 1.696 client with the temple enabled, open the points window through the matching union agent and through its icon. Check the standings and entry times, refresh twice and reopen after reconnecting. A civilian or a member at the wrong agent should receive the membership refusal. No live client, socket session or service restart was used in this check.
+
+[PR #303](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/303) contains the fix and the completed review notes.
