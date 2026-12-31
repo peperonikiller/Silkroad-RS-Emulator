@@ -102,7 +102,8 @@ fn the_item_data_names_the_effect() {
     }
     assert_eq!(kinds(24196, PACKAGE, [3600, 1, -1, -1], part), [(exp, 24288, 100), (skill, 24290, 100)]);
     assert!(kinds(24196, PACKAGE, [3600, 1, -1, -1], none).is_empty(), "no half package");
-    assert!(kinds(10130, PACKAGE, [3600, 1, -1, -1], part).is_empty(), "premium is not known");
+    // Real premium IDs can resolve as tickets once another test loads Media.
+    assert!(kinds(u32::MAX, PACKAGE, [3600, 1, -1, -1], part).is_empty(), "unknown package");
 }
 
 #[test]
