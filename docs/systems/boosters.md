@@ -40,3 +40,23 @@ The client reads the first number of `325F` and `3261` and does not use it, so i
 3. Log out and in again, then use a gate. The icon stays and its time goes on.
 4. Use 33967. Its icon appears next to the first one and shows 100 percent.
 5. Use 3782 while alive. The client says that only the dead can use it. Die, use it, and rise at the same place.
+
+## Event and quest scrolls with a buff
+
+These use the normal `704C` and run as a timed buff with the values of their linked skill. Code: `mall_buff` in `game/inventory.rs`.
+
+| Item | Effect | Minutes |
+| --- | --- | --- |
+| `5915`, `6099` | hit rate 20, 30 | 120, 60 |
+| `6098` | parry rate 30 | 60 |
+| `6101`, `24169` | hit and parry rate 30 | 60 |
+| `41445`, `41446` | hit rate 100, parry rate 100 | 60 |
+| `5942` | 20 percent HP and MP | 180 |
+| `6102`, `6103` | 500 HP, 500 MP | 30 |
+| `24330`, `24331` | 5 STR, 5 INT | 60 |
+| `24621`, `24622` | 3 STR, 3 INT | 30 |
+| `24619`, `24620` | 1 percent damage, 1 percent absorption | 30 |
+
+- A scroll is refused with `187A` and kept while another one raises the same value. Which one should win is not known, so this is a local choice.
+- Blessings of a Cleric or Bard for STR and INT add to a scroll.
+- The repair hammer of quest 265 (`10526`) repairs everything like the hammers of the mall. Its parameter is the same.
