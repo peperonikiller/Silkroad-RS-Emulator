@@ -138,7 +138,10 @@ pub(super) fn refresh(
 mod tests;
 
 pub(super) fn sync_limits(
-    mut q: Query<(&Leveled, &StatPoints, &ActiveStatusEffects, &mut Health, &mut Mana), Changed<ActiveStatusEffects>>,
+    mut q: Query<
+        (&Leveled, &StatPoints, &ActiveStatusEffects, &mut Health, &mut Mana),
+        Or<(Changed<ActiveStatusEffects>, Changed<Leveled>)>,
+    >,
 ) {
     for (level, stats, status, mut hp, mut mp) in &mut q {
         let lvl = level.current_level();

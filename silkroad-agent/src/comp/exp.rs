@@ -47,7 +47,7 @@ impl Experienced {
         });
     }
 
-    /// At most what there is. The level stays.
+    /// Record one signed loss after any previous bar has been included.
     pub(crate) fn lose(&mut self, exp: u64, from: Option<EntityReference>) {
         let exp = exp.min(self.experience);
         self.experience -= exp;
@@ -73,9 +73,16 @@ impl Experienced {
         self.sp_exp
     }
 
+    pub(crate) fn consume_bar(&mut self, required: u64) -> bool {
+        if self.experience < required {
+            return false;
+        }
+        self.experience -= required;
+        true
+    }
+
     pub(crate) fn try_level_up(&mut self, required: u64) -> bool {
-        if self.experience >= required {
-            self.experience -= required;
+        if self.consume_bar(required) {
             if let Some(last) = self.experience_received.last_mut() {
                 last.trigged_level_up = true;
             }

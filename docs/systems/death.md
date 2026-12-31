@@ -1,10 +1,12 @@
 # What a death costs
 
-A death by a monster takes experience. The number of 2 percent is the owner's decision, the rest follows the client.
+A monster death costs 2% of the current level requirement by default. The rate and level loss are server settings and owner decisions. The native client handles a level loss in its signed EXP update.
 
 ## Rules
 
-- The loss is 2 percent of what the whole level needs, but at most what the player has in this level. The level, skill points and skill experience are never lost.
+- Round the penalty down to whole EXP. At exactly the penalty, the character stays at the same level with zero EXP. Above level 5, if the bar holds less, drop one level and deduct the shortfall from the previous level's full bar. A single death cannot take more than one level.
+- Level 5 is the floor. A level 5 character can lose all current EXP but stays at 5.
+- Keep the highest level reached, attributes, free stat points, skill points and skill EXP. Regaining an old level pays no extra STR, INT or free points.
 - It starts at level 5 (`SRO_MSGTIP_54`, "Experience will be decreased when you die from level 5 onwards.").
 - Every monster counts: normal ones, champions, uniques and the ones in dungeons. So does damage over time that a monster left behind.
 - A death by another player costs nothing. There is no murderer status on this server, because players only fight when both agreed to it. If one is ever added, a death with that status should cost experience as well.
@@ -15,7 +17,7 @@ A death by a monster takes experience. The number of 2 percent is the owner's de
 
 ## Getting it back
 
-A resurrection returns a part of what the last death took.
+A resurrection returns part of the actual EXP lost. If the refund fills the lower bar, the character regains the level and keeps the excess EXP. The reset carries the restored level and EXP together.
 
 | Way | Part | Source |
 | --- | --- | --- |
@@ -45,14 +47,14 @@ could revive on the spot. The other two could wait for help or return to town.
 | `3056` | update | u32 source, i64 experience, i64 skill experience, u8 flags and more | Read | `00DDB810` |
 
 - A negative experience takes the branch at `00DDBCD4`. The client lowers the bar and prints `UIIT_MSG_STATE_LOSE_EXP`, "[%I64d] experience points lost."
-- If the experience falls below zero, the client itself goes down a level, with assertions that the level was above 5. The server never sends that much.
+- If the experience falls below zero, the client itself goes down a level, with assertions that the level was above 5. Send the whole loss once, including any shortfall taken from the prior level.
 - What a resurrection returns comes with the character data after the reset, without a message.
 - The Rust client reads the field as unsigned. It has to treat it as signed to show a loss.
 
 ## Test with the official client
 
 1. Reach level 5 or more with some experience in the level. Note the percentage and let a monster kill you. The chat names the loss and the bar goes down by 2 percent.
-2. Do the same with less than 2 percent. The bar stops at 0 and the level stays.
+2. Above level 5, start one EXP below the penalty and die. Check for one level lost with one EXP left to regain it. Return to town, reconnect and earn the level again. Compare the stats with the starting values. Repeat at the exact penalty and check for zero EXP at the original level.
 3. Die at level 4. Nothing is lost.
 4. Turn free PvP on, wait for the cape, and let a monster kill you. The loss is the same. Repeat with a job outfit.
 5. Let a second player with a cape kill you. Nothing is lost.
