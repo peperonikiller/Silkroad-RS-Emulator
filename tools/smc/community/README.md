@@ -81,4 +81,12 @@ Use /stats in #rusty-bot for a private reply. The highest level and guild reflec
 
 #server-status has a single editable status post with an online count, transition notices and restart warnings from the shard. The bot polls for health and updates the count at most once per minute. #globals carries only accepted public Global chat scrolls. It suppresses mentions and uses yellow ANSI formatting on clients that support it. Item links become [item]. During downtime the relay lease expires after 30 seconds. On reconnect the bot discards lines more than 90 seconds old. Joining Discord does not automatically link an account.
 
-Run node --test discord.test.mjs against a disposable portal database as described above. Discord replies are mocked. To verify a deployment, link a test account, sign out, sign in with Discord, run /stats from that account, and compare a single Global scroll in game and in #globals. Check that unlinking invalidates the Discord session.
+### Optional membership roles
+
+Enable Server Members Intent in the Discord Developer Portal and grant the bot Manage Roles. Keep the bot above Members, Player and [GM] and below privileged roles. These three automatic roles need zero server permissions. Use channel overrides for access. Give the bot explicit View Channel and Send Messages access in the protected category so it can still post and handle commands. Deny View Channel to @everyone and allow it for Player and Staff. Test before hiding existing channels.
+
+In the local SMC settings directory, create discord-roles-GUILDID.json with the actual guild ID in its filename. Set the JSON keys `members`, `player`, `gm` and `staff` to the respective Discord role IDs as strings. Reload the portal. The file is optional and belongs outside source control. No message content intent is required.
+
+After startup and every 30 seconds after each pass, the bot reconciles human members who have completed screening. Members is automatic. Player mirrors the website link and [GM] mirrors Staff. Assign Staff, Developer, Lead Developer and Supporter manually. Never use the managed labels for privileged access. During downtime role removal waits for the next successful pass. If sync fails, verify names, IDs, permissions and hierarchy. Disabling sync leaves existing assignments in place.
+
+Run node --test discord.test.mjs discord-roles.test.mjs against a disposable portal database as described above. Discord replies are mocked. To verify a deployment, link a test account, sign out, sign in with Discord, run /stats from that account, and compare a single Global scroll in game and in #globals. Check that unlinking invalidates the Discord session.

@@ -1,5 +1,6 @@
 import {readFileSync,statSync,writeFileSync,renameSync} from "node:fs";
 import {join} from "node:path";
+import {startRoleSync} from "./discord-roles.mjs";
 import {protect} from "./mail.mjs";
 
 const noPing={parse:[],repliedUser:false};
@@ -76,8 +77,8 @@ async function connect({pool,server,observe,dir,host},config){
     const client=new Client({intents:[GatewayIntentBits.Guilds],allowedMentions:noPing});
     const fault=()=>console.error("Discord operation failed. Check installation, channel access and service health.");
     client.on(Events.Error,fault);
-    let timer,closed=false;
-    function close(){closed=true;clearInterval(timer);client.destroy().catch(()=>{})}
+    let timer,stopRoles,closed=false;
+    function close(){closed=true;clearInterval(timer);stopRoles?.();client.destroy().catch(()=>{})}
     client.on(Events.InteractionCreate,i=>command(i,config,id=>stats(pool,server,id,host)).catch(fault));
     async function start(){
         if(client.user.id!==config.app)throw Error("Application mismatch");
@@ -118,6 +119,14 @@ async function connect({pool,server,observe,dir,host},config){
             }catch{fault();check=0}finally{working=false}
         }
         if(!closed){timer=setInterval(tick,3000);timer.unref();await tick()}
+        const rolesFile=join(dir,"discord-roles-"+config.guild+".json");
+        if(!closed&&statSync(rolesFile,{throwIfNoEntry:false})){
+            const report=()=>console.error("Discord role sync unavailable. Check role IDs, hierarchy, Manage Roles and Server Members Intent.");
+            try{
+                const ids=JSON.parse(readFileSync(rolesFile,"utf8"));
+                stopRoles=startRoleSync({ids,client,Routes,guild:config.guild,pool,report});
+            }catch{report()}
+        }
     }
     client.once(Events.ClientReady,()=>start().catch(()=>{fault();close()}));
     client.login(config.token).catch(()=>{fault();close()});
