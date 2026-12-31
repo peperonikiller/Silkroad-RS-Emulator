@@ -578,8 +578,18 @@ fn a_heal_on_a_hidden_friend_and_a_splash_do_not_name_them() {
         }}));
     let heal = OtherUpdate::PerformActionUpdate(PerformActionUpdate::success(1, 2, ROGUE, 3, ActionType::None));
     let done = OtherUpdate::SkillRelease(SkillRelease::Success { instance: 3, target: ROGUE, kind: ActionType::None });
-    for sees in [true, false] {
-        let shown = |packet: &OtherUpdate| without_unseen(packet, &concealed, |_| sees);
+    for (hidden, missing, gone) in [(false, false, false), (true, false, false), (false, true, false), (false, false, true)] {
+        let mut view = crate::comp::visibility::Visibility::with_radius(500.);
+        if gone {
+            view.retired.insert(ROGUE);
+        }
+        if missing {
+            view.unannounced.insert(crate::comp::EntityReference(Entity::from_bits(9),
+                crate::comp::GameEntity { unique_id: ROGUE, ref_id: 1907 }));
+        }
+        let sees = !hidden && !missing && !gone;
+        let empty = HashMap::new();
+        let shown = |packet: &OtherUpdate| without_unseen(packet, if hidden { &concealed } else { &empty }, &view, |_| !hidden);
         assert_eq!((shown(&heal).is_some(), shown(&done).is_some(), shown(&blow(&[ROGUE, 5])).is_some()), (sees, sees, sees));
         let splash = format!("{:?}", shown(&blow(&[5, ROGUE])).unwrap());
         assert_eq!(splash.contains(&ROGUE.to_string()), sees);

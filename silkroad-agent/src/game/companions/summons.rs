@@ -2,6 +2,9 @@
 use super::{Companions, GameConfig, Kind, PetKeeper, commands::town_blocks_transport, pet::Pet};
 use crate::comp::{GameEntity, inventory::PlayerInventory, player::Player, pos::Position};
 use crate::ext::EntityIdPool;
+use crate::agent::component::Agent;
+use crate::comp::skill::SkillBook;
+use silkroad_protocol::world::JobType;
 use crate::game::{
     exchange::Exchanges,
     jobs::{Career, job_type, side_of},
@@ -18,13 +21,62 @@ use silkroad_protocol::combat::PerformActionError;
 // shared by both job skills. Only recovered goods survive dismissal.
 pub(super) const CALLED: u64 = 0;
 
+fn parameter(skill: &RefSkillData, name: &str) -> Option<u32> {
+    skill.params.iter().find_map(|p| match p {
+        SkillParam::Extension { tag, values } if tag == name => values.first().copied(),
+        _ => None,
+    })
+}
+
+/// Local assumptions for 1.696: each family is a percentage of the model,
+/// the highest eligible learned value wins, and changes apply on next summon.
+#[derive(Clone, Copy, Default)]
+pub(super) struct TransportBonus {
+    health: u32,
+    movement: u32,
+}
+
+impl TransportBonus {
+    fn learned(job: i16, level: u8, book: &SkillBook) -> Self {
+        if job_type(job) == JobType::None || level == 0 {
+            return Self::default();
+        }
+        let best = |first: u32, tag: &str| {
+            (first..first + 3).chain(first + 6..first + 9)
+                .filter_map(WorldData::skill)
+                .filter(|skill| skill.mastery.is_some_and(|m| m.get() == 1000)
+                    && book.knows_rank(skill.group, skill.level)
+                    && parameter(skill, "jobs").is_some_and(|need| (1..=u32::from(level)).contains(&need)))
+                .filter_map(|skill| parameter(skill, tag))
+                .max().unwrap_or(0)
+        };
+        Self { health: best(33_061, "chpi"), movement: best(33_079, "chst") }
+    }
+
+    pub(super) fn hp(self, base: u32) -> u32 {
+        let gain = u64::from(base) * u64::from(self.health) / 100;
+        (u64::from(base) + gain).min(u64::from(u32::MAX)) as u32
+    }
+
+    pub(super) fn speed(self, model: Agent) -> Agent {
+        let scale = 1.0 + self.movement as f32 / 100.0;
+        Agent::new(model.walking_speed * scale, model.running_speed * scale, model.berserk_speed * scale)
+    }
+}
+
+impl Pet {
+    pub(super) fn prepare_transport(&mut self, job: i16, career: Option<&Career>, book: Option<&SkillBook>) {
+        if self.kind == Kind::Transport {
+            self.transport = career.zip(book).map_or_else(TransportBonus::default, |(career, book)| {
+                TransportBonus::learned(job, career.level(), book)
+            });
+            self.hp = self.full_hp();
+        }
+    }
+}
+
 fn model_id(skill: &RefSkillData, level: u8) -> Option<u32> {
-    let param = |name: &str| {
-        skill.params.iter().find_map(|p| match p {
-            SkillParam::Extension { tag, values } if tag == name => values.first().copied(),
-            _ => None,
-        })
-    };
+    let param = |name: &str| parameter(skill, name);
     if !(1..=u32::from(level)).contains(&param("jobs")?) {
         return None;
     }
@@ -43,7 +95,7 @@ pub(in crate::game) struct Summons<'w, 's> {
     owners: Query<
         'w,
         's,
-        (&'static Career, &'static mut PetKeeper),
+        (&'static Career, &'static mut PetKeeper, Option<&'static SkillBook>),
         (Without<Recovery>, Without<crate::agent::state::PerformingSkill>),
     >,
     companions: ResMut<'w, Companions>,
@@ -84,7 +136,7 @@ impl Summons<'_, '_> {
         skill: &RefSkillData,
         fought: bool,
     ) -> Option<Result<(), PerformActionError>> {
-        let (career, mut keeper) = self.owners.get_mut(entity).ok()?;
+        let (career, mut keeper, book) = self.owners.get_mut(entity).ok()?;
         let side = side_of(bag)?;
         if !self.settings.systems.jobs
             || !self.settings.systems.companions
@@ -116,6 +168,7 @@ impl Summons<'_, '_> {
             return None;
         }
         let mut pet = Pet::new(CALLED, 0, Kind::Transport, model, i64::MAX);
+        pet.prepare_transport(player.user.job, Some(career), book);
         if let Some(previous) = keeper.get(CALLED) {
             for (slot, item) in previous.bag.items() {
                 if career.target_trade || !super::is_trade_goods(item.reference) || !pet.bag.restore(slot, *item) {
@@ -139,6 +192,31 @@ impl Summons<'_, '_> {
 }
 
 #[test]
+fn trade_vehicle_bonus_uses_model_values_and_resets_for_civilians() {
+    let mut cart = super::cargo_tests::cart(3);
+    let base = cart.full_hp();
+    cart.transport = TransportBonus { health: 15, movement: 25 };
+    assert_eq!(cart.full_hp(), base + base * 15 / 100);
+    assert_eq!(cart.transport.hp(4063), 4672);
+    assert_eq!(cart.transport.hp(u32::MAX), u32::MAX);
+    let mut raid = super::raid::Raid::new(&cart);
+    assert_eq!(raid.hp, cart.full_hp());
+    raid.hp = 1;
+    raid.mend(u32::MAX);
+    assert_eq!(raid.hp, cart.full_hp());
+    let speed = cart.transport.speed(Agent::from_character_data(cart.model));
+    assert_eq!((speed.walking_speed, speed.running_speed), (25.0, 125.0));
+
+    cart.prepare_transport(0, Some(&Career::default()), Some(&SkillBook::new(&[(983, 1)])));
+    assert_eq!((cart.hp, cart.full_hp()), (base, base));
+    assert_eq!(cart.transport.speed(Agent::from_character_data(cart.model)).running_speed, 100.0);
+    let mut pickup = Pet::new(1, 1, Kind::Pickup, cart.model, i64::MAX);
+    pickup.hp = 1;
+    pickup.prepare_transport(1, Some(&Career::default()), Some(&SkillBook::new(&[])));
+    assert_eq!(pickup.hp, 1);
+}
+
+#[test]
 #[ignore = "run alone with SILKROAD_MEDIA_PK2 pointing to 1.696 media"]
 fn job_transport_skills_match_media_and_preserve_scroll_cargo() {
     use super::{
@@ -158,6 +236,25 @@ fn job_transport_skills_match_media_and_preserve_scroll_cargo() {
     let media = pk2_sync::sync::readonly::Pk2::open_readonly(std::env::var_os("SILKROAD_MEDIA_PK2").unwrap(), "169841")
         .unwrap();
     WorldData::load_data_from(&media).unwrap();
+    let mut book = SkillBook::new(&[]);
+    for (i, offset) in [0, 1, 2, 6, 7, 8].into_iter().enumerate() {
+        let hp = WorldData::skills().find_id(33_061 + offset).unwrap();
+        let speed = WorldData::skills().find_id(33_079 + offset).unwrap();
+        book.learn_skill(hp);
+        book.learn_skill(speed);
+        for job in [1, 2] {
+            let bonus = TransportBonus::learned(job, 140, &book);
+            let value = 5 * (i as u32 + 1);
+            assert_eq!((bonus.health, bonus.movement), (value, value));
+        }
+    }
+    for bonus in [
+        TransportBonus::learned(0, 140, &book),
+        TransportBonus::learned(1, 1, &book),
+        TransportBonus::learned(2, 140, &SkillBook::new(&[])),
+    ] {
+        assert_eq!((bonus.health, bonus.movement), (0, 0));
+    }
     for (index, required) in [1, 20, 40, 60, 70, 100, 120, 1, 40, 70].into_iter().enumerate() {
         let skill = WorldData::skills().find_id(33_047 + index as u32).unwrap();
         let expected = [35755, 35756, 35757, 35758, 35759, 35760, 35761, 35752, 35753, 35754][index];

@@ -1391,9 +1391,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 let mut token_uid = None;
                 for entry in packet.content {
                     match entry {
-                        GroupSpawnDataContent::Spawn { data: EntityTypeSpawnData::GoldItem { .. } } => {
-                            panic!("low-level monster emitted legacy gold");
-                        }
                         GroupSpawnDataContent::Spawn {
                             data: EntityTypeSpawnData::ConsumableItem { ref_id: 38989, unique_id, owner, .. },
                         } => {

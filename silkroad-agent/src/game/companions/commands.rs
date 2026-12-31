@@ -220,6 +220,7 @@ pub(crate) struct Owner {
     pub(super) inventory: &'static mut PlayerInventory,
     pub(super) gold: &'static mut GoldPouch,
     career: Option<&'static mut Career>,
+    book: Option<&'static crate::comp::skill::SkillBook>,
     pub(super) shop: (Option<&'static Target>, Option<&'static OpenShop>),
     pub(super) keeper: Option<&'static mut PetKeeper>,
     recovering: Has<Recovery>,
@@ -378,7 +379,16 @@ fn settle_one(
             _ => {},
         }
     }
+    if matches!(change.effect, Effect::Summon { .. }) {
+        change.pet.prepare_transport(owner.player.user.job, owner.career.as_deref(), owner.book);
+    }
     let state = change.pet.record();
+    let occupied = match &change.effect {
+        Effect::Move(Operation::DepositPetItem { pet_slot, .. }) => {
+            keeper.get(change.pet.id).and_then(|pet| pet.bag.get(*pet_slot)).is_some()
+        },
+        _ => false,
+    };
     keeper.put(change.pet.clone());
     match &change.effect {
         Effect::Fellow(act) => act.settled(&mut owner, companions.get_mut(change.player, Kind::Fellow), &change.pet, shown),
@@ -391,8 +401,13 @@ fn settle_one(
             owner.client.send(reply);
         },
         Effect::Move(operation) | Effect::Drop { operation, .. } => {
-            if let Some(reply) = shown.and_then(|uid| accepted(*operation, uid)) {
-                owner.client.send(InventoryOperationResult::Success(reply));
+            if let Some(uid) = shown {
+                if let Some(reply) = accepted(*operation, uid) {
+                    owner.client.send(InventoryOperationResult::Success(reply));
+                    if let Operation::DepositPetItem { pet_slot, .. } = *operation {
+                        refresh_deposit(owner.client, uid, &change.pet, pet_slot, occupied);
+                    }
+                }
             }
         },
         Effect::ScrollChange { slot, remaining, type_id, scroll } => {
@@ -478,6 +493,27 @@ fn refuse(client: &Client, effect: &Effect) {
     }
 }
 
+/// B034/1B reads the selected page but writes the result into page one.
+/// Reconcile only the two affected cells after the normal acknowledgement.
+fn refresh_deposit(client: &Client, uid: u32, pet: &Pet, target: u8, occupied: bool) {
+    if pet.kind != Kind::Pickup || target < PET_BAG_PAGE {
+        return;
+    }
+    // B034/11 changes only the count in an occupied cell. Clear the
+    // misplaced item first so the original icon and tooltip return too.
+    let first = target % PET_BAG_PAGE;
+    for slot in [first, target] {
+        if slot == first || occupied {
+            client.send(InventoryOperationResult::Success(Reply::DropPetItem { pet: uid, slot }));
+        }
+        if let Some(stack) = pet.bag.get(slot) {
+            let content = crate::game::chest::build_item_content_data(stack);
+            let item = ItemInfo { rent: crate::game::devil::rent(stack), content };
+            client.send(InventoryOperationResult::Success(Reply::PetPickup { pet: uid, slot, item }));
+        }
+    }
+}
+
 /// The reply repeats the request. A teleport in between gave the pet a new ID.
 fn accepted(operation: Operation, pet: u32) -> Option<Reply> {
     Some(match operation {
@@ -543,18 +579,18 @@ pub(super) fn resume_pets(
         let Some(keeper) = owner.keeper.as_deref_mut() else { continue };
         for id in std::mem::take(&mut keeper.resume) {
             let candidate = owner.inventory.items().find(|(_, item)| pet_id(item) == Some(id));
-            let restored = candidate.is_some_and(|(slot, item)| {
+            let eligible = candidate.is_some_and(|(slot, item)| {
                 let Some(pet) = owner.keeper.as_ref().and_then(|k| k.of_scroll(item).ok().flatten()) else {
                     return false;
                 };
                 let busy = |kind| companions.active(entity, kind).is_some();
-                if u8::from(slot) < 17 || pet.expired() || pet.is_dead() || !pet.model.common.service
-                    || pet.model.run_speed == 0 || check_scroll(&owner, item, busy) != Ok(pet.kind)
-                    || (pet.kind == Kind::Fellow && !settings.systems.fellow_pets)
-                    || pet.fellow.as_ref().is_some_and(|fellow| fellow.may_return(owner.level.current_level()).is_err())
-                {
-                    return false;
-                }
+                u8::from(slot) >= 17 && !pet.expired() && !pet.is_dead() && pet.model.common.service
+                    && pet.model.run_speed != 0 && check_scroll(&owner, item, busy) == Ok(pet.kind)
+                    && (pet.kind != Kind::Fellow || settings.systems.fellow_pets)
+                    && pet.fellow.as_ref().is_none_or(|fellow| fellow.may_return(owner.level.current_level()).is_ok())
+            });
+            let restored = eligible && owner.keeper.as_deref_mut().and_then(|k| k.get_mut(id)).is_some_and(|pet| {
+                pet.prepare_transport(owner.player.user.job, owner.career.as_deref(), owner.book);
                 if !companions.summon(entity, *owner.entity, *owner.position, pet, &mut ids) {
                     return false;
                 }
@@ -615,7 +651,8 @@ pub(super) fn use_items(
                 store.submit(event.player, &mut owner, bag, pet, effect);
             },
             Ok(Use::Return(id)) => {
-                let summoned = owner.keeper.as_ref().and_then(|keeper| keeper.get(id)).is_some_and(|pet| {
+                let summoned = owner.keeper.as_deref_mut().and_then(|keeper| keeper.get_mut(id)).is_some_and(|pet| {
+                    pet.prepare_transport(owner.player.user.job, owner.career.as_deref(), owner.book);
                     companions.summon(event.player, *owner.entity, *owner.position, pet, &mut ids)
                 });
                 owner.client.send(if summoned {

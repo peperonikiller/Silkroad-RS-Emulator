@@ -14,6 +14,12 @@ pub enum InventoryOperationRequest {
     UnequipAvatar { avatar: u8, bag: u8 },
     #[silkroad(value = 0x24)]
     EquipAvatar { bag: u8, avatar: u8 },
+    /// The job equipment window. 008782C0 writes an amount in both directions,
+    /// but 00881C36 never sets it for the request.
+    #[silkroad(value = 0x2F)]
+    EquipJob { bag: u8, cell: u8, amount: u16 },
+    #[silkroad(value = 0x30)]
+    UnequipJob { cell: u8, bag: u8, amount: u16 },
     #[silkroad(value = 0x00)]
     Move { source: u8, target: u8, amount: u16 },
     #[silkroad(value = 0x01)]
@@ -249,6 +255,11 @@ pub enum InventoryOperationResponseData {
     UnequipAvatar { avatar: u8, bag: u8, amount: u16, additional: Vec<AdditionalMove> },
     #[silkroad(value = 0x24)]
     EquipAvatar { bag: u8, avatar: u8, amount: u16, additional: Vec<AdditionalMove> },
+    /// No further rows follow these two (008782C0).
+    #[silkroad(value = 0x2F)]
+    EquipJob { bag: u8, cell: u8, amount: u16 },
+    #[silkroad(value = 0x30)]
+    UnequipJob { cell: u8, bag: u8, amount: u16 },
     #[silkroad(value = 0x00)]
     UpdateSlots {
         source_slot: u8,
@@ -675,6 +686,9 @@ pub enum InventoryOperationError {
     OutfitOnlyInTown,
     #[silkroad(value = 0x18A3)]
     OutfitNotAllowed,
+    /// "job level too low", 00CDF2A9.
+    #[silkroad(value = 0x188F)]
+    JobLevelTooLow,
     #[silkroad(value = 0x184A)]
     InsufficientCoins,
     /// "insufficient amount of honor points", 0xcdf3ed.
@@ -1900,6 +1914,27 @@ mod tests {
             let mut wire = bytes::BytesMut::new();
             InventoryOperationResult::Success(reply).write_to(&mut wire, &ctx).unwrap();
             assert_eq!(&wire[..], &[1, request[0], request[1], request[2], 1, 0, 0]);
+        }
+    }
+
+    #[test]
+    fn job_equipment_moves_carry_an_amount_and_no_rows() {
+        let ctx = SerdeContext::default();
+        // The amount of the request is whatever the client had in memory.
+        for request in [[0x2F, 37, 6, 0xCC, 0xCC], [0x30, 6, 37, 0, 0]] {
+            let mut bytes = request.as_slice();
+            let decoded = InventoryOperationRequest::read_from(&mut bytes, &ctx).unwrap();
+            assert!(bytes.is_empty());
+            let reply = match decoded {
+                InventoryOperationRequest::EquipJob { bag: 37, cell: 6, .. } =>
+                    InventoryOperationResponseData::EquipJob { bag: 37, cell: 6, amount: 1 },
+                InventoryOperationRequest::UnequipJob { cell: 6, bag: 37, .. } =>
+                    InventoryOperationResponseData::UnequipJob { cell: 6, bag: 37, amount: 1 },
+                _ => panic!("wrong job equipment operation"),
+            };
+            let mut wire = bytes::BytesMut::new();
+            InventoryOperationResult::Success(reply).write_to(&mut wire, &ctx).unwrap();
+            assert_eq!(&wire[..], &[1, request[0], request[1], request[2], 1, 0]);
         }
     }
 

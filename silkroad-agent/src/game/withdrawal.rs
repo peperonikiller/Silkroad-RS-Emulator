@@ -34,7 +34,7 @@ use silkroad_protocol::world::{NpcTalkResponse, NPC_MENU_BIT_WITHDRAW_SKILL};
 pub(super) mod tests;
 
 /// The items for which the client opens the window (00C91760).
-const POTIONS: [u32; 4] = [3828, 24440, 35257, 41619];
+const POTIONS: [u32; 6] = [3828, 9236, 24440, 35257, 41619, 43678];
 /// The quest potion that belongs to the window of 3204 (00DCBC30).
 const QUEST_POTION: u32 = 3673;
 /// From this level on the quest potion also costs gold (00C52A40).
@@ -169,6 +169,10 @@ fn open_window(
             .any(|(slot, item)| matches!(slot, MainInventorySlot::Bag(_)) && is_potion(item, QUEST_POTION));
         if held && windows.is_none_or(ClientWindows::may_open) {
             ClientWindows::note(&mut cmd, entity, ClientWindows::open);
+            // The request selects withdrawal (0A), but B046 records the active
+            // NPC service. The window opened by 3204 sends 704B on close only
+            // in a dialogue context (00C56290). Echoing 0A leaves it stuck.
+            client.send(NpcTalkResponse::Success { option: silkroad_protocol::world::NPC_OPTION_TALK_START });
             client.send(OpenWithdrawal);
         } else {
             client.send(NpcTalkResponse::Failure { error: 0 });
@@ -327,7 +331,7 @@ fn removed_levels<'a>(progress: &Progress, count: u16, catalog: impl Iterator<It
             ranks.into_iter().map(|rank| rank.1).filter(|&level| level > 0).collect()
         },
         Progress::Mastery { to, .. } => (u16::from(to)..u16::from(to) + count).map_while(|level| level.try_into().ok()).collect(),
-        Progress::Recipe { .. } | Progress::RecipeUsed { .. } | Progress::StallDecoration(_) | Progress::Talisman(_) | Progress::Styria(_) | Progress::Event(_) | Progress::Boost(_) | Progress::Berserk { .. } => Vec::new(),
+        Progress::Recipe { .. } | Progress::RecipeUsed { .. } | Progress::StallDecoration(_) | Progress::Talisman(_) | Progress::Styria(_) | Progress::Event(_) | Progress::Boost(_) | Progress::Stats { .. } | Progress::Berserk { .. } => Vec::new(),
     }
 }
 

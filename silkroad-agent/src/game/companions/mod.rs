@@ -6,6 +6,7 @@ mod cargo;
 mod quotes;
 pub(in crate::game) use quotes::specialty_quotes;
 mod combat;
+mod charm;
 pub(super) use combat::pause as swing_pause;
 mod commands;
 mod defence;
@@ -111,6 +112,7 @@ pub(crate) fn install(app: &mut App) {
                 commands::use_items,
                 commands::bag_operations,
                 manage::pet_requests,
+                charm::requests,
                 transport_sale::requests,
                 world::advance,
                 combat::fight.before(super::damage::handle_damage),

@@ -201,6 +201,43 @@ fn packed_hawk_strikes_the_aim_of_its_archer_in_its_rhythm() {
     assert_eq!(world.hits_of(call).len(), hits.len());
 }
 
+/// The last arrow leaves the hand, the reserve takes its place and the archer goes on shooting.
+#[test]
+#[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 archive"]
+fn packed_archer_reloads_from_the_bag_and_stops_without_a_reserve() {
+    use silkroad_protocol::inventory::{InventoryOperationResponseData as Moved, InventoryOperationResult};
+    load();
+    let mut world = field();
+    let (archer, enemy) = (world.strong(1, 0.), world.strong(2, 60.));
+    world.run(40);
+    teach(&mut world, archer.entity, skill("SKILL_CH_BOW_BASE_01"));
+    let arrows = |amount| Item {
+        magic: [0; 11], advanced: 0, sockets: [-1; 3], reference: WorldData::items().find_id(62).unwrap(), variance: None,
+        type_data: ItemTypeData::Consumable { amount },
+    };
+    let slot = |raw| MainInventorySlot::from_raw(raw).unwrap();
+    {
+        let mut bag = world.app.world_mut().get_mut::<PlayerInventory>(archer.entity).unwrap();
+        // Nothing in the hand at first, as after a shot before this rule.
+        for (raw, amount) in [(20, 2), (22, 1)] { bag.set_item(slot(raw), arrows(amount)).unwrap(); }
+    }
+    while archer.peer.sent().is_some() {}
+    world.act(&archer, DoActionType::Attack { target: ActionTarget::Entity(2) });
+    world.run(15_000);
+    let seen: Vec<_> = std::iter::from_fn(|| archer.peer.sent()).filter_map(|packet| {
+        if let Some(count) = packet.as_packet::<AmmunitionUpdate>() { return Some((0, count.remaining)); }
+        match packet.as_packet::<InventoryOperationResult>()? {
+            InventoryOperationResult::Success(Moved::UpdateSlots { source_slot, target_slot: 7, amount, .. }) => Some((*source_slot, *amount)),
+            other => panic!("{other:?}"),
+        }
+    }).collect();
+    assert_eq!(seen, [(20, 2), (0, 1), (0, 0), (22, 1), (0, 0)]);
+    let bag = world.app.world().get::<PlayerInventory>(archer.entity).unwrap();
+    assert!([7, 20, 22].iter().all(|&raw| bag.get_item_at(slot(raw)).is_none()));
+    assert_eq!(world.aims_at(archer.entity), None, "without arrows the attack ends");
+    assert!(world.hp(enemy.entity) < 1_000_000);
+}
+
 #[test]
 #[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 archive"]
 fn packed_warlock_damage_over_time_runs_its_time_and_ends_with_the_fight() {

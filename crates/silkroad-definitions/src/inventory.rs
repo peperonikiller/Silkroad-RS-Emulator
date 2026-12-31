@@ -27,4 +27,17 @@ pub enum EquipmentSlot {
     /// The other avatar clothes such as flags, cell 3. It lies behind the bag
     /// because 13 to 16 are taken and saved bags start at 17.
     AvatarExtra = 0xFD,
+    // The job equipment window of 1.696 has cells 0 to 10 of its own (00AEDAE5).
+    // They are saved behind the bag, in the same order.
+    JobHead = 0xF2,
+    JobChest = 0xF3,
+    JobShoulder = 0xF4,
+    JobWrist = 0xF5,
+    JobLeg = 0xF6,
+    JobFoot = 0xF7,
+    JobWeapon = 0xF8,
+    JobEarring = 0xF9,
+    JobNecklace = 0xFA,
+    JobLeftRing = 0xFB,
+    JobRightRing = 0xFC,
 }

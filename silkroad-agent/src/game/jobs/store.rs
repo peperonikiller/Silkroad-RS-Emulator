@@ -146,6 +146,19 @@ async fn apply(tx: &mut Transaction<'_, Postgres>, actor: Actor, write: &Write) 
             if worn {
                 return Ok(Outcome::Refused(JobError::LeaveWithOutfit));
             }
+            let equipped: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM character_items i JOIN characters c ON c.id = i.character_id
+                 WHERE c.user_id = $1 AND c.server_id = $2 AND i.slot BETWEEN $3 AND $4)",
+            )
+            .bind(actor.account)
+            .bind(server)
+            .bind(EquipmentSlot::JobHead as i16)
+            .bind(EquipmentSlot::JobRightRing as i16)
+            .fetch_one(&mut **tx)
+            .await?;
+            if equipped {
+                return Ok(Outcome::Refused(JobError::LeaveWithEquipment));
+            }
             if !goods.is_empty() {
                 let loaded: bool = sqlx::query_scalar(
                     "SELECT EXISTS (SELECT 1 FROM character_pet_items i JOIN character_pets p ON p.id = i.pet_id

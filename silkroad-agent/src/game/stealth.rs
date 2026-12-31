@@ -294,13 +294,16 @@ impl Sight<'_, '_> {
 pub(crate) fn without_unseen(
     packet: &OtherUpdate,
     concealed: &HashMap<u32, Entity>,
+    view: &crate::comp::visibility::Visibility,
     sees: impl Fn(Entity) -> bool,
 ) -> Option<OtherUpdate> {
     let mut packet = packet.clone();
-    if concealed.is_empty() {
+    if concealed.is_empty() && view.unannounced.is_empty() && view.retired.is_empty() {
         return Some(packet);
     }
-    let unseen = |uid: u32| concealed.get(&uid).is_some_and(|&target| !sees(target));
+    let unseen = |uid: u32| view.retired.contains(&uid)
+        || view.unannounced.iter().any(|entry| entry.1.unique_id == uid)
+        || concealed.get(&uid).is_some_and(|&target| !sees(target));
     if let OtherUpdate::PerformActionUpdate(PerformActionUpdate::Success { target, kind, .. })
     | OtherUpdate::SkillRelease(SkillRelease::Success { target, kind, .. }) = &mut packet
     {

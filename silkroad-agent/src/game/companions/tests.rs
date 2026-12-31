@@ -618,10 +618,14 @@ impl Game {
 
     /// Put a deposit of slot 18 on its way with an answer that the test gives.
     fn deposit(&mut self, player: Entity, pet_uid: u32) -> Sender<WriteOutcome> {
-        let operation = Operation::DepositPetItem { pet: pet_uid, inventory_slot: 18, pet_slot: 3 };
+        self.deposit_to(player, pet_uid, pet(), 3)
+    }
+
+    fn deposit_to(&mut self, player: Entity, pet_uid: u32, monkey: Pet, pet_slot: u8) -> Sender<WriteOutcome> {
+        let operation = Operation::DepositPetItem { pet: pet_uid, inventory_slot: 18, pet_slot };
         let world = self.app.world_mut();
         let bag = world.get::<PlayerInventory>(player).unwrap();
-        let (bag, pet, _) = plan_operation(bag, place(1000.0), pet(), operation).unwrap();
+        let (bag, pet, _) = plan_operation(bag, place(1000.0), monkey, operation).unwrap();
         let (answer, result) = tokio::sync::oneshot::channel();
         let character = world.get::<Player>(player).unwrap().character.id;
         let effect = Effect::Move(operation);
@@ -1008,6 +1012,38 @@ fn a_pet_is_shown_once_and_leaves_with_its_window() {
 }
 
 #[test]
+fn pet_charm_only_animates_the_callers_pet_for_known_viewers() {
+    use silkroad_protocol::mounts::{COMPANION_CHARM, CompanionResponse};
+    use silkroad_protocol::world::Emote;
+    let mut game = Game::new();
+    game.app.add_systems(Update, super::charm::requests);
+    let (owner, peer) = game.join(1, &[(17, scroll())]);
+    let (viewer, other) = game.join(2, &[]);
+    let (_, distant) = game.join(3, &[]);
+    let object = *game.app.world().get::<GameEntity>(owner).unwrap();
+    game.app.world_mut().get_mut::<Visibility>(viewer).unwrap()
+        .entities_in_radius.insert(EntityReference(owner, object));
+    game.use_scroll(owner);
+    let uid = game.shown(owner).unwrap();
+    for p in [&peer, &other, &distant] { sent(p); }
+    let charm = |payload| CompanionRequest { vehicle: uid, operation: COMPANION_CHARM, payload };
+    let animations = |p: &DetachedPeer| {
+        std::iter::from_fn(|| p.sent()).filter_map(|p| p.into_packet::<Emote>().ok())
+            .map(|e| (e.uid, e.action)).collect::<Vec<_>>()
+    };
+    game.send(owner, charm(vec![]));
+    assert!(matches!(peer.sent().unwrap().into_packet::<CompanionResponse>(), Ok(CompanionResponse::Success { .. })));
+    assert_eq!(animations(&peer), [(uid, 1)]);
+    assert_eq!(animations(&other), [(uid, 1)]);
+    assert!(animations(&distant).is_empty());
+    for (player, client, payload) in [(viewer, &other, vec![]), (owner, &peer, vec![1])] {
+        game.send(player, charm(payload));
+        assert!(matches!(client.sent().unwrap().into_packet::<CompanionResponse>(), Ok(CompanionResponse::Failure { .. })));
+        assert!(animations(&peer).is_empty() && animations(&other).is_empty());
+    }
+}
+
+#[test]
 fn others_see_the_pet_and_a_loading_owner_gets_it_back_with_a_new_number() {
     let mut game = Game::new();
     let (owner, peer) = game.join(1, &[(17, scroll())]);
@@ -1076,6 +1112,53 @@ fn a_stored_move_changes_both_bags_and_a_rejected_one_changes_nothing() {
     let fresh = game.shown(owner).unwrap();
     let messages = sent(&peer);
     assert!(matches!(messages.last(), Some(Sent::Bag(Ok(Reply::DepositPetItem { pet, .. }))) if *pet == fresh));
+}
+
+#[test]
+fn a_later_pet_deposit_restores_the_first_page_and_the_selected_cell() {
+    for (slot, occupied) in [(28, false), (113, true)] {
+        let mut game = Game::new();
+        let (owner, peer) = game.join(1, &[(17, scroll()), (18, potions(3))]);
+        game.use_scroll(owner);
+        let uid = game.shown(owner).unwrap();
+        sent(&peer);
+        let mut monkey = pet();
+        monkey.bag = PetBag::new(140);
+        let first = slot % PET_BAG_PAGE;
+        if occupied {
+            monkey.bag.set(first, Some(herbs(50)));
+            monkey.bag.set(slot, Some(potions(4)));
+        }
+
+        game.app.world_mut().get_mut::<PetKeeper>(owner).unwrap().put(monkey.clone());
+        let answer = game.deposit_to(owner, uid, monkey.clone(), slot);
+        answer.send(WriteOutcome::Rejected).ok();
+        game.app.update();
+        assert!(matches!(sent(&peer)[..], [Sent::Bag(Err(_))]));
+
+        let answer = game.deposit_to(owner, uid, monkey, slot);
+        answer.send(WriteOutcome::Stored).ok();
+        game.app.update();
+        let messages = sent(&peer);
+        let [Sent::Bag(Ok(Reply::DepositPetItem { pet, pet_slot, .. })),
+             Sent::Bag(Ok(Reply::DropPetItem { pet: cleared_pet, slot: cleared })), restore @ ..,
+             Sent::Bag(Ok(Reply::PetPickup { pet: target_pet, slot: target, item }))] = &messages[..]
+        else { panic!("expected a deposit receipt, first-page clear and item updates") };
+        assert_eq!((*cleared_pet, *cleared), (uid, first));
+        assert_eq!((*pet, *pet_slot, *target_pet, *target), (uid, slot, uid, slot));
+        assert_eq!(item.content.res_id, 12);
+        assert_eq!(item.content.expendable_data.as_ref().unwrap().stack_size, if occupied { 7 } else { 3 });
+        match restore {
+            [] if !occupied => {},
+            [Sent::Bag(Ok(Reply::PetPickup { pet, slot: original, item })),
+             Sent::Bag(Ok(Reply::DropPetItem { pet: dst, slot: cleared }))] if occupied => {
+                assert_eq!((*dst, *cleared), (uid, slot));
+                assert_eq!((*pet, *original, item.content.res_id), (uid, first, 13));
+                assert_eq!(item.content.expendable_data.as_ref().unwrap().stack_size, 50);
+            }
+            _ => panic!("wrong first-page correction"),
+        }
+    }
 }
 
 #[test]

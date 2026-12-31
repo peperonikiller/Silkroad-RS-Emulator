@@ -11,7 +11,8 @@ It lets a player take back skill ranks and mastery levels with a skill restorati
 | ID | Direction | Layout | Evidence | Client address |
 | --- | --- | --- | --- | --- |
 | `7046` | Request | u32 NPC, option `0A`. The menu entry "Withdrawing Skill" | Read | `00D2B060` case `16` |
-| `3204` | Push | Empty. Opens the window for potion `3673`. The client aborts if the window is open already | Read. That it answers option `0A` is inferred: `B046` has no case for that option (`00DBF370`) | `00DCBC30` |
+| `B046` | Reply | Success is `01 02` for the NPC dialogue. Failure is `02` and a u16 error. | The client records the service for the close handler. | `00DBF370`, `0085ADF0` |
+| `3204` | Push | Empty. Opens the window for potion `3673`. The client aborts if the window is open already. | Read | `00DCBC30` |
 | `7202` | Request | u32 potion item, u32 skill (the rank known now), u8 rank to keep | Read | `00D481D0` |
 | `B202` | Reply | `1` and u32 skill, or `2` and u16 error. The rank known now means "forgotten", any other ID is the rank that remains | Read | `00DCBAC0` |
 | `7203` | Request | u32 potion item, u32 mastery, u8 level to keep | Read | `00D42DE0` |
@@ -21,10 +22,10 @@ The error texts are in `00CDDF20`: `7801` not learned, `7802` invalid level, `78
 
 ## Rules
 
-- The player uses item `3828`, `24440` or `41619` from the bag. The client opens the window by itself (`00C91760`). No request reaches the server at that moment.
+- The player uses item `3828`, `9236`, `24440`, `35257`, `41619` or `43678` from the bag (`texttooltipdata.txt` lists them for this window). The client opens the window by itself (`00C91760`). No request reaches the server at that moment.
 - One potion pays for one rank or one mastery level. The client window shows the same count and a refund of 100 percent.
 - A skill gives back the skill points of every removed rank from the game data. A mastery gives back what its removed levels cost. Learning uses the same tables.
-- Potion merchants show "Withdrawing Skill". With potion `3673` in the bag, `3204` opens the window. Without it, or while the window may still be open, the dialogue is refused. See below.
+- Potion merchants show "Withdrawing Skill". With potion `3673` in the bag the server acknowledges the NPC dialogue with `B046` before `3204` opens the window. Without that potion, or while the window may still be open, the server sends only the failure reply.
 - Potion `3673` gives back 80 percent. The lost points are the total times 20 divided by 100, rounded down. It works only near a potion merchant.
 - From level 73 on, potion `3673` also costs gold. The formula is below.
 - A mastery cannot go below the level that a known skill needs. A skill cannot go below the rank that another known skill needs.
@@ -55,6 +56,8 @@ in 64 bit floating point, drops the part after the point, and adds the results.
 
 Without enough gold the reply is `7804`.
 
+To test the fee boundary, give a character six Resuscitation Potions, 200 SP, 500,000 gold and Heuksal mastery 34 with no dependent skills. At Herbalist Yangyun choose Withdrawing Skill, then lower Heuksal to 32. Expect four potions and 344 SP. The balance should stay at 500,000 at level 72 and fall to 262,000 at level 73 with a base gold value of 280. Close the window and reopen the same service, then try the potion shop. Check the values after reconnecting in the same client process.
+
 ## Local choices
 
 - A skill whose own effect is still running on the player cannot be taken back. The reply is `7803`.
@@ -65,12 +68,13 @@ Without enough gold the reply is `7804`.
 
 `3204` while the window exists stops the client with a failed check (`00DCBC30`). Nothing in the click on an NPC (`0087EF60`, `00861050`) or in the request for its menu (`00885120`) looks for the window, so the player can reach the entry again while it is open. This is also true for a window that a potion opened.
 
-- A window from a merchant closes with `704B` (`00C56290`). The answer `B04B` destroys it, but only if no trade window and no dialogue is shown. Otherwise `B04B` closes that one first (`00893940`).
+- The request uses menu option `0A`. The reply registers dialogue service `02`. The close handler checks for service `02` or `12` (hex) before sending `704B` (`00C56290`). Echoing `0A` instead let the window disappear locally without a close request in the 1.711 test.
+- The answer `B04B` destroys the withdrawal window only if no trade window and no dialogue is shown. Otherwise `B04B` closes that one first (`00893940`).
 - The server keeps the same order: trade window, dialogue, withdrawal window. After `3204` the entry is refused until a `B04B` has closed the withdrawal window. If the player opens another NPC over the window, closing that dialogue does not count.
-- A potion opens the window without any request, and closing it sends none. So a player who has or had potion `3828`, `24440` or `41619` since entering the world gets no window from the merchant until the next login. The potions themselves work as before.
+- A potion opens the window without any request, and closing it sends none. So a player who has or had one of these potions since entering the world gets no window from the merchant until the next login. The potions themselves work as before.
 - If the client refuses `3204`, because its macro window is open (`00892900`), the server still counts the window as open. The next login clears this.
 
-The rule is read from the client and not tested live.
+On the local 1.711 client, both the close button and Escape sent `704B`. At levels 72 and 73 the same character could immediately reopen withdrawal, close it and use the potion shop. The nested-window cases above still need an official-client check.
 
 ## Berserk appearance scrolls
 

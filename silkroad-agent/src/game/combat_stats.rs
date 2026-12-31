@@ -27,6 +27,9 @@ pub(crate) fn equipment_bonuses(inventory: Option<&PlayerInventory>) -> BlueBonu
                 effects.absorb(item.magic_options());
             }
         }
+        for item in super::jobs::gear::counted(inventory) {
+            effects.absorb(item.magic_options());
+        }
         effects.resist_all(super::sets::Worn::of(inventory).resist());
     }
     effects
@@ -86,8 +89,10 @@ pub(crate) fn compute_player_combat_stats(
         .map(|inv| {
             let sets = super::sets::Worn::of(inv);
             inv.equipment_items()
-                .filter(|(_, item)| !item.broken())
-                .map(|(_, item)| {
+                .map(|(_, item)| item)
+                .filter(|item| !item.broken())
+                .chain(super::jobs::gear::counted(inv))
+                .map(|item| {
                     let level = item.upgrade_level().saturating_add(sets.reinforce(item));
                     let variance = super::devil::wire_variance(item);
                     if !item.magic_options().is_empty() && (blue.hit > 0 || blue.parry > 0) {

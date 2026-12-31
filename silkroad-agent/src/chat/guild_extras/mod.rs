@@ -212,6 +212,7 @@ struct Saves<'w> {
 }
 
 fn settle(
+    directory: Res<Directory>,
     mut work: ResMut<Work>,
     mut queue: ResMut<Queue>,
     mut saves: Saves,
@@ -230,10 +231,23 @@ fn settle(
         if matches!(job.request, Request::Contribute { .. }) && settled != Settled::Unknown {
             cmd.entity(job.player).try_remove::<ProgressHold>();
         }
+        if let Settled::Saved(store::Saved { guilds, departure: Some((alliance, change)) }) = &settled {
+            for (&entity, (guild, _)) in &directory.0 {
+                if guilds.contains(&(*guild as i32)) {
+                    // Settlement runs before guild::handle invalidates the old
+                    // sheet. Character data can already have cleared the client map.
+                    if let Ok((client, player, ..)) = players.get(entity) {
+                        if player.character.state == SpawningState::Finished {
+                            alliances::notify(&mut queue, entity, client, *guild, *alliance, *change);
+                        }
+                    }
+                }
+            }
+        }
         let present = players.get_mut(job.player).ok().filter(|(_, player, ..)| player.character.id == job.character);
         match settled {
-            Settled::Saved(guilds) => {
-                queue.sync(guilds);
+            Settled::Saved(saved) => {
+                queue.sync(saved.guilds);
                 if let Some((client, _, points, ..)) = present {
                     if let (Request::Contribute { amount }, Some(mut points)) = (job.request, points) {
                         points.spend(amount);

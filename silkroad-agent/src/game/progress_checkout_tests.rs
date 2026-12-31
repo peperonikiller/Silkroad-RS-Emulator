@@ -30,6 +30,7 @@ fn run(progress: Progress, outcome: Outcome) -> (App, Entity) {
             SkillBook::new(&[(10, 3)]),
             MasteryKnowledge::new(&[(257, 9)]),
             KnownRecipes::default(),
+            crate::comp::player::StatPoints::new(silkroad_game_base::Stats::new(80, 70), 2),
             ProgressHold::new(&SP::new(1000)),
         ))
         .id();
@@ -82,6 +83,20 @@ fn progress_changes_only_after_the_commit_and_keeps_later_gains() {
         let (app, player) = run(progress, Outcome::Reload);
         assert_eq!(state(&app, player), (500, 1030, vec![(10, 3)], Some(9), true));
         assert!(app.world().get::<PlayerInventory>(player).unwrap().busy());
+    }
+}
+
+#[test]
+fn spent_stat_points_become_free_only_after_the_commit() {
+    let reset = Progress::Stats {
+        strength: 30, intelligence: 5, left: SavedStats { strength: 50, intelligence: 65, points: 37 },
+    };
+    for (outcome, expected) in
+        [(Outcome::Saved, (50, 65, 37)), (Outcome::RolledBack, (80, 70, 2)), (Outcome::Reload, (80, 70, 2))]
+    {
+        let (app, player) = run(reset.clone(), outcome);
+        let points = app.world().get::<crate::comp::player::StatPoints>(player).unwrap();
+        assert_eq!((points.stats().strength(), points.stats().intelligence(), points.remaining_points()), expected);
     }
 }
 

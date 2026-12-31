@@ -13,6 +13,8 @@ pub struct Visibility {
     pub announced_buffs: HashSet<u32>,
     /// In view, but this client never got their spawn. It must not get a despawn either.
     pub unannounced: HashSet<EntityReference>,
+    /// IDs retired for this viewer before the queued combat messages in this frame.
+    pub retired: HashSet<u32>,
 }
 
 impl Visibility {
@@ -30,6 +32,7 @@ impl Visibility {
             removed_entities: vec![],
             announced_buffs: HashSet::new(),
             unannounced: HashSet::new(),
+            retired: HashSet::new(),
         }
     }
 }

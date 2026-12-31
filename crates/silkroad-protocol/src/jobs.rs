@@ -76,6 +76,8 @@ pub enum JobError {
     AliasNotAllowed = 0x9013,
     /// Any character of the account wears an outfit.
     LeaveWithOutfit = 0x9014,
+    /// Any character of the account wears job equipment.
+    LeaveWithEquipment = 0x9015,
     TransportOut = 0x9016,
     /// A trading session is not finished: a transport still carries goods.
     TradeUnfinished = 0x9018,
