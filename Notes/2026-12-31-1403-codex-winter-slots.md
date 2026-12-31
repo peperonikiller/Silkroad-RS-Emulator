@@ -7,4 +7,4 @@ Deployed on Rusty. Snow Slave HP, per-hit damage and public tomb spawns, seasona
 
 Tests passed for 1,628 agent cases, 13 panel cases and 6 Swarm cases. Checked the town, schedule and winter integration tests against deployed game data. Confirmed healthy game and web services, 1,000 slots, 94 native patch entries, five matching Rust feed hashes and gateway acceptance of 712.
 
-Remaining parity checks in the official client include field and dungeon coverage beyond the observed B2 sample, the shared goal formula, gauge timing and visual effects. Confirm the Rust HUD in a live fight separately. Local branch only.
+Remaining parity checks in the official client include field and dungeon coverage beyond the observed B2 sample, the shared goal formula, gauge timing and visual effects. Confirm the Rust HUD in a live fight separately. Server changes included in [PR #314](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/314). The Rust client branch remains separate.
