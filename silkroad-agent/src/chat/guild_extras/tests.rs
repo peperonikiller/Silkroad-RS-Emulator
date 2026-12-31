@@ -312,6 +312,7 @@ fn alliance_departure_only_reaches_clients_with_the_old_roster_after_commit() {
     let (private, local) = master(&mut app, 5, 9, 0.0);
     let (_, new) = master(&mut app, 6, 9, 0.0);
     let (outsider, foreign) = master(&mut app, 7, 12, 0.0);
+    let (loading, in_transit) = master(&mut app, 8, 9, 0.0);
     let roster = |guild, count: u32| sheet::Sheet {
         guild,
         alliance: Some(AllianceInfo {
@@ -331,6 +332,7 @@ fn alliance_departure_only_reaches_clients_with_the_old_roster_after_commit() {
         queue.remember_sheet(entity, roster(guild, 3));
     }
     queue.remember_sheet(stale, roster(9, 2));
+    queue.remember_sheet(loading, roster(9, 3));
     queue.subscribe_local(private);
     let saved = |change| Some(Settled::Saved(Saved { guilds: vec![9, 10, 11], departure: Some((8, change)) }));
     let changes = |peer: &DetachedPeer| received::<GuildChange>(peer);
@@ -340,11 +342,12 @@ fn alliance_departure_only_reaches_clients_with_the_old_roster_after_commit() {
     assert!(changes(&second).is_empty() && changes(&other).is_empty());
     ask(&mut app, leader, AllianceExpel { guild: 11 });
     assert!(changes(&first).is_empty());
+    app.world_mut().get_mut::<Player>(loading).unwrap().character.state = SpawningState::Loading;
     answer(&mut app, saved(AllianceDeparture::Expelled { guild: 11 }));
     for peer in [&first, &second, &other] {
         assert!(matches!(changes(peer)[..], [GuildChange::Alliance { change: AllianceDeparture::Expelled { guild: 11 } }]));
     }
-    for peer in [&missing, &local, &new, &foreign] {
+    for peer in [&missing, &local, &new, &foreign, &in_transit] {
         assert!(changes(peer).is_empty());
     }
     app.update();
@@ -353,6 +356,7 @@ fn alliance_departure_only_reaches_clients_with_the_old_roster_after_commit() {
     // The leader dissolves the alliance. No guild ID is required for this form.
     ask(&mut app, leader, AllianceLeave);
     answer(&mut app, saved(AllianceDeparture::Breakup));
+    assert!(changes(&in_transit).is_empty());
     assert!(matches!(changes(&second)[..], [GuildChange::Alliance { change: AllianceDeparture::Breakup }]));
     assert!(app.world().resource::<Queue>().sheet(ally).unwrap().alliance.is_none());
 }

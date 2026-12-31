@@ -234,8 +234,12 @@ fn settle(
         if let Settled::Saved(store::Saved { guilds, departure: Some((alliance, change)) }) = &settled {
             for (&entity, (guild, _)) in &directory.0 {
                 if guilds.contains(&(*guild as i32)) {
-                    if let Ok((client, ..)) = players.get(entity) {
-                        alliances::notify(&mut queue, entity, client, *guild, *alliance, *change);
+                    // Settlement runs before guild::handle invalidates the old
+                    // sheet. Character data can already have cleared the client map.
+                    if let Ok((client, player, ..)) = players.get(entity) {
+                        if player.character.state == SpawningState::Finished {
+                            alliances::notify(&mut queue, entity, client, *guild, *alliance, *change);
+                        }
                     }
                 }
             }
