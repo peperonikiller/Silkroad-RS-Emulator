@@ -203,6 +203,23 @@ fn resetq_queues_each_eligible_hunt_once_only_for_the_sender() {
 }
 
 #[test]
+fn party_hunts_ignore_both_share_switches_and_stop_at_the_objective() {
+    for settings in [0, 1, 2, 3] {
+        let mut hunt = Hunt::new(1129);
+        let [helper, one, two, expired] = [1, 2, 3, 4].map(|id| hunt.player(id, id != 1));
+        hunt.app.world_mut().get_mut::<QuestJournal>(expired).unwrap().quests.get_mut(&1129).unwrap().due_at = Some(1);
+        hunt.app.insert_resource(Parties::for_test(&[helper, one, two, expired], settings));
+        hunt.killed_by(helper);
+        assert_eq!([helper, one, two, expired].map(|p| hunt.credits(p)), [0, 1, 1, 0], "{settings}");
+        hunt.killed_by(one);
+        assert_eq!([one, two].map(|p| hunt.credits(p)), [2, 2], "{settings}");
+        hunt.killed_by(two);
+        hunt.killed_by(helper);
+        assert_eq!([helper, one, two, expired].map(|p| hunt.credits(p)), [0, 3, 3, 0], "{settings}");
+    }
+}
+
+#[test]
 fn a_sharing_party_shares_kills_with_everybody_near() {
     let mut hunt = Hunt::new(1129);
     let [helper, near, dead, far, loading, stranger, other] = [1, 2, 3, 4, 5, 6, 7].map(|id| hunt.player(id, id != 1));
@@ -212,13 +229,9 @@ fn a_sharing_party_shares_kills_with_everybody_near() {
     *world.get_mut::<Position>(near).unwrap() = at((FIELD.0 + 750., FIELD.1));
     *world.get_mut::<Position>(far).unwrap() = at((FIELD.0 - 751., FIELD.1));
     world.get_mut::<Player>(loading).unwrap().character.state = SpawningState::Loading;
-    let members = [helper, near, dead, far, loading];
-    // Both kinds of sharing are needed. Without them only the killer counts.
-    for settings in [0, 1, 2] {
-        hunt.app.insert_resource(Parties::for_test(&members, settings));
-        hunt.killed_by(helper);
-        assert_eq!(hunt.credits(near), 0, "{settings}");
-    }
+    let copy = crate::comp::pos::Copied::new(std::num::NonZeroU32::MIN, at(FIELD).saved());
+    *world.get_mut::<Position>(other).unwrap() = at(FIELD).inside(copy);
+    let members = [helper, near, dead, far, loading, other];
     hunt.app.insert_resource(Parties::for_test(&members, 3));
     hunt.killed_by(helper);
     let credits = |hunt: &Hunt| [helper, near, dead, far, loading, stranger, other].map(|player| hunt.credits(player));
@@ -252,11 +265,13 @@ fn members_take_turns_with_quest_items() {
     for (turn, owner) in fell.iter().enumerate() {
         assert_eq!(*owner, [one, two][turn % 2]);
     }
-    hunt.app.insert_resource(Parties::for_test(&[helper, one, two, done], 1));
-    for _ in 0..50 {
-        hunt.killed_by(helper);
+    for settings in [0, 1, 2] {
+        hunt.app.insert_resource(Parties::for_test(&[helper, one, two, done], settings));
+        for _ in 0..50 {
+            hunt.killed_by(helper);
+        }
+        assert!(hunt.owners().is_empty(), "items are not shared with settings {settings}");
     }
-    assert!(hunt.owners().is_empty(), "items are not shared");
 }
 
 #[test]
