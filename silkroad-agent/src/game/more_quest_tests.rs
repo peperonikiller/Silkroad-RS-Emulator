@@ -420,7 +420,7 @@ impl Game {
                 quest_id: fall.quest_id, trader: None, claimed: false,
             }).id();
             let player = self.player;
-            self.app.world_mut().write_message(QuestPickup { player, drop });
+            self.app.world_mut().write_message(QuestPickup { player, drop, pet: None });
             self.app.update();
             while self.open_writes() > 0 {
                 self.answer(false);
