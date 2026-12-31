@@ -73,7 +73,7 @@ fn process_with(
         },
         TypeId(3, 3, 11, 6) => match item.reference.code() {
             "ITEM_ETC_ARCHEMY_RONDO_01" | "ITEM_ETC_ARCHEMY_LEVEL_RONDO_01" => {
-                dissolve(&mut staged, &inputs, catalog, &mut rewards)?
+                u16::try_from(dissolve(&mut staged, &inputs, catalog, &mut rewards)?).map_err(|_| Invalid)?
             },
             "ITEM_ETC_ARCHEMY_RONDO_02" | "ITEM_ETC_ARCHEMY_LEVEL_RONDO_02" | "ITEM_ETC_ARCHEMY_RONDO_04" => {
                 let &[(gear_slot, gear)] = inputs.as_slice() else {
@@ -105,7 +105,7 @@ pub(super) fn automatic_rondo(
         &[(slot, gear)] if matches!(gear.type_data, ItemTypeData::Equipment { .. }) => {
             let cost = dismantle(gear, false, catalog, &mut rewards, &mut rand::rng())?;
             staged.remove_from_slot(slot).ok_or(Invalid)?;
-            (cost, ["ITEM_ETC_ARCHEMY_RONDO_02", "ITEM_ETC_ARCHEMY_LEVEL_RONDO_02"])
+            (u32::from(cost), ["ITEM_ETC_ARCHEMY_RONDO_02", "ITEM_ETC_ARCHEMY_LEVEL_RONDO_02"])
         },
         materials if (1..=8).contains(&materials.len()) => (
             dissolve(&mut staged, materials, catalog, &mut rewards)?,
@@ -124,10 +124,10 @@ pub(super) fn automatic_rondo(
         {
             continue;
         }
-        let charge = cost.min(item.stack_size());
+        let charge = cost.min(u32::from(item.stack_size())) as u16;
         spend(&mut staged, (slot, item), charge)?;
         inputs.push((slot, item));
-        cost -= charge;
+        cost -= u32::from(charge);
         if cost == 0 {
             let slots: Vec<u8> = inputs.iter().map(|(slot, _)| (*slot).into()).collect();
             return finish(inventory, staged, &slots, rewards);
@@ -252,22 +252,27 @@ fn fuse(
     Ok(())
 }
 
+// Disjoint quotes the price tier per unit, then multiplies by the stack
+// quantity. Several high-level stacks can require more than 65,535 Rondos.
+fn void_rondos(price: u64, units: u16) -> Result<u32, ProcessError> {
+    let per_unit = u32::try_from(1 + price / 1_000).map_err(|_| Invalid)?;
+    per_unit.checked_mul(u32::from(units)).ok_or(Invalid)
+}
+
 fn dissolve(
     staged: &mut Inventory,
     materials: &[Input],
     catalog: Catalog,
     rewards: &mut Vec<(Item, u32)>,
-) -> Result<u16, ProcessError> {
-    // Disjoint selected/all operates on whole slots. Charge one Void Rondo
-    // per by-product and use all four packed yields independently.
-    let mut total = 0u16;
+) -> Result<u32, ProcessError> {
+    let mut total = 0u32;
     for &(slot, material) in materials {
         if material.reference.common.type_id != TypeId(3, 3, 11, 4) {
             return Err(Invalid);
         }
         let formula = material.reference.processing.as_ref().ok_or(Invalid)?;
         let units = material.stack_size();
-        total = total.checked_add(units).ok_or(Invalid)?;
+        total = total.checked_add(void_rondos(material.reference.price, units)?).ok_or(Invalid)?;
         for (code, amount) in formula.iter().zip(material.reference.params) {
             let element = output(catalog, code)?;
             if element.reference.common.type_id != TypeId(3, 3, 11, 5) {

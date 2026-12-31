@@ -30,6 +30,13 @@ fn catalog() -> Catalog {
     let mut stone = def(6, &formula[4], 1, 20);
     stone.params = [1, 0x0A141E00, 0x05230000, 50];
     let mut material = def(7, "BYPRODUCT", 4, 250);
+    for (id, code, price) in [(20, "TIER_TWO", 1_400), (21, "TIER_122", 121_095)] {
+        let mut priced = def(id, code, 4, 250);
+        priced.price = price;
+        priced.processing = Some(Box::new(formula.clone()));
+        priced.params = [1; 4];
+        defs.push(priced);
+    }
     material.processing = Some(Box::new(formula));
     material.params = [6, 2, 1, 1];
     defs.extend([tablet, stone, material]);
@@ -178,6 +185,50 @@ fn wrong_degree_duplicate_slot_short_stack_or_equipped_input_leave_everything_al
         assert!(inv.changes().is_empty());
         assert_eq!(inv.items().count(), 12);
     }
+}
+
+#[test]
+fn void_rondo_tiers_apply_to_each_unit_before_multiplication() {
+    for (price, units, cost) in [(0, 1, 1), (999, 3, 3), (1_000, 3, 6), (1_400, 1, 2), (3_190, 2, 8), (6_600, 1, 7)] {
+        assert_eq!(void_rondos(price, units), Ok(cost));
+    }
+    assert_eq!(void_rondos(u64::MAX, 1), Err(Invalid));
+    assert_eq!(void_rondos(1_000_000_000, 5_000), Err(Invalid));
+}
+
+#[test]
+fn disjoint_charges_the_quote_across_stacks_or_keeps_every_input() {
+    let data = catalog();
+    let mut inv = Inventory::new(49);
+    place(&mut inv, data, 17, 7, 2);
+    place(&mut inv, data, 18, 20, 1);
+    place(&mut inv, data, 19, 8, 3);
+    let mut selected = super::super::inputs(&inv, &[17, 18]).unwrap();
+    assert_eq!(automatic_rondo(&mut inv, &mut selected, data), Err(Invalid));
+    assert_eq!(process_with(&mut inv, &[17, 18, 19], data, &mut rand::rng()), Err(Invalid));
+    assert!(inv.changes().is_empty());
+    assert_eq!([7, 20, 8].map(|id| count(&inv, id)), [2, 1, 3]);
+
+    place(&mut inv, data, 25, 8, 2);
+    let mut selected = super::super::inputs(&inv, &[17, 18]).unwrap();
+    automatic_rondo(&mut inv, &mut selected, data).unwrap();
+    assert_eq!([1, 2, 3, 4, 7, 20, 8].map(|id| count(&inv, id)), [13, 5, 3, 3, 0, 0, 1]);
+}
+
+#[test]
+fn automatic_rondo_totals_can_exceed_a_single_u16() {
+    let data = catalog();
+    // Three stacks of 180 at 122 Rondos per unit cost 65,880.
+    let mut inv = Inventory::new(240);
+    for raw in 17..20 {
+        place(&mut inv, data, raw, 21, 180);
+    }
+    for raw in 20..34 {
+        place(&mut inv, data, raw, 8, 5_000);
+    }
+    let mut selected = super::super::inputs(&inv, &[17, 18, 19]).unwrap();
+    automatic_rondo(&mut inv, &mut selected, data).unwrap();
+    assert_eq!([1, 2, 3, 4, 8, 21].map(|id| count(&inv, id)), [540, 540, 540, 540, 4_120, 0]);
 }
 
 #[test]
