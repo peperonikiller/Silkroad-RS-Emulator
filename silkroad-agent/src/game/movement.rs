@@ -58,6 +58,17 @@ pub(crate) fn movement_monster(
     }));
     for ((entity, pos, identity, raid, guard, siege), mut stroll, mut goal, mut states, mut speed, mut monster, mut health, mut damage_receiver, idle, status) in &mut monsters {
         if health.is_dead() { continue; }
+        // Only unsolicited proximity attacks wait. A fight, a scripted
+        // target or a fortress guard never needs to wait for a sight scan.
+        if !stroll.sight_delay.is_zero() {
+            stroll.sight_delay = if guard.is_some() || goal.attack_target().is_some()
+                || monster.target.is_some() || damage_receiver.has_threat()
+            {
+                Duration::ZERO
+            } else {
+                stroll.sight_delay.saturating_sub(delta.delta())
+            };
+        }
         // It is after other monsters, see `hostility::tempted`.
         if status.is_some_and(|status| status.bad_status.has(BadStatusType::Confusion)) {
             continue;
@@ -268,7 +279,7 @@ pub(crate) fn movement_monster(
             }
         }
 
-        if scan && stroll.sight > 0.0 && stroll.in_pursuit_area(pos.location()) {
+        if scan && stroll.sight > 0.0 && stroll.sight_delay.is_zero() && stroll.in_pursuit_area(pos.location()) {
             let mob = entity;
             let target = players
                 .iter()

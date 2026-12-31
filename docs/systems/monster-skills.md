@@ -6,6 +6,8 @@ Every monster has up to ten skills in the character data (columns 83 to 92). Unt
 
 ## Rules
 
+New monsters wait five seconds before acquiring nearby players or combat pets by sight. The first eligible scan runs at or after that deadline, normally within 250 ms. This is an owner-requested server rule. The delay belongs to the spawn and does not restart when a player enters range. Attacking a monster can provoke it immediately. Existing combat, scripted targets and fortress guards keep their usual behavior.
+
 | Rule | Status |
 | --- | --- |
 | Eligible damage and support skills share the draw | Local selection policy. The available skill IDs come from each character row |

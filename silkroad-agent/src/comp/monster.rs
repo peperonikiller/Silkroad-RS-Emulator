@@ -80,6 +80,8 @@ pub struct RandomStroll {
     pub(crate) radius: f32,
     pub(crate) leash: f32,
     pub(crate) sight: f32,
+    /// One delay per spawn, independent of wandering and the player's arrival.
+    pub(crate) sight_delay: Duration,
     pub(crate) returning: bool,
     /// Runs from the way home until the monster is healed or fights again.
     pub(crate) mending: Option<Mending>,
@@ -134,6 +136,7 @@ impl RandomStroll {
             radius,
             leash: radius,
             sight: 0.0,
+            sight_delay: Duration::from_secs(5),
             returning: false,
             mending: None,
             movement_timer_range: timer_range.clone(),

@@ -538,6 +538,36 @@ fn pooled_party_beats_the_solo_finisher_and_credits_the_strongest_member() {
 }
 
 #[test]
+fn fresh_monsters_wait_five_seconds_for_sight_but_fight_back_immediately() {
+    use crate::agent::component::MovementState;
+    use std::time::Duration;
+    let mut field = Ground::new();
+    field.0.init_resource::<crate::config::GameConfig>()
+        .add_systems(PreUpdate, crate::game::movement::movement_monster);
+    let player = field.player(1, 10.);
+    let spawn = |field: &mut Ground, uid| {
+        let mob = field.mob(uid, 0.);
+        let mut actor = field.0.world_mut().entity_mut(mob.0);
+        actor.insert(MovementState::default_monster());
+        actor.get_mut::<RandomStroll>().unwrap().sight = 70.;
+        mob
+    };
+    let tick = |field: &mut Ground, ms| {
+        field.0.world_mut().resource_mut::<Time>().advance_by(Duration::from_millis(ms));
+        field.0.update();
+    };
+    let first = spawn(&mut field, 11);
+    tick(&mut field, 4750);
+    assert_eq!(field.chases(first), None);
+    let second = spawn(&mut field, 12);
+    tick(&mut field, 250);
+    assert_eq!(field.chases(first), Some(player.0));
+    assert_eq!(field.chases(second), None);
+    field.hit(player, second, 10, skill(vec![]));
+    assert_eq!(field.chases(second), Some(player.0));
+}
+
+#[test]
 fn proximity_handoff_and_unique_reset_follow_living_bodies() {
     use crate::agent::{component::MovementState, state::Idle};
     use crate::comp::visibility::Invisible;
@@ -557,7 +587,9 @@ fn proximity_handoff_and_unique_reset_follow_living_bodies() {
         field.0.world_mut().resource_mut::<Time>().advance_by(Duration::from_millis(ms));
         field.0.update();
     };
-    tick(&mut field, 251);
+    tick(&mut field, 4750);
+    assert_eq!(field.chases(mob), None);
+    tick(&mut field, 250);
     assert_eq!(field.chases(mob), Some(pet.0));
     field.hit(owner, mob, 200, skill(vec![]));
     assert_eq!(field.chases(mob), Some(owner.0));
