@@ -229,11 +229,6 @@ pub(in crate::game) fn sale_price(item: &Item) -> Result<u64, Error> {
         return Err(Error::Indisposable);
     }
     let mut price = item.reference.npc_sell_price.ok_or(Error::Indisposable)?;
-    // Rusty pays at least one gold per unit when the item cannot be dropped
-    // for another player. This never overrides the NPC sale permission.
-    if price == 0 && (!item.reference.public_drop || !item.reference.allows_ground_loot()) {
-        price = 1;
-    }
     // Both 1.696 dialogs quote one gold for specific repair restrictions.
     // The buyback list records the actual proceeds, including this adjustment.
     if price > 0
@@ -559,32 +554,35 @@ pub(super) mod tests {
 
     #[test]
     fn zero_gold_partial_sale_and_buyback_work_with_an_empty_wallet() {
-        let mut inv = PlayerInventory::for_test(19);
-        let mut gold = GoldPouch::new(0);
-        let mut potion = stack(5, 3, Some(0));
-        let mut def = potion.reference.clone();
-        def.public_drop = true;
-        potion.reference = Box::leak(Box::new(def));
-        bag(&mut inv, 17, potion);
-        let sale = sell(&mut inv, &mut gold, 17, 2).unwrap();
-        assert_eq!((sale.0.stack_size(), sale.1), (2, 0));
-        assert_eq!(record_sale(&mut inv, sale), 1);
-        assert!(sell(&mut inv, &mut gold, 17, 2).is_err());
-        assert_eq!(inv.get_item_at(inv.slot_from_raw(17).unwrap()).unwrap().stack_size(), 1);
-        assert!(matches!(buyback(&mut inv, &mut gold, 0).unwrap(),
-            InventoryOperationResponseData::Buyback { destination: 18, index: 0, amount: 2 }));
-        assert!(buyback(&mut inv, &mut gold, 0).is_err());
-        assert_eq!(gold.amount(), 0);
+        for (public, trade) in [(true, true), (false, false), (false, true), (true, false)] {
+            let mut inv = PlayerInventory::for_test(19);
+            let mut gold = GoldPouch::new(0);
+            let mut potion = stack(5, 3, Some(0));
+            let mut def = potion.reference.clone();
+            def.public_drop = public;
+            def.can_trade = trade;
+            potion.reference = Box::leak(Box::new(def));
+            bag(&mut inv, 17, potion);
+            let sale = sell(&mut inv, &mut gold, 17, 2).unwrap();
+            assert_eq!((sale.0.stack_size(), sale.1, gold.amount()), (2, 0, 0));
+            assert_eq!(record_sale(&mut inv, sale), 1);
+            assert!(sell(&mut inv, &mut gold, 17, 2).is_err());
+            assert_eq!(inv.get_item_at(inv.slot_from_raw(17).unwrap()).unwrap().stack_size(), 1);
+            assert!(matches!(buyback(&mut inv, &mut gold, 0).unwrap(),
+                InventoryOperationResponseData::Buyback { destination: 18, index: 0, amount: 2 }));
+            assert!(buyback(&mut inv, &mut gold, 0).is_err());
+            assert_eq!(gold.amount(), 0);
+        }
     }
 
     #[test]
-    fn non_droppable_resale_only_raises_the_zero_quote_on_eligible_items() {
+    fn drop_and_exchange_restrictions_do_not_change_the_npc_quote() {
         for (price, trade, public, expected) in [
-            (Some(0), false, false, Some(1)),
+            (Some(0), false, false, Some(0)),
             (Some(80), false, false, Some(80)),
             (None, false, false, None),
-            (Some(0), true, false, Some(1)),
-            (Some(0), false, true, Some(1)),
+            (Some(0), true, false, Some(0)),
+            (Some(0), false, true, Some(0)),
             (Some(0), true, true, Some(0)),
         ] {
             let mut inv = PlayerInventory::for_test(18);
@@ -620,7 +618,7 @@ pub(super) mod tests {
         }, None).unwrap();
         checkout::persist_test_draft(&pool, &inv, &mut sale).await?;
         let saved = "SELECT gold, (SELECT sum(amount) FROM character_items) FROM characters WHERE id=1";
-        assert_eq!(sqlx::query_as::<_, (i64, i64)>(saved).fetch_one(&pool).await?, (2, 3));
+        assert_eq!(sqlx::query_as::<_, (i64, i64)>(saved).fetch_one(&pool).await?, (0, 3));
         let mut restore = checkout::Draft::new(&sale.inventory, sale.gold);
         buyback(&mut restore.inventory, &mut restore.gold, 0).unwrap();
         checkout::persist_test_draft(&pool, &sale.inventory, &mut restore).await?;
@@ -652,11 +650,11 @@ pub(super) mod tests {
                 sqlx::query("DELETE FROM character_items").execute(&pool).await?;
                 continue;
             }
-            // A permitted, bound starter potion still uses the existing one-gold floor.
+            // The bound starter potion permits sale at a zero quote.
             trade(&mut draft, 2003, request, None).unwrap();
             assert!(trade(&mut draft, 2003, request, None).is_err());
             checkout::persist_test_draft(&pool, &inv, &mut draft).await?;
-            assert_eq!(sqlx::query_as::<_, (i64, i64)>(saved).fetch_one(&pool).await?, (1, 0));
+            assert_eq!(sqlx::query_as::<_, (i64, i64)>(saved).fetch_one(&pool).await?, (0, 0));
             let mut restore = checkout::Draft::new(&draft.inventory, draft.gold);
             buyback(&mut restore.inventory, &mut restore.gold, 0).unwrap();
             assert!(buyback(&mut restore.inventory, &mut restore.gold, 0).is_err());
@@ -697,10 +695,10 @@ pub(super) mod tests {
 
     #[test]
     #[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 Media.pk2"]
-    fn bound_and_ordinary_items_use_the_resale_floor_only_when_needed() {
+    fn bound_and_ordinary_items_use_the_displayed_resale_price() {
         let items = crate::world::packed_test_items();
         assert!(!items.find_id(24610).unwrap().standard_exchange_flags);
-        for (id, price) in [(24610, 1), (40978, 1), (25959, 1), (5, 0), (12, 0), (7, 140), (19, 83)] {
+        for (id, price) in [(24610, 0), (40978, 0), (25959, 0), (5, 0), (12, 0), (7, 140), (19, 83)] {
             let mut inv = PlayerInventory::for_test(18);
             let mut gold = GoldPouch::new(0);
             let reference = items.find_id(id).unwrap();
@@ -719,7 +717,7 @@ pub(super) mod tests {
     #[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 Media.pk2"]
     fn dismissed_wolves_pay_the_scroll_resale_price_without_buyback() {
         let items = crate::world::packed_test_items();
-        for (id, price) in [(7488, 350_000), (10123, 1)] {
+        for (id, price) in [(7488, 350_000), (10123, 0)] {
             let (bag, keeper) = crate::game::companions::tests::shop_wolf(items.find_id(id).unwrap());
             let mut draft = checkout::Draft::new(&bag, GoldPouch::new(9_832));
             let active = Companions::default();
