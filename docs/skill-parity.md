@@ -26,6 +26,10 @@ The owner's `0x30D2` table comes before the public `0x3057` status mask. Each se
 
 To verify, take a timed hit and watch the icon. Get hit again with the same effect before expiry. Check the timer restarts, a different effect keeps its own time and curing clears the icon. A nearby observer should see the status without receiving the owner's timing table.
 
+## Knock-down
+
+The hit list of `B070` and `B071` carries a place after a knock-down (value 4) as well as after a push (value 5): region and three i32 (client `01052890`, jump table `01052B08`). `00A21D25` slides the victim there before it falls. The server sends the place where the victim already is, so nobody moves. Without it the client takes the following bytes as the destination, and the victim slides away for minutes on every screen. A deadly hit (`80`) has no place.
+
 ## Players receiving knockback
 
 A surviving player struck by a direct knockback moves away from the attacker by the distance in the skill data. The server checks the path, closed regions, town boundaries and the transport leash. Blocked or fully absorbed hits, knockdown and lethal hits do not push. Each damage event displaces a given player at most once. Linked stages can push separately. For example, the installed 1.706 data gives each of the three stages of rank-one 5 Arrow Combo (19345, 20472, 24919) a 2 m push.

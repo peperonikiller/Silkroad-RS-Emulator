@@ -293,7 +293,7 @@ pub(crate) fn handle_damage(
                 health.reduce(amount);
             }
 
-            hit_parts.push(hit_result(hit, amount, health.is_dead()));
+            hit_parts.push(hit_result(hit, amount, health.is_dead(), target_pos.position()));
         }
 
         // A multi-hit skill has one displacement. Only advertise a player push
@@ -696,7 +696,7 @@ fn knockback_end(from: &Position, to: &Position, distance: u16, player: bool, na
     if player { super::action::player_dash(to, end, nav) } else { super::action::dash(to, end, nav) }
 }
 
-fn hit_result(hit: &crate::event::DamageHitInstance, amount: u32, dead: bool) -> SkillPartDamage {
+fn hit_result(hit: &crate::event::DamageHitInstance, amount: u32, dead: bool, place: silkroad_game_base::GlobalPosition) -> SkillPartDamage {
     let kind = if hit.is_crit { DamageKind::Critical } else { DamageKind::Standard };
     let value = DamageValue::new(kind, amount);
     if hit.is_blocked {
@@ -704,7 +704,7 @@ fn hit_result(hit: &crate::event::DamageHitInstance, amount: u32, dead: bool) ->
     } else if dead {
         SkillPartDamage::KillingBlow(value)
     } else if hit.is_knockdown {
-        SkillPartDamage::KnockDown(value)
+        SkillPartDamage::KnockDown(value, super::action::skill_point(place))
     } else {
         SkillPartDamage::Default(value)
     }
@@ -1016,16 +1016,17 @@ mod tests {
 
     #[test]
     fn stationary_mob_hit_keeps_damage_without_displacement() {
+        let place = GlobalPosition(cgmath::Vector3::new(64_345., -10., 8_990.));
         let mut hit = DamageHitInstance {
             amount: 73, is_crit: true, is_blocked: false, is_knockdown: false, is_knockback: true,
         };
-        assert!(matches!(hit_result(&hit, 60, false),
+        assert!(matches!(hit_result(&hit, 60, false, place),
             SkillPartDamage::Default(DamageValue { amount: 60, kind: DamageKind::Critical, .. })));
-        assert!(matches!(hit_result(&hit, 60, true), SkillPartDamage::KillingBlow(_)));
+        assert!(matches!(hit_result(&hit, 60, true, place), SkillPartDamage::KillingBlow(_)));
         hit.is_knockdown = true;
-        assert!(matches!(hit_result(&hit, 60, false), SkillPartDamage::KnockDown(_)));
+        assert!(matches!(hit_result(&hit, 60, false, place), SkillPartDamage::KnockDown(_, point) if point == super::super::action::skill_point(place)));
         hit.is_blocked = true;
-        assert!(matches!(hit_result(&hit, 0, false), SkillPartDamage::Block));
+        assert!(matches!(hit_result(&hit, 0, false, place), SkillPartDamage::Block));
     }
 
     #[test]

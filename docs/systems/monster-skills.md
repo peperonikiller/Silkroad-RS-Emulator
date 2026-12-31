@@ -10,7 +10,7 @@ Every monster has up to ten skills in the character data (columns 83 to 92). Unt
 | --- | --- |
 | Eligible damage and support skills share the draw | Local selection policy. The available skill IDs come from each character row |
 | Column 66 of the skill data is the chance. Mostly all skills of a monster have 100, others for example 100 and 10, or 200, 50 and 25 | Local interpretation of the recorded numbers as weights in one draw. Pairs such as 60 and 40 add up to 100, others do not |
-| A skill with chance 0 never comes this way | Local. Boss summon thresholds are handled separately by `game/unique.rs` |
+| A skill with chance 0 never comes this way, unless no attack of the monster has a chance. Pandora (26873) is the only such monster and uses its one attack | Local. Boss summon thresholds are handled separately by `game/unique.rs` |
 | The choice is made once per blow and kept while the monster walks up, because the range depends on it | Local |
 | A monster that cannot walk (rooted) chooses again when the target is out of range | Local |
 
@@ -52,3 +52,5 @@ Examples include Ivy 10522 (`dura` 60000, `dru` 20/0, `defp` 31/50), Snake Woman
 ## Earlier official check of damaging skills
 
 30 December, Camel Spiders (32777) in region 19004, level 103: the web attack and the poison appear between the bites. The player gets the icon and the text for poison. A small Universal Pill ends it ("Poisoned status has ended"), and the next poison comes again. A second player who arrives later sees the poisoned one in green, and sees the effect of the pill.
+
+A monster keeps its target while all its attacks cool down. This also holds for guards of a fortress or a key, robbers and the monsters of Styria, which use no support skills.
