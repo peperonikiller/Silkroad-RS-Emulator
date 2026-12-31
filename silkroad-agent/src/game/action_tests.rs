@@ -945,3 +945,36 @@ fn packed_weapons_reach_a_tower_from_its_edge() {
     }
     assert!(longest > 100., "a bow is among them");
 }
+
+#[test]
+fn arrival_rejects_attack_and_skill_input_without_queuing_or_spending() {
+    use crate::game::{arrival, recovery::Recovery};
+    let runtime = Arc::new(tokio::runtime::Runtime::new().unwrap());
+    let mut app = world(&runtime);
+    app.init_resource::<Time<Real>>()
+        .add_systems(PostUpdate, arrival::protect);
+    let [(a, own), (b, other)] = [1, 2].map(|uid| {
+        let (connection, peer) = Connection::detached();
+        let e = app.world_mut().spawn((
+            (Client(connection), Player::for_test("player"), GameEntity { unique_id: uid, ref_id: 1907 }, at(0.)),
+            (AgentStateQueue::default(), ActiveStatusEffects::default(), GoalTracker::default()),
+            (Health::new(100), Mana::with_max(100), PlayerInventory::for_test(20), Idle),
+        )).id();
+        app.world_mut().resource_mut::<EntityLookup>().add_entity(uid, e);
+        (e, peer)
+    });
+    app.world_mut().entity_mut(a).insert(Recovery::for_test()).remove::<Recovery>();
+    step(&mut app);
+    for (actor, action) in [
+        (a, DoActionType::Attack { target: ActionTarget::Entity(2) }),
+        (a, DoActionType::UseSkill { ref_id: 41, target: ActionTarget::Entity(2) }),
+        (b, DoActionType::Attack { target: ActionTarget::Entity(1) }),
+    ] {
+        app.world_mut().write_message(PlayerInputEvent::new(actor, PerformAction::Do(action)));
+        step(&mut app);
+        assert!(!app.world().get::<GoalTracker>(actor).unwrap().has_goal());
+        assert_eq!(app.world().get::<Mana>(actor).unwrap().current_mana, 100);
+    }
+    assert_eq!(refusals(&own), ["Untouchable", "Untouchable"]);
+    assert_eq!(refusals(&other), ["Untouchable"]);
+}

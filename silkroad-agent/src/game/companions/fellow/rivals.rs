@@ -55,7 +55,7 @@ type Defender = (
 pub(super) fn survey(
     mut companions: ResMut<Companions>,
     masters: Query<&Visibility, (With<Player>, Without<Recovery>)>,
-    players: Query<Defender, (With<Player>, Without<Dead>, Without<Recovery>)>,
+    players: Query<Defender, (With<Player>, Without<Dead>, Without<Recovery>, Without<crate::game::arrival::Untouchable>)>,
     fighters: Fighters,
     mut rivals: ResMut<Rivals>,
 ) {

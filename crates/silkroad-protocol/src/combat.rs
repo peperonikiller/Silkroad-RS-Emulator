@@ -295,6 +295,9 @@ pub enum PerformActionError {
     Untargetable,
     #[silkroad(value = 0x13)]
     InsufficientHP,
+    /// Temporary untouchable state, including the fortress variant (0x3020).
+    #[silkroad(value = 0x20)]
+    Untouchable,
     /// "This skill cannot be used in battle." (00CDDAB3, code 0x3028)
     #[silkroad(value = 0x28)]
     InBattle,

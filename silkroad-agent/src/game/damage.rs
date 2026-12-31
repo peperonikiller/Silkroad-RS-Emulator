@@ -613,7 +613,7 @@ pub(crate) fn attack_player(
     >,
     players: Query<(&GameEntity, &Position, &Health, Has<super::instance::stone::GuardianStone>), (
         Or<(With<Player>, With<super::companions::CombatPet>, With<super::instance::stone::GuardianStone>)>, Without<Dead>, Without<Recovery>,
-        Without<super::stealth::Hidden>, Without<crate::comp::visibility::Invisible>,
+        Without<super::arrival::Untouchable>, Without<super::stealth::Hidden>, Without<crate::comp::visibility::Invisible>,
     )>,
     lookup: Res<EntityLookup>,
     mut events: MessageReader<DamageReceiveEvent>,

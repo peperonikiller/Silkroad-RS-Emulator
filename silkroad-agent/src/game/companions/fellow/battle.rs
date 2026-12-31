@@ -111,7 +111,7 @@ fn prey(
 pub(super) fn fight(
     mut requests: MessageReader<PlayerInputEvent<CompanionRequest>>,
     mut companions: ResMut<Companions>,
-    mut masters: Query<Master, (With<Player>, Without<Recovery>)>,
+    mut masters: Query<Master, (With<Player>, Without<Recovery>, Without<crate::game::arrival::Untouchable>)>,
     mut monsters: Monsters,
     clients: Query<&Client, Without<Recovery>>,
     lookup: Res<EntityLookup>,

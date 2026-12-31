@@ -48,6 +48,7 @@ pub(crate) mod arena;
 pub(crate) mod attendance;
 pub(crate) mod avatars;
 pub(crate) mod attack;
+pub(crate) mod arrival;
 pub(crate) mod chest;
 pub(crate) mod collection;
 pub(crate) mod combat_stats;
@@ -229,6 +230,7 @@ impl Plugin for GamePlugin {
             .add_systems(
                 PreUpdate,
                 (
+                    arrival::expire,
                     update_player_activity,
                     update_timers,
                     expire_speed_drugs,
@@ -340,6 +342,7 @@ impl Plugin for GamePlugin {
                     (status::sync_run_speed, instance::keep_pace).chain().after(load_finished).before(player_visibility_update),
                     (devil::expire,passive::refresh,passive::sync_limits,sync_combat_stats_on_change).chain().before(SynchronizationStage::Distribution),
                     load_finished.before(SynchronizationStage::Distribution),
+                    arrival::protect.after(load_finished).before(player_visibility_update),
                     quest::refresh_hunt_guidance
                         .after(player_visibility_update)
                         .after(load_finished),

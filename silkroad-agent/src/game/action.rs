@@ -433,6 +433,26 @@ pub(crate) fn handle_action(
         // A request about a hidden player gets the answer for one that does not exist.
         let find = |uid: u32| lookup.get_entity_for_id(uid).filter(|&other| sight.can_see(event.player, other));
         let fights = matches!(event.input, PerformAction::Do(DoActionType::Attack { .. } | DoActionType::UseSkill { .. }));
+        // Refuse before paying costs, queuing a chase or starting a cooldown.
+        let protected = |entity| super::free_pvp::untouchable(&kinds, entity);
+        let blocked = match &event.input {
+            PerformAction::Do(DoActionType::Attack { target: ActionTarget::Entity(uid) }) => {
+                find(*uid).is_some_and(protected)
+            },
+            PerformAction::Do(DoActionType::UseSkill { ref_id, target: ActionTarget::Entity(uid) }) => {
+                find(*uid).is_some_and(protected) && WorldData::skills().find_id(*ref_id).is_some_and(|skill| {
+                    use silkroad_data::skilldata::TargetOption as T;
+                    skill.target.intersects(T::ENEMY_PLAYER) && !skill.target.intersects(T::ALLY | T::PARTY)
+                })
+            },
+            _ => false,
+        };
+        if fights && (protected(event.player) || blocked) {
+            if let Ok((Some(client), ..)) = actors.get(event.player) {
+                client.reject_action(PerformActionError::Untouchable);
+            }
+            continue;
+        }
         if fights && carriers.contains(event.player) {
             if let Ok((Some(client), ..)) = actors.get(event.player) {
                 client.reject_action(PerformActionError::FlagCarrier);
