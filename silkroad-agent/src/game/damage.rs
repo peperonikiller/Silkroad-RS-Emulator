@@ -49,6 +49,7 @@ pub(super) fn wear_hit(inventory: &mut PlayerInventory, attacking: bool) -> Opti
 }
 
 pub(crate) fn handle_damage(
+    feed: Query<&Client, With<crate::comp::net::CombatFeed>>,
     credit: super::credit::Credit,
     mut pets: super::companions::PetDefence,
     mut equipment: Query<(&mut PlayerInventory, &Client)>,
@@ -276,6 +277,7 @@ pub(crate) fn handle_damage(
                 0
             };
 
+            let amount = super::events::seasonal::hit_damage(target.ref_id, amount);
             if !hit.is_blocked {
                 any_non_blocked = true;
             }
@@ -368,6 +370,15 @@ pub(crate) fn handle_damage(
         }
         // Only HP that was actually lost counts. Overkill would inflate the last hitter's EXP share.
         let removed = hp_before.saturating_sub(health.current_health);
+        if removed > 0 && attacker_is_player {
+            if let Ok(client) = feed.get(damage_event.source.0) {
+                let actor = match damage_event.attack.origin {
+                    DamageOrigin::Companion(uid) => uid,
+                    _ => attacker_entity.unique_id,
+                };
+                client.send(silkroad_protocol::addons::Damage { actor, skill: damage_event.attack.skill.ref_id, removed });
+            }
+        }
         if let Some(hated) = hated {
             receiver.calm(hated, temper.calm);
         }
@@ -770,6 +781,29 @@ mod tests {
                 .collect(),
             threat_pct: 100,
         });
+    }
+
+    #[test]
+    fn winter_multi_hit_and_private_hp_feed() {
+        use crate::comp::net::CombatFeed;
+        use skrillax_server::Connection;
+        let mut app = arena();
+        let source = player(&mut app, 9);
+        let target = mob(&mut app, super::super::events::seasonal::SNOW, 5);
+        let (client, peer) = Connection::detached();
+        app.world_mut().entity_mut(source.0).insert(Client(client));
+        hit(&mut app, source, target, &[1234, 0, 99]);
+        app.update();
+        assert_eq!(hp(&app, target), 3);
+        assert!(peer.sent().is_none());
+        app.world_mut().entity_mut(source.0).insert(CombatFeed);
+        hit(&mut app, source, target, &[40, 50, 80, 120]);
+        app.update();
+        assert_eq!(hp(&app, target), 0);
+        let packet = peer.sent().unwrap();
+        let damage = packet.as_packet::<silkroad_protocol::addons::Damage>().unwrap();
+        assert_eq!((damage.actor, damage.removed), (9, 3));
+        assert!(peer.sent().is_none());
     }
 
     fn arena() -> App {
