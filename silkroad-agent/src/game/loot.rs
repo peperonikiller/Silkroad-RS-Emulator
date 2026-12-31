@@ -133,10 +133,21 @@ pub(crate) fn generate_loot(
             warn_unknown_monster(game_entity.ref_id);
             continue;
         };
-        if let Some(level) = event.killer.and_then(|killer| levels.get(killer.0).ok()) {
-            if !settings.loot.allows_monster_loot(level.level_before_rewards(), mob_level, monster.rarity) {
-                continue;
+        let eligible = event.killer.and_then(|killer| levels.get(killer.0).ok()).is_none_or(|level| {
+            settings.loot.allows_monster_loot(level.level_before_rewards(), mob_level, monster.rarity)
+        });
+        if let Some(owner) = event.killer.filter(|_| matches!(origin, Some(SpawnedBy::None | SpawnedBy::Spawner(_)))) {
+            let mut rewards = tables.0.character_rewards(game_entity.ref_id, &mut SystemRandom);
+            if !eligible {
+                // Keep the original event odds. A blocked rune never becomes another draw.
+                rewards.retain(|code| code.starts_with("ITEM_EVENT_"));
             }
+            if !rewards.is_empty() {
+                grants.write(BoundGrant { owner: owner.0, items: rewards });
+            }
+        }
+        if !eligible {
+            continue;
         }
 
         let kill = Kill {
@@ -150,14 +161,7 @@ pub(crate) fn generate_loot(
         };
         let items = tables.generate_scheduled(game_entity.ref_id, monster.rarity, kill, seconds);
 
-
         let shared_party = event.killer.and_then(|killer| parties.loot_party(killer.0));
-        if let Some(owner) = event.killer.filter(|_| matches!(origin, Some(SpawnedBy::None | SpawnedBy::Spawner(_)))) {
-            let rewards = tables.0.character_rewards(game_entity.ref_id, &mut SystemRandom);
-            if !rewards.is_empty() {
-                grants.write(BoundGrant { owner: owner.0, items: rewards });
-            }
-        }
         for item in items {
             let shared_party = shared_party.filter(|_| !matches!(item.type_data, ItemTypeData::Gold { .. }));
             drops.write(SpawnDrop {
@@ -249,10 +253,18 @@ mod test {
 
     /// Minimal fixture tables compiled through the crate's public interface.
     fn fixture_tables() -> LootTables {
+        let reward = |id, code: &str| {
+            let mut item = fake_gold_item(id);
+            item.common.id = code.to_owned();
+            item.can_trade = false;
+            item
+        };
         let items = Box::leak(Box::new(DataMap::new(vec![
             fake_gold_item(1),
             fake_gold_item(2),
             fake_gold_item(3),
+            reward(4, "ITEM_EVENT_GACHA_CARD"),
+            reward(5, "ITEM_MALL_TRADE_MAGICRUNE_SEAL"),
         ])));
         let monsters = Box::leak(Box::new(DataMap::new(vec![RefCharacterData {
             common: RefCommon {
@@ -302,6 +314,10 @@ mod test {
                     rolls: [(pool: "gold", attempts: 4, chance: 1.0)],
                 )],
                 unique_loot: Some((profile: "unique", replaces: ["gold"])),
+                character_rewards: [
+                    (name: "event", items: [("ITEM_EVENT_GACHA_CARD", 10000)], targets: [("MOB_TEST", 1, 1)]),
+                    (name: "rune", items: [("ITEM_MALL_TRADE_MAGICRUNE_SEAL", 10000)], targets: [("MOB_TEST", 1, 1)]),
+                ],
             )"#,
         )
         .unwrap();
@@ -423,6 +439,7 @@ mod test {
         let body = GameEntity { unique_id: 7, ref_id: 100 };
         let monster = app.world_mut().spawn((
             body,
+            SpawnedBy::None,
             Monster { target: None, rarity: Normal.into() },
             Position::new(GlobalPosition(cgmath::Vector3::new(1.0, 2.0, 3.0)), Heading(0.0)),
         )).id();
@@ -439,6 +456,14 @@ mod test {
             let drops: Vec<_> = app.world_mut().resource_mut::<Messages<SpawnDrop>>().drain().collect();
             assert_eq!(drops.len(), count, "{kind:?}, party={party}, bypass={bypass}");
             assert!(drops.iter().all(|drop| drop.owner == Some(killer)));
+            let grants: Vec<_> = app.world_mut().resource_mut::<Messages<BoundGrant>>().drain().collect();
+            assert_eq!(grants.len(), 1);
+            assert_eq!(grants[0].owner, player);
+            let mut expected = vec!["ITEM_EVENT_GACHA_CARD"];
+            if count > 0 {
+                expected.push("ITEM_MALL_TRADE_MAGICRUNE_SEAL");
+            }
+            assert_eq!(grants[0].items, expected);
         };
         // The fixture monster is level 10. Its normal and Unique gold rolls are guaranteed.
         for party in [false, true] {

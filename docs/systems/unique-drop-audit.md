@@ -14,7 +14,9 @@ available. A verified accessory with a Roc, BeakYung or Medusa name tag gets a s
 roll for its boss, subject to the same degree ceiling. Neither tested pack has such a candidate.
 
 After the [level check](../loot-tables.md#monster-level-gap), each eligible unsummoned
-Unique drops 10 pieces of equipment, 10 elixirs and 15 gold bundles. Each piece has a 5% chance to be a Seal item. Summoned monsters keep
+Unique starts with 10 pieces of equipment, 10 elixirs and 15 gold bundles. Scheduled world
+Uniques may receive [respawn bonuses](../loot-tables.md#unique-loot). Each piece has a 5% chance
+to be a Seal item. Summoned monsters keep
 their ordinary loot. See `configs/loot/uniques.ron`. The tables below predate this change.
 
 These are Rusty defaults selected for this server. Edit `configs/loot/progression.ron` to tune them.

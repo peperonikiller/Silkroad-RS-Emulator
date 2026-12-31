@@ -23,8 +23,10 @@ At level 9 the same kill yields no ordinary items or gold. A stronger monster re
 The comparison uses the current level before the kill's XP, even after a player has lost a level.
 For shared loot the winning party's credited killer determines eligibility before distribution.
 
-This check precedes the ordinary, fixed and extra loot rolls, including level tokens. It also
-applies to Dimension Holes, Forgotten World talismans and hunting specialty boxes. It does not
+This check precedes the ordinary, fixed and extra loot rolls, including level tokens.
+It also applies to sealed runes, Dimension Holes, Forgotten World talismans and hunting specialty
+boxes. Character-only draws keep their original odds for the five ITEM_EVENT_ rewards above
+the cutoff. A blocked rune gives no replacement draw. The check does not
 change the existing quest objective, event, XP, battlefield completion or player drop rules.
 A quest or event can still have its own eligibility limits.
 
