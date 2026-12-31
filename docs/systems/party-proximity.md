@@ -44,3 +44,9 @@ A GM summon bypasses the natural spawn roll. To sample it separately, run `cargo
 A party that shares experience gains more from each monster, as the tips of the client say (`SRO_MSGTIP_116` to `119`): 20 percent for every member after the first who is in range, and 30, 60 or 90 percent for a monster 5, 7 or 9 levels above the member. The percentages are added up. Then the experience is divided. In a party of eight each member gets 30 percent of what one player alone would get, before the bonus for strong monsters.
 
 That the level counts from each member, and that the percentages add up, are local choices. The tips name neither.
+
+## Walking into buff range
+
+A targeted timed buff or support link (`7074`) can start an approach to another party member. The target must be within the normal party range of 75 metres and the path must be clear. For example, Force Blessing Lv 1 reaches 15 metres. At 25 metres the caster walks closer and then tries that cast once.
+
+The approach follows the target's current position. Losing the target, leaving the party or moving beyond party range ends the approach. The ordinary cast checks still apply on arrival and at release. Walking alone costs no HP or MP and starts no cooldown. This is a server rule requested by the owner.

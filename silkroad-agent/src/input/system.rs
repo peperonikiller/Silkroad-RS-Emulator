@@ -272,6 +272,8 @@ fn dispatch_events(packet: DynamicPacket, cmd: &mut Commands, entity: Entity) ->
             silkroad_protocol::companions::PetReleaseRequest,
             silkroad_protocol::companions::SellTransport,
             silkroad_protocol::christmas::SockRequest,
+            silkroad_protocol::egypt_temple::TemplePointsRequest,
+            silkroad_protocol::egypt_temple::TemplePointsRefresh,
             silkroad_protocol::world::CancelBerserkLook,
             silkroad_protocol::guild_extras::MercenaryAbilityRequest,
             silkroad_protocol::companions::DismissMercenaries,

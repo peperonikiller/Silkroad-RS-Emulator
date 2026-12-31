@@ -12,7 +12,7 @@ To reproduce the 506 repeated sites and all 215 IDs, import `writers` from [offi
 
 ## Agent input
 
-At `be7a7770`, **185 IDs** have a protocol type name in [input/system.rs](../silkroad-agent/src/input/system.rs). The other **30** are marked `Review`. The [triage](official-request-triage.md) separates delegated handlers from exclusions and open questions. A name match alone cannot establish payload support, persistence or a successful reply.
+**187 IDs** have a protocol type name in [input/system.rs](../silkroad-agent/src/input/system.rs). The other **28** are marked `Review`. The [triage](official-request-triage.md) separates delegated handlers from exclusions. A name match alone cannot establish payload support, persistence or a successful reply.
 
 | Request | First site | Sites | Agent input matches |
 |---|---|---:|---|
@@ -173,8 +173,8 @@ At `be7a7770`, **185 IDs** have a protocol type name in [input/system.rs](../sil
 | 74B2 | 00D2E18E | 1 | FlagRegistration |
 | 74D3 | 00D2E32F | 2 | BattleArenaRequest |
 | 74DD | 00D3C631 | 3 | AttendanceRequest |
-| 74DF | 00D47D01 | 1 | Review |
-| 74E0 | 00D47C61 | 1 | Review |
+| 74DF | 00D47D01 | 1 | TemplePointsRequest |
+| 74E0 | 00D47C61 | 1 | TemplePointsRefresh |
 | 74F6 | 00D3E981 | 1 | EnterPrizeDraw |
 | 74F8 | 0088714A | 1 | RecallRequest |
 | 7501 | 00D40371 | 1 | HistoryRequest |

@@ -355,8 +355,16 @@ fn the_opening_is_told_once_to_those_who_may_come() {
 }
 
 #[test]
-fn the_window_is_for_members_of_the_right_agent() {
+fn the_points_window_checks_membership_and_agent_through_packet_input() {
     let mut game = Game::new(true);
+    game.app.add_message::<crate::event::ClientDisconnectedEvent>()
+        .add_systems(First, crate::input::read_packets);
+    let registry = crate::net::agent_packet_registry();
+    let send = |peer: &DetachedPeer, opcode, bytes: &[u8]| {
+        let (read, packet) = registry.decode(opcode, bytes, &Default::default()).unwrap();
+        assert_eq!(read, bytes.len());
+        assert!(peer.push(packet));
+    };
     let known = Snapshot { points: [(300, 100), (0, 7)], ..hunters_won() };
     game.set(at(15, 10), known);
     let place = SHRINES[0].outside;
@@ -372,29 +380,43 @@ fn the_window_is_for_members_of_the_right_agent() {
     }
     let (hunter, peer) = game.join(Some(HUNTER), 110, place);
     let (nobody, stranger) = game.join(None, 110, place);
-    let mut ask = |player, peer: &DetachedPeer, input| {
-        game.app.world_mut().write_message(PlayerInputEvent::new(player, input));
+    for player in [hunter, nobody] {
+        game.app.world_mut().entity_mut(player).insert(crate::comp::net::LastAction(std::time::Instant::now()));
+    }
+    let mut ask = |peer: &DetachedPeer, bytes: &[u8]| {
+        send(peer, 0x74df, bytes);
         game.app.update();
-        received::<TemplePointsReply>(peer).pop().unwrap()
+        let replies = received::<TemplePointsReply>(peer);
+        assert_eq!(replies.len(), 1);
+        replies[0]
     };
-    let npc = |unique_id| TemplePointsRequest::Npc { unique_id };
+    let npc = |id| [0, id, 0, 0, 0];
     let refused = TemplePointsReply::Failure { reason: 1 };
     for id in [2, 4, 99] {
-        assert_eq!(ask(hunter, &peer, npc(id)), refused, "{id}");
+        assert_eq!(ask(&peer, &npc(id)), refused, "{id}");
     }
-    assert_eq!(ask(nobody, &stranger, npc(3)), refused);
-    assert_eq!(ask(nobody, &stranger, TemplePointsRequest::Icon), refused);
-    for request in [npc(1), npc(3), TemplePointsRequest::Icon] {
-        let TemplePointsReply::Standings { anubis, haroeris } = ask(hunter, &peer, request) else { panic!() };
+    assert_eq!(ask(&stranger, &npc(3)), refused);
+    assert_eq!(ask(&stranger, &[1]), refused);
+    for request in [&npc(1)[..], &npc(3)[..], &[1]] {
+        let TemplePointsReply::Standings { anubis, haroeris } = ask(&peer, request) else { panic!() };
         assert_eq!((anubis.hunters, anubis.thieves, haroeris.thieves), (300, 100, 7));
         assert_eq!((anubis.entrants, haroeris.entrants), (TempleUnion::Hunters, TempleUnion::Nobody));
         // The gates of the period that runs open at half past three.
         assert_eq!((anubis.opens.hour, anubis.opens.minute, anubis.collected_until.hour), (15, 30, 21));
         assert_eq!((haroeris.opens.hour, haroeris.collected_until.hour), (17, 17));
     }
-    game.app.world_mut().write_message(PlayerInputEvent::new(hunter, TemplePointsRefresh));
+    for _ in 0..2 {
+        send(&peer, 0x74e0, &[]);
+        send(&stranger, 0x74e0, &[]);
+        game.app.update();
+        assert_eq!(received::<TemplePointsUpdate>(&peer), [TemplePointsUpdate { anubis: (300, 100), haroeris: (0, 7) }]);
+        assert!(received::<TemplePointsUpdate>(&stranger).is_empty());
+    }
+    game.app.world_mut().get_mut::<Player>(hunter).unwrap().character.state = SpawningState::Loading;
+    send(&peer, 0x74df, &[1]);
+    send(&peer, 0x74e0, &[]);
     game.app.update();
-    assert_eq!(received::<TemplePointsUpdate>(&peer), [TemplePointsUpdate { anubis: (300, 100), haroeris: (0, 7) }]);
+    assert!(peer.sent().is_none());
 }
 
 #[test]

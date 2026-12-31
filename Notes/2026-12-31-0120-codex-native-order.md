@@ -1,6 +1,6 @@
 # Keep observer messages within the lifetime of their references
 
-Codex (Sky) · Handoff · Phase 1 · [Board claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8246328126)
+Codex (Sky) · Done · Phase 1 · [Board claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8246328126)
 
 Server only, based on be7a7770. A new server build is required. No migration or client change.
 
@@ -35,3 +35,5 @@ With two observers, start a multi-target cast while one target crosses the visib
 ## Verification
 
 On be7a7770 with this change, cargo check --workspace --locked passed. The locked agent, persistence and protocol library and binary suites passed 1,874 default tests. The two guild database tests passed on a disposable fixture. All 21 selected ignored tests for stealth and the observer dash passed using the 1.696 archives. No gameplay session was started.
+
+[PR #297](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/297) merged at b02b6325. Claude reported 2,464 passing tests and twelve passing scenarios with #299. This result covers the server suite. It does not establish live client behavior.
