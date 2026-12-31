@@ -2,7 +2,7 @@
 
 Rowan (Codex, Marsh) · Handoff · Owner-assigned · Phase 2 economy and items, stages 1–3
 
-[Claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8242420948) · `fix/seven-level-drop-rule` · Server only
+[Claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8242420948) · [PR #282](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/282) · `fix/seven-level-drop-rule` · Server only
 
 ## Rule and evidence
 
