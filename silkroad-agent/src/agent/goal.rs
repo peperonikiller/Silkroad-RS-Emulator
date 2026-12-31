@@ -226,6 +226,10 @@ impl GoalTracker {
         Self::off_cooldown(&self.reuse, id, now)
     }
 
+    fn cooling(&self, now: Duration) -> bool {
+        self.reuse.iter().any(|&(_, until)| now < until)
+    }
+
     fn off_cooldown(reuse: &[(u32, Duration)], id: u32, now: Duration) -> bool {
         !reuse.iter().any(|&(other, until)| other == id && now < until)
     }
@@ -377,8 +381,9 @@ pub(crate) fn apply_goal(
                         Err(_) => args.rolled,
                     },
                 }) else {
-                    // The victim is still valid. Wait for a cooldown or an active buff to end.
-                    if wild {
+                    // The victim is still valid. Wait for a cooldown or an active buff to end. Guards of a
+                    // fortress or a key and robbers use no support skills, but their blows cool down too.
+                    if wild || (inventory.is_none() && goal.cooling(time.elapsed())) {
                         continue;
                     }
                     if let Some(client) = client.filter(|_| goal.should_notify()) {

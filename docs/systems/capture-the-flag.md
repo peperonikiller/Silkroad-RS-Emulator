@@ -4,7 +4,7 @@ Switch: `capture-the-flag` under `[game.systems]`, on by default. While it is of
 
 The map is a dungeon, so the event also stays closed while `caves` is off. The log names it at the start.
 
-Two teams fight for one flag in the cave of the event. It has not been tested with the official client yet. The flag rule of the [battle arena](battle-arena.md) is a different game with the same engine, `silkroad-agent/src/game/arena`. Conditions, returning, logout and rewards are described there.
+Two teams fight for one flag in the cave of the event. Seen with two official 1.696 clients on Dec 30: registration refused outside the time, accepted, cancelled and accepted again, the camps of both teams with their clothes, the start, the timer, a draw without a flag and the way home. The guards, the key, the flag and the rewards have not been tried yet. The flag rule of the [battle arena](battle-arena.md) is a different game with the same engine, `silkroad-agent/src/game/arena`. Conditions, returning, logout and rewards are described there.
 
 ## Messages
 
