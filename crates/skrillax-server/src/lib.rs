@@ -21,6 +21,7 @@ use tracing::{debug, instrument, trace, warn};
 mod handshake;
 mod log_limit;
 pub mod management;
+mod record;
 
 pub use log_limit::LogLimit;
 
@@ -173,6 +174,10 @@ impl Connection {
         outbound: Receiver<DynamicPacket>,
         initialize_context: ContextInitializer,
     ) -> bool {
+        let recorder = socket
+            .peer_addr()
+            .ok()
+            .and_then(|peer| record::Recorder::from_environment(peer, identifier));
         let (mut reader, mut writer) = socket.into_silkroad_stream(registry);
         initialize_context(&reader.context());
         // Returning drops both halves, which closes the socket.
@@ -190,6 +195,12 @@ impl Connection {
                 debug!("Handshake timed out.");
                 return false;
             },
+        }
+
+        if let Some(recorder) = recorder {
+            let received = recorder.clone();
+            reader.on_after_read(move |packet, _| received.received(packet.opcode(), packet.data()));
+            writer.on_before_write(move |packet, _| recorder.sent(packet));
         }
 
         let outbound = outbound.to_async();

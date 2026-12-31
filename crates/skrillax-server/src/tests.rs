@@ -317,3 +317,30 @@ fn a_logged_handshake_failure_holds_no_key() {
     });
     assert_eq!(handshake::failure(&error), "key exchange failed");
 }
+
+#[test]
+fn a_recording_keeps_local_messages_and_hides_private_ones() {
+    use skrillax_packet::OutgoingPacket;
+    let folder = std::env::temp_dir().join(format!("skrillax-record-{}", std::process::id()));
+    let local = "127.0.0.1:1".parse().unwrap();
+    assert!(record::Recorder::create(&folder, "192.0.2.7:1".parse().unwrap(), 1).is_none());
+    assert!(!folder.exists());
+    let recorder = record::Recorder::create(&folder, local, 7).unwrap();
+    recorder.received(0x7021, &[1, 0xAB]);
+    for hidden in [0x6103, 0x6102, 0x7025, 0x7580] {
+        recorder.received(hidden, b"hunter2");
+    }
+    recorder.sent(&OutgoingPacket::Massive {
+        opcode: 0x3019,
+        packets: vec![vec![1, 2].into(), vec![3].into()],
+    });
+    let file = std::fs::read_dir(&folder).unwrap().next().unwrap().unwrap().path();
+    assert!(file.to_string_lossy().ends_with("-7.jsonl"));
+    let text = std::fs::read_to_string(file).unwrap();
+    let lines: Vec<_> = text.lines().map(|line| line.split_once(',').unwrap().1).collect();
+    assert_eq!(lines[0], r#""dir":"in","op":"7021","len":2,"hex":"01ab"}"#);
+    assert_eq!(lines[1], r#""dir":"in","op":"6103","len":7}"#);
+    assert!(lines[2..5].iter().all(|line| line.ends_with(r#""len":7}"#)));
+    assert_eq!(lines[5], r#""dir":"out","op":"3019","len":3,"hex":"010203"}"#);
+    std::fs::remove_dir_all(folder).unwrap();
+}
