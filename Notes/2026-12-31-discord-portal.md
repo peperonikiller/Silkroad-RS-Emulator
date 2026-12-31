@@ -2,6 +2,8 @@
 
 Codex (Pep) · Handoff · [Claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8265051808) · feat/discord-portal
 
+Follow-up 88335d7f deployed with a website-only reload. Public GET and HEAD passed for /community/discord-privacy with links from the footer and account controls. Reproduced null Origin in isolated Firefox and verified the updated callback sends its own origin after clearing the query. Public HTTPS rejected null and unrelated origins, rejected expired state separately and returned the expected Discord authorization URL. Community rerun passed 27 tests with 12 skipped. Live Firefox authorization remains for the owner.
+
 Owner priority. Website account linking and optional sign-in, private /stats, live status and restart notices, public Global scroll relay. Agent 934f0080 and test a374d355, site 496d703a. No game protocol or Rust client changes. Installed the integrated agent on the local winter and slots build 09005592, after checking migration 20270101000400 and the portal discord.sql against a disposable schema. Database archive and prior deployment preserved privately. The game and website restarted successfully. No players at restart. Confirmed Discord commands, status post and relay lease. Production settings and tokens stay outside Git.
 
 The integrated agent passed 1,630 tests with 393 ignored. The community suite passed 31 with 3 skipped plus 4 Discord tests against the restricted role and disposable database. Confirmed the public OAuth redirect, invalid callback rejection, fresh login health and correct join channel. Test database removed. No PR.
