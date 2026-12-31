@@ -5,6 +5,7 @@ use crate::comp::exp::{Experienced, Leveled, SP};
 use crate::comp::gold::GoldPouch;
 use crate::comp::inventory::PlayerInventory;
 use crate::comp::mastery::MasteryKnowledge;
+use crate::comp::monster::Monster;
 use crate::comp::net::Client;
 use crate::comp::player::{Player, StatPoints};
 use crate::comp::pos::Position;
@@ -161,7 +162,15 @@ pub(crate) fn synchronize_updates(
 pub(crate) fn system_collect_bars_update(
     collector: Res<SynchronizationCollector>,
     mut query: Query<(Entity, &GameEntity, &Health, &Mana), Or<(Changed<Health>, Changed<Mana>)>>,
+    monsters: Query<(Entity, &GameEntity, &Health), (Changed<Health>, With<Monster>, Without<Mana>)>,
 ) {
+    // A monster has no mana. Its losses are told with the hit, only what it regains is new.
+    for (entity, monster, health) in &monsters {
+        if health.collect_change().is_some_and(|change| change > 0) && !health.is_dead() {
+            let update = EntityBarsUpdate::hp(monster.unique_id, EntityBarUpdateSource::Regen, health.current_health);
+            collector.send_update(Update::others_update(entity, update));
+        }
+    }
     for (entity, game_entity, health, mana) in query.iter_mut() {
         match (health.collect_change(), mana.collect_change()) {
             (Some(change_hp), Some(change_mp)) if change_hp > 0 && change_mp > 0 => {
