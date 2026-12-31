@@ -48,9 +48,16 @@ pub struct View {
     pub logging: bool,
 }
 
+// Set only by the local Swarm field test, using the loaded character catalog.
+pub static FIELD_MOB: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+
 /// So-Ok objects can share a model, so track their world IDs separately.
 #[derive(Default)]
 pub struct CaptureView {
+    pub field: HashMap<u32, (i32, i32)>,
+    pub strikes: HashSet<u32>,
+    pub kills: HashSet<u32>,
+    pub rewards: HashSet<u32>,
     pub team: Option<u8>,
     pub objects: HashMap<u32, (u32, i32, i32)>,
     pub open: bool,
@@ -67,6 +74,10 @@ pub struct CaptureView {
 impl CaptureView {
     fn spawn(&mut self, data: &EntityTypeSpawnData) {
         match data {
+            EntityTypeSpawnData::Monster { ref_id, unique_id, position, .. }
+                if FIELD_MOB.get() == Some(ref_id) && position.region == 24744 => {
+                self.field.insert(*unique_id, (position.pos_x as i32, position.pos_z as i32));
+            },
             EntityTypeSpawnData::NPC {
                 ref_id,
                 unique_id,
@@ -126,6 +137,7 @@ impl View {
         for entry in group.content {
             match entry {
                 GroupSpawnDataContent::Despawn { id } => {
+                    self.capture.field.remove(&id);
                     self.capture.objects.remove(&id);
                     self.players.remove(&id);
                     self.monsters.remove(&id);
@@ -263,12 +275,30 @@ impl Peer {
             }
             match (frame.opcode(), &frame.data()[..]) {
                 (RESET, _) => {
+                    view.capture.field.clear();
                     view.capture.objects.clear();
                     view.capture.team = None;
                     view.capture.busy = None;
                 },
                 (0x3016, [a, b, c, d]) => {
                     view.capture.objects.remove(&u32::from_le_bytes([*a, *b, *c, *d]));
+                    view.capture.field.remove(&u32::from_le_bytes([*a, *b, *c, *d]));
+                },
+                (0xb070, data @ [1, 2, ..]) if FIELD_MOB.get().is_some() && data.len() >= 24 => {
+                    let source = u32::from_le_bytes(data[7..11].try_into().unwrap());
+                    let target = u32::from_le_bytes(data[19..23].try_into().unwrap());
+                    if view.uid == source && view.capture.field.contains_key(&target) {
+                        view.capture.strikes.insert(target);
+                    }
+                },
+                (0x30bf, [a,b,c,d,0,2,..]) if FIELD_MOB.get().is_some() => {
+                    let id = u32::from_le_bytes([*a,*b,*c,*d]);
+                    view.capture.field.remove(&id);
+                    if view.capture.strikes.contains(&id) { view.capture.kills.insert(id); }
+                },
+                (0x3056, [a,b,c,d,..]) if FIELD_MOB.get().is_some() => {
+                    let id = u32::from_le_bytes([*a,*b,*c,*d]);
+                    if view.capture.strikes.contains(&id) { view.capture.rewards.insert(id); }
                 },
                 (0xb070, [1, ..]) if view.capture.team.is_some() => view.capture.attacks += 1,
                 (0xb070, [2, ..]) if view.capture.team.is_some() => view.capture.rejected += 1,

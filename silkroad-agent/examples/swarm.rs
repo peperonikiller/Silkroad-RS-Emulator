@@ -22,6 +22,7 @@ use tokio::time::{sleep, timeout, Instant};
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Mode {
     Crowd,
+    Hunt,
     Population,
     Score,
     Flag,
@@ -51,6 +52,7 @@ fn parse(args: &[String]) -> Result<Plan, Failure> {
     };
     let mode = match scenario.as_str() {
         "crowd" => Mode::Crowd,
+        "mangyang" => Mode::Hunt,
         "population" => Mode::Population,
         "score" => Mode::Score,
         "flag" => Mode::Flag,
@@ -65,7 +67,7 @@ fn parse(args: &[String]) -> Result<Plan, Failure> {
         rate.parse::<u64>()?,
         ms.parse::<u64>()?,
     );
-    let max = if mode == Mode::Population { POPULATION_LIMIT } else { 64 };
+    let max = if matches!(mode, Mode::Population | Mode::Hunt) { POPULATION_LIMIT } else { 64 };
     if !(1..=max).contains(&count)
         || !(10..=10800).contains(&duration)
         || !(1..=8).contains(&rate)
@@ -126,6 +128,10 @@ fn locations(media: std::path::PathBuf, mode: Mode) -> Result<(Spot, Option<Spot
             .collect::<std::collections::HashSet<_>>(),
     );
     let characters = load_character_map(&pk2)?;
+    if mode == Mode::Hunt {
+        let mob = characters.iter().find(|c| c.common.id == "MOB_CH_MANGNYANG").ok_or("missing Mangyang")?;
+        peer::FIELD_MOB.set(mob.common.ref_id).map_err(|_| "duplicate target")?;
+    }
     silkroad_protocol::world::register_trader_refs(characters.iter().map(|c| (c.common.ref_id, c.common.id.as_str())));
     register_ref_id(
         items
@@ -207,6 +213,7 @@ fn locations(media: std::path::PathBuf, mode: Mode) -> Result<(Spot, Option<Spot
     Ok((
         match mode {
             Mode::Crowd => npc(&[26790])?,
+            Mode::Hunt => Spot {reference:0,region:25000,x:1121.,y:0.,z:120.},
             Mode::Capture => npc(&[3861, 3656])?,
             _ => npc(&[26790])?,
         },
@@ -257,7 +264,7 @@ async fn prepare(plan: Plan) -> Result<(World, PgConnection), Failure> {
     // Roster 0..63 is the crowd, 64..127 Arena, 464..527 equipped CTF (legacy 128..191 untouched). Guild masters are 192/193.
     let first = match plan.mode {
         Mode::Crowd => 0,
-        Mode::Population => 1000,
+        Mode::Hunt | Mode::Population => 1000,
         Mode::Capture => 464,
         Mode::Apply | Mode::Siege => 192,
         _ => 64,
@@ -415,6 +422,8 @@ struct Stats {
     moves: u64,
     login_ms: u64,
     attempts: u64,
+    hunting: std::collections::HashMap<usize, (usize, usize, usize)>,
+    deaths: std::collections::HashSet<u32>,
     capture: std::collections::HashMap<usize, [u64; 11]>,
 }
 type Shared = Arc<Mutex<Stats>>;
@@ -437,7 +446,10 @@ fn report(stats: &Shared, stage: &str) {
         json!({"stage":stage,"peak":s.peak,"p95":p95,"paused":s.paused,"capacityHold":s.hold_for_capacity,
         "left":s.left,"sessions":s.sessions,"reservations":s.reservations,"frames":s.frames,"online":s.online.len(),"joined":s.joined,"failed":s.failed,"actions":s.actions,
  "accepted":s.accepted,"rejected":s.rejected,"transfers":s.transfers,"moves":s.moves,
- "loginMs":s.login_ms/s.joined.max(1),"attempts":s.attempts,"captureProgress":progress})
+ "loginMs":s.login_ms/s.joined.max(1),"attempts":s.attempts,"captureProgress":progress,
+ "field":s.hunting.values().filter(|v| v.0>0).count(),
+ "hunters":s.hunting.values().filter(|v| v.1>0).count(),"kills":s.deaths.len(),
+ "credits":s.hunting.values().map(|v| v.2).sum::<usize>()})
     );
 }
 async fn register(p: &mut Peer, w: &World) -> Result<bool, Failure> {
@@ -501,7 +513,7 @@ async fn play(w: Arc<World>, i: usize, s: Shared) -> Result<(), Failure> {
     let mode = w.plan.mode;
     let mut resets = p.count(peer::RESET);
     let mut moves = 0;
-    if !matches!(mode, Mode::Crowd | Mode::Population) {
+    if !matches!(mode, Mode::Crowd | Mode::Population | Mode::Hunt) {
         sleep(Duration::from_millis(700)).await;
         if register(&mut p, &w).await? {
             s.lock().unwrap().accepted += 1
@@ -525,6 +537,8 @@ async fn play(w: Arc<World>, i: usize, s: Shared) -> Result<(), Failure> {
     let mut route = capture::Route::default();
     let name = World::character(i);
     let mut progress = [0u64; 11];
+    let mut quarry = None;
+    let mut ticks = 0usize;
     loop {
         if p.closed() {
             return Err("connection ended".into());
@@ -569,7 +583,43 @@ async fn play(w: Arc<World>, i: usize, s: Shared) -> Result<(), Failure> {
             sleep(Duration::from_millis(500)).await;
             continue;
         }
-        if mode == Mode::Capture {
+        if mode == Mode::Hunt {
+            // Walk down the center of the south gate before fanning out into the field.
+            let lane = 260 + ((i * 37) % 1490) as i32;
+            let depth = 150 + ((i * 97) % 850) as i32;
+            let target = {
+                let v = p.view.lock().unwrap();
+                let c = &v.capture;
+                let mut state = s.lock().unwrap();
+                state.hunting.insert(i, (c.field.len(), c.strikes.len(), c.rewards.len()));
+                state.deaths.extend(c.kills.iter().copied());
+                if ticks < 23 {None} else {
+                    quarry.filter(|id| ticks % 12 != 0 && c.field.contains_key(id)).or_else(|| {
+                        c.field.iter().filter(|(_,(_,z))| *z < 1890)
+                            .min_by_key(|(uid,(x,z))| ((i64::from(*x)-i64::from(lane)).pow(2)+(i64::from(*z)-i64::from(depth)).pow(2),**uid))
+                            .map(|(&id,_)|id)
+                    })
+                }
+            };
+            if let Some(id) = target {
+                if quarry != Some(id) || ticks % 6 == 0 {
+                    p.send(0x7045, &id.to_le_bytes()).await?;
+                    let mut req = vec![1,1,1];
+                    req.extend(id.to_le_bytes());
+                    p.send(0x7074, &req).await?;
+                    s.lock().unwrap().actions += 1;
+                }
+            } else if matches!(ticks, 1 | 6 | 12 | 18) || ticks % 9 == 0 && ticks >= 27 {
+                let (x,z) = match ticks { 1 => (1121,1820), 6 => (1121,1520), 12 => (1121,1150), _ => (lane,depth) };
+                let mut req = vec![1];
+                req.extend(24744u16.to_le_bytes());
+                for n in [x as i16,0,z as i16] {req.extend(n.to_le_bytes());}
+                p.send(0x7021,&req).await?;
+                s.lock().unwrap().moves += 1;
+            }
+            quarry = target;
+            ticks += 1;
+        } else if mode == Mode::Capture {
             use capture::Action;
             let action = {
                 let v = p.view.lock().unwrap();
@@ -780,6 +830,18 @@ mod tests {
     }
 
     #[test]
+    fn field_hunt_obeys_population_limits_and_deduplicates_deaths() {
+        let args = |n: &str| ["mangyang", n, "300", "8", "1000"].map(String::from);
+        assert_eq!(parse(&args("975")).unwrap().mode, Mode::Hunt);
+        assert!(parse(&args("976")).is_err());
+        let mut state = Stats { sessions: 975, total_slots: Some(1000), ..Stats::default() };
+        assert_eq!(admission_budget(&mut state).unwrap(), 0);
+        state.deaths.extend([31, 32]);
+        state.deaths.extend([32, 33]);
+        assert_eq!(state.deaths.len(), 3);
+    }
+
+    #[test]
     fn runner_itself_protects_the_reserve() {
         let args = |n: &str| ["population", n, "205", "8", "2000"].map(String::from);
         assert!(parse(&args("975")).is_ok());
@@ -833,7 +895,7 @@ async fn run(plan: Plan, mut commands: tokio::sync::mpsc::Receiver<serde_json::V
             }
         }
     }
-    if plan.mode == Mode::Population {
+    if matches!(plan.mode,Mode::Population | Mode::Hunt) {
         // Wind down at most forty per second. Closing stdin remains the emergency stop.
         stats.lock().unwrap().hold_for_capacity = false;
         stats.lock().unwrap().paused = false;

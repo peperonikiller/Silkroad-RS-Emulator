@@ -2,6 +2,12 @@
 
 Open **Administration → Swarm** at `/admin#swarm`. Save settings, then start and confirm a run. Swarm defaults to disabled. Stop disconnects just the test clients. Disabling and saving also stops them. Restarting the console ends the run and never starts a new one automatically.
 
+## Local Mangyang hunt
+
+The supervised runner also accepts `mangyang 12 300 2 1000` for a five-minute field test, using the same local-only checks, stdin control and dedicated Population fixtures. The bots walk across the south bridge at Jangan, spread out and target Mangyangs. Keep the command pipe open. The 25-slot reserve applies even to a requested roster of 975.
+
+The report counts bots currently seeing a target in `field`, bots with confirmed attacks in `hunters`, distinct attacked targets observed dying in `kills` and per-bot reward observations in `credits`. Several bots can observe the same death. These are test observations, not authoritative kill awards. This scenario is only in the runner.
+
 ## First run
 
 Use **Jangan · moving crowd**, three players, 30 seconds, one sign-in per second and a two-second action interval. Watch the session count, mean agent sign-in time and movement traffic. Switch to **Server health** for host metrics. Movement updates include nearby players. Attack requests do not prove damage, a kill or a win. The console audit file records end-of-run totals.
