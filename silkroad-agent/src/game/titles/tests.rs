@@ -495,6 +495,29 @@ fn a_title_taken_off_during_a_teleport_is_off_afterwards() {
     );
 }
 
+#[test]
+fn crafted_title_crest_reloads_as_a_consumable() {
+    use silkroad_agent_persistence::CharacterWorldItem;
+    use silkroad_game_base::ItemTypeData;
+
+    let mut reference = ticket(44137, "ITEM_ETC_MK_HIGH_ACM_TITLE_259", 1).reference.clone();
+    reference.common.type_id = TypeId(3, 3, 12, 10);
+    let row = CharacterWorldItem {
+        slot: 17,
+        reference_id: 44137,
+        amount: 1,
+        variance: None,
+        upgrade_level: 0,
+        durability: None,
+        magic: [0; 11],
+        advanced: 0,
+        sockets: [-1; 3],
+    };
+    let restored = PlayerInventory::stored_item(Box::leak(Box::new(reference)), &row).unwrap();
+    assert!(matches!(restored.type_data, ItemTypeData::Consumable { amount: 1 }));
+    assert!(restored.reference.common.type_id == TypeId(3, 3, 12, 10));
+}
+
 /// Needs a disposable database with all migrations. Nothing here ran it.
 fn crest_item(amount: u32) -> silkroad_game_base::Item {
     let mut item = ticket(41315, "ITEM_ETC_TITLE_SURVIVALARENA", amount);
@@ -701,7 +724,9 @@ fn active_client_achievements_and_title_rewards() {
     for (item, title, lasts) in
         [(41315, 14, days(28)), (41339, 15, days(28)), (41340, 16, days(28)), (41341, 17, days(28)), (44137, 284, days(10))]
     {
-        let named = items.find_id(item).unwrap().linked_skill.as_deref().unwrap();
+        let reference = items.find_id(item).unwrap();
+        assert_eq!(PlayerInventory::uses_equipment_data(reference), Some(false), "crest {item}");
+        let named = reference.linked_skill.as_deref().unwrap();
         assert_eq!(rules.timed[named], Timed { id: title, lasts }, "{item}");
     }
     let rules = rules.achievements;
