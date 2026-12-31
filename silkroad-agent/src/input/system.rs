@@ -392,8 +392,11 @@ pub(crate) fn handle_packet_inputs(
 }
 
 fn accepts_player_packet(opcode: u16, health: Option<&Health>, recovery: Option<&Recovery>, now: std::time::Duration) -> bool {
-    // The client asks for its consignment list once, right behind FinishLoading, also when it is dead.
-    if matches!(opcode, KeepAlive::ID | LogoutRequest::ID | CancelLogout::ID | ConsignmentList::ID) {
+    // The client sends these right behind FinishLoading, also when it is dead, and most of them once per visit.
+    // Without the trade setting nobody could trade with the player until the next login.
+    let follows_entry = matches!(opcode, ConsignmentList::ID | silkroad_protocol::mail::MailRequest::ID | UpdateGameGuide::ID
+        | silkroad_protocol::inventory::TradesAllowedResponse::ID);
+    if follows_entry || matches!(opcode, KeepAlive::ID | LogoutRequest::ID | CancelLogout::ID) {
         return true;
     }
     if let Some(recovery) = recovery {
@@ -627,12 +630,14 @@ mod tests {
     }
 
     #[test]
-    fn the_only_consignment_list_request_passes_while_dead_or_loading() {
+    fn requests_that_follow_world_entry_pass_while_dead_or_loading() {
         let (now, recovery) = (Duration::ZERO, Recovery::for_test());
         let mut dead = Health::new(100);
         dead.current_health = 0;
         for (health, recovery) in [(None, None), (Some(&dead), None), (Some(&dead), Some(&recovery))] {
-            assert!(accepts_player_packet(ConsignmentList::ID, health, recovery, now));
+            for opcode in [0x750E, 0x70DE, 0x70EA, 0x3537] {
+                assert!(accepts_player_packet(opcode, health, recovery, now), "{opcode:#06x}");
+            }
         }
         assert!(!accepts_player_packet(ItemUseRequest::ID, Some(&dead), None, now));
         assert!(!accepts_player_packet(ItemUseRequest::ID, None, Some(&recovery), now));
