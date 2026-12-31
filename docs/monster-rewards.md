@@ -16,6 +16,12 @@ Both rates include the active seasonal multiplier. Each reward uses the unrounde
 
 Damage pooling, party eligibility, rank bonuses, the 5% contribution floor, scrolls and academy rewards still use the existing rules. Each eligible member uses their own reference and mastery before splitting the reward. A zero skill pool stays zero. Companions use the previous calculation.
 
+## At the level cap
+
+On this server the final level has its own EXP bar. An award that reaches the configured maximum level carries the remaining EXP into that bar. It fills to the exact LevelData requirement and stays at that level. For example, if a kill is worth 45 EXP and only 7 fit, the client gets a gain of 7. Further kills at 100% give zero character EXP. Skill EXP and its conversion to skill points continue normally.
+
+After a [monster death](systems/death.md), the character can earn back lost EXP and fill the final bar again.
+
 ## Evidence and limits
 
 The [server tests](../silkroad-agent/src/game/exp.rs) replay 41 observed kills at character levels 1–10, with 40 reported skill rewards. The effective session multipliers of 1.09, 1.30 and 0.545 are estimates used only by the replay. They include unknown bonuses and should not be applied on top of configured rates. The replay fits 28 EXP and 30 skill EXP values exactly. Each remaining recorded value differs by one. These are the same observations used for calibration.
