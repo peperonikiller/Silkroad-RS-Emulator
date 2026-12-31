@@ -264,7 +264,7 @@ pub(crate) fn pickup(
             }
             if drop.quest_id.is_some() {
                 // The quest system handles the result later, including a full bag.
-                quest_pickups.write(QuestPickup { player: entity, drop: pickup.parameter.target });
+                quest_pickups.write(QuestPickup { player: entity, drop: pickup.parameter.target, pet: None });
                 continue;
             }
             if !may_pick_up(&drop, entity, identity, player.character.id, &parties) {

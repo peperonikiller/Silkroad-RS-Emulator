@@ -1150,6 +1150,55 @@ fn collect(pet: u32, drop: u32) -> CompanionRequest {
 }
 
 #[test]
+fn a_pet_delivers_owned_event_items_and_defers_quest_credit() {
+    use crate::game::quest::QuestPickup;
+
+    let mut game = Game::new();
+    game.app.add_message::<QuestPickup>();
+    let mut rubber = item(36260, TypeId(3, 3, 9, 0), 1);
+    let mut reference = rubber.reference.clone();
+    reference.common.id = "ITEM_ETC_E101216_RUBBER".into();
+    rubber.reference = Box::leak(Box::new(reference));
+    let (owner, peer) = game.join(1, &[(17, scroll()), (18, rubber)]);
+    let (stranger, _other) = game.join(2, &[]);
+    let who = |player| Some(EntityReference(player, *game.app.world().get::<GameEntity>(player).unwrap()));
+    let (mine, theirs) = (who(owner), who(stranger));
+    game.use_scroll(owner);
+    let pet = game.shown(owner).unwrap();
+    sent(&peer);
+    let bolt = item(40198, TypeId(3, 3, 9, 0), 1);
+    for (uid, obj, holder, reason) in [
+        (9001, rubber, theirs, 0x1812),
+        (9002, rubber, None, 0x1812),
+        (9003, bolt, mine, 0x1839),
+        (9004, item(42566, TypeId(3, 3, 9, 0), 1), mine, 0x1839),
+    ] {
+        let ground = game.drop_item(uid, 1000., obj, holder);
+        game.send(owner, collect(pet, uid));
+        game.walk();
+        assert!(sent(&peer).iter().any(|m| matches!(m, Sent::Picked(Some(r)) if *r == reason)), "{uid}");
+        assert!(!game.app.world().get::<Drop>(ground).unwrap().claimed);
+    }
+    let ground = game.drop_item(9005, 1000., rubber, mine);
+    game.send(owner, collect(pet, 9005));
+    game.walk();
+    assert!(sent(&peer).iter().any(|m| matches!(m, Sent::Picked(None))));
+    assert!(game.app.world().get_entity(ground).is_err());
+    let bag = game.app.world().get::<PlayerInventory>(owner).unwrap();
+    assert_eq!(bag.get_item_at(bag_slot(bag, 18)).unwrap().stack_size(), 2);
+    assert!(game.keeper(owner).get(PET).unwrap().bag.get(0).is_none());
+
+    let ground = game.drop_item(9006, 1000., bolt, mine);
+    game.app.world_mut().get_mut::<Drop>(ground).unwrap().quest_id = Some(1248);
+    game.send(owner, collect(pet, 9006));
+    let mut orders = game.app.world_mut().resource_mut::<Messages<QuestPickup>>();
+    let order = orders.drain().next().expect("journal pickup at the pet's feet");
+    assert_eq!((order.player, order.drop, order.pet), (owner, ground, Some((pet, 9006))));
+    assert!(!sent(&peer).iter().any(|m| matches!(m, Sent::Picked(_))));
+    assert!(game.app.world().get_entity(ground).is_ok());
+}
+
+#[test]
 fn a_pet_brings_drops_that_its_owner_may_take() {
     let mut game = Game::new();
     let (owner, peer) = game.join(1, &[(17, scroll())]);

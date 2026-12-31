@@ -438,6 +438,7 @@ pub(super) fn flat(a: GlobalPosition, b: GlobalPosition) -> f32 {
 #[derive(QueryData)]
 #[query_data(mutable)]
 pub(super) struct Collector {
+    claims: Option<&'static crate::game::events::claims::Claims>,
     hunt: Option<&'static crate::game::macro_settings::hunt::Run>,
     pub(super) client: &'static Client,
     pub(super) entity: &'static GameEntity,
@@ -450,6 +451,7 @@ pub(super) struct Collector {
 }
 
 pub(super) fn advance(
+    season: Option<Res<crate::game::events::seasonal::Seasonal>>,
     mut requests: MessageReader<PlayerInputEvent<CompanionRequest>>,
     nav: Option<Res<crate::ext::Navmesh>>,
     mut spots: Local<Space>,
@@ -610,6 +612,7 @@ pub(super) fn advance(
                     entity,
                     active,
                     &job,
+                    season.as_deref(),
                     &mut players,
                     &mut drops,
                     &mut parties,
@@ -636,8 +639,9 @@ pub(super) fn advance(
             };
             match (result, viewers.get(entity)) {
                 (None, _) => active.job = Some(job),
+                (Some(Ok(Collection::QuestPending)), _) => {}
                 (Some(result), Ok(client)) => client.send(match result {
-                    Ok(()) => CompanionResponse::Success {
+                    Ok(_) => CompanionResponse::Success {
                         operation: COMPANION_PICKUP,
                         vehicle: active.object.unique_id,
                         item: Some(job.uid),
@@ -703,18 +707,23 @@ fn pickup_failure(vehicle: u32, item: u32, reason: u16) -> CompanionResponse {
 
 type Saves<'a> = (&'a mut ProgressionWrites, &'a mut VitalWrites, &'a TaskCreator, &'a DbPool);
 
-/// The same rules as a pickup by hand (`agent::system::pickup`), except that
-/// items for the owner go into the pet bag.
+enum Collection {
+    Done,
+    QuestPending,
+}
+
+/// Quest and event counters read the player's bag. Ordinary items go to the pet.
 fn collect(
     entity: Entity,
     active: &Active,
     job: &Job,
+    season: Option<&crate::game::events::seasonal::Seasonal>,
     players: &mut Query<Collector, Without<Recovery>>,
     drops: &mut Query<(&mut Drop, &Position, Has<crate::game::drop::MonsterGold>, Has<crate::game::drop::Released>)>,
     parties: &mut Parties,
     (writes, vitals, tasks, pool): Saves,
     commands: &mut Commands,
-) -> Result<(), u16> {
+) -> Result<Collection, u16> {
     let (mut drop, at, monster_gold, released) = drops.get_mut(job.drop).map_err(|_| GONE)?;
     if drop.claimed {
         return Err(GONE);
@@ -725,15 +734,35 @@ fn collect(
     if owner.inventory.busy() || locked {
         return Err(TRY_LATER);
     }
-    // Quest drops need the quest dialogue of a pickup by hand.
-    if drop.quest_id.is_some() {
-        return Err(CANNOT_BE_PICKED);
-    }
     if !may_pick_up(&drop, entity, owner.entity, owner.player.character.id, parties) {
         return Err(LOCKED_BY_OTHERS);
     }
-    may_be_carried(&drop.item).map_err(|_| CANNOT_BE_PICKED)?;
     let pet = active.object.unique_id;
+    let seasonal = crate::game::events::seasonal::collectible(&drop.item);
+    if drop.quest_id.is_some() || seasonal || crate::game::events::is_carnival_rubber(&drop.item)
+        || crate::game::treasure_boxes::is_key(&drop.item)
+    {
+        if !drop.owned_by(owner.entity, owner.player.character.id) || drop.shared_party.is_some() {
+            return Err(LOCKED_BY_OTHERS);
+        }
+        if drop.quest_id.is_some() {
+            // The journal validates the objective and confirms the order after commit.
+            commands.write_message(crate::game::quest::QuestPickup {
+                player: entity, drop: job.drop, pet: Some((pet, job.uid)),
+            });
+            return Ok(Collection::QuestPending);
+        }
+        if seasonal && !season.is_some_and(|s| s.accepts(&drop.item, owner.claims)) {
+            return Err(CANNOT_BE_PICKED);
+        }
+        if !receive_pickup(owner.client, &mut owner.inventory, drop.item) {
+            return Err(0x1807);
+        }
+        drop.claimed = true;
+        commands.entity(job.drop).despawn();
+        return Ok(Collection::Done);
+    }
+    may_be_carried(&drop.item).map_err(|_| CANNOT_BE_PICKED)?;
     if let ItemTypeData::Gold { amount } = drop.item.type_data {
         let (origin, locked) = (*owner.position, vitals.held(owner.player.character.id));
         let mut mates = parties.gold_mates(entity, &drop);
@@ -830,5 +859,5 @@ fn collect(
     }
     drop.claimed = true;
     commands.entity(job.drop).despawn();
-    Ok(())
+    Ok(Collection::Done)
 }

@@ -1027,20 +1027,48 @@ struct QuestWrite {
     used: Option<ItemUseResponse>,
 }
 
-#[derive(Message)]
+#[derive(Message, Clone, Copy)]
 pub(crate) struct QuestPickup {
     pub(crate) player: Entity,
     pub(crate) drop: Entity,
+    /// The companion and ground object IDs from the pickup order.
+    pub(crate) pet: Option<(u32, u32)>,
+}
+
+impl QuestPickup {
+    fn fail(self, client: &Client, error: InventoryOperationError) {
+        if let Some((vehicle, item)) = self.pet {
+            let reason = match error {
+                InventoryOperationError::LockedByOthers => 0x1812,
+                InventoryOperationError::InventoryFull => 0x1807,
+                _ => 0x1839,
+            };
+            client.send(silkroad_protocol::mounts::CompanionResponse::Failure {
+                operation: silkroad_protocol::mounts::COMPANION_PICKUP, reason, vehicle, item: Some(item),
+            });
+        } else {
+            client.send(InventoryOperationResult::Failure(error));
+        }
+    }
+
+    fn finish(self, client: &Client, commands: &mut Commands) {
+        commands.entity(self.drop).try_despawn();
+        if let Some((vehicle, item)) = self.pet {
+            client.send(silkroad_protocol::mounts::CompanionResponse::Success {
+                operation: silkroad_protocol::mounts::COMPANION_PICKUP, vehicle, item: Some(item),
+            });
+        }
+    }
 }
 
 struct InventoryPlan {
     next: Inventory,
     slots: Vec<QuestInventorySlot>,
-    pickup: Option<Entity>,
+    pickup: Option<QuestPickup>,
 }
 
 impl InventoryPlan {
-    fn new(current: &Inventory, next: Inventory, pickup: Option<Entity>) -> Self {
+    fn new(current: &Inventory, next: Inventory, pickup: Option<QuestPickup>) -> Self {
         let item_data = |item: &Item| (item.reference.ref_id(), item.stack_size());
         let slots = (0..current.size() as u8)
             .filter_map(|slot| {
@@ -2132,18 +2160,23 @@ pub(crate) fn pickup(
 ) {
     for event in pickups.read() {
         let Ok((player, client, actor, health, journal, mut session, mut inventory)) = players.get_mut(event.player) else { continue };
-        let Ok(mut drop) = drops.get_mut(event.drop) else { continue };
-        let Some(id) = drop.quest_id else { continue };
-        let Some(rule) = rules.by_id(id).filter(|rule| rule.definition.allowed(player.character.race)) else { continue };
+        let Some((mut drop, id, rule)) = drops.get_mut(event.drop).ok().and_then(|drop| {
+            let id = drop.quest_id?;
+            let rule = rules.by_id(id).filter(|rule| rule.definition.allowed(player.character.race))?;
+            Some((drop, id, rule))
+        }) else {
+            event.fail(client, InventoryOperationError::CannotBePicked);
+            continue;
+        };
         if !drop.owned_by(actor, player.character.id) {
-            client.send(InventoryOperationResult::Failure(InventoryOperationError::LockedByOthers));
+            event.fail(client, InventoryOperationError::LockedByOthers);
             continue;
         }
         if drop.claimed || health.is_dead() || player.character.state != SpawningState::Finished
             || inventory.busy() || !session.pending.is_empty()
             || journal.state(id) != Some(QuestState::Hunting)
         {
-            client.send(InventoryOperationResult::Failure(InventoryOperationError::CannotBePicked));
+            event.fail(client, InventoryOperationError::CannotBePicked);
             continue;
         }
         let item = drop.item.reference.ref_id();
@@ -2152,19 +2185,19 @@ pub(crate) fn pickup(
         let action = index.map(|index| (QuestTransition::Collect { index: index as u8, needed: rule.objectives[index].needed, total: rule.total() }, None))
             .or_else(|| feats::pick_up(id, item, &inventory));
         let Some((action, follow)) = action else {
-            client.send(InventoryOperationResult::Failure(InventoryOperationError::CannotBePicked));
+            event.fail(client, InventoryOperationError::CannotBePicked);
             continue;
         };
         let mut next: Inventory = inventory.preview();
         if next.add_item(drop.item).is_none() {
-            client.send(InventoryOperationResult::Failure(InventoryOperationError::InventoryFull));
+            event.fail(client, InventoryOperationError::InventoryFull);
             continue;
         }
-        let plan = InventoryPlan::new(&inventory, next, Some(event.drop));
+        let plan = InventoryPlan::new(&inventory, next, Some(*event));
         let Some(write) = writes.transition_inventory(
             player, id, action, &mut inventory, plan, None, QuestTerms::default(),
         ) else {
-            client.send(InventoryOperationResult::Failure(InventoryOperationError::CannotBePicked));
+            event.fail(client, InventoryOperationError::CannotBePicked);
             continue;
         };
         drop.claimed = true;
@@ -2409,8 +2442,8 @@ pub(crate) fn apply_writes(
                     if matches!(action, QuestTransition::Exchange | QuestTransition::Supply) {
                         player.journal.quests.insert(id, row);
                         if let Some(plan) = inventory {
-                            if let Some(drop) = plan.pickup {
-                                commands.entity(drop).try_despawn();
+                            if let Some(pickup) = plan.pickup {
+                                pickup.finish(player.client, &mut commands);
                             }
                             plan.apply(&mut player.inventory, player.client, used);
                         }
@@ -2428,8 +2461,8 @@ pub(crate) fn apply_writes(
                         }
                     }
                     if let Some(plan) = inventory {
-                        if let Some(drop) = plan.pickup {
-                            commands.entity(drop).try_despawn();
+                        if let Some(pickup) = plan.pickup {
+                            pickup.finish(player.client, &mut commands);
                         }
                         plan.apply(&mut player.inventory, player.client, used);
                     }
@@ -2506,11 +2539,11 @@ pub(crate) fn apply_writes(
                         quest = id,
                         "Quest transition could not be loaded"
                     );
-                    if let Some(drop) = inventory.and_then(|plan| plan.pickup) {
-                        if let Ok((_, mut ground)) = drops.get_mut(drop) {
+                    if let Some(pickup) = inventory.and_then(|plan| plan.pickup) {
+                        if let Ok((_, mut ground)) = drops.get_mut(pickup.drop) {
                             ground.claimed = false;
                         }
-                        player.client.send(InventoryOperationResult::Failure(InventoryOperationError::CannotBePicked));
+                        pickup.fail(player.client, InventoryOperationError::CannotBePicked);
                     }
                     if used.is_some() {
                         player.client.send(ItemUseResponse::Failure { error_code: 0x181e });
