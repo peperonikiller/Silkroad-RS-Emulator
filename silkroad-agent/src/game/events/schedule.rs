@@ -207,6 +207,10 @@ impl Schedule {
         self.0.is_empty()
     }
 
+    pub(super) fn has_date_bounds(&self) -> bool {
+        self.0.iter().all(|w| w.first_date.is_some() && w.last_date.is_some())
+    }
+
     #[cfg(test)]
     pub(crate) fn is_open(&self, now: NaiveDateTime) -> bool {
         self.current(now).is_some()

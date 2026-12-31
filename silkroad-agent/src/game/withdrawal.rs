@@ -42,15 +42,56 @@ const FEE_LEVEL: u8 = 73;
 
 pub(crate) fn install(app: &mut App) {
     app.add_message::<PlayerInputEvent<WithdrawSkillRequest>>()
+        .add_message::<PlayerInputEvent<RecallRequest>>()
         .add_message::<PlayerInputEvent<WithdrawMasteryRequest>>()
         .add_systems(
             Update,
-            (note_potions.before(open_window), open_window.after(super::target::open_npc_shop), handle)
+            (note_potions.before(open_window), open_window.after(super::target::open_npc_shop), handle, recall.after(handle))
                 .after(super::mastery::learn_skill)
                 .after(super::mastery::handle_mastery_levelup)
                 .after(checkout::finish)
                 .run_if(|settings: Res<GameConfig>| settings.systems.item_extras),
         );
+}
+
+/// 74F8 carries no item ID. Never interpret equipment or high-bit aliases as bag slots.
+fn recall_scroll(bag: &PlayerInventory, raw: u8, level: u8) -> bool {
+    let Ok(slot @ MainInventorySlot::Bag(_)) = bag.slot_from_raw(raw) else { return false };
+    let Some(item) = bag.get_item_at(slot) else { return false };
+    let data = item.reference;
+    data.common.service && data.common.type_id == TypeId(3, 3, 13, 13)
+        && data.params[0] == 5 && item.stack_size() == 1 && !is_used_scroll(item)
+        && data.required_level.is_none_or(|min| level >= min.get())
+        && data.equip_requirements.up_to.is_none_or(|max| level <= max.get())
+}
+
+fn recall(
+    mut requests: MessageReader<PlayerInputEvent<RecallRequest>>,
+    players: Query<(
+        &Client, &Player, &PlayerInventory, &Health, &Leveled, &MasteryKnowledge, &SkillBook,
+        Has<PendingReturnScroll>, Has<PerformingSkill>, Has<ProgressHold>,
+    )>,
+    guild: Option<Res<GuildWork>>,
+) {
+    for event in requests.read() {
+        let Ok((client, player, bag, health, level, masteries, skills, returning, casting, held)) =
+            players.get(event.player) else { continue };
+        let busy = returning || casting || held || bag.busy() || health.is_dead()
+            || player.character.state != SpawningState::Finished
+            || guild.as_ref().is_some_and(|work| work.busy(event.player));
+        let error = if busy {
+            recall_codes::BUSY
+        } else if recall_scroll(bag, event.input.slot, level.current_level())
+            && !skills.entries().any(|(_, rank)| rank > 0)
+            && !masteries.entries().any(|(_, rank)| rank > 0)
+        {
+            recall_codes::NOTHING_TO_RESET
+        } else {
+            // No success until the full reset, refund and client resync can be committed together.
+            recall_codes::UNAVAILABLE
+        };
+        client.send(RecallReply::Failure { error });
+    }
 }
 
 /// Set by the NPC dialogue after it checked the merchant.

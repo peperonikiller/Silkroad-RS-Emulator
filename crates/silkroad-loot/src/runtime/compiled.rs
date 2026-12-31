@@ -248,3 +248,24 @@ impl EquipmentCandidates {
         None
     }
 }
+
+#[test]
+fn jupiter_field_gear_stays_at_degree_eleven_through_the_level_cap() {
+    let file: crate::definition::LootFileV1 =
+        ron::from_str(include_str!("../../../../configs/loot/level-tokens.ron")).unwrap();
+    for level in 101..=140 {
+        let band = file
+            .level_assignments
+            .iter()
+            .find(|a| (a.levels.min..=a.levels.max).contains(&level))
+            .unwrap_or_else(|| panic!("no field profile at level {level}"));
+        let profile = file.profiles.iter().find(|p| p.name == band.profile).unwrap();
+        assert!(
+            profile.rolls.iter().any(|r| r.pool == "equipment-general" && r.attempts > 0 && r.chance > 0.0),
+            "no equipment roll at level {level}"
+        );
+        let classes = world_classes(level);
+        assert!(classes.iter().any(|&(class, weight)| class == 31 && weight > 0));
+        assert!(classes.iter().all(|&(class, _)| (31..=33).contains(&class)));
+    }
+}

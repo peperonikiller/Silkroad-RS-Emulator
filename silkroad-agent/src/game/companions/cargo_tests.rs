@@ -177,6 +177,48 @@ impl Game {
 }
 
 #[test]
+fn transport_sale_requires_one_matching_scroll_and_an_empty_unmounted_cart() {
+    use super::transport_sale::check_cart;
+    let mut keeper = PetKeeper::new([cart(3)]);
+    let bag = main_bag(&[(17, cart_scroll())]);
+    assert_eq!(check_cart(&keeper, CART, false, &bag), Ok(()));
+    assert_eq!(check_cart(&keeper, CART, true, &bag), Err(0x4409));
+    assert_eq!(check_cart(&keeper, CART + 1, false, &bag), Err(0x4407));
+    assert_eq!(check_cart(&keeper, CART, false, &main_bag(&[])), Err(0x4407));
+    let duplicate = main_bag(&[(17, cart_scroll()), (18, cart_scroll())]);
+    assert_eq!(check_cart(&keeper, CART, false, &duplicate), Err(0x4407));
+    keeper.target_trade = true;
+    assert_eq!(check_cart(&keeper, CART, false, &bag), Err(0x440b));
+    keeper.target_trade = false;
+    keeper.get_mut(CART).unwrap().bag.set(0, Some(goods(30, 1)));
+    assert_eq!(check_cart(&keeper, CART, false, &bag), Err(0x440b));
+}
+
+#[test]
+fn sale_retries_with_no_open_shop_leave_the_transport_scroll_and_wallet_alone() {
+    let mut game = Game::new();
+    game.app.add_message::<PlayerInputEvent<SellTransport>>()
+        .add_systems(Update, super::transport_sale::requests);
+    let (owner, peer) = game.carter(3);
+    let gold = game.app.world().get::<GoldPouch>(owner).unwrap().amount();
+    game.lead(owner);
+    let uid = game.cart(owner).unwrap();
+    game.finish_summon_save(owner, Kind::Transport);
+    sent(&peer);
+    for (mode, reason) in [(0, 0x440a), (3, 0x4407), (3, 0x4407)] {
+        game.send(owner, SellTransport { npc: 99, mode });
+        let replies: Vec<_> = std::iter::from_fn(|| peer.sent())
+            .filter_map(|packet| packet.into_packet::<SellTransportReply>().ok()).collect();
+        assert!(matches!(replies[..], [SellTransportReply::Refused(code)] if code == reason));
+        assert_eq!(game.cart(owner), Some(uid));
+        assert_eq!(game.app.world().get::<GoldPouch>(owner).unwrap().amount(), gold);
+        let bag = game.app.world().get::<crate::comp::inventory::PlayerInventory>(owner).unwrap();
+        assert_eq!(super::transport_sale::check_cart(game.keeper(owner), CART, false, bag), Ok(()));
+        assert!(game.app.world().resource::<Pending>().0.is_empty());
+    }
+}
+
+#[test]
 fn only_a_hunter_or_thief_leads_a_transport_and_only_one() {
     let mut game = Game::new();
     // Without `jobs` nobody has a career, and an outfit of a trader has no side.

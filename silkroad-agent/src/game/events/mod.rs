@@ -22,6 +22,7 @@ use silkroad_protocol::balloon::{self as balloon_wire, BalloonReply, BalloonRequ
 use silkroad_protocol::prize_draw::{self as draw_wire, EnterPrizeDraw, PrizeDrawReply, PrizeResult, PrizeTableRequest};
 
 mod balloon;
+mod christmas;
 pub(crate) mod seasonal;
 pub(crate) mod claims;
 pub(crate) mod config;
@@ -59,12 +60,14 @@ pub(super) fn install(app: &mut App) {
         .add_message::<PlayerInputEvent<BalloonRequest>>()
         .add_message::<PlayerInputEvent<PrizeTableRequest>>()
         .add_message::<PlayerInputEvent<EnterPrizeDraw>>()
+        .add_message::<PlayerInputEvent<silkroad_protocol::christmas::SockRequest>>()
         .add_systems(
             Update,
             (
                 (doors::label, doors::watch, claims::load, talk::open, talk::choose).chain(),
                 (balloon::announce, balloon::ranking, balloon::rubber_drops, balloon::summon, balloon::press, balloon::settle).chain().run_if(balloon),
                 (draw::list, draw::enter).chain().run_if(draw),
+                christmas::exchange,
             )
                 .chain()
                 .after(checkout::finish)
@@ -103,6 +106,7 @@ pub(in crate::game) enum Reply {
     /// The Carnival Manager says this line.
     Balloon { line: &'static str },
     Seasonal(Option<i64>),
+    Socks,
     Settled(BalloonReply),
     Draw { offer: u32, won: bool },
 }
@@ -111,6 +115,7 @@ impl Reply {
     pub(in crate::game) fn send(self, client: &Client) {
         match self {
             Self::Seasonal(_) => {},
+            Self::Socks => client.send(silkroad_protocol::christmas::SockReply::Success),
             Self::Balloon { line } => talk::say(client, line),
             Self::Settled(reply) => {
                 client.send(reply);
@@ -131,6 +136,7 @@ impl Reply {
     pub(in crate::game) fn reject(&self, client: &Client) {
         match self {
             Self::Seasonal(_) => talk::say(client, talk::BAG_FULL),
+            Self::Socks => client.send(silkroad_protocol::christmas::SockReply::Failure(4)),
             Self::Balloon { line } if line.ends_with("_C_1") => talk::say(client, talk::ALREADY_GIVEN),
             Self::Balloon { .. } => talk::say(client, talk::BAG_FULL),
             Self::Settled(BalloonReply::Pump(_)) => client.send(balloon::PUMP_FAILED),
