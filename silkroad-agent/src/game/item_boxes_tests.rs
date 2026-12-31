@@ -86,6 +86,23 @@ fn tried(bag: &PlayerInventory, config: &BoxConfig, request: OpenBoxRequest) -> 
 }
 
 #[test]
+fn supported_boxes_reload_as_consumables_without_changing_their_subtype() {
+    use silkroad_definitions::type_id::ObjectType;
+
+    for subtype in 0..=u8::MAX {
+        let Some(expected) = kind_of(subtype) else { continue };
+        let row = def(1, "BOX", TypeId(3, 3, 14, subtype), 1);
+        assert_eq!(PlayerInventory::uses_equipment_data(&row), Some(false), "box subtype {subtype}");
+        let stored = ObjectType::from_type_id(&row.common.type_id).unwrap();
+        assert!(stored.type_id() == row.common.type_id);
+        assert_eq!(kind(&row), Some(expected));
+    }
+    // Unrecognized rows still fail the inventory check.
+    let unknown = def(1, "UNKNOWN", TypeId(3, 3, 14, 255), 1);
+    assert_eq!(PlayerInventory::uses_equipment_data(&unknown), None);
+}
+
+#[test]
 fn a_box_with_an_unusable_row_is_left_out() {
     let catalog = parse(TABLE, items());
     assert_eq!(catalog[&RECIPES], ["SCROLL_A", "SCROLL_A", "SCROLL_A", "SCROLL_B"], "only list 3 in use");
@@ -228,6 +245,10 @@ fn every_box_of_the_client_data_can_be_filled() {
     let media = pk2_sync::sync::readonly::Pk2::open_readonly(path, crate::world::BLOWFISH_KEY).unwrap();
     let items = crate::world::packed_test_items();
     let catalog = parse(&table(&media, "refsilkroadbox_smcdata.txt").unwrap(), items);
+    for &id in catalog.keys() {
+        let row = items.find_id(id).unwrap();
+        assert_eq!(PlayerInventory::uses_equipment_data(row), Some(false), "box {id}");
+    }
     let mut sizes: Vec<_> = catalog.iter().map(|(&id, contents)| (id, contents.len())).collect();
     sizes.sort();
     assert_eq!(

@@ -1,8 +1,8 @@
 # Boxes
 
-Switch: `item-boxes` under `[game.systems]`, on by default. Only the Ultimate Weapon Recipe Box opens until `[game.boxes]` names others. Not yet played in the official client.
+Switch: `item-boxes` under `[game.systems]`, on by default. Only the Ultimate Weapon Recipe Box opens until `[game.boxes]` names others.
 
-A player opens a box from the bag and gets one item from it.
+The server loads all five supported box subtypes as consumables, including closed boxes. The inventory loader must recognize `3/3/14` subtypes 5, 6, 7, 11 and 12 before the character can enter the world. A missing mapping can cause login error 61045 even if the box is never opened. The opening rules below apply separately.
 
 ## Messages (read)
 
@@ -63,6 +63,10 @@ moonlight-avatar-percent = 5.0
 - Equipment has the lowest stats, no plus and no blue options.
 - Only the Ultimate Weapon Recipe Box is open by default, as the owner decided on 27 December 2026. A list in `open` replaces this default.
 - The Moonlight Box stays closed without `moonlight-avatar-percent`.
+
+## Login verification
+
+On the official 1.711 client, a full 32-slot bag containing two recipe boxes failed to enter the world with 61045. Replacing only those boxes with Straw allowed login. After the inventory mapping fix, the character entered and reconnected carrying all five supported subtypes. The Silkroad Box remained in the bag after the server rejected its use under the default configuration.
 
 ## Test with the official client
 
