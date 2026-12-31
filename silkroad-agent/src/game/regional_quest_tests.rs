@@ -187,7 +187,7 @@ fn packed_quest_routes() {
         };
         if !q.can_offer_up_to(cap) {
             println!("ROUTE {} {} giver={} receiver={} targets={} level={}", def.id, def.code,
-                q.offer_marker.is_some(), q.turn_in_marker.is_some(),
+                q.offer_marker.is_some(), !q.turn_in_markers.is_empty(),
                 q.objectives.iter().all(|o| o.marker.is_some()), q.data.level);
         } else if !def.previous.is_empty() && !def.previous.iter().any(|id| reached.contains(id)) {
             println!("REQUIRES {} {} {:?}", def.id, def.code, def.previous);

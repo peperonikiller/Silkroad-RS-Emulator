@@ -104,6 +104,12 @@ The server offers five Chinese or nine European weapons. It resolves a six-piece
 - 300: every entertainer can be asked, in any order.
 - 418: within 300 units of the gate of the cave.
 - Job quests and quests with several givers have no marker on the map before they are taken.
+- The 1.696 quest tracker globe has its own input. In 0x3013 and 0x30D5 a ready quest has status 8 and flags 0x58. After the objectives, bit 0x40 adds a byte count and that many little-endian u32 NPC reference IDs. Hunting stays at 0x18. For quest 1251 the single entry is 7508 (Adventurer). The client resolves it through its NPC positions. ShinMoo is inside a scene, so the list uses Leebaek like the outdoor marker.
+- In the local 1.696 build, 010186BB reads this list into the quest at +0x20. The ready check at 00F84DCF raises UIIT_MSG_MAP_ERR when it is empty. The map path at 01092181 iterates the list and calls 00904130 at 01092244 for a position. Separate outdoor marker coordinates alone cannot satisfy the empty-list check.
+- Quest 1752 is a known data gap. Scout Mallarun (40523) has a [local placement](systems/arabia.md) in region 21594 beside Scout Nadamun. The outdoor marker can use that position. The globe may fail to resolve Mallarun because the 1.696 NPC position table lacks that entry.
+- Outdoors, a quest ready to turn in uses a kind 3 marker for the receiving NPC. The server replaces the objective marker with 0x30D7 and 0x30D6 when needed. On login the same location goes into the 0x3013 snapshot or its overflow updates. The region and coordinates are sent even without a linked NPC UID.
+- If several NPCs accept the same turn-in, the server selects the closest receiver region by squared distance on the outdoor region grid, breaking ties in receiver table order. This is a local choice. It does not measure walking distance or restrict which listed NPC can accept the quest. Cave entrances and the existing exclusion of outdoor markers while inside a dungeon are unchanged.
+- To check the globe button on 1.696, finish an outdoor hunt or collection, open the quest log and click the globe before handing in. Check the receiver location, repeat after reconnect and confirm the turn-in marker disappears after payment. A repeated quest may show a fresh offer.
 
 ## Weekend gifts of Event So-Ok
 

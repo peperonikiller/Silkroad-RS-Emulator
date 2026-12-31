@@ -84,7 +84,7 @@ fn stand_in_quest(definition: &'static HuntDefinition) -> StarterQuest {
             .map(|&(monster, needed)| HuntObjective { monster, needed, text_key: "", marker: Some(marker(2)) })
             .collect(),
         offer_marker: Some(marker(1)),
-        turn_in_marker: Some(marker(3)),
+        turn_in_markers: vec![marker(3)],
         closed: false,
         gift_hour: None,
     }
@@ -790,6 +790,46 @@ fn a_repeatable_quest_ends_at_its_limit() {
         game.turn_in(560, 26747);
     }
     assert_eq!(game.stored.gold, before + 5 * 14_043);
+}
+
+#[test]
+fn the_globe_uses_receiver_references_on_progress_and_login() {
+    for (id, expected) in [(1251, vec![7508]), (1128, vec![38972]), (29, vec![2005, 2053, 2074, 7497, 7532])] {
+        let rule = stand_in_quest(every_rule().find(|q| q.id == id).unwrap());
+        let hunting = rule.progress(&StoredQuest::new(id, QuestState::Hunting)).unwrap().detail;
+        assert_eq!((hunting.flags, hunting.extra_values), (0x18, None));
+        let ready = StoredQuest::new(id, QuestState::Ready);
+        let update = rule.progress(&ready).unwrap();
+        assert_eq!((update.detail.flags, update.detail.extra), (0x58, Some(8)));
+        assert_eq!(update.detail.extra_values, Some(QuestValues(expected)));
+        let mut journal = QuestJournal::default();
+        journal.quests.insert(id, ready);
+        let rules = StarterQuests(vec![rule]);
+        assert_eq!(rules.active(&journal), vec![update]);
+        journal.quests.insert(id, StoredQuest::new(id, QuestState::Completed));
+        assert!(rules.active(&journal).is_empty());
+    }
+}
+
+#[test]
+fn a_multi_town_collection_points_to_a_nearby_receiver_only_when_ready() {
+    let mut quest = stand_in_quest(more::rules().find(|q| q.id == 29).unwrap());
+    let first = with_link(quest.turn_in_markers[0], Some(50));
+    let second = QuestMapMarker { region: 25010, npc_uid: Some(60), ..first };
+    quest.turn_in_markers = vec![first, second];
+    let rules = StarterQuests(vec![quest]);
+    let mut journal = QuestJournal::default();
+    let markers = |journal: &QuestJournal, region| rules.markers(Race::Chinese, 80, journal, region);
+    assert!(markers(&journal, 25010).is_empty());
+    journal.quests.insert(29, StoredQuest::new(29, QuestState::Hunting));
+    assert!(markers(&journal, 25010).is_empty());
+    journal.quests.insert(29, StoredQuest::new(29, QuestState::Ready));
+    assert_eq!(markers(&journal, 25009), vec![second]);
+    assert_eq!(markers(&journal, 25005), vec![first]);
+    assert_eq!(markers(&journal, 25000), vec![first]);
+    assert!(markers(&journal, 0x8003).is_empty());
+    journal.quests.insert(29, StoredQuest::new(29, QuestState::Completed));
+    assert!(markers(&journal, 25010).is_empty());
 }
 
 #[test]
