@@ -812,6 +812,30 @@ fn the_globe_uses_receiver_references_on_progress_and_login() {
 }
 
 #[test]
+fn the_last_bolt_switches_the_globe_from_the_hunt_to_the_soldier() {
+    let rule = stand_in_quest(every_rule().find(|q| q.id == 1248).unwrap());
+    let mut row = StoredQuest::new(1248, QuestState::Hunting);
+    row.objective_counts = vec![7];
+    let hunting = rule.progress(&row).unwrap().detail;
+    let objective = &hunting.objectives.unwrap().0[0];
+    assert_eq!(objective.display_progress, 1);
+    assert_eq!(objective.values, [7]);
+    assert_eq!(hunting.extra_values, None);
+
+    row.state = QuestState::Ready;
+    row.objective_counts[0] = 8;
+    let update = rule.progress(&row).unwrap();
+    let objective = &update.detail.objectives.as_ref().unwrap().0[0];
+    assert_eq!(objective.display_progress, 0);
+    assert_eq!(objective.values, [8]);
+    assert_eq!(update.detail.extra_values, Some(QuestValues(vec![38906])));
+
+    let mut journal = QuestJournal::default();
+    journal.quests.insert(row.id, row);
+    assert_eq!(StarterQuests(vec![rule]).active(&journal), vec![update]);
+}
+
+#[test]
 fn a_multi_town_collection_points_to_a_nearby_receiver_only_when_ready() {
     let mut quest = stand_in_quest(more::rules().find(|q| q.id == 29).unwrap());
     let first = with_link(quest.turn_in_markers[0], Some(50));

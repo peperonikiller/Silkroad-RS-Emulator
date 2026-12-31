@@ -707,7 +707,9 @@ impl StarterQuest {
                         .enumerate()
                         .map(|(index, objective)| QuestObjective {
                             index: index as u8,
-                            display_progress: 1,
+                            // An active objective keeps the globe on its hunting area,
+                            // even when the ready quest already lists the receiver.
+                            display_progress: u8::from(row.state == QuestState::Hunting),
                             text_key: objective.text_key.to_owned(),
                             values: vec![u32::from(self.count(row, index))],
                         })
