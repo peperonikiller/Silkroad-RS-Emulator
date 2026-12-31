@@ -99,10 +99,8 @@ impl LootResource {
 }
 
 impl LootConfig {
-    pub(crate) fn allows_monster_loot(&self, level: u8, monster: u8, rarity: EntityRarity) -> bool {
-        use silkroad_definitions::rarity::EntityRarityType::{Unique, Unique2};
+    pub(crate) fn allows_monster_loot(&self, level: u8, monster: u8) -> bool {
         level.saturating_sub(monster) <= self.monster_drop_level_gap
-            || (self.bypass_gap_uniques_drops && matches!(rarity.kind(), Unique | Unique2))
     }
 }
 
@@ -134,7 +132,7 @@ pub(crate) fn generate_loot(
             continue;
         };
         let eligible = event.killer.and_then(|killer| levels.get(killer.0).ok()).is_none_or(|level| {
-            settings.loot.allows_monster_loot(level.level_before_rewards(), mob_level, monster.rarity)
+            settings.loot.allows_monster_loot(level.level_before_rewards(), mob_level)
         });
         if let Some(owner) = event.killer.filter(|_| matches!(origin, Some(SpawnedBy::None | SpawnedBy::Spawner(_)))) {
             let mut rewards = tables.0.character_rewards(game_entity.ref_id, &mut SystemRandom);
@@ -427,7 +425,7 @@ mod test {
 
     #[test]
     fn credited_level_controls_ordinary_and_unique_drops_before_sharing() {
-        use EntityRarityType::{Champion, Elite, Giant, Normal, Unique, Unique2};
+        use EntityRarityType::{Champion, Elite, Giant, Normal, Strong, Titan, Unique, Unique2, UnknownCos};
         let mut app = App::new();
         app.add_message::<EntityDeath>()
             .add_message::<BoundGrant>()
@@ -447,14 +445,13 @@ mod test {
         let player = app.world_mut().spawn(actor).id();
         let killer = EntityReference(player, actor);
         let died = EntityReference(monster, body);
-        let mut kill = |level, kind, party, bypass, count| {
-            app.world_mut().resource_mut::<GameConfig>().loot.bypass_gap_uniques_drops = bypass;
+        let mut kill = |level, kind, party, count| {
             app.world_mut().entity_mut(player).insert(level);
             app.world_mut().get_mut::<Monster>(monster).unwrap().rarity = EntityRarity::new(party, kind);
             app.world_mut().write_message(EntityDeath { died, killer: Some(killer) });
             app.update();
             let drops: Vec<_> = app.world_mut().resource_mut::<Messages<SpawnDrop>>().drain().collect();
-            assert_eq!(drops.len(), count, "{kind:?}, party={party}, bypass={bypass}");
+            assert_eq!(drops.len(), count, "{kind:?}, party={party}");
             assert!(drops.iter().all(|drop| drop.owner == Some(killer)));
             let grants: Vec<_> = app.world_mut().resource_mut::<Messages<BoundGrant>>().drain().collect();
             assert_eq!(grants.len(), 1);
@@ -467,21 +464,17 @@ mod test {
         };
         // The fixture monster is level 10. Its normal and Unique gold rolls are guaranteed.
         for party in [false, true] {
-            for kind in [Normal, Champion, Giant, Elite] {
-                kill(Leveled::new(1, 1), kind, party, false, 1);
-                kill(Leveled::new(16, 100), kind, party, false, 1);
-                kill(Leveled::new(17, 17), kind, party, false, 0);
-                kill(Leveled::new(140, 140), kind, party, true, 0);
-            }
-            for kind in [Unique, Unique2] {
-                kill(Leveled::new(16, 16), kind, party, false, 4);
-                kill(Leveled::new(17, 17), kind, party, false, 0);
-                kill(Leveled::new(17, 17), kind, party, true, 4);
+            for kind in [Normal, Champion, UnknownCos, Unique, Giant, Titan, Elite, Strong, Unique2] {
+                let rolls = if matches!(kind, Unique | Unique2) { 4 } else { 1 };
+                kill(Leveled::new(1, 1), kind, party, rolls);
+                kill(Leveled::new(16, 100), kind, party, rolls);
+                kill(Leveled::new(17, 17), kind, party, 0);
+                kill(Leveled::new(140, 140), kind, party, 0);
             }
         }
         let mut gained = Leveled::new(16, 16);
         gained.level_up();
-        kill(gained, Normal, false, false, 1);
+        kill(gained, Normal, false, 1);
     }
 
     #[test]
@@ -632,10 +625,9 @@ mod test {
         };
         assert!(read("").local_drop_stats);
         assert_eq!(read("").monster_drop_level_gap, 6);
-        let custom = read("monster-drop-level-gap = 9\nbypass-gap-uniques-drops = true");
-        assert!(custom.allows_monster_loot(19, 10, EntityRarityType::Giant.into()));
-        assert!(!custom.allows_monster_loot(20, 10, EntityRarityType::Giant.into()));
-        assert!(custom.allows_monster_loot(140, 10, EntityRarityType::Unique.into()));
+        let custom = read("monster-drop-level-gap = 9");
+        assert!(custom.allows_monster_loot(19, 10));
+        assert!(!custom.allows_monster_loot(20, 10));
         let partial = read("rate = 2.0");
         assert!(partial.local_drop_stats && partial.rate == 2.0 && partial.directory == "configs/loot");
         assert!(!read("local-drop-stats = false").local_drop_stats);

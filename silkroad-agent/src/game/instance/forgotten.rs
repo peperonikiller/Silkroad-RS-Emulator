@@ -566,7 +566,7 @@ pub(super) fn close(
 /// of a dungeon and its treasure boxes leave talismans, see `collection`.
 pub(super) fn haunt(
     mut deaths: MessageReader<EntityDeath>,
-    dead: Query<(&Position, &SpawnedBy, &Monster)>,
+    dead: Query<(&Position, &SpawnedBy), With<Monster>>,
     standing: Query<&GameEntity, With<Monster>>,
     killers: Query<&Leveled, With<Player>>,
     parties: Res<Parties>,
@@ -578,7 +578,7 @@ pub(super) fn haunt(
     for death in deaths.read() {
         let Some(killer) = death.killer else { continue };
         let Ok(level) = killers.get(killer.0) else { continue };
-        let Ok((place, origin, mob)) = dead.get(death.died.0) else { continue };
+        let Ok((place, origin)) = dead.get(death.died.0) else { continue };
         let reference = death.died.1.ref_id;
         let mut appear = |ref_id| {
             spawns.write(SpawnMonster {
@@ -588,7 +588,7 @@ pub(super) fn haunt(
         let shared_party = parties.loot_party(killer.0);
         let mut leave = |item| {
             let Some(model) = WorldData::characters().find_id(reference) else { return };
-            if !settings.loot.allows_monster_loot(level.level_before_rewards(), model.level, mob.rarity) {
+            if !settings.loot.allows_monster_loot(level.level_before_rewards(), model.level) {
                 return;
             }
             let Some(item) = WorldData::items().find_id(item) else { return };

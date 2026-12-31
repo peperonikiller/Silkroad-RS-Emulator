@@ -370,17 +370,16 @@ fn earns_box(
     loot: &crate::config::LootConfig,
     level: u8,
     monster: u8,
-    rarity: silkroad_definitions::rarity::EntityRarity,
     roll: i32,
     chance: i32,
 ) -> bool {
-    level.abs_diff(monster) <= 9 && loot.allows_monster_loot(level, monster, rarity) && roll < chance
+    level.abs_diff(monster) <= 9 && loot.allows_monster_loot(level, monster) && roll < chance
 }
 
 pub(crate) fn hunting(
     mut deaths: MessageReader<EntityDeath>,
     settings: Res<crate::config::GameConfig>,
-    monsters: Query<(&Position, &crate::comp::monster::SpawnedBy, &crate::comp::monster::Monster)>,
+    monsters: Query<(&Position, &crate::comp::monster::SpawnedBy), With<crate::comp::monster::Monster>>,
     players: Query<(&Player, &crate::comp::exp::Leveled, &Career, &SkillBook, &PlayerInventory)>,
     mut drops: MessageWriter<SpawnDrop>,
 ) {
@@ -388,7 +387,7 @@ pub(crate) fn hunting(
     use rand::RngExt;
     for death in deaths.read() {
         let Some(killer) = death.killer else {continue};
-        let Ok((place, SpawnedBy::Spawner(_), mob)) = monsters.get(death.died.0) else {continue};
+        let Ok((place, SpawnedBy::Spawner(_))) = monsters.get(death.died.0) else {continue};
         let Ok((player,level,career,skills,bag)) = players.get(killer.0) else {continue};
         if career.target_trade {continue;}
         let rate=super::runs::rates();
@@ -398,7 +397,6 @@ pub(crate) fn hunting(
             &settings.loot,
             level.level_before_rewards(),
             data.level,
-            mob.rarity,
             rand::rng().random_range(0..100),
             chance,
         )
@@ -416,7 +414,7 @@ pub(crate) fn hunting(
 fn hunting_box_drop_rate_and_level_window() {
     let loot = crate::config::LootConfig::default();
     for level in 1..=140 {
-        let wins = (0..100).filter(|&roll| earns_box(&loot, 60, level, default(), roll, 1)).count();
+        let wins = (0..100).filter(|&roll| earns_box(&loot, 60, level, roll, 1)).count();
         assert_eq!(wins, usize::from((54..=69).contains(&level)));
     }
 }

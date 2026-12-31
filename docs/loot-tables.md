@@ -25,17 +25,16 @@ For shared loot the winning party's credited killer determines eligibility befor
 
 This check precedes the ordinary, fixed and extra loot rolls, including level tokens.
 It also applies to sealed runes, Dimension Holes, Forgotten World talismans and hunting specialty
-boxes. Character-only draws keep their original odds for the five ITEM_EVENT_ rewards above
+boxes. Character-only draws keep their original odds for the five `ITEM_EVENT_` rewards above
 the cutoff. A blocked rune gives no replacement draw. The check does not
 change the existing quest objective, event, XP, battlefield completion or player drop rules.
 A quest or event can still have its own eligibility limits.
 
 The July 2025 shard backup contains `_SharedContentConfig` row 4100,
 `MONSTER_DROP_LEVEL_GAP`, with value 6. Vanguard separately specifies 9 and enables
-`BYPASS_GAP_UNIQUES_DROPS`. Set `bypass-gap-uniques-drops = true` to exempt Unique and
-Unique2 ranks from the level comparison. Giant, Champion and party variants get no separate
-exemption. The backups establish the settings. The inclusive comparison and exceptions are
-local policy pending a matching live test.
+`BYPASS_GAP_UNIQUES_DROPS`. The owner selected the shard limit for every rank, including
+Giants, Uniques, Unique2 and party variants. The backups establish the settings. The inclusive
+comparison and exceptions are local policy pending retail confirmation.
 
 ## Ruby and Jade Tablets
 
