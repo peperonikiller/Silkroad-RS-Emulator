@@ -65,6 +65,7 @@ pub(super) fn use_scroll(
     mut links: ResMut<ItemLinks>,
     time: Res<Time>,
     mut rate: Local<ScrollRate>,
+    mut broadcasts: Option<ResMut<crate::game::community::Broadcasts>>,
 ) {
     for event in requests.read() {
         let Ok((client, player, mut bag, health)) = users.get_mut(event.player) else { continue };
@@ -122,6 +123,9 @@ pub(super) fn use_scroll(
         let sender = player.character.name.clone();
         info!(user_id = player.user.id, character = player.character.id, "Global chat scroll used");
         let update = ChatUpdate::new(ChatSource::global(sender), line);
+        if let Some(relay) = broadcasts.as_mut() {
+            relay.global(&player.character.name, &update.message);
+        }
         // The writer too: the client does not show the own line by itself.
         for (listener, _) in listeners.iter().filter(|(_, p)| p.character.state == SpawningState::Finished) {
             if let Some(items) = &linked {

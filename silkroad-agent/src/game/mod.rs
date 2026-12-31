@@ -52,6 +52,7 @@ pub(crate) mod arrival;
 pub(crate) mod chest;
 pub(crate) mod collection;
 pub(crate) mod combat_stats;
+pub(crate) mod community;
 mod damage;
 pub(crate) mod consignment;
 pub(crate) mod daylight;

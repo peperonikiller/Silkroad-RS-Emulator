@@ -129,6 +129,7 @@ fn main() {
 
     info!("Listening for clients");
     let mut app = App::new();
+    game::community::install(&mut app);
     app.add_plugins(LogPlugin::default())
         .add_plugins(DiagnosticsPlugin)
         .add_plugins(LogDiagnosticsPlugin {
