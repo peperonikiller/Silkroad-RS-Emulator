@@ -1,5 +1,7 @@
 # Unique drops and Awakening audit
 
+> Historical snapshot. For the current owner-supplied tables and higher-level estimates see [shipped loot](../loot-tables.md#shipped-defaults).
+
 ## Current rules
 
 The startup index reads ItemClass from each record. World gear stops at class 33 even if the

@@ -913,13 +913,13 @@ fn equipment_pool_excludes_bound_and_unrepairable_copies_but_keeps_jewelry() {
 }
 
 #[test]
-fn tablet_catalogue_has_all_recipes_without_inventing_drop_rates() {
+fn tablet_catalogue_has_all_recipes_and_world_rates() {
     use crate::definition::{DistributionDef, GeneratorDef, LootFileV1};
     let bands: LootFileV1 = ron::from_str(include_str!("../../../../configs/loot/level-tokens.ron")).unwrap();
     let tablets: LootFileV1 = ron::from_str(include_str!("../../../../configs/loot/tablets.ron")).unwrap();
     assert_eq!(tablets.pools.len(), 12);
     for profile in &bands.profiles {
-        assert!(profile.rolls.iter().all(|r| !r.pool.starts_with("tablets-d")));
+        assert_eq!(profile.rolls.iter().filter(|r| r.pool.starts_with("world-alchemy_tablet-")).count(), 1);
     }
     let mut degrees = std::collections::HashSet::new();
     for pool in &tablets.pools {
@@ -957,43 +957,39 @@ fn shipped_seals_replace_gear_instead_of_adding_a_second_roll() {
     }
     let bands: crate::definition::LootFileV1 =
         ron::from_str(include_str!("../../../../configs/loot/level-tokens.ron")).unwrap();
-    let mut count = 0;
-    for profile in bands.profiles.iter().filter(|p| p.name.starts_with("rigid-lv")) {
-        count += 1;
-        let mut gear = profile.rolls.iter().filter(|r| r.pool.starts_with("equipment-"));
-        let roll = gear.next().unwrap();
-        assert_eq!((roll.pool.as_str(), roll.attempts), ("equipment-general", 1));
-        assert!(gear.next().is_none());
-        if profile.name == "rigid-lv81-90" {
-            assert_eq!(roll.chance, 0.0053);
-            assert_eq!(
-                profile
-                    .rolls
-                    .iter()
-                    .find(|r| r.pool == "elixirs-reinforce")
-                    .unwrap()
-                    .chance,
-                0.005
-            );
-        }
+    for profile in &bands.profiles {
+        let gear: Vec<_> = profile.rolls.iter().filter(|r| r.pool.starts_with("equipment-")).collect();
+        assert_eq!(gear.len(), 1);
+        assert_eq!((gear[0].pool.as_str(), gear[0].attempts), ("equipment-general", 1));
     }
-    assert_eq!(count, 12);
 }
 
 #[test]
-fn level_tokens_roll_at_twenty_percent_through_level_70() {
+fn world_drop_boundaries_and_extrapolation() {
     let file: crate::definition::LootFileV1 =
         ron::from_str(include_str!("../../../../configs/loot/level-tokens.ron")).unwrap();
-    let rolls: Vec<_> = file
-        .profiles
-        .iter()
-        .flat_map(|profile| profile.rolls.iter().map(move |roll| (profile.name.as_str(), roll)))
-        .filter(|(_, roll)| roll.pool.ends_with("s-token"))
-        .collect();
-    assert_eq!(rolls.len(), 10);
-    for (profile, roll) in rolls {
-        assert_eq!((roll.attempts, roll.chance), (1, 0.2), "{} in {profile}", roll.pool);
+    let rate = |level: u8, pool: &str| {
+        let mut bands = file.level_assignments.iter().filter(|b| (b.levels.min..=b.levels.max).contains(&level));
+        let band = bands.next().unwrap();
+        assert!(bands.next().is_none());
+        let profile = file.profiles.iter().find(|p| p.name == band.profile).unwrap();
+        profile.rolls.iter().find(|r| r.pool == pool).map_or(0.0, |r| r.chance)
+    };
+    for level in 1..=190 {
+        assert_eq!(rate(level, "gold"), if level < 40 { 0.7 } else { 0.9 });
+        if level >= 70 {
+            assert_eq!(rate(level, "elixirs-reinforce"), 0.0016);
+        }
+        for (name, range) in [("monks-token", 1..=23), ("soldiers-token", 21..=43), ("generals-token", 41..=70)] {
+            assert_eq!(rate(level, name), if range.contains(&level) { 0.966667 } else { 0.0 });
+        }
     }
+    assert_eq!(rate(14, "elixirs-reinforce"), 0.0);
+    assert_eq!(rate(15, "elixirs-reinforce"), 0.000896);
+    assert_eq!(rate(1, "world-alchemy_tablet-01"), 0.007);
+    assert_eq!(rate(111, "world-alchemy_tablet-12"), 0.006848);
+    assert_eq!(rate(190, "equipment-general"), 0.000416);
+    assert_eq!(rate(190, "world-alchemy_magicstone-15"), 0.000353);
 }
 
 #[test]
@@ -1058,11 +1054,11 @@ fn named_group_is_scoped_and_validates_before_startup() {
 #[test]
 fn named_encounters_keep_the_world_and_existing_rewards_separate() {
     let file: crate::definition::LootFileV1 = ron::from_str(include_str!("../../../../configs/loot/encounters.ron")).unwrap();
-    assert_eq!(file.assigned_groups.len(), 29);
-    assert_eq!(file.assigned_groups.iter().map(|g| g.targets.len()).sum::<usize>(), 142);
+    assert_eq!(file.assigned_groups.len(), 33);
+    assert_eq!(file.assigned_groups.iter().map(|g| g.targets.len()).sum::<usize>(), 185);
     for group in file.assigned_groups {
         for (item, _) in &group.items {
-            assert!(!item.starts_with("ITEM_TALISMAN_") && item != "ITEM_ETC_SD_TOKEN_03");
+            assert!(!item.starts_with("ITEM_TALISMAN_"));
             for (mob, _, _, _) in &group.targets {
                 if item.starts_with("ITEM_ROC_") {
                     assert_eq!(mob, "MOB_RM_ROC");
@@ -1072,7 +1068,7 @@ fn named_encounters_keep_the_world_and_existing_rewards_separate() {
                     assert!((item.contains("_10_") && mob == "MOB_TQ_WHITESNAKE")
                         || (item.contains("_12_") && mob.starts_with("MOB_JUPITER_")));
                 } else if item == "ITEM_ETC_SD_TOKEN_04" {
-                    assert!(matches!(mob.as_str(), "MOB_SD_ANUBIS" | "MOB_SD_ISIS"));
+                    assert!(matches!(mob.as_str(), "MOB_SD_ANUBIS" | "MOB_SD_ISIS" | "MOB_SD_HAROERIS" | "MOB_SD_SETH"));
                 }
             }
         }

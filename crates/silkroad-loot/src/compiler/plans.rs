@@ -5,9 +5,29 @@ use crate::runtime::{
     MAX_DROPS_PER_DEATH,
 };
 use silkroad_data::characterdata::RefCharacterData;
+use silkroad_data::gold::GoldMap;
 use silkroad_definitions::type_id::{ObjectMonster, ObjectType};
 use std::collections::HashMap;
+use std::ops::RangeInclusive;
 use std::path::Path;
+
+fn gold_range(gold: &GoldMap, level: u8, extend: bool) -> Option<RangeInclusive<u32>> {
+    gold.range_for_level(level).or_else(|| {
+        if !extend || !(141..=190).contains(&level) {
+            return None;
+        }
+        // All 120 pairs twenty levels apart in Gold.csv and 1.696 levelgold.txt
+        // differ by (70, 147). Repeat the last cycle only for missing higher rows.
+        let cycles = (level - 121) / 20;
+        let base = gold.range_for_level(level - 20 * cycles)?;
+        if base.is_empty() {
+            return Some(base); // Preserve the compiler's reversed-range diagnostic.
+        }
+        let min = base.start().checked_add(70 * u32::from(cycles))?;
+        let max = base.end().checked_add(147 * u32::from(cycles))?;
+        Some(min..=max)
+    })
+}
 
 impl LootCompiler<'_> {
     pub(super) fn validate_level_assignments(&self, issues: &mut Vec<LootValidationIssue>) {
@@ -406,7 +426,7 @@ impl LootCompiler<'_> {
                 });
 
             let gold_range = if uses_gold {
-                match self.gold.range_for_level(character.level) {
+                match gold_range(self.gold, character.level, self.definitions.extend_gold_to_190) {
                     Some(range) if range.start() <= range.end() => Some((*range.start(), *range.end())),
                     Some(range) => {
                         issues.push(Self::issue_at(
@@ -590,4 +610,28 @@ fn is_monster(character: &RefCharacterData) -> bool {
             ObjectMonster::General
         ))))
     )
+}
+
+#[test]
+fn gold_extension_only_fills_missing_levels_from_141_through_190() {
+    use silkroad_data::gold::RefGold;
+    let gold = GoldMap::new(HashMap::from([
+        (121, RefGold { level: 121, min: 448, max: 941 }),
+        (130, RefGold { level: 130, min: 480, max: 1007 }),
+        (131, RefGold { level: 131, min: 483, max: 1014 }),
+        (140, RefGold { level: 140, min: 515, max: 1080 }),
+        (145, RefGold { level: 145, min: 500, max: 900 }),
+    ]));
+    assert_eq!(gold_range(&gold, 139, true), None);
+    assert_eq!(gold_range(&gold, 140, true), Some(515..=1080));
+    assert_eq!(gold_range(&gold, 141, false), None);
+    assert_eq!(gold_range(&gold, 141, true), Some(518..=1088));
+    assert_eq!(gold_range(&gold, 142, true), None); // No level 122 in this catalogue.
+    assert_eq!(gold_range(&gold, 145, true), Some(500..=900));
+    assert_eq!(gold_range(&gold, 160, true), Some(585..=1227));
+    assert_eq!(gold_range(&gold, 161, true), Some(588..=1235));
+    assert_eq!(gold_range(&gold, 180, true), Some(655..=1374));
+    assert_eq!(gold_range(&gold, 181, true), Some(658..=1382));
+    assert_eq!(gold_range(&gold, 190, true), Some(690..=1448));
+    assert_eq!(gold_range(&gold, 191, true), None);
 }

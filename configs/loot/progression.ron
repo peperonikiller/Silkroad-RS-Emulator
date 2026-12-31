@@ -1,33 +1,28 @@
-// Local per-kill rates. See docs/systems/unique-drop-audit.md.
+// Shipwreck uses Rate analysis group weights and one copy per star on success.
+// Other progression rates are local. Temple coins are in encounters.ron.
 // Each copy is a separate ground item. Never multiply by party or rarity.
 (
     version: 1,
     pools: [
-        (name: "temple-silver", entries: [
-            (weight: 1, generator: Item((code: "ITEM_ETC_SD_TOKEN_03", amount: Fixed(1)))),
-        ]),
-        (name: "temple-gold", entries: [
-            (weight: 1, generator: Item((code: "ITEM_ETC_SD_TOKEN_04", amount: Fixed(1)))),
-        ]),
         (name: "wreck-a", entries: [
-            (weight: 140, generator: Item((code: "ITEM_TALISMAN_WRECK_A_SILVER_PENDANT", amount: Fixed(1)))),
-            (weight: 140, generator: Item((code: "ITEM_TALISMAN_WRECK_A_COBALT_EMERALD", amount: Fixed(1)))),
-            (weight: 140, generator: Item((code: "ITEM_TALISMAN_WRECK_A_LOGBOOK", amount: Fixed(1)))),
-            (weight: 50, generator: Item((code: "ITEM_TALISMAN_WRECK_A_LOVE_LETTER", amount: Fixed(1)))),
-            (weight: 50, generator: Item((code: "ITEM_TALISMAN_WRECK_A_PORTRAIT_WOMAN", amount: Fixed(1)))),
-            (weight: 50, generator: Item((code: "ITEM_TALISMAN_WRECK_A_JEWELRY_BOX", amount: Fixed(1)))),
-            (weight: 15, generator: Item((code: "ITEM_TALISMAN_WRECK_A_DIAMOND_WATCHES", amount: Fixed(1)))),
-            (weight: 15, generator: Item((code: "ITEM_TALISMAN_WRECK_A_MERMAID_TEARS", amount: Fixed(1)))),
+            (weight: 20, generator: Item((code: "ITEM_TALISMAN_WRECK_A_SILVER_PENDANT", amount: Fixed(1)))),
+            (weight: 20, generator: Item((code: "ITEM_TALISMAN_WRECK_A_COBALT_EMERALD", amount: Fixed(1)))),
+            (weight: 20, generator: Item((code: "ITEM_TALISMAN_WRECK_A_LOGBOOK", amount: Fixed(1)))),
+            (weight: 10, generator: Item((code: "ITEM_TALISMAN_WRECK_A_LOVE_LETTER", amount: Fixed(1)))),
+            (weight: 10, generator: Item((code: "ITEM_TALISMAN_WRECK_A_PORTRAIT_WOMAN", amount: Fixed(1)))),
+            (weight: 10, generator: Item((code: "ITEM_TALISMAN_WRECK_A_JEWELRY_BOX", amount: Fixed(1)))),
+            (weight: 5, generator: Item((code: "ITEM_TALISMAN_WRECK_A_DIAMOND_WATCHES", amount: Fixed(1)))),
+            (weight: 5, generator: Item((code: "ITEM_TALISMAN_WRECK_A_MERMAID_TEARS", amount: Fixed(1)))),
         ]),
         (name: "wreck-b", entries: [
-            (weight: 140, generator: Item((code: "ITEM_TALISMAN_WRECK_B_BROKEN_KEY", amount: Fixed(1)))),
-            (weight: 140, generator: Item((code: "ITEM_TALISMAN_WRECK_B_LARGE_TONGS", amount: Fixed(1)))),
-            (weight: 140, generator: Item((code: "ITEM_TALISMAN_WRECK_B_PHANTOM_HALF", amount: Fixed(1)))),
-            (weight: 50, generator: Item((code: "ITEM_TALISMAN_WRECK_B_EVIL_HEART", amount: Fixed(1)))),
-            (weight: 50, generator: Item((code: "ITEM_TALISMAN_WRECK_B_REVENGEFUL_SPIRIT_BEADS", amount: Fixed(1)))),
-            (weight: 50, generator: Item((code: "ITEM_TALISMAN_WRECK_B_HOOK_HAND", amount: Fixed(1)))),
-            (weight: 15, generator: Item((code: "ITEM_TALISMAN_WRECK_B_COMMANDER_PATCH", amount: Fixed(1)))),
-            (weight: 15, generator: Item((code: "ITEM_TALISMAN_WRECK_B_SERENITY_TEARS", amount: Fixed(1)))),
+            (weight: 20, generator: Item((code: "ITEM_TALISMAN_WRECK_B_BROKEN_KEY", amount: Fixed(1)))),
+            (weight: 20, generator: Item((code: "ITEM_TALISMAN_WRECK_B_LARGE_TONGS", amount: Fixed(1)))),
+            (weight: 20, generator: Item((code: "ITEM_TALISMAN_WRECK_B_PHANTOM_HALF", amount: Fixed(1)))),
+            (weight: 10, generator: Item((code: "ITEM_TALISMAN_WRECK_B_EVIL_HEART", amount: Fixed(1)))),
+            (weight: 10, generator: Item((code: "ITEM_TALISMAN_WRECK_B_REVENGEFUL_SPIRIT_BEADS", amount: Fixed(1)))),
+            (weight: 10, generator: Item((code: "ITEM_TALISMAN_WRECK_B_HOOK_HAND", amount: Fixed(1)))),
+            (weight: 5, generator: Item((code: "ITEM_TALISMAN_WRECK_B_COMMANDER_PATCH", amount: Fixed(1)))),
+            (weight: 5, generator: Item((code: "ITEM_TALISMAN_WRECK_B_SERENITY_TEARS", amount: Fixed(1)))),
         ]),
         (name: "enhancer-field-12", entries: [
             (weight: 1, generator: Item((code: "ITEM_ETC_ARCHEMY_ENHANCER_WE_12_N", amount: Fixed(1)))),
@@ -127,35 +122,29 @@
         ]),
     ],
     profiles: [
-        (name: "temple-silver", rolls: [
-            (pool: "temple-silver", attempts: 1, chance: 1.0),
-        ]),
-        (name: "temple-gold", rolls: [
-            (pool: "temple-gold", attempts: 1, chance: 1.0),
-        ]),
         (name: "wreck-a-1", rolls: [
-            (pool: "wreck-a", attempts: 1, chance: 0.15),
+            (pool: "wreck-a", attempts: 1, chance: 0.2),
         ]),
         (name: "wreck-a-2", rolls: [
-            (pool: "wreck-a", attempts: 1, chance: 0.20),
+            (pool: "wreck-a", attempts: 1, chance: 0.2),
         ]),
         (name: "wreck-a-3", rolls: [
-            (pool: "wreck-a", attempts: 1, chance: 0.30),
+            (pool: "wreck-a", attempts: 1, chance: 0.4),
         ]),
         (name: "wreck-a-4", rolls: [
-            (pool: "wreck-a", attempts: 1, chance: 0.35),
+            (pool: "wreck-a", attempts: 1, chance: 0.4),
         ]),
         (name: "wreck-b-1", rolls: [
-            (pool: "wreck-b", attempts: 1, chance: 0.15),
+            (pool: "wreck-b", attempts: 1, chance: 0.055),
         ]),
         (name: "wreck-b-2", rolls: [
-            (pool: "wreck-b", attempts: 1, chance: 0.20),
+            (pool: "wreck-b", attempts: 1, chance: 0.055),
         ]),
         (name: "wreck-b-3", rolls: [
-            (pool: "wreck-b", attempts: 1, chance: 0.30),
+            (pool: "wreck-b", attempts: 1, chance: 0.11),
         ]),
         (name: "wreck-b-4", rolls: [
-            (pool: "wreck-b", attempts: 1, chance: 0.35),
+            (pool: "wreck-b", attempts: 1, chance: 0.11),
         ]),
         (name: "field-12", rolls: [
             (pool: "enhancer-field-12", attempts: 1, chance: 0.015),
@@ -207,17 +196,14 @@
         ]),
     ],
     extra_rewards: [
-        (source: Monsters(["MOB_SD_SELKIS", "MOB_SD_NEITH", "MOB_SD_ANUBIS", "MOB_SD_ISIS"]), profile: "temple-silver", copies: (min: 15, max: 25)),
-        (source: Monsters(["MOB_SD_HAROERIS", "MOB_SD_SETH"]), profile: "temple-silver", copies: (min: 30, max: 40)),
-        (source: Monsters(["MOB_SD_HAROERIS", "MOB_SD_SETH"]), profile: "temple-gold", copies: (min: 5, max: 15)),
         (source: Monsters(["MOB_GOD_GHOST_TREASUREBOX_A1", "MOB_GOD_GHOST_UNDINE_A1"]), profile: "wreck-a-1", copies: (min: 1, max: 1)),
-        (source: Monsters(["MOB_GOD_GHOST_TREASUREBOX_A2", "MOB_GOD_GHOST_UNDINE_A2"]), profile: "wreck-a-2", copies: (min: 1, max: 1)),
-        (source: Monsters(["MOB_GOD_GHOST_TREASUREBOX_A3", "MOB_GOD_GHOST_UNDINE_A3"]), profile: "wreck-a-3", copies: (min: 1, max: 1)),
-        (source: Monsters(["MOB_GOD_GHOST_TREASUREBOX_A4", "MOB_GOD_GHOST_UNDINE_A4"]), profile: "wreck-a-4", copies: (min: 1, max: 1)),
+        (source: Monsters(["MOB_GOD_GHOST_TREASUREBOX_A2", "MOB_GOD_GHOST_UNDINE_A2"]), profile: "wreck-a-2", copies: (min: 2, max: 2)),
+        (source: Monsters(["MOB_GOD_GHOST_TREASUREBOX_A3", "MOB_GOD_GHOST_UNDINE_A3"]), profile: "wreck-a-3", copies: (min: 3, max: 3)),
+        (source: Monsters(["MOB_GOD_GHOST_TREASUREBOX_A4", "MOB_GOD_GHOST_UNDINE_A4"]), profile: "wreck-a-4", copies: (min: 4, max: 4)),
         (source: Monsters(["MOB_GOD_GHOST_TREASUREBOX_B1", "MOB_GOD_GHOST_UNDINE_B1"]), profile: "wreck-b-1", copies: (min: 1, max: 1)),
-        (source: Monsters(["MOB_GOD_GHOST_TREASUREBOX_B2", "MOB_GOD_GHOST_UNDINE_B2"]), profile: "wreck-b-2", copies: (min: 1, max: 1)),
-        (source: Monsters(["MOB_GOD_GHOST_TREASUREBOX_B3", "MOB_GOD_GHOST_UNDINE_B3"]), profile: "wreck-b-3", copies: (min: 1, max: 1)),
-        (source: Monsters(["MOB_GOD_GHOST_TREASUREBOX_B4", "MOB_GOD_GHOST_UNDINE_B4"]), profile: "wreck-b-4", copies: (min: 1, max: 1)),
+        (source: Monsters(["MOB_GOD_GHOST_TREASUREBOX_B2", "MOB_GOD_GHOST_UNDINE_B2"]), profile: "wreck-b-2", copies: (min: 2, max: 2)),
+        (source: Monsters(["MOB_GOD_GHOST_TREASUREBOX_B3", "MOB_GOD_GHOST_UNDINE_B3"]), profile: "wreck-b-3", copies: (min: 3, max: 3)),
+        (source: Monsters(["MOB_GOD_GHOST_TREASUREBOX_B4", "MOB_GOD_GHOST_UNDINE_B4"]), profile: "wreck-b-4", copies: (min: 4, max: 4)),
         (source: Levels(min: 101, max: 110, unique: false), profile: "field-12", copies: (min: 1, max: 1)),
         (source: Levels(min: 101, max: 110, unique: true), profile: "boss-12", copies: (min: 1, max: 1)),
         (source: Levels(min: 111, max: 120, unique: false), profile: "field-13", copies: (min: 1, max: 1)),

@@ -17,7 +17,8 @@ Still, the `Media.pk2` file from an install provides the specifically available 
 
 ## Ruby and Jade Tablets
 
-The 12 unassigned pools in `tablets.ron` each list 14 Ruby and 14 Jade recipes from the 1.696 pack. Item data establishes recipes and ingredients. It does not supply server drop probabilities. No production profile uses these pools. The packed test generates a temporary profile with guaranteed rolls for coverage. Do not enable live rolls without verified rates and level assignments.
+The 12 recipe pools in `tablets.ron` remain a fixture for guaranteed pickup tests. The live
+`world-alchemy_tablet` pools in `level-tokens.ron` follow the supplied item weights and class rolls.
 
 Run the loot library tests and the ignored agent test `packed_monster_tablets_are_usable_and_survive_pickup` with local 1.696 Media and a migrated disposable database.
 
@@ -105,7 +106,7 @@ Multipliers multiply and upgrade bonuses add.
 ### `Gold`
 
 Samples an amount from the level-appropriate inclusive range of `levelgold.txt`, applies the gold amount multipliers,
-and picks the existing small/medium/large gold item based on the final amount. If a monster's level is absent from
+and picks the existing small/medium/large gold item based on the final amount. Unless the shipped high-level extension below applies, if a monster's level is absent from
 `levelgold.txt`, the generator produces no gold for that monster; malformed ranges still cause an error on startup.
 
 ### `Item`
@@ -318,15 +319,66 @@ A fuller example demonstrating consumables, equipment, level bands, a monster-sp
 
 ## Shipped defaults
 
-The base profile supplies fallback rolls. The shipped level profiles retain the three progression tokens
-through level 70 and roll gold at 90% from level 71 through 110. Extra monster profiles can add more rolls.
+The owner's **Rate analysis.zip** raw CSVs take priority. **Drop tables silkroad R.zip**
+supplies additional assignments and the Coin class. These are server reference exports.
+They do not establish the live iSRO economy. The global server rate, rarity and party multipliers,
+fixed Unique overrides, area rules and local crafting rewards remain in place. No executable
+multiplier preset is applied. The base profile is a fallback outside the 1?190 level bands.
 
-Each token rolls at 20%, a local choice that replaces the imported 96.67%. Official iSRO 1.696 odds are
-unconfirmed. Levels 21 through 23 and 41 through 43 roll two token types separately. Monster rarity, party and
-global multipliers still apply.
+### Level rolls
 
-Reinforcement elixirs roll at 0.3% to 0.45% from monster level 21 through 70, 1.5 times the imported values, and
-at 0.5% from level 71. These are local choices too. Uniques use their own fixed count.
+- Gold rolls at 70% for levels 1?39 and 90% thereafter. All 140 inclusive ranges match
+  1.696 Media. Only the shipped configuration opts into `extend_gold_to_190`. Missing rows
+  141?190 repeat the last twenty levels, adding 70 minimum and 147 maximum per cycle.
+  The same deltas hold for every twenty-level pair in the export. A real Media row wins.
+- Ordinary equipment uses the Equip group chance with the existing level and area selector.
+  RareEquip contains values above one, so retain the existing Seal split. Plus weights use
+  differences of cumulative thresholds in millionths through +10 before rarity bonuses.
+  The export does not define how to enforce ReqOnlineTime. No online-time gate was added.
+- The four B elixirs begin at level 15 (0.0896%) and reach 0.16% at level 70.
+  R progression tokens use 96.6667% for 1?23, 21?43 and 41?70. Overlap means two rolls.
+- Use one roll per nonzero class group. Ammo and return scrolls each combine mutually
+  exclusive tiers into a single roll with proportional weights, preserving each marginal
+  chance and the 128-object budget. Relative times absolute is a local weighting choice
+  for recovery potions. Cure 6 falls back to 5 and Recover 7 to 6. Scroll groups 2 and 3
+  use matching return scroll tiers in Media. Do not enable disabled catalogue items.
+- The trailing empty Equip and tablet tiers after 110 and both stone classes after 120
+  are treated as missing progression by owner request. Repeat the last populated ten levels
+  in order. Reuse the preceding tier's weights for tradeable codes that exist in the next
+  degree, starting with degree 12. Cap tablets at degree 12 and stones at degree 15.
+  These extensions and the 181?190 continuation of constant classes are local estimates.
+
+### Named rewards
+
+Direct item rolls are independent, once per kill without world modifiers. The 991 primary
+rows and 77 additional R rows cover 422 monster codes. The primary wins 22 conflicting
+Envy key rows. A uniform 0?1 quantity halves the positive drop chance. Four Bone Roc scrolls
+each use a 3?9 stack plus one to three stacks of seven. This gives every quantity 10?30
+with equal probability without exceeding ten per stack. Vicious Shadows copies field
+materials only. The field token paths remain separate.
+
+The 97 primary group paths comprise 53 encounter targets, 16 Shipwreck targets and 28
+existing Togui and Flame collection paths. Keep Haroeris and Seth proxy rewards on the boss.
+Use the existing group draw logic. Overlap and magic group definitions are incomplete.
+Do not normalize the two R SOX groups with incomplete totals or add job, rune, mall,
+summon or lottery rewards from the supplementary database. Reserved custom conditions
+and pet-specific class behavior require independent verification.
+
+### Regeneration
+
+Run from the server root using Python 3.10+ and a UTF-8 text export of 1.696 Media.
+The importers regenerate the world profiles, gear plus weights and direct rewards.
+Encounter and progression mappings are reviewed separately against the group exports.
+
+```text
+python tools/import_world_drops.py "Rate analysis.zip" "Drop tables silkroad R.zip" path/to/textdata
+python tools/import_direct_drops.py "Rate analysis.zip" "Drop tables silkroad R.zip" --conflicts conflicts.csv
+cargo test -p silkroad-loot
+```
+
+With SILKROAD_MEDIA_PK2 set, run the ignored agent tests `unique_drop_audit`,
+`packed_fields_only_drop_the_equipment_of_their_people` and
+`monsters_above_level_100_drop_crafting_materials_and_scrolls` before deployment.
 
 ### Ground loot restrictions
 

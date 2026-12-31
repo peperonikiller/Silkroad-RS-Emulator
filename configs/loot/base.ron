@@ -1,9 +1,9 @@
 // A Seal replaces an equipment selection. See docs/loot-tables.md for the reference and its limits.
 // Base loot configuration & rarity modifiers.
-// Probabilities and +upgrade weights derived from SILKROAD_R_SHARD (_RefDropGold,
-// _RefDropOptLvlSel, _RefDropClassSel_*) and validated against iSRO v1.696 Media.pk2.
+// Rate analysis base tables and Silkroad R supplements. See docs/loot-tables.md.
 (
     version: 1,
+    extend_gold_to_190: true,
     default_profile: Some("world-default"),
 
     pools: [
@@ -22,17 +22,19 @@
                         origins: [Chinese, European],
                         kinds: [Weapon, Shield, Clothing, Jewelry],
                         item_rarities: [General],
-                        // Exact SILKROAD_R_SHARD._RefDropOptLvlSel cumulative distribution (+0..+8)
+                        // Successive threshold differences in millionths (+0..+10).
                         upgrade: Weighted([
-                            (weight: 88333, value: 0),
-                            (weight: 8333, value: 1),
-                            (weight: 2381, value: 2),
-                            (weight: 680, value: 3),
-                            (weight: 194, value: 4),
-                            (weight: 56, value: 5),
-                            (weight: 16, value: 6),
-                            (weight: 5, value: 7),
-                            (weight: 2, value: 8),
+                            (weight: 883333, value: 0),
+                            (weight: 83333, value: 1),
+                            (weight: 23810, value: 2),
+                            (weight: 6803, value: 3),
+                            (weight: 1944, value: 4),
+                            (weight: 555, value: 5),
+                            (weight: 159, value: 6),
+                            (weight: 45, value: 7),
+                            (weight: 13, value: 8),
+                            (weight: 4, value: 9),
+                            (weight: 1, value: 10),
                         ]),
                     )),
                 ),
@@ -43,15 +45,17 @@
                         kinds: [Weapon, Shield, Clothing, Jewelry],
                         item_rarities: [Seal],
                         upgrade: Weighted([
-                            (weight: 88333, value: 0),
-                            (weight: 8333, value: 1),
-                            (weight: 2381, value: 2),
-                            (weight: 680, value: 3),
-                            (weight: 194, value: 4),
-                            (weight: 56, value: 5),
-                            (weight: 16, value: 6),
-                            (weight: 5, value: 7),
-                            (weight: 2, value: 8),
+                            (weight: 883333, value: 0),
+                            (weight: 83333, value: 1),
+                            (weight: 23810, value: 2),
+                            (weight: 6803, value: 3),
+                            (weight: 1944, value: 4),
+                            (weight: 555, value: 5),
+                            (weight: 159, value: 6),
+                            (weight: 45, value: 7),
+                            (weight: 13, value: 8),
+                            (weight: 4, value: 9),
+                            (weight: 1, value: 10),
                         ]),
                     )),
                 ),

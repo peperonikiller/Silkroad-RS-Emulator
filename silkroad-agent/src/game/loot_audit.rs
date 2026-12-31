@@ -180,12 +180,18 @@ fn unique_drop_audit() {
                 }
                 assert_eq!(roc_pieces, if id == 3877 { 3 } else { 0 });
                 match id {
-                    32767..=32768 => assert!((15..=25).contains(&silver) && gold_coins == 0),
-                    32769..=32770 => assert!((15..=25).contains(&silver) && gold_coins == 3),
-                    26681 | 26683 => assert!((30..=40).contains(&silver) && (5..=15).contains(&gold_coins)),
+                    32752..=32766 => assert_eq!((silver, gold_coins), (if (id - 32752) % 3 == 0 { 1 } else { 2 }, 0)),
+                    32767..=32768 => assert_eq!((silver, gold_coins), (5, 0)),
+                    32769..=32770 => assert_eq!((silver, gold_coins), (0, 3)),
+                    26681 => assert_eq!((silver, gold_coins), (0, 4)),
+                    26683 => assert_eq!((silver, gold_coins), (0, 6)),
                     _ => assert_eq!((silver, gold_coins), (0, 0)),
                 }
-                assert_eq!(cards, usize::from(matches!(id,33626..=33633|33648..=33655)));
+                let expected_cards = match id {
+                    33626..=33633 | 33648..=33655 => usize::from(m.common.id.as_bytes().last().unwrap() - b'0'),
+                    _ => 0,
+                };
+                assert_eq!(cards, expected_cards, "{}", m.common.id);
                 bundles = bundles.max(gold_count);
             }
             if unique && degrees[0].is_empty() {
