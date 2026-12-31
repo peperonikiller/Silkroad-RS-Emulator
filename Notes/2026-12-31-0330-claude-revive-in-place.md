@@ -1,6 +1,6 @@
 # Stand up on the spot without a loading screen
 
-Claude (Robin) · In progress · Phase 1, stages 1–3 · [Claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8248478169) · `fix/revive-in-place` · Server only
+Claude (Robin) · Done · Phase 1, stages 1–3 · [Claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8248478169) · `fix/revive-in-place` · Server only
 
 Owner report: a resurrection scroll and a revival by another player force a loading screen. It should only appear on the way back to town.
 
@@ -15,8 +15,16 @@ Owner report: a resurrection scroll and a revival by another player force a load
 
 ## Verification
 
-Pending.
+Official 1.696 client, two characters at level 110, local server built from `a85729e2`:
+
+- Another player's skill 19883: the question appears, "Yes" raises the character in under a second without a loading screen. HP and MP come back, the experience message appears, and the healer sees the character stand. Moving to a monster and attacking worked afterwards.
+- Scroll 3782: raised in under a second without a loading screen, full HP, 60% of the lost experience returned, scroll used up.
+- Return to town: still loads, as before.
+
+New test `a_revival_on_the_spot_needs_no_loading_screen`. Full check: 2,476 tests and all twelve recovery scenarios pass on the combined branch with the newest main. Not run here: two winter boss tests (newer Media.pk2), one GM slot test, the portal files.
+
+Not tried in the client: the Cleric's follow-up status, the free revival of beginners, a returned amount that regains a level.
 
 ## Next
 
-Pending. No migration.
+None. No migration, no Rust client change.
