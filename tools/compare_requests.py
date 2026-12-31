@@ -16,6 +16,12 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 # Sent on a timer or once per mouse move. How often says nothing about the scene.
 PACED = {"2002", "7021", "7023", "7024", "3091"}
+# Starts with the ID of an object, which is different in every session.
+OBJECT_FIRST = {"7045", "7046", "704B"}
+# As long as the account or character name in it.
+NAMED = {"6103", "610A", "7001"}
+# A character enters the world with 7001. The sign-in belongs to the scene login only.
+ENTER, SETTLE_MS = "7001", 10_000
 
 
 def names():
@@ -50,9 +56,18 @@ def requests(rows):
     return [r for _, r in rows if r["dir"] == "in" and not r["op"].startswith(("5", "9"))]
 
 
+def without_sign_in(rows):
+    """What follows the first seconds in the world, during which a scene stands still."""
+    for index, r in rows:
+        if r["dir"] == "in" and r["op"] == ENTER:
+            return [(i, x) for i, x in rows if i > index or i == index and x["ms"] > r["ms"] + SETTLE_MS]
+    return rows
+
+
 def takes(scene):
     folders = [d for d in sorted(scene.iterdir()) if d.is_dir()]
-    return [requests(read(d)) for d in folders or [scene]]
+    trim = (lambda rows: rows) if scene.name == "login" else without_sign_in
+    return [requests(trim(read(d))) for d in folders or [scene]]
 
 
 def order(take):
@@ -65,7 +80,8 @@ def shapes(group):
     found = defaultdict(set)
     for take in group:
         for r in take:
-            found[r["op"]].add((r["hex"][:2] if "hex" in r else "hidden", r["len"]))
+            head = "" if r["op"] in OBJECT_FIRST | NAMED or "hex" not in r else r["hex"][:2]
+            found[r["op"]].add((head, 0 if r["op"] in NAMED else r["len"]))
     return found
 
 
@@ -105,7 +121,8 @@ def main(reference, other):
     name, different, covered = names(), False, set()
     for scene in sorted(d for d in Path(reference).iterdir() if d.is_dir()):
         first = takes(scene)
-        covered |= {r["op"] for take in first for r in take}
+        for folder in [d for d in scene.iterdir() if d.is_dir()] or [scene]:
+            covered |= {r["op"] for r in requests(read(folder))}
         partner = Path(other) / scene.name
         print(f"\n== {scene.name}")
         if not partner.is_dir():

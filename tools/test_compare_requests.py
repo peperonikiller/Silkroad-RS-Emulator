@@ -21,18 +21,23 @@ def take(*ops):
 
 class Compare(unittest.TestCase):
     def test_reports_each_kind_of_difference(self):
-        lines = c.compare([take("7001:01", "3080:01", "7034:0011", "7021:01")], [take("3080:01", "7001:0102", "3080:01", "7074:01", "7021:01", "7021:01")], {})
+        lines = c.compare([take("7005:01", "3080:01", "7034:0011", "7021:01")], [take("3080:01", "7005:0102", "3080:01", "7074:01", "7021:01", "7021:01")], {})
         self.assertEqual(lines, [
             "missing   7034 unknown",
             "extra     7074 unknown",
-            "contents  7001 unknown: 01.. 2 bytes, reference 01.. 1 bytes",
+            "contents  7005 unknown: 01.. 2 bytes, reference 01.. 1 bytes",
             "count     3080 unknown: 2, reference 1",
-            "order     7001 unknown comes before 3080 unknown in the reference",
+            "order     7005 unknown comes before 3080 unknown in the reference",
         ])
 
     def test_what_varies_in_the_reference_is_no_difference(self):
         reference = [take("7001:01", "3080:01"), take("3080:01", "7001:01", "7001:01")]
         self.assertEqual(c.compare(reference, [take("7001:01", "3080:01")], {}), [])
+
+    def test_names_and_object_ids_are_no_difference(self):
+        a = [take("7001:0141", "7045:05000000")]
+        self.assertEqual(c.compare(a, [take("7001:024142", "7045:06000000")], {}), [])
+        self.assertEqual(len(c.compare(a, [take("7001:0141", "7045:05")], {})), 1)
 
     def test_folders_replies_and_cut_lines(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -46,6 +51,11 @@ class Compare(unittest.TestCase):
                 self.assertEqual(c.main(Path(folder, "a"), Path(folder, "b")), 0)
             self.assertIn("same requests", out.getvalue())
             self.assertIn("1 of ", out.getvalue())
+
+    def test_scenes_leave_out_the_sign_in(self):
+        rows = [(0, {"ms": ms, "dir": "in", "op": op}) for ms, op in ((90_000, "610A"),)]
+        rows += [(1, {"ms": ms, "dir": "in", "op": op}) for ms, op in ((5, "7001"), (900, "34C6"), (10_006, "7021"))]
+        self.assertEqual([r["op"] for _, r in c.without_sign_in(rows)], ["7021"])
 
 
 if __name__ == "__main__":
