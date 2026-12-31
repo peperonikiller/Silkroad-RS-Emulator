@@ -55,7 +55,7 @@ pub(crate) fn synchronize_updates(
 ) {
     let concealed = sight.concealed();
     let sees_scorner = |victim: Entity, view: &Visibility, buff: &BuffAdded| view.entities_in_radius.iter()
-        .any(|seen| seen.1.unique_id == buff.scorned_by && sight.can_see(victim, seen.0));
+        .any(|seen| seen.1.unique_id == buff.scorned_by && !view.unannounced.contains(seen) && sight.can_see(victim, seen.0));
     for update in update_collector.collect_updates() {
         if let Ok((client, visibility, identity)) = source_query.get(update.source) {
             if let Some(client) = client {
@@ -98,7 +98,8 @@ pub(crate) fn synchronize_updates(
                     // The source sees this player, but may be hidden or just
                     // taken away from their client. 3038 and 3039 for an unknown
                     // character stop the official client (00A0C8AC).
-                    if !view.entities_in_radius.contains(&source) || !sight.can_see(viewer, update.source) {
+                    if !view.entities_in_radius.contains(&source) || view.unannounced.contains(&source)
+                        || !sight.can_see(viewer, update.source) {
                         continue;
                     }
                     if motion && player.character.state != silkroad_game_base::SpawningState::Finished {
@@ -112,7 +113,7 @@ pub(crate) fn synchronize_updates(
                     if matches!(&other_packet, OtherUpdate::BuffAdded(buff) if announced(view, buff)) {
                         continue;
                     }
-                    let Some(packet) = stealth::without_unseen(&other_packet, &concealed, |target| sight.can_see(viewer, target)) else {
+                    let Some(packet) = stealth::without_unseen(&other_packet, &concealed, view, |target| sight.can_see(viewer, target)) else {
                         continue;
                     };
                     client.send(packet);

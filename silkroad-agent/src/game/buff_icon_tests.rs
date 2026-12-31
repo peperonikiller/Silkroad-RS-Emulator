@@ -60,6 +60,62 @@ fn join(app: &mut App, uid: u32, x: f32) -> (Entity, DetachedPeer) {
 }
 
 #[test]
+fn a_despawn_between_cast_and_distribution_suppresses_the_old_release() {
+    use silkroad_protocol::combat::{ActionType, SkillRelease};
+    let mut app = field();
+    let (viewer, peer) = join(&mut app, 5002, 1020.);
+    let caster = body(&mut app, BEARER, 1000.);
+    let target = body(&mut app, 5003, 1030.);
+    let reference = |e| crate::comp::EntityReference(e, *app.world().get::<GameEntity>(e).unwrap());
+    let (actor, observer, victim) = (reference(caster), reference(viewer), reference(target));
+    app.world_mut().get_mut::<Visibility>(caster).unwrap().entities_in_radius.insert(observer);
+    let mut view = app.world_mut().get_mut::<Visibility>(viewer).unwrap();
+    view.entities_in_radius.insert(actor);
+    view.removed_entities.push(victim);
+    let queue = |app: &App| {
+        let release = SkillRelease::Success { instance: 3, target: 5003, kind: ActionType::None };
+        app.world().resource::<SynchronizationCollector>().send_update(Sync::others_update(caster, release));
+    };
+    queue(&app);
+    app.world_mut().run_system_once(player_visibility_update).unwrap();
+    assert!(peer.sent().is_some());
+    while peer.sent().is_some() {}
+    app.world_mut().run_system_once(synchronize_updates).unwrap();
+    assert!(peer.sent().is_none());
+
+    // Later reuse of the ID is valid after a fresh spawn.
+    app.world_mut().run_system_once(clear_visibility).unwrap();
+    app.world_mut().get_mut::<Visibility>(viewer).unwrap().entities_in_radius.insert(victim);
+    queue(&app);
+    app.world_mut().run_system_once(synchronize_updates).unwrap();
+    assert!(peer.sent().unwrap().as_packet::<SkillRelease>().is_some());
+}
+
+#[test]
+fn skipped_spawn_blocks_updates_until_the_viewer_gets_the_actor() {
+    use silkroad_protocol::movement::EntityMovementInterrupt;
+    let mut app = field();
+    let (viewer, peer) = join(&mut app, 5002, 1020.);
+    let mob = body(&mut app, BEARER, 1000.);
+    let reference = |e| crate::comp::EntityReference(e, *app.world().get::<GameEntity>(e).unwrap());
+    let (actor, observer) = (reference(mob), reference(viewer));
+    app.world_mut().get_mut::<Visibility>(mob).unwrap().entities_in_radius.insert(observer);
+    let mut view = app.world_mut().get_mut::<Visibility>(viewer).unwrap();
+    view.entities_in_radius.insert(actor);
+    view.unannounced.insert(actor);
+    for known in [false, true] {
+        if known {
+            app.world_mut().get_mut::<Visibility>(viewer).unwrap().unannounced.remove(&actor);
+        }
+        let stop = EntityMovementInterrupt { entity_id: BEARER, position: place(1010.).as_protocol() };
+        app.world().resource::<SynchronizationCollector>().send_update(Sync::others_update(mob, stop));
+        app.world_mut().run_system_once(synchronize_updates).unwrap();
+        assert_eq!(peer.sent().is_some(), known);
+        assert!(peer.sent().is_none());
+    }
+}
+
+#[test]
 fn a_loading_viewer_gets_one_current_monster_route_and_no_stale_motion() {
     use crate::agent::component::MovementState;
     use crate::agent::state::{MovementTarget, Moving};
@@ -537,7 +593,8 @@ fn scorn_waits_until_its_victim_sees_the_rogue() {
     };
     let mut app = field();
     let (victim, peer) = join(&mut app, BEARER, 1000.0);
-    let rogue = body(&mut app, ROGUE, 5000.0);
+    // The rogue must have a real spawn, not just a position in the server grid.
+    let (rogue, _rogue_peer) = join(&mut app, ROGUE, 5000.0);
     let friend = join(&mut app, 5003, 1010.0).1;
     app.update();
     [&peer, &friend].map(seen);
