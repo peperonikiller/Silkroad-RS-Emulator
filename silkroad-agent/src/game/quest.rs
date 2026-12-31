@@ -2176,15 +2176,12 @@ pub(crate) fn pickup(
 /// objective.
 type QuestTurns = std::collections::HashMap<(u32, u32, usize), Entity>;
 
-/// The killer and, in a party that shares experience and items, everybody else
-/// in the party range of the killer. SRO_MSGTIP_93 to 95, 98 and 138.
+/// All nearby members share hunt credit. Only parties sharing both experience
+/// and items get a rotation ID for quest collections.
 fn hunting_party(parties: &Parties, killer: Entity, near: impl Fn(Entity) -> bool) -> (Option<u32>, Vec<Entity>) {
-    match (parties.loot_party(killer), parties.exp_share_members(killer)) {
-        (Some(id), Some(members)) => {
-            (Some(id), members.iter().copied().filter(|&member| member == killer || near(member)).collect())
-        },
-        _ => (None, vec![killer]),
-    }
+    let Some((id, members, settings)) = parties.formed(killer) else { return (None, vec![killer]) };
+    let rotation = (settings & 3 == 3).then_some(id);
+    (rotation, members.iter().copied().filter(|&member| member == killer || near(member)).collect())
 }
 
 /// The first one after the last recipient who still needs the item.
@@ -2218,7 +2215,7 @@ pub(crate) fn credit_kills(
         if *actor != killer.1 || *identity != death.died.1 {
             continue;
         }
-        let (party, members) = hunting_party(&parties, killer.0, |member| {
+        let (party, nearby) = hunting_party(&parties, killer.0, |member| {
             players.get(member).is_ok_and(|(player, _, _, _, place, health, _)| {
                 player.character.state == SpawningState::Finished && !health.is_dead() && in_range(stands, place)
             })
@@ -2240,6 +2237,11 @@ pub(crate) fn credit_kills(
                             .any(|pending| pending.quest == id && matches!(pending.action, QuestTransition::Abandon | QuestTransition::Expire))
                 })
             };
+            let members = if quest.definition.collection.is_some() && party.is_none() {
+                std::slice::from_ref(&killer.0)
+            } else {
+                nearby.as_slice()
+            };
             let hunters: Vec<Entity> = members.iter().copied().filter(hunts).collect();
             if hunters.is_empty() {
                 continue;
@@ -2257,7 +2259,7 @@ pub(crate) fn credit_kills(
                         continue;
                     }
                     let last = party.and_then(|party| turns.get(&(party, id, index)).copied());
-                    let Some(owner) = next_in_turn(&members, &needy, last) else { continue };
+                    let Some(owner) = next_in_turn(members, &needy, last) else { continue };
                     let Ok((_, owner_object, ..)) = players.get(owner) else { continue };
                     if let Some(item) = quest_item(collection.items[index], 1) {
                         if more::lamp_range(id).is_some() {
@@ -2296,6 +2298,9 @@ pub(crate) fn credit_kills(
                 for &hunter in &hunters {
                     let Ok((player, _, journal, mut session, ..)) = players.get_mut(hunter) else { continue };
                     let Some(row) = journal.quests.get(&id) else { continue };
+                    if row.overdue() {
+                        continue;
+                    }
                     let queued = session.pending.iter().filter(|pending| pending.quest == id
                         && matches!(pending.action, QuestTransition::CreditKill { index: other, .. } if usize::from(other) == index)).count();
                     if usize::from(quest.count(row, index)) + queued >= usize::from(needed) {
