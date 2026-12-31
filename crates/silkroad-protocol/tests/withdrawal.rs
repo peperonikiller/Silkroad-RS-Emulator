@@ -9,6 +9,21 @@ fn wire(value: &impl Serialize) -> Vec<u8> {
 }
 
 #[test]
+fn recall_names_one_absolute_slot_and_refuses_with_a_word() {
+    use skrillax_packet::Packet;
+    assert_eq!(RecallRequest::ID, 0x74f8);
+    assert_eq!(RecallReply::ID, 0xb4f8);
+    let ctx = SerdeContext::default();
+    assert_eq!(RecallRequest::read_from(&mut &[17][..], &ctx).unwrap(), RecallRequest { slot: 17 });
+    assert!(RecallRequest::read_from(&mut &[][..], &ctx).is_err());
+    for (error, low) in [(recall_codes::NOTHING_TO_RESET, 0x4c), (recall_codes::UNAVAILABLE, 0x3e), (recall_codes::BUSY, 0x1e)] {
+        let reply = RecallReply::Failure { error };
+        assert_eq!(wire(&reply), [2, low, 0x18]);
+        assert_eq!(RecallReply::read_from(&mut &[2, low, 0x18][..], &ctx).unwrap(), reply);
+    }
+}
+
+#[test]
 fn withdrawal_messages_match_the_client() {
     let bytes = [0xf4u8, 0x0e, 0, 0, 0x39, 0x05, 0, 0, 2];
     // 00D481D0

@@ -73,6 +73,113 @@ fn full(first: Item) -> PlayerInventory {
 }
 
 #[test]
+fn socks_spend_one_item_and_only_commit_a_complete_exchange() {
+    use silkroad_protocol::christmas::SockReply;
+    let gift = Reward::item("POTION", 1, 1.0);
+    let sock = |n| ticket(3657, christmas::SOCK, n);
+    let live = full(sock(1));
+    let mut draft = Draft::new(&live, GoldPouch::new(10));
+    christmas::plan(&mut draft, &gift, items()).unwrap();
+    assert_eq!(held(&draft)[0], (17, 8, 1));
+    assert_eq!(draft.debits.len(), 2);
+    assert_eq!(christmas::plan(&mut draft, &gift, items()), Err(SockReply::Failure(3)));
+    let live = full(sock(2));
+    let mut draft = Draft::new(&live, GoldPouch::new(10));
+    assert_eq!(christmas::plan(&mut draft, &gift, items()), Err(SockReply::Failure(4)));
+    assert_eq!(held(&Draft::new(&live, GoldPouch::new(10)))[0], (17, 3657, 2));
+    let mut draft = Draft::new(&live, GoldPouch::new(10));
+    christmas::plan(&mut draft, &Reward::gold(20, 1.0), items()).unwrap();
+    assert_eq!(held(&draft)[0], (17, 3657, 1));
+    assert_eq!(draft.gold.amount(), 30);
+    let mask = christmas::menu(5, true);
+    // The fortress manager bit (0x15) is independent of the socks entry (0x15).
+    assert_eq!(mask, 5 | (1 << 0x11));
+    assert_eq!(christmas::menu(mask, false), 5);
+    assert_eq!(christmas::menu(mask | (1 << 0x15), false), 5 | (1 << 0x15));
+    assert!(!Doors::at(&GameConfig::default(), at("2026-12-25 12:00")).socks);
+}
+
+fn sock_fair() -> Fair {
+    use crate::comp::npc::{NpcMenu, NPC};
+    use silkroad_protocol::christmas::SockRequest;
+    let mut settings = GameConfig::default();
+    let day = schedule::now().date();
+    let source = format!(
+        "[christmas-socks]\nschedule = [{{first-date = \"{day}\", last-date = \"{day}\"}}]\ngifts = [{{gold = 1}}]"
+    );
+    settings.events = ::config::Config::builder()
+        .add_source(::config::File::from_str(&source, ::config::FileFormat::Toml))
+        .build().unwrap().try_deserialize().unwrap();
+    let mut fair = Fair::new(Host::SoOk, settings);
+    fair.app.add_message::<PlayerInputEvent<SockRequest>>().add_systems(Update, christmas::exchange.after(checkout::finish));
+    fair.app.world_mut().entity_mut(fair.npc).insert(NPC {
+        raw_heading: 0, menu: NpcMenu::Standard, option_mask: christmas::menu(5, true), travel: None,
+    });
+    fair.app.world_mut().resource_mut::<Doors>().socks = true;
+    fair
+}
+
+#[test]
+fn socks_require_an_open_menu_and_a_nearby_selected_so_ok() {
+    use silkroad_protocol::christmas::{SockReply, SockRequest};
+    let mut fair = sock_fair();
+    let (player, peer) = fair.join(5, &[]);
+    fair.app.world_mut().resource_mut::<Doors>().socks = false;
+    fair.send(player, SockRequest);
+    assert!(got::<SockReply>(&peer).is_empty());
+    fair.app.world_mut().resource_mut::<Doors>().socks = true;
+    fair.send(player, SockRequest);
+    assert_eq!(got::<SockReply>(&peer), [SockReply::Failure(3)]);
+    fair.app.world_mut().entity_mut(player).insert(place(JANGAN + 3));
+    fair.send(player, SockRequest);
+    assert!(got::<SockReply>(&peer).is_empty());
+    fair.app.world_mut().entity_mut(player).insert(place(JANGAN));
+    fair.app.world_mut().entity_mut(fair.npc).insert(Host::CarnivalManager);
+    fair.send(player, SockRequest);
+    assert!(got::<SockReply>(&peer).is_empty());
+}
+
+#[test]
+#[ignore = "requires SILKROAD_TEST_DATABASE_URL, temporary tables only"]
+fn sock_checkout_pays_once_for_two_requests_and_keeps_the_saved_balance() {
+    use silkroad_protocol::christmas::{SockReply, SockRequest};
+    let mut fair = sock_fair();
+    let pool = fair._runtime.block_on(async {
+        let pool = sqlx::postgres::PgPoolOptions::new().max_connections(1)
+            .after_connect(|conn, _| Box::pin(async move {
+                sqlx::query("SET search_path=pg_temp,pg_catalog").execute(conn).await?;
+                Ok(())
+            })).connect(&std::env::var("SILKROAD_TEST_DATABASE_URL").unwrap()).await.unwrap();
+        sqlx::raw_sql("CREATE TEMP TABLE characters (id int PRIMARY KEY, user_id int, deletion_end timestamp, gold bigint);
+            INSERT INTO characters VALUES (5,1,NULL,0);
+            CREATE TEMP TABLE character_items (character_id int, slot smallint, item_obj_id int,
+                upgrade_level smallint, variance bigint, amount smallint, durability int, magic bigint[],
+                advanced smallint, sockets bigint[], PRIMARY KEY(character_id,slot));
+            INSERT INTO character_items VALUES (5,17,3657,0,NULL,1,NULL,'{}',0,'{-1,-1,-1}');").execute(&pool).await.unwrap();
+        pool
+    });
+    fair.app.insert_resource(DbPool::from(pool.clone()))
+        .add_message::<crate::event::ClientDisconnectedEvent>()
+        .add_systems(Update, checkout::finish);
+    let (player, peer) = fair.join(5, &[(17, ticket(3657, christmas::SOCK, 1))]);
+    fair.app.world_mut().write_message(PlayerInputEvent::new(player, SockRequest));
+    fair.send(player, SockRequest);
+    for _ in 0..500 {
+        fair.app.update();
+        if !fair.busy(player) { break; }
+        std::thread::sleep(std::time::Duration::from_millis(4));
+    }
+    assert!(!fair.busy(player));
+    assert_eq!(got::<SockReply>(&peer), [SockReply::Success]);
+    fair.send(player, SockRequest);
+    assert_eq!(got::<SockReply>(&peer), [SockReply::Failure(3)]);
+    let saved: (i64, i64) = fair._runtime.block_on(sqlx::query_as(
+        "SELECT gold, (SELECT count(*) FROM character_items) FROM characters WHERE id=5"
+    ).fetch_one(&pool)).unwrap();
+    assert_eq!(saved, (1, 0));
+}
+
+#[test]
 fn a_pump_grows_bursts_or_reaches_the_top() {
     let settings = EventsConfig::default().balloon;
     let pump = |level, roll| step(&settings, level, BalloonRequest::Pump, roll, 10);

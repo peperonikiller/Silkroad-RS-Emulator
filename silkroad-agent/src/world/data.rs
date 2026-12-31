@@ -235,6 +235,11 @@ impl WorldData {
         SKILLS.get().expect("Skills should have been set")
     }
 
+    /// No requirement is available before the level table has been loaded.
+    pub(crate) fn level_exp(level: u8) -> Option<u64> {
+        LEVELS.get()?.get_exp_for_level(level)
+    }
+
     pub fn levels() -> &'static LevelMap {
         LEVELS.get().expect("Levels should have been set")
     }

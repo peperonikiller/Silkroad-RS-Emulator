@@ -358,6 +358,10 @@ fn a_held_bag_a_dead_player_or_an_unknown_list_refuses_a_scroll() {
 }
 
 fn app() -> (App, Entity, DetachedPeer) {
+    app_with_catalog(Some(parsed()))
+}
+
+fn app_with_catalog(catalog: Option<Catalog>) -> (App, Entity, DetachedPeer) {
     let runtime = std::sync::Arc::new(tokio::runtime::Runtime::new().unwrap());
     let pool = {
         let _inside = runtime.enter();
@@ -375,7 +379,14 @@ fn app() -> (App, Entity, DetachedPeer) {
         .add_message::<PlayerInputEvent<FinishLoading>>()
         .add_message::<PlayerInputEvent<NpcTalkRequest>>()
         .add_systems(Update, (craft_requests, advance).chain())
-        .add_systems(PostUpdate, announce);
+        .add_systems(
+            PostUpdate,
+            move |loaded: MessageReader<PlayerInputEvent<FinishLoading>>,
+                  talks: MessageReader<PlayerInputEvent<NpcTalkRequest>>,
+                  players: Query<(&Client, &Player, &mut KnownRecipes)>| {
+                announce_from(catalog.as_ref(), loaded, talks, players);
+            },
+        );
     let (connection, peer) = Connection::detached();
     let mut player = Player::for_test("crafter");
     player.character.state = SpawningState::Finished;
@@ -463,6 +474,35 @@ fn a_second_series_is_ignored_and_an_unknown_recipe_is_refused() {
     app.world_mut().write_message(PlayerInputEvent::new(player, make()));
     step(&mut app, 10);
     assert_eq!(replies(&peer), [CraftReply::Failure { error: codes::NO_SUCH_RECIPE }]);
+}
+
+#[test]
+fn saved_recipes_cannot_bypass_the_catalog_or_the_current_job() {
+    let (mut app, player, peer) = app();
+    // A lesson, a scroll, a disabled variant, an old job and an unknown ID.
+    let saved = BTreeSet::from([5, 11, 14, 15, 172]);
+    let mut known = app.world_mut().get_mut::<KnownRecipes>(player).unwrap();
+    known.ids = saved.clone();
+    known.announced = false;
+    for (job, expected) in [(2, vec![5, 11, 13, 16]), (0, vec![5, 11]), (1, vec![5, 11, 13, 15])] {
+        app.world_mut().get_mut::<Player>(player).unwrap().user.job = job;
+        step(&mut app, 10);
+        let packet = peer.sent().unwrap();
+        let list = packet.as_packet::<RecipeList>().unwrap();
+        assert_eq!(list.recipes.iter().map(|r| r.recipe).collect::<Vec<_>>(), expected);
+    }
+    assert_eq!(app.world().get::<KnownRecipes>(player).unwrap().ids, saved);
+}
+
+#[test]
+fn missing_catalog_leaves_the_recipe_list_pending() {
+    let (mut app, player, peer) = app_with_catalog(None);
+    app.world_mut().get_mut::<KnownRecipes>(player).unwrap().announced = false;
+    step(&mut app, 10);
+    assert!(peer.sent().is_none());
+    let known = app.world().get::<KnownRecipes>(player).unwrap();
+    assert!(!known.announced);
+    assert!(known.ids.contains(&5));
 }
 
 #[test]

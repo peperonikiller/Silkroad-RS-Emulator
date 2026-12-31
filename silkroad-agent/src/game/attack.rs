@@ -219,8 +219,10 @@ impl Attack {
         mut ready: impl FnMut(&RefSkillData) -> bool,
         support: Option<&ActiveStatusEffects>,
     ) -> Option<&'static RefSkillData> {
+        // Pandora (26873) has a single attack with chance 0 and uses it all the same.
+        let no_chances = !Self::attacks_of_monster(monster).any(|skill| skill.usage_chance > 0);
         let blows: Vec<_> = Self::skills_of_monster(monster).filter(|skill| {
-            skill.usage_chance > 0 && ready(skill) && (Self::damaging(skill)
+            (skill.usage_chance > 0 || no_chances && Self::damaging(skill)) && ready(skill) && (Self::damaging(skill)
                 || support.is_some_and(|status| monster_support::available(skill, status)))
         }).collect();
         let total = blows.iter().map(|skill| u32::from(skill.usage_chance)).sum();

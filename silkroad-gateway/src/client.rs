@@ -58,7 +58,12 @@ impl Client {
         let source = connection.remote_address().ip();
         let mut last_credentials = None;
         let mut first_ping = None;
+        let mut authenticated = None;
         loop {
+            // Drop the incoming packet and any cleartext credentials before waiting.
+            if let Some((account, creds)) = authenticated.take() {
+                Self::try_reserve_spot(&connection, &agent_servers, &login_provider, &cancel, account, &creds).await?;
+            }
             tokio::select! {
                 res = timeout(Duration::from_secs(300), connection.next_async()) => {
                     let Ok(packet) = res else {
@@ -117,8 +122,8 @@ impl Client {
                         };
 
                         match login_provider.try_login(source, &login.username, &login.password).await {
-                            LoginResult::Success(id) => {
-                                Self::try_reserve_spot(&connection, &agent_servers, id as u32, &creds).await?
+                            LoginResult::Success(account) => {
+                                authenticated = Some((account, creds));
                             },
                             LoginResult::MissingPasscode => {
                                 creds.password.clone_from(&login.password);
@@ -145,14 +150,15 @@ impl Client {
                             },
                         }
                     } else if let Some(input) = packet.as_packet::<SecurityCodeInput>() {
-                        let previous = last_credentials.as_ref();
-                        if let Some(previous) = previous {
+                        if let Some(previous) = last_credentials.as_ref() {
+                            if input.action != SecurityCodeAction::Enter {
+                                connection.send(SecurityCodeResponse::new(PasscodeAccountStatus::Ok, 2, 1))?;
+                                continue;
+                            }
                             let decoded_passcode =
                                 match PasscodeDecoder::get().decode_passcode(input.inner_size, &input.data) {
                                     Some(passcode) => passcode,
                                     None => {
-                                        // Maybe this should return a more fitting response code?
-                                        // Or should the client just be ditched?
                                         connection.send(SecurityCodeResponse::new(PasscodeAccountStatus::Ok, 2, 1))?;
                                         continue;
                                     },
@@ -163,16 +169,21 @@ impl Client {
                                 .await;
 
                             match result {
-                                LoginResult::Success(id) => {
+                                LoginResult::Success(account) => {
                                     connection.send(SecurityCodeResponse::success())?;
-                                    Self::try_reserve_spot(&connection, &agent_servers, id as u32, previous).await?;
+                                    authenticated = Some((account, LastCredentials {
+                                        username: previous.username.clone(),
+                                        password: String::new(),
+                                        shard: previous.shard,
+                                        first_ping: previous.first_ping,
+                                    }));
                                     last_credentials = None;
                                 },
                                 LoginResult::MissingPasscode => {
                                     error!("Player entered passcode but we somehow didn't use it.");
                                 },
-                                LoginResult::InvalidCredentials { .. } => {
-                                    connection.send(PasscodeRequiredResponse::passcode_invalid())?;
+                                LoginResult::InvalidCredentials { current_attempts, .. } => {
+                                    connection.send(SecurityCodeResponse::new(PasscodeAccountStatus::Ok, 2, current_attempts.min(255) as u8))?;
                                 },
                                 LoginResult::Unavailable => {
                                     connection.send(LoginResponse::error(SecurityError::Inspection))?;
@@ -226,7 +237,9 @@ impl Client {
     async fn try_reserve_spot(
         connection: &Connection,
         agent_servers: &AgentServerManager,
-        user_id: u32,
+        provider: &LoginProvider,
+        cancel: &CancellationToken,
+        account: crate::login::LoginDbResult,
         last_credentials: &LastCredentials,
     ) -> Result<()> {
         let server = match agent_servers.server_details(last_credentials.shard).await {
@@ -241,8 +254,11 @@ impl Client {
         if let Some(start) = last_credentials.first_ping {
             let elapsed = start.elapsed();
             let delay = loading_delay(elapsed);
-            tracing::info!(elapsed_ms = elapsed.as_millis() as u64, wait_ms = delay.as_millis() as u64,
-                "Gateway login handoff");
+            tracing::info!(
+                elapsed_ms = elapsed.as_millis() as u64,
+                wait_ms = delay.as_millis() as u64,
+                "Gateway login handoff"
+            );
             if !delay.is_zero() {
                 tokio::time::sleep(delay).await;
             }
@@ -251,9 +267,78 @@ impl Client {
             tracing::info!("Client disconnected before reservation");
             return Ok(());
         }
-        let result = agent_servers
-            .reserve(user_id, &last_credentials.username, last_credentials.shard)
-            .await;
+        let shard = last_credentials.shard;
+        let ticket = match agent_servers.queues.join(shard, account.id as u32) {
+            Ok(ticket) => ticket,
+            Err(error) => {
+                connection.send(LoginResponse::error(error))?;
+                return Ok(());
+            },
+        };
+        let mut announced = false;
+        let mut last_input = Instant::now();
+        let result = loop {
+            if connection.is_disconnected() || cancel.is_cancelled() {
+                return Ok(());
+            }
+            let (full, status) = ticket.status();
+            let first = status.current_position == 1;
+            if first {
+                if (full || announced) && !provider.still_valid(&last_credentials.username, &account).await {
+                    connection.send(LoginResponse::error(SecurityError::Inspection))?;
+                    return Ok(());
+                }
+                let result = agent_servers
+                    .reserve(account.id as u32, &last_credentials.username, shard)
+                    .await;
+                if !matches!(result, Ok(ReserveResponse::Full)) {
+                    break result;
+                }
+                ticket.full();
+            }
+            // Don't show a waiting dialog just because two normal logins overlap.
+            let (full, status) = ticket.status();
+            if full {
+                if !announced {
+                    connection.send(LoginResponse::error(SecurityError::loginqueue(
+                        status.total_in_queue,
+                        status.expected_wait_time,
+                    )))?;
+                    announced = true;
+                } else {
+                    connection.send(QueueUpdate {
+                        result: 1,
+                        status: Some(status),
+                    })?;
+                }
+            }
+            // Only the head polls capacity. Its departure wakes its successor
+            // immediately, even if several slots became available together.
+            let retry = Instant::now() + Duration::from_secs(if first || !full { 1 } else { 5 });
+            loop {
+                tokio::select! {
+                    _ = cancel.cancelled() => return Ok(()),
+                    _ = tokio::time::sleep_until(last_input + Duration::from_secs(300)) => return Ok(()),
+                    _ = ticket.turn.notified(), if !first => break,
+                    _ = tokio::time::sleep_until(retry) => break,
+                    packet = connection.next_async() => {
+                        let packet = packet?;
+                        if let Some(request) = packet.as_packet::<QueueRequest>() {
+                            if request.action == 1 {
+                                connection.send(QueueResponse { action: 1, result: 1, error: None })?;
+                                return Ok(());
+                            }
+                            connection.send(QueueResponse { action: 2, result: 2, error: Some(1) })?;
+                        } else if packet.as_packet::<KeepAlive>().is_some() {
+                            last_input = Instant::now();
+                        } else if packet.as_packet::<LoginRequest>().is_some() {
+                            connection.send(LoginResponse::error(SecurityError::AlreadyConnected))?;
+                            return Ok(());
+                        }
+                    }
+                }
+            }
+        };
         tracing::info!(result = reservation_label(&result), "Gateway reservation answered");
 
         match result {
@@ -263,6 +348,7 @@ impl Client {
             },
             Ok(result) => match result {
                 ReserveResponse::Success { token, .. } => {
+                    ticket.admitted();
                     let ip = server.ip();
                     let port = server.port();
                     debug!("Got a spot at {ip}:{port}");
@@ -276,11 +362,11 @@ impl Client {
                     })?
                 },
                 ReserveResponse::NotFound => connection.send(LoginResponse::error(SecurityError::Inspection))?,
-                ReserveResponse::Full => connection.send(LoginResponse::error(SecurityError::ServerFull))?,
+                ReserveResponse::Full => unreachable!("full reservations stay in the queue"),
                 ReserveResponse::Duplicate => connection.send(LoginResponse::error(SecurityError::AlreadyConnected))?,
                 ReserveResponse::Error(message) => {
                     debug!("Could not reserve spot: {message}");
-                    connection.send(LoginResponse::error(SecurityError::ServerFull))?
+                    connection.send(LoginResponse::error(SecurityError::Inspection))?
                 },
             },
         }

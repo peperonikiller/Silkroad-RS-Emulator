@@ -70,12 +70,15 @@ minutes = 120
 - 1032 lists the Gorgon as well, but its only objective is about the prophets, so only those count. 1030 and 1031 have a second objective without a text. It is left out.
 - 995, a quest of the field, lists its three monsters in another order than its objectives. The server counted Guards as Surveillants until this change.
 
+## Field equipment
+
+The [level assignments](../../configs/loot/level-tokens.ron) use `rigid-lv101-110` through level 140 inclusive. Its general equipment roll uses degree 11 classes (31?33, subject to pack availability). The [boss assignments](../../configs/loot/encounters.ron) are separate. A live field drop above level 110 still needs verification.
+
 ## Not built
 
 - The doors in the hall and the hideout (`STRUCTURE_JUPITER_*`, 38667 to 38711). The data has their places, but not what opens them. All ways are open.
 - The words of Baal and the notices about the portals, `UIIT_STT_JUPITER_*`. No known message shows a text by its key.
 - More entries with tickets.
-- Equipment from monsters above level 110. The tables end there.
 
 ## Tried with the official client
 

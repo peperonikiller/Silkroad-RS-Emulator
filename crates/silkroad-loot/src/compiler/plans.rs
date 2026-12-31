@@ -5,9 +5,29 @@ use crate::runtime::{
     MAX_DROPS_PER_DEATH,
 };
 use silkroad_data::characterdata::RefCharacterData;
+use silkroad_data::gold::GoldMap;
 use silkroad_definitions::type_id::{ObjectMonster, ObjectType};
 use std::collections::HashMap;
+use std::ops::RangeInclusive;
 use std::path::Path;
+
+fn gold_range(gold: &GoldMap, level: u8, extend: bool) -> Option<RangeInclusive<u32>> {
+    gold.range_for_level(level).or_else(|| {
+        if !extend || !(141..=190).contains(&level) {
+            return None;
+        }
+        // All 120 pairs twenty levels apart in Gold.csv and 1.696 levelgold.txt
+        // differ by (70, 147). Repeat the last cycle only for missing higher rows.
+        let cycles = (level - 121) / 20;
+        let base = gold.range_for_level(level - 20 * cycles)?;
+        if base.is_empty() {
+            return Some(base); // Preserve the compiler's reversed-range diagnostic.
+        }
+        let min = base.start().checked_add(70 * u32::from(cycles))?;
+        let max = base.end().checked_add(147 * u32::from(cycles))?;
+        Some(min..=max)
+    })
+}
 
 impl LootCompiler<'_> {
     pub(super) fn validate_level_assignments(&self, issues: &mut Vec<LootValidationIssue>) {
@@ -344,6 +364,21 @@ impl LootCompiler<'_> {
     ) -> HashMap<u32, CompiledMonsterPlan> {
         let mut plans = HashMap::new();
         let unique_drops = self.unique_drops(profiles, issues);
+        let mut bonuses = Vec::new();
+        if let Some(named) = &self.definitions.unique_loot {
+            for (seconds, name) in &named.value.respawn_bonuses {
+                let Some(entry) = profiles.get(name) else {
+                    issues.push(Self::issue_at(named.source.clone(), "unique bonus", Some(name.clone()), "unknown profile".into()));
+                    continue;
+                };
+                if *seconds == 0 || bonuses.last().is_some_and(|(prev, _)| prev >= seconds) {
+                    issues.push(Self::issue_at(named.source.clone(), "unique bonus", Some(name.clone()),
+                        "respawn thresholds must be positive and increasing".into()));
+                }
+                bonuses.push((*seconds, entry.profile.clone()));
+            }
+        }
+        let bonuses: std::sync::Arc<[(u64, CompiledProfile)]> = bonuses.into();
 
         for character in self.monsters.iter() {
             if !is_monster(character) {
@@ -392,11 +427,13 @@ impl LootCompiler<'_> {
             let unique = unique_drops.as_ref().filter(|_| is_lootable_unique(character)).map(|drops| UniqueLoot {
                 profiles: executed.iter().map(|name| self.without_replaced(name, &profiles[*name].profile)).collect(),
                 drops: drops.clone(),
+                bonuses: bonuses.clone(),
             });
 
             let uses_gold = compiled_profiles
                 .iter()
                 .chain(unique.iter().map(|unique| &*unique.drops))
+                .chain(unique.iter().flat_map(|unique| unique.bonuses.iter().map(|(_, profile)| profile)))
                 .flat_map(|profile| profile.rolls.iter())
                 .any(|roll| {
                     roll.pool
@@ -406,7 +443,7 @@ impl LootCompiler<'_> {
                 });
 
             let gold_range = if uses_gold {
-                match self.gold.range_for_level(character.level) {
+                match gold_range(self.gold, character.level, self.definitions.extend_gold_to_190) {
                     Some(range) if range.start() <= range.end() => Some((*range.start(), *range.end())),
                     Some(range) => {
                         issues.push(Self::issue_at(
@@ -433,6 +470,9 @@ impl LootCompiler<'_> {
 
             self.validate_equipment_matches(character, &compiled_profiles, executed_source.as_ref(), issues);
             if let (Some(unique), Some(named)) = (&unique, &self.definitions.unique_loot) {
+                for (_, profile) in unique.bonuses.iter() {
+                    self.validate_equipment_matches(character, std::slice::from_ref(profile), Some(&named.source), issues);
+                }
                 self.validate_equipment_matches(
                     character,
                     std::slice::from_ref(&*unique.drops),
@@ -488,7 +528,10 @@ impl LootCompiler<'_> {
         // Unique with every optional reward must leave room for ordinary drops.
         self.attach_assigned_groups(&mut plans, issues);
         for (id, plan) in &plans {
-            if plan.reserved_drops() >= MAX_DROPS_PER_DEATH {
+            let bonus = plan.unique.iter().flat_map(|u| u.bonuses.iter())
+                .map(|(_, p)| p.rolls.iter().fold(0usize, |n, r| n.saturating_add(r.attempts as usize)))
+                .max().unwrap_or(0);
+            if plan.reserved_drops().saturating_add(bonus) >= MAX_DROPS_PER_DEATH {
                 issues.push(self.issue("plan", Some(id.to_string()), "assigned rewards leave no room for world drops".into()));
             }
         }
@@ -590,4 +633,28 @@ fn is_monster(character: &RefCharacterData) -> bool {
             ObjectMonster::General
         ))))
     )
+}
+
+#[test]
+fn gold_extension_only_fills_missing_levels_from_141_through_190() {
+    use silkroad_data::gold::RefGold;
+    let gold = GoldMap::new(HashMap::from([
+        (121, RefGold { level: 121, min: 448, max: 941 }),
+        (130, RefGold { level: 130, min: 480, max: 1007 }),
+        (131, RefGold { level: 131, min: 483, max: 1014 }),
+        (140, RefGold { level: 140, min: 515, max: 1080 }),
+        (145, RefGold { level: 145, min: 500, max: 900 }),
+    ]));
+    assert_eq!(gold_range(&gold, 139, true), None);
+    assert_eq!(gold_range(&gold, 140, true), Some(515..=1080));
+    assert_eq!(gold_range(&gold, 141, false), None);
+    assert_eq!(gold_range(&gold, 141, true), Some(518..=1088));
+    assert_eq!(gold_range(&gold, 142, true), None); // No level 122 in this catalogue.
+    assert_eq!(gold_range(&gold, 145, true), Some(500..=900));
+    assert_eq!(gold_range(&gold, 160, true), Some(585..=1227));
+    assert_eq!(gold_range(&gold, 161, true), Some(588..=1235));
+    assert_eq!(gold_range(&gold, 180, true), Some(655..=1374));
+    assert_eq!(gold_range(&gold, 181, true), Some(658..=1382));
+    assert_eq!(gold_range(&gold, 190, true), Some(690..=1448));
+    assert_eq!(gold_range(&gold, 191, true), None);
 }

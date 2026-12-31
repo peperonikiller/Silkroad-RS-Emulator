@@ -180,12 +180,25 @@ fn unique_drop_audit() {
                 }
                 assert_eq!(roc_pieces, if id == 3877 { 3 } else { 0 });
                 match id {
-                    32767..=32768 => assert!((15..=25).contains(&silver) && gold_coins == 0),
-                    32769..=32770 => assert!((15..=25).contains(&silver) && gold_coins == 3),
-                    26681 | 26683 => assert!((30..=40).contains(&silver) && (5..=15).contains(&gold_coins)),
+                    32752..=32766 => assert_eq!((silver, gold_coins), (if (id - 32752) % 3 == 0 { 1 } else { 2 }, 0)),
+                    32767..=32768 => assert_eq!((silver, gold_coins), (5, 0)),
+                    32769..=32770 => assert_eq!((silver, gold_coins), (0, 3)),
+                    26681 => assert_eq!((silver, gold_coins), (0, 4)),
+                    26683 => assert_eq!((silver, gold_coins), (0, 6)),
+                    _ if matches!(m.common.id.as_str(),
+                        "MOB_BOSS_DUNGEON_CH_TIGERWOMAN" | "MOB_BOSS_DUNGEON_EU_KERBEROS" |
+                        "MOB_BOSS_DUNGEON_AM_IVY" | "MOB_BOSS_DUNGEON_OA_URUCHI" |
+                        "MOB_BOSS_DUNGEON_KK_ISYUTARU") => {
+                        assert_eq!(silver, 0);
+                        assert!(gold_coins <= 1);
+                    },
                     _ => assert_eq!((silver, gold_coins), (0, 0)),
                 }
-                assert_eq!(cards, usize::from(matches!(id,33626..=33633|33648..=33655)));
+                let expected_cards = match id {
+                    33626..=33633 | 33648..=33655 => usize::from(m.common.id.as_bytes().last().unwrap() - b'0'),
+                    _ => 0,
+                };
+                assert_eq!(cards, expected_cards, "{}", m.common.id);
                 bundles = bundles.max(gold_count);
             }
             if unique && degrees[0].is_empty() {
@@ -300,6 +313,95 @@ fn packed_fields_only_drop_the_equipment_of_their_people() {
             assert!(["_CH_", "_EU_"].iter().all(|people| codes.iter().any(|code| code.contains(people))));
         }
     }
+}
+
+// These rare paths cannot be verified by waiting for a natural drop.
+#[test]
+#[ignore = "requires SILKROAD_MEDIA_PK2"]
+fn packed_supplementary_drops_keep_unallocated_probability() {
+    struct Select(f64, bool);
+    impl silkroad_loot::LootRandom for Select {
+        fn below(&mut self, _: u64) -> u64 { 0 }
+        fn probability(&mut self, chance: f64) -> bool { chance == self.0 }
+        fn range(&mut self, min: u32, max: u32) -> u32 { if self.1 { max } else { min } }
+    }
+    let media = pk2_sync::sync::readonly::Pk2::open_readonly(
+        std::env::var_os("SILKROAD_MEDIA_PK2").unwrap(),
+        crate::world::BLOWFISH_KEY,
+    ).unwrap();
+    let monsters = Box::leak(Box::new(silkroad_data::characterdata::load_character_map(&media).unwrap()));
+    let gold = Box::leak(Box::new(silkroad_data::gold::load_gold_map(&media).unwrap()));
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../configs/loot");
+    let tables = LootTables::load_and_compile(&dir, 0.0, crate::world::packed_test_items(), monsters, gold).unwrap();
+    let hunter = monsters.find_code("MOB_TK_BONEHUNTER").unwrap();
+    for (chance, expected) in [(0.0, 0), (0.000005, 0), (0.00000001, 0), (4.45e-11, 1), (1.5e-14, 1)] {
+        let drops = tables.generate(hunter.common.ref_id, hunter.rarity, &mut Select(chance, true));
+        let gear = drops.iter().filter(|i| matches!(i.type_data, ItemTypeData::Equipment { .. })).collect::<Vec<_>>();
+        assert_eq!(gear.len(), expected);
+        for item in gear {
+            assert_eq!(item.reference.combat.degree(), 9);
+            assert!(item.reference.public_drop && matches!(item.reference.rarity, RefItemRarity::Seal));
+        }
+    }
+    let boss = monsters.find_code("MOB_BOSS_DUNGEON_CH_TIGERWOMAN").unwrap();
+    for (chance, high, expected) in [(0.0, true, 0), (0.1, false, 0), (0.1, true, 1)] {
+        let drops = tables.generate(boss.common.ref_id, boss.rarity, &mut Select(chance, high));
+        assert_eq!(drops.iter().filter(|i| i.reference.common.id == "ITEM_ETC_SD_TOKEN_04").count(), expected);
+    }
+}
+
+#[test]
+#[ignore = "requires SILKROAD_MEDIA_PK2"]
+fn packed_character_draws_and_unique_timer_bands() {
+    struct Pick(u64, bool);
+    impl silkroad_loot::LootRandom for Pick {
+        fn below(&mut self, bound: u64) -> u64 { self.0 % bound }
+        fn probability(&mut self, _: f64) -> bool { false }
+        fn range(&mut self, min: u32, max: u32) -> u32 { if self.1 { max } else { min } }
+    }
+    let media = pk2_sync::sync::readonly::Pk2::open_readonly(
+        std::env::var_os("SILKROAD_MEDIA_PK2").unwrap(),
+        crate::world::BLOWFISH_KEY,
+    ).unwrap();
+    let monsters = Box::leak(Box::new(silkroad_data::characterdata::load_character_map(&media).unwrap()));
+    let gold = Box::leak(Box::new(silkroad_data::gold::load_gold_map(&media).unwrap()));
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../configs/loot");
+    let tables = LootTables::load_and_compile(&dir, 0.0, crate::world::packed_test_items(), monsters, gold).unwrap();
+    let draw = |code, roll, high| {
+        let id = monsters.find_code(code).unwrap().common.ref_id;
+        tables.character_rewards(id, &mut Pick(roll, high))
+    };
+    assert_eq!(draw("MOB_CH_TIGERWOMAN", 813, true), ["ITEM_EVENT_GACHA_CARD"]);
+    assert_eq!(draw("MOB_RM_TAHOMET", 814, true), ["ITEM_EVENT_GACHA_CARD_PRE"; 3]);
+    assert!(draw("MOB_TK_BONELORD", 1328, true).is_empty());
+    assert_eq!(draw("MOB_TQ_WHITESNAKE", 140, true), ["ITEM_EVENT_GLOBAL_CHATTING"; 2]);
+    assert_eq!(draw("MOB_TQ_WHITESNAKE", 419, false), ["ITEM_EVENT_ARCHEMY_REINFORCE_RATIO_100"]);
+    assert!(draw("MOB_TQ_WHITESNAKE", 420, true).is_empty());
+    assert_eq!(draw("MOB_BOSS_DUNGEON_AM_IVY", 499, true).len(), 2);
+    assert!(draw("MOB_BOSS_DUNGEON_AM_IVY", 500, true).is_empty());
+    assert!(draw("MOB_BOSS_DUNGEON_AM_IVY", 0, false).is_empty());
+
+    let boss = monsters.find_code("MOB_CH_TIGERWOMAN").unwrap();
+    let counts = |seconds, summoned| {
+        let items = tables.generate_with_respawn(boss.common.ref_id, boss.rarity,
+            Kill { summoned, region: None }, seconds, &mut Pick(0, false));
+        assert!(items.len() <= 128);
+        assert!(!items.iter().any(|i| silkroad_loot::CHARACTER_ITEMS.contains(&i.reference.common.id.as_str())));
+        let gear = items.iter().filter(|i| matches!(i.type_data, ItemTypeData::Equipment { .. })).count();
+        let seals = items.iter().filter(|i| matches!(i.reference.rarity, RefItemRarity::Seal)).count();
+        let elixirs = items.iter().filter(|i| i.reference.common.id.contains("REINFORCE_RECIPE")).count();
+        let heaps = items.iter().filter(|i| matches!(i.type_data, ItemTypeData::Gold { .. })).count();
+        (gear, seals, elixirs, heaps)
+    };
+    // No optional chances succeed. Guaranteed bonus Seals still appear.
+    for (minutes, expected) in [
+        (0, (10, 0, 10, 15)), (89, (10, 0, 10, 15)), (90, (12, 0, 12, 15)),
+        (180, (13, 0, 13, 17)), (270, (15, 0, 15, 18)), (360, (16, 0, 16, 20)),
+        (720, (19, 1, 18, 20)), (1440, (22, 2, 20, 21)),
+    ] {
+        assert_eq!(counts(minutes * 60, false), expected, "{minutes} minutes");
+    }
+    assert_eq!(counts(86400, true), (0, 0, 0, 0));
 }
 
 struct Natural<'a>(&'a mut StdRng);

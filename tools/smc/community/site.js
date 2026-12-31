@@ -26,7 +26,7 @@ async function api(path,body){
     if(response.status===413)throw Error(path==="notices"||path==="cover"?"The image exceeds the upload limit.":"The request is too large. Shorten it and try again.");
     const data=await response.json().catch(()=>{throw Error("The server did not finish the request (HTTP "+response.status+"). Please try again.")});
     if(!response.ok)throw Error(data.error||"Request failed.");
-    if(body&&["login","signup","password","reset","logout"].includes(path)){
+    if(body&&["login","signup","password","passcode","reset","logout"].includes(path)){
         sessionEvents?.postMessage("refresh");
         if(path==="logout")clearAccountView();
     }
@@ -283,11 +283,32 @@ async function account(){
         (chars.length?`<p>Your highest-level listed character represents you on the forum. Select a guild name to view its members or manage its icons.</p><div class="roster">${chars.map(character).join("")}</div>`:
         `<div class="card"><h2>Your first character</h2><p>Sign in to Rusty with <strong>${e(user.username)}</strong> and create a character. Come back here after saving to manage its profile.</p>${btn("Refresh characters","#account")}</div>`);
 }
+function loginCode(){
+    const digits=(label,name,min=6)=>input(label,name,"password",
+        `data-digits inputmode="numeric" pattern="[0-9]{${min},8}" minlength="${min}" maxlength="8" autocomplete="off"`);
+    const action=user.hasPasscode?
+        '<label>Login code<select name="action"><option value="change">Change code</option><option value="disable">Disable code</option></select></label>':
+        hidden("action","enable");
+    return form("passcode",action+pass("current",true)+(user.hasPasscode?digits("Current code","previous",1):"")+
+        '<div data-new-code>'+digits("New code","code")+digits("Confirm new code","confirm")+'</div>',
+        user.hasPasscode?"Change code":"Enable code");
+}
+document.addEventListener("change",ev=>{
+    if(!ev.target.matches('form[data-action="passcode"] select'))return;
+    const f=ev.target.form,off=ev.target.value==="disable";
+    f.querySelector("[data-new-code]").hidden=off;
+    for(const field of f.querySelectorAll("[data-new-code] input")){field.disabled=off;field.value=""}
+    f.querySelector("button").textContent=translate(off?"Disable code":"Change code");
+    f.querySelector(".error").textContent="";
+});
 function security(){
     return `<div class="compact">${heading("Account settings","RustyRoad",link("My characters","#account"))}<section class="card">
     ${details([["Email",e(user.email)],["Game login",e(user.username)],["Email status",user.verified?"Confirmed":mail?"Unconfirmed":"Delivery off"]])}
     ${mail&&!user.verified?'<button data-op="resend">Send confirmation</button>':""}
     ${user.admin?(local?btn("Email delivery","#sender"):'<p>Manage email delivery on the server computer.</p>'):""}
+    <h2 class="panelgap">Secondary login code</h2>
+    <p><strong>${user.hasPasscode?"Enabled":"Disabled"}</strong> · The official game client asks for this code after your password. Use 6–8 digits. Keep it safe. You need it to change or disable the code.</p>
+    ${loginCode()}
     <h2 class="panelgap">Change password</h2><p>This changes both logins and signs you out of other browser sessions.</p>
     ${form("password",pass("current",true)+pass(),"Change password")}</section></div>`;
 }
@@ -373,6 +394,7 @@ document.addEventListener("submit",async ev=>{
             await api("sender",b);toast(b.action==="test"?"Check your inbox for a setup code.":"Delivery enabled. Confirm your own email from Account.");render();return;
         }
         const data=await api(action==="link"?"signup":action,b);
+        if(action==="passcode"){toast("Login code settings saved.");await render();return}
         if(action==="login" && (location.hash.startsWith("#mall") || location.hash==="#new/bugs" || location.hash==="#silk" || location.hash==="#sender" || location.hash.startsWith("#verify/")))render();
         else if(action==="thread")go("#topic/"+data.id);
         else if(action==="reply"){toast("Reply posted.");render()}
@@ -593,6 +615,7 @@ async function mall(currency="normal",category="all"){
 }
 document.addEventListener("change",ev=>{if(ev.target.id==="shopTab")go(ev.target.value)});
 document.addEventListener("input",ev=>{
+    if(ev.target.matches("input[data-digits]"))ev.target.value=ev.target.value.replace(/[^0-9]/g,"");
     if(ev.target.id!=="shopFilter")return;
     const term=ev.target.value.trim().toLowerCase();
     for(const card of document.querySelectorAll("[data-product]"))card.hidden=!card.dataset.product.toLowerCase().includes(term);

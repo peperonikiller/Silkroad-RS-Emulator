@@ -11,18 +11,27 @@ use tracing::{error, warn};
 /// reach the database or the attempt counters.
 const MAX_USERNAME_BYTES: usize = 64;
 
-#[derive(sqlx::FromRow, Clone)]
-struct LoginDbResult {
-    id: i32,
+#[derive(sqlx::FromRow, Clone, PartialEq)]
+pub(crate) struct LoginDbResult {
+    pub(crate) id: i32,
     password: String,
     passcode: Option<String>,
 }
 
+impl std::fmt::Debug for LoginDbResult {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("LoginDbResult([REDACTED])")
+    }
+}
+
 #[derive(Debug, PartialEq)]
 pub(crate) enum LoginResult {
-    Success(i32),
+    Success(LoginDbResult),
     MissingPasscode,
-    InvalidCredentials { max_attempts: u32, current_attempts: u32 },
+    InvalidCredentials {
+        max_attempts: u32,
+        current_attempts: u32,
+    },
     Blocked,
     /// The database could not answer. This says nothing about the credentials.
     Unavailable,
@@ -119,8 +128,8 @@ impl LoginLimits {
         }
     }
 
-    fn begin_passcode(&self, username: &str, now: Instant) -> bool {
-        self.state().passcodes.begin(&username.to_owned(), now).is_some()
+    fn begin_passcode(&self, username: &str, now: Instant) -> Option<u32> {
+        self.state().passcodes.begin(&username.to_owned(), now)
     }
 
     fn refund_passcode(&self, username: &str, now: Instant) {
@@ -201,6 +210,10 @@ impl LoginProvider {
         .await
     }
 
+    pub(crate) async fn still_valid(&self, username: &str, authenticated: &LoginDbResult) -> bool {
+        matches!(self.find_user(username).await, Ok(Some(current)) if current == *authenticated)
+    }
+
     pub async fn try_login(&self, source: IpAddr, username: &str, password: &str) -> LoginResult {
         if username.len() > MAX_USERNAME_BYTES {
             return self.limits.invalid(1);
@@ -228,7 +241,7 @@ impl LoginProvider {
             LoginResult::MissingPasscode
         } else {
             self.limits.signed_in(source, username);
-            LoginResult::Success(user.id)
+            LoginResult::Success(user)
         }
     }
 
@@ -239,10 +252,10 @@ impl LoginProvider {
         password: &str,
         passcode: &str,
     ) -> LoginResult {
-        if !self.limits.begin_passcode(username, Instant::now()) {
+        let Some(attempts) = self.limits.begin_passcode(username, Instant::now()) else {
             warn!(%source, "Refused a passcode after too many wrong attempts");
             return LoginResult::Blocked;
-        }
+        };
 
         let user = match self.find_user(username).await {
             Ok(user) => user,
@@ -252,7 +265,7 @@ impl LoginProvider {
                 return LoginResult::Unavailable;
             },
         };
-        let Some((user, stored)) = user.and_then(|user| user.passcode.clone().map(|stored| (user, stored))) else {
+        let Some((mut user, stored)) = user.and_then(|user| user.passcode.clone().map(|stored| (user, stored))) else {
             return self.limits.invalid(1);
         };
         if !check_password(password, &user.password).await {
@@ -263,24 +276,25 @@ impl LoginProvider {
             return self.limits.invalid(1);
         };
         if !check.valid {
-            return self.limits.invalid(1);
+            return self.limits.invalid(attempts);
         }
 
         if let Some(hashed) = check.upgrade {
-            // Only replace the value that was just checked. The login is valid
-            // either way, so a failure here is retried on the next one.
+            // Keep only the upgraded hash while waiting and reject concurrent edits.
             let update = sqlx::query("UPDATE users SET passcode = $1 WHERE id = $2 AND passcode = $3")
-                .bind(hashed)
+                .bind(&hashed)
                 .bind(user.id)
                 .bind(old)
                 .execute(&self.pool)
                 .await;
-            if let Err(error) = update {
-                warn!(%error, user_id = user.id, "Could not store the hashed passcode");
+            if !matches!(update, Ok(ref result) if result.rows_affected() == 1) {
+                self.limits.refund_passcode(username, Instant::now());
+                return LoginResult::Unavailable;
             }
+            user.passcode = Some(hashed);
         }
         self.limits.signed_in(source, username);
-        LoginResult::Success(user.id)
+        LoginResult::Success(user)
     }
 
     pub async fn register(&self, username: &str, password: &str, passcode: Option<&str>) -> RegistrationResult {
@@ -379,11 +393,11 @@ mod tests {
         for _ in 0..6 {
             limits.begin_password(ATTACKER, "victim", now);
             limits.refund_password(ATTACKER, "victim", now);
-            assert!(limits.begin_passcode("victim", now));
+            assert!(limits.begin_passcode("victim", now).is_some());
         }
-        assert!(!limits.begin_passcode("victim", now));
+        assert!(limits.begin_passcode("victim", now).is_none());
         limits.signed_in(OWNER, "victim");
-        assert!(limits.begin_passcode("victim", now));
+        assert!(limits.begin_passcode("victim", now).is_some());
     }
 
     #[test]
@@ -444,17 +458,28 @@ mod tests {
             .execute(&pool)
             .await?;
         let provider = LoginProvider::new(pool.clone(), LoginLimits::default());
-        assert_eq!(provider.try_login(OWNER, "player", "test-only").await, LoginResult::MissingPasscode);
+        assert_eq!(
+            provider.try_login(OWNER, "player", "test-only").await,
+            LoginResult::MissingPasscode
+        );
         assert!(matches!(
-            provider.try_login_passcode(OWNER, "player", "test-only", "000000").await,
+            provider
+                .try_login_passcode(OWNER, "player", "test-only", "000000")
+                .await,
             LoginResult::InvalidCredentials { .. }
         ));
         for _ in 0..2 {
-            assert_eq!(
-                provider.try_login_passcode(OWNER, "player", "test-only", "123456").await,
-                LoginResult::Success(1)
-            );
-            let stored: String = sqlx::query_scalar("SELECT passcode FROM users").fetch_one(&pool).await?;
+            let LoginResult::Success(account) = provider
+                .try_login_passcode(OWNER, "player", "test-only", "123456")
+                .await
+            else {
+                panic!("correct secondary code should be accepted");
+            };
+            assert_eq!(account.id, 1);
+            assert!(provider.still_valid("player", &account).await);
+            let stored: String = sqlx::query_scalar("SELECT passcode FROM users")
+                .fetch_one(&pool)
+                .await?;
             assert!(stored.starts_with("$2"));
         }
         Ok(())

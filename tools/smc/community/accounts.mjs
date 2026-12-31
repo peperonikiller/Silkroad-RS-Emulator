@@ -1,4 +1,4 @@
-import { randomBytes,createHash } from "node:crypto";
+import { randomBytes,createHash,timingSafeEqual } from "node:crypto";
 import bcrypt from "bcryptjs";
 
 export class InputError extends Error {
@@ -34,7 +34,7 @@ export async function transaction(pool,fn){
     catch(e){await c.query("ROLLBACK").catch(()=>{});throw e}
     finally{c.release()}
 }
-const accountFields="u.id,u.username,u.password,a.email,a.is_admin AS admin,a.verified";
+const accountFields=`u.id,u.username,u.password,(u.passcode IS NOT NULL) AS "hasPasscode",a.email,a.is_admin AS admin,a.verified`;
 const credentials=`SELECT ${accountFields}
     FROM road_accounts a JOIN users u ON u.id=a.user_id AND lower(u.email)=a.email `;
 const cookieName=secure=>secure?"__Host-rr":"rr_local";
@@ -172,6 +172,31 @@ export function accounts(pool,mail,history){
             if(path==="resend"){
                 requireThat(mail.enabled && !user.verified,"Confirmation is unavailable.");
                 await send(user,"verify");return {ok:true};
+            }
+            if(path==="passcode"){
+                const {action,code,confirm,previous}=body;
+                requireThat(["enable","change","disable"].includes(action),"Choose a login code setting.");
+                if(action!=="disable"){
+                    requireThat(typeof code==="string" && /^[0-9]{6,8}$/.test(code),"Enter 6–8 digits.");
+                    requireThat(code===confirm,"The new codes do not match.");
+                }
+                const {rows:[row]}=await pool.query("SELECT password,passcode FROM users WHERE id=$1",[user.id]);
+                requireThat(row && await bcrypt.compare(existing(body.current),row.password),denied,401);
+                requireThat((row.passcode===null)===(action==="enable"),"Settings changed. Refresh and try again.",409);
+                if(row.passcode!==null){
+                    requireThat(typeof previous==="string" && /^[0-9]{1,8}$/.test(previous),denied,401);
+                    // Legacy CLI codes are upgraded on game login. A change replaces them directly.
+                    const valid=row.passcode.startsWith("$2")
+                        ?await bcrypt.compare(previous,row.passcode)
+                        :timingSafeEqual(Buffer.from(digest(previous)),Buffer.from(digest(row.passcode)));
+                    requireThat(valid,denied,401);
+                }
+                const next=action==="disable"?null:await bcrypt.hash(code,12);
+                const changed=await pool.query(
+                    "UPDATE users SET passcode=$1 WHERE id=$2 AND password=$3 AND passcode IS NOT DISTINCT FROM $4",
+                    [next,user.id,row.password,row.passcode]);
+                requireThat(changed.rowCount===1,"Settings changed. Refresh and try again.",409);
+                return {ok:true};
             }
             if(path==="password"){
                 const old=existing(body.current),next=password(body.password);

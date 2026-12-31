@@ -14,6 +14,10 @@ pub(crate) const SUPPORTED_VERSION: u32 = 1;
 pub(crate) struct LootFileV1 {
     pub(crate) version: u32,
     #[serde(default)]
+    pub(crate) extend_gold_to_190: bool,
+    #[serde(default)]
+    pub(crate) character_rewards: Vec<crate::character::CharacterGroup>,
+    #[serde(default)]
     pub(crate) default_profile: Option<String>,
     #[serde(default)]
     pub(crate) pools: Vec<NamedPoolDef>,
@@ -56,6 +60,9 @@ pub(crate) struct AreaEquipmentDef {
 pub(crate) struct UniqueLootDef {
     pub(crate) profile: String,
     pub(crate) replaces: Vec<String>,
+    /// Minimum mean respawn in seconds and the one additional profile to use.
+    #[serde(default)]
+    pub(crate) respawn_bonuses: Vec<(u64, String)>,
 }
 
 /// Exact monster assignments are separate from level profiles and world equipment selectors.
@@ -253,6 +260,8 @@ impl<T> NamedDefinition<T> {
 /// All definitions merged across every discovered file.
 #[derive(Debug, Default)]
 pub(crate) struct MergedDefinitions {
+    pub(crate) character_rewards: Vec<crate::character::CharacterGroup>,
+    pub(crate) extend_gold_to_190: bool,
     pub(crate) default_profile: Option<NamedDefinition<String>>,
     pub(crate) pools: Vec<NamedDefinition<NamedPoolDef>>,
     pub(crate) profiles: Vec<NamedDefinition<NamedProfileDef>>,
@@ -403,6 +412,9 @@ fn merge_file(path: &Path, file: LootFileV1, merged: &mut MergedDefinitions, iss
             merged.default_profile = Some(NamedDefinition::new(path, 0, default_profile));
         }
     }
+
+    merged.extend_gold_to_190 |= file.extend_gold_to_190;
+    merged.character_rewards.extend(file.character_rewards);
 
     for (index, pool) in file.pools.into_iter().enumerate() {
         if let Some(existing) = merged.pools.iter().find(|other| other.value.name == pool.name) {

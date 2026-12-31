@@ -14,6 +14,7 @@ pub(crate) use fellow::growth::load as load_fellow_growth;
 mod health;
 mod logout;
 mod manage;
+mod transport_sale;
 pub(crate) use defence::{CombatPet, PetDefence};
 mod pet;
 pub(crate) mod raid;
@@ -96,6 +97,7 @@ pub(crate) fn install(app: &mut App) {
         .add_message::<PlayerInputEvent<CompanionRequest>>()
         .add_message::<PlayerInputEvent<DismissPet>>()
         .add_message::<PlayerInputEvent<PetReleaseRequest>>()
+        .add_message::<PlayerInputEvent<SellTransport>>()
         .add_message::<PlayerInputEvent<PetRenameRequest>>()
         .add_message::<PlayerInputEvent<PetSettingsRequest>>()
         .add_systems(
@@ -109,6 +111,7 @@ pub(crate) fn install(app: &mut App) {
                 commands::use_items,
                 commands::bag_operations,
                 manage::pet_requests,
+                transport_sale::requests,
                 world::advance,
                 combat::fight.before(super::damage::handle_damage),
                 health::suffer.before(super::damage::handle_damage).run_if(extras),

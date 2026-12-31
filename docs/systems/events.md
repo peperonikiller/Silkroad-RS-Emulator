@@ -15,7 +15,7 @@ This page lists the event systems. Each has its own page with the messages, rule
 | [Dungeon copies and party calls](dungeon-calls.md) | `dungeon-calls` | Works, but the only dungeon behind it is the Battlefield of Infinity | The same |
 | [Dungeon of Vicious Shadows](vicious-shadows.md) | `vicious-shadows` | On | The way to a ticket |
 | [Weekend gifts of So-Ok](../npc-quests.md#weekend-gifts-of-event-so-ok) | `weekend-gifts` | Three scrolls in the hours 11, 15, 19 and 23 on Friday, Saturday and Sunday, once per account, hour and day | Nothing. `[game.events.weekend-gifts]` changes days and hours |
-| Christmas socks, below | none | Not built. The owner has not decided yet | See below |
+| [Christmas socks](christmas-socks.md) | Dated schedule | Closed | Verified dates and gifts under `[game.events.christmas-socks]` and a source of socks |
 
 The switch `events` has no effect.
 
@@ -35,9 +35,9 @@ The handler is `00D9E880` with the jump table `00DA2724`. These kinds announce s
 
 Kind `0C0E` with 3, "Experience point increase event has begun.", and `0C0F` with 3, "... has ended.", are sent for the hour of more experience that the Snowflake goal of the winter event starts. Everybody in the world gets each of them once. More time for a running bonus is no new start. A player who comes later is not told. After a restart during that hour the start is announced again.
 
-## Not built: Christmas socks
+## Christmas socks
 
-A player would give Event So-Ok (`NPC_CH_EVENT_KISAENG1`) a red sock and get a gift. The owner has not decided whether this event comes back, so the server ignores the request and never sets its menu bit. The messages were read completely:
+A player gives Event So-Ok (`NPC_CH_EVENT_KISAENG1`) a red sock for one gift. The [exchange](christmas-socks.md) stays closed without a configured window and reward table.
 
 | ID | Direction | Layout | Client address |
 | --- | --- | --- | --- |
@@ -45,7 +45,7 @@ A player would give Event So-Ok (`NPC_CH_EVENT_KISAENG1`) a red sock and get a g
 | `70ED` | Request | empty | `00D47DA0` |
 | `B0ED` | Reply | `1`, or `2` and u16: 3 no socks, 4 no room in the bag | `00DC6290` |
 
-The greeting names So-Ok (`00D17AD0`). The item is `ITEM_ETC_E041225_RED_SOCKS` (3657). The game data has no drop, shop or quest that gives it, and no list of gifts. The owner would have to choose the dates, the source of the socks and the gifts.
+The greeting names So-Ok (`00D17AD0`). The item is `ITEM_ETC_E041225_RED_SOCKS` (3657). The game data has no drop, shop or quest that gives it, and no list of gifts.
 
 ## Rules for all events
 

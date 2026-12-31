@@ -383,6 +383,11 @@ fn footing(place: GlobalPosition, navmesh: &Navmesh) -> Option<GlobalPosition> {
 }
 
 impl UniqueTimers {
+    pub(super) fn mean_seconds(&self, id: u32) -> Option<u64> {
+        let range = &self.0.iter().find(|entry| entry.reference == id)?.interval;
+        Some(range.start() + (range.end() - range.start()) / 2)
+    }
+
     /// Use the normal spawn locations, death notices and duplicate checks.
     pub(crate) fn request_all(&mut self) -> usize {
         for entry in &mut self.0 {
@@ -583,6 +588,18 @@ fn unique_notices_reach_only_players_in_the_world() {
         assert!(peer.sent().is_none());
     }
     assert!(waiting.iter().all(|peer| peer.sent().is_none()));
+}
+
+#[test]
+fn loot_uses_the_configured_interval_even_when_the_live_timer_is_short() {
+    let timers = UniqueTimers(vec![UniqueSpawn {
+        reference: 1954,
+        timer: new_timer(&(15..=15)),
+        interval: 5400..=10800,
+        places: vec![],
+    }]);
+    assert_eq!(timers.mean_seconds(1954), Some(8100));
+    assert_eq!(timers.mean_seconds(1982), None);
 }
 
 /// A boss belongs to its timer alone. Nobody near, somebody near or somebody who comes back makes

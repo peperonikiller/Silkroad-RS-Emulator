@@ -106,7 +106,7 @@ More about kits, cures and states:
 - Moving an item between the bags is one transaction. Both bags are locked until it is stored. A rejected change leaves both as they were. If the answer of the database is lost, both stay locked and the player is disconnected.
 - A dropped item appears only after the change is stored, even if the player left in the meantime.
 - Pickup follows the same rules as by hand: owner, party share, quest item and room. A party share of the pet's owner goes into the pet. The share of another member goes into that member's own bag. Gold goes to the owner.
-- A pet's time starts at the first summon and runs in real time. The pet leaves when it ends. If its bag still holds items it can be summoned again, but only to take them out.
+- A pet's time starts at the first summon and runs in real time. The pet leaves when it ends. If its bag still holds items it can be summoned again, but only to take them out. An expired pet can withdraw into an empty slot or top up a matching stack with space. A full matching stack would swap the two stacks, so the server refuses that move until the owner extends the pet's time.
 - If the pets of a character cannot be loaded, the character still joins and every used scroll is refused. Then nothing tells a used scroll from a new one.
 - A scroll can hold a number that never belonged to a pet of its character. Such a scroll counts as unused, and its first use replaces the number and makes an empty pet. Until then it still cannot be sold or traded. If the pet exists but its data cannot be read, the scroll stays locked with `1803`.
 
@@ -279,11 +279,16 @@ With `pet_extras` on, these are added:
 | Price of goods | 10000 to buy. The local server estimates intercity sale prices. Local goods and the thief fence retain 5000 per unit. See [specialty prices](#specialty-prices) |
 | Count in one purchase | One stack, into one slot |
 
+## Dismissing a guild troop
+
+The 1.696 character tables have 2,100 entries of type 1/2/3/5, all on the 15 [guild mercenary](mercenaries.md) lines, levels 1–140. The pet window calls `00D43260` at `00AC7FB8` to send `725A` without a body. `B25A` at `00DE6CF0` reads a status byte and stops on 1. On failure it reads a two-byte error.
+
+The agent expires the current guild master's visible troop, sends `30C9` removal for each body and leaves the inventory unchanged. Group dismissal is inferred because the request carries no target ID. The server uses existing companion failures 4406 for an absent troop and 4407 for an unauthorized owner. A replay cannot dismiss another player's mercenaries. The 1.696 client has been observed to block the summon scroll locally, so testing dismissal via that client still requires a reachable source.
+
 ## Not built
 
 | ID | What is missing |
 | --- | --- |
-| 725A | Empty request. The pet window sends it to dismiss a companion of kind 5 (00AC7FB8). No system here creates such a companion, so it is never sent |
 | 70C7 | Sells the own transport to an NPC: u32 NPC, u8 3. The question "sell?" appears when the icon of the transport is dropped on an open shop (00CC5FF0, 00CC9A70, 00AD8670, 00AD8780). B0C7 is 1 and a u8 that the client ignores, or 2 and a u16 (00DD4B60): 4406 no transport, 4407 not controlled, 4409 riding, 440A cannot be sold, 440B carries special products. The menu entry is bit 0B of B045 (00DBF3CE). That it belongs to the stable keepers is inferred. The client shows the price from column 31 of the character data (00AD8AD6): donkey 240, horses 360, 630 and 900, trade transports 10. The client's hint `SRO_MSGTIP_67` confirms the stable: a transport without goods can be sold there. **Not built:** a horse disappears when its rider gets off, so only trade transports are left, for 10 gold. Here the scroll calls its transport again and can be sold itself |
 | 70C0 | NPC u32. B0C0 is 1, or 2 and a u16. REA finds no caller of the sender 00893BD0, so it is never sent |
 | 715F | Not a pet request, see below |
@@ -307,6 +312,7 @@ The game data contains 69 pickup pet scrolls. Six of them, items 35579 to 35584,
 6. Teleport with the pet out. Log out with items in it, log in and summon it.
 7. With an active pickup pet carrying an item, try to sell, drop, store and trade its scroll. All must fail. Dismiss it, deposit the scroll and switch characters on the same account. Verify the name in storage, withdraw, summon and check its bag. Reconnect and repeat the bag check. Empty the bag, dismiss the pet and sell the scroll. Check that no buyback entry appears and the pet stays gone after login.
 8. Use the time extension on the scroll while the pet is out and while it is away.
+9. Give a Monkey three small MP potions. Keep stacks of 50 and 48 in the player bag. After expiry, summon the Monkey and move its three onto the 50. Both counts should stay put. Moving them onto the 48 should leave one in the pet and 50 in the bag. Move the last potion into an empty player slot and check both bags after reconnecting.
 
 For transports the switch `jobs` must be on too, which is the default:
 

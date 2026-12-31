@@ -4,6 +4,8 @@ The [local SMC](../tools/smc/README.md#server-notices) checks the cluster for an
 
 During a map change the official client can still process a notice while the chat window is absent. A reverse return crash entered the notice handler at `00D9B373` and failed during its window lookup at `0088B14E`. Skip timed broadcasts for that recipient until FinishLoading. Replaying an old warning or caravan phase could give the player incorrect information.
 
+The same holds for every message whose handler looks up the windows `0xB0` (`0088B130`) or `0xB1` (`0088B440`) without checking that they exist: guild (`38F5`, `3102`, `3109`, `30FF`), friends (`3B07`, `7302`, `B302`, `B310`, `B311`) and invitations (`3080`). On 30 December a client closed at `00511666` because a friend signed in while it changed maps. The client builds these windows (`0086BFE0`) right after it sends `34C6`, so `SpawningState::Finished` is a safe sign. Guild, party, mail and union messages already wait for it. The friends system does since then.
+
 ## Official client evidence
 
 Static inspection of the Windows iSRO 1.696 executable identified the following path. Addresses are virtual addresses for that build.

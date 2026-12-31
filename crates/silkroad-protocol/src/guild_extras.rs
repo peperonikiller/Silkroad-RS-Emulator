@@ -44,6 +44,24 @@ pub struct NoticeRequest {
     pub text: String,
 }
 
+/// Writer 00D2CCD5. One ability bit or zero for reset.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, ByteSize, Packet, PartialEq, Eq)]
+#[packet(opcode = 0x7259)]
+pub struct MercenaryAbilityRequest {
+    pub npc: u32,
+    pub ability: u8,
+}
+
+/// Reader 00DE30A0. A success immediately changes the client's guild state.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, ByteSize, Packet, PartialEq, Eq)]
+#[packet(opcode = 0xb259)]
+pub enum MercenaryAbilityReply {
+    #[silkroad(value = 1)]
+    Success { ability: u8 },
+    #[silkroad(value = 2)]
+    Failure { error: u16 },
+}
+
 /// Writer 00D403F0.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, ByteSize, Packet)]
 #[packet(opcode = 0x7258)]
@@ -340,6 +358,8 @@ impl GuildExtrasRegistryExt for skrillax_stream::registry::PacketRegistryBuilder
     fn register_guild_extras_packets(self) -> Self {
         self.register_incoming::<NoticeRequest>()
             .register_incoming::<ContributeRequest>()
+            .register_incoming::<MercenaryAbilityRequest>()
+            .register_outgoing::<MercenaryAbilityReply>()
             .register_incoming::<LevelUpRequest>()
             .register_incoming::<TitleRequest>()
             .register_incoming::<StorageOpen>()

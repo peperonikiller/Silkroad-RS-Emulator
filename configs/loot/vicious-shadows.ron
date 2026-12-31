@@ -1,15 +1,15 @@
-// The five bosses of the Dungeon of Vicious Shadows also leave what the unique of the same name leaves
+// The five bosses of the Dungeon of Vicious Shadows also leave the material drops of their counterpart
 // in the field. Local choice, see docs/systems/vicious-shadows.md.
 (
     version: 1,
     pools: [],
     profiles: [],
     level_assignments: [],
-    monster_assignments: [
-        (monster: "MOB_BOSS_DUNGEON_CH_TIGERWOMAN", mode: Add, profile: "prof-mob-mob-ch-tigerwoman"),
-        (monster: "MOB_BOSS_DUNGEON_EU_KERBEROS", mode: Add, profile: "prof-mob-mob-eu-kerberos"),
-        (monster: "MOB_BOSS_DUNGEON_AM_IVY", mode: Add, profile: "prof-mob-mob-am-ivy"),
-        (monster: "MOB_BOSS_DUNGEON_OA_URUCHI", mode: Add, profile: "prof-mob-mob-oa-uruchi"),
-        (monster: "MOB_BOSS_DUNGEON_KK_ISYUTARU", mode: Add, profile: "prof-mob-mob-kk-isyutaru"),
+    extra_rewards: [
+        (source: Monsters(["MOB_BOSS_DUNGEON_CH_TIGERWOMAN"]), profile: "prof-mob-mob-ch-tigerwoman", copies: (min: 1, max: 1)),
+        (source: Monsters(["MOB_BOSS_DUNGEON_EU_KERBEROS"]), profile: "prof-mob-mob-eu-kerberos", copies: (min: 1, max: 1)),
+        (source: Monsters(["MOB_BOSS_DUNGEON_AM_IVY"]), profile: "prof-mob-mob-am-ivy", copies: (min: 1, max: 1)),
+        (source: Monsters(["MOB_BOSS_DUNGEON_OA_URUCHI"]), profile: "prof-mob-mob-oa-uruchi", copies: (min: 1, max: 1)),
+        (source: Monsters(["MOB_BOSS_DUNGEON_KK_ISYUTARU"]), profile: "prof-mob-mob-kk-isyutaru", copies: (min: 1, max: 1)),
     ],
 )

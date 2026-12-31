@@ -9,6 +9,7 @@ use crate::{
 use bevy::prelude::*;
 use silkroad_game_base::SpawningState;
 use silkroad_protocol::{character::FinishLoading, community::*};
+use skrillax_stream::stream::DynamicPacket;
 use sqlx::PgPool;
 use std::{
     collections::{HashMap, HashSet, VecDeque},
@@ -52,14 +53,14 @@ impl Op {
             _ => None,
         }
     }
-    fn fail(&self, client: &Client, reason: u16) {
+    fn failure(&self, reason: u16) -> DynamicPacket {
         match self {
-            Self::Load => client.send(FriendListInfo::new(vec![FriendListGroup::not_assigned()], vec![])),
-            Self::Link(_) => client.send(AddFriendReply::Failure { reason, refusal: None }),
-            Self::Remove(_) => client.send(DeleteFriendReply::Failure { reason }),
-            Self::Create(_) => client.send(CreateGroupReply::Failure { reason }),
-            Self::Delete(_) => client.send(DeleteGroupReply::Failure { reason }),
-            Self::Move(..) => client.send(MoveFriendReply::Failure { reason }),
+            Self::Load => FriendListInfo::new(vec![FriendListGroup::not_assigned()], vec![]).into(),
+            Self::Link(_) => AddFriendReply::Failure { reason, refusal: None }.into(),
+            Self::Remove(_) => DeleteFriendReply::Failure { reason }.into(),
+            Self::Create(_) => CreateGroupReply::Failure { reason }.into(),
+            Self::Delete(_) => DeleteGroupReply::Failure { reason }.into(),
+            Self::Move(..) => MoveFriendReply::Failure { reason }.into(),
         }
     }
 }
@@ -240,6 +241,14 @@ struct Session {
     /// With the names that this client shows.
     friends: HashMap<u32, String>,
     ready: bool,
+    /// Messages for a client that is changing maps. All of them use the
+    /// Community window (0088B440), which does not exist then.
+    held: Vec<DynamicPacket>,
+}
+impl Session {
+    fn new(entity: Entity, name: String) -> Self {
+        Self { entity, name, friends: HashMap::new(), ready: false, held: Vec::new() }
+    }
 }
 struct Invitation {
     from: u32,
@@ -276,21 +285,34 @@ pub(super) struct Directory {
 type Players<'w, 's> = Query<'w, 's, (Entity, &'static Client, &'static Player)>;
 
 impl Directory {
-    fn client<'a>(&self, players: &'a Players, id: u32) -> Option<&'a Client> {
+    /// The client of this character, and whether its screen is ready.
+    fn client<'a>(&self, players: &'a Players, id: u32) -> Option<(&'a Client, bool)> {
         let entry = self.sessions.get(&id)?;
         let (_, client, player) = players.get(entry.entity).ok()?;
-        (player.character.id == id).then_some(client)
+        (player.character.id == id).then_some((client, player.character.state == SpawningState::Finished))
     }
-    fn presence(&self, players: &Players, who: u32, offline: bool) {
-        for (&id, session) in &self.sessions {
-            if session.friends.contains_key(&who) {
-                if let Some(c) = self.client(players, id) {
-                    c.send(FriendUpdate::Presence {
-                        character: who,
-                        offline,
-                    });
-                }
-            }
+    /// Sends it now, or in the same order when the map change is over.
+    fn send(&mut self, players: &Players, id: u32, packet: impl Into<DynamicPacket>) {
+        let Some((client, seen)) = self.client(players, id) else { return };
+        let Some(session) = self.sessions.get_mut(&id) else { return };
+        if seen && session.held.is_empty() {
+            client.send(packet.into());
+        } else {
+            session.held.push(packet.into());
+        }
+    }
+    fn release(&mut self, players: &Players) {
+        let waiting = self.sessions.iter().filter(|(_, session)| !session.held.is_empty());
+        for id in waiting.map(|(id, _)| *id).collect::<Vec<_>>() {
+            let Some((client, true)) = self.client(players, id) else { continue };
+            let held = self.sessions.get_mut(&id).map(|session| std::mem::take(&mut session.held));
+            held.into_iter().flatten().for_each(|packet| client.send(packet));
+        }
+    }
+    fn presence(&mut self, players: &Players, who: u32, offline: bool) {
+        let viewers = self.sessions.iter().filter(|(_, session)| session.friends.contains_key(&who));
+        for id in viewers.map(|(id, _)| *id).collect::<Vec<_>>() {
+            self.send(players, id, FriendUpdate::Presence { character: who, offline });
         }
     }
     /// Who still shows an older name of this character.
@@ -298,34 +320,24 @@ impl Directory {
         let old = |session: &Session| session.ready && session.friends.get(&who).is_some_and(|known| known != name);
         self.sessions.iter().filter(|(_, session)| old(session)).map(|(id, _)| *id).collect()
     }
-    fn refuse(&self, players: &Players, invite: &Invitation, kind: u8) {
+    fn refuse(&mut self, players: &Players, invite: &Invitation, kind: u8) {
         // DC5060 closes prompt 0x27 for a canceled invitation on the receiving side.
         for (recipient, other) in invite.recipients(kind) {
-            if let Some(client) = self.client(players, recipient) {
-                let name = self.sessions.get(&other).map(|s| s.name.clone()).unwrap_or_default();
-                client.send(AddFriendReply::Failure {
-                    reason: refusal::REFUSED,
-                    refusal: Some(FriendRefusal { kind, name }),
-                });
-            }
+            let name = self.sessions.get(&other).map(|s| s.name.clone()).unwrap_or_default();
+            let refusal = Some(FriendRefusal { kind, name });
+            self.send(players, recipient, AddFriendReply::Failure { reason: refusal::REFUSED, refusal });
         }
     }
     /// The time is over. Only kind 2 of a refusal closes the question (00DC52B8) of
     /// the invited player, so that side still gets one.
-    fn unanswered(&self, players: &Players, invite: &Invitation) {
-        if let Some(client) = self.client(players, invite.from) {
-            client.send(AddFriendReply::Failure { reason: refusal::NO_ANSWER, refusal: None });
-        }
-        if let Some(client) = self.client(players, invite.to) {
-            let name = self.sessions.get(&invite.from).map(|s| s.name.clone()).unwrap_or_default();
-            client.send(AddFriendReply::Failure {
-                reason: refusal::REFUSED,
-                refusal: Some(FriendRefusal { kind: 2, name }),
-            });
-        }
+    fn unanswered(&mut self, players: &Players, invite: &Invitation) {
+        self.send(players, invite.from, AddFriendReply::Failure { reason: refusal::NO_ANSWER, refusal: None });
+        let name = self.sessions.get(&invite.from).map(|s| s.name.clone()).unwrap_or_default();
+        let refusal = Some(FriendRefusal { kind: 2, name });
+        self.send(players, invite.to, AddFriendReply::Failure { reason: refusal::REFUSED, refusal });
     }
-    /// The other player and its client, or the reason why it cannot be asked.
-    fn askable<'a>(&self, players: &'a Players, id: u32, name: &str) -> Result<(u32, &'a Client), u16> {
+    /// The other player, or the reason why it cannot be asked.
+    fn askable(&self, players: &Players, id: u32, name: &str) -> Result<u32, u16> {
         let me = &self.sessions[&id];
         let target = self.sessions.iter().find(|(_, s)| s.name.eq_ignore_ascii_case(name.trim()));
         let Some((&to, other)) = target.filter(|(to, _)| **to != id) else { return Err(refusal::NOT_HERE) };
@@ -343,18 +355,19 @@ impl Directory {
             return Err(refusal::ALREADY_ASKED);
         }
         let ready = me.ready && other.ready;
-        self.client(players, to).filter(|_| ready).map(|peer| (to, peer)).ok_or(refusal::NOT_HERE)
+        self.client(players, to).filter(|_| ready).map(|_| to).ok_or(refusal::NOT_HERE)
     }
     fn expire(&mut self, players: &Players, now: Duration) {
         let mut index = 0;
         while index < self.requests.len() {
             let r = &self.requests[index];
-            if r.expires <= now && self.sessions.contains_key(&r.from) && self.sessions.contains_key(&r.to) {
+            let here = self.sessions.contains_key(&r.from) && self.sessions.contains_key(&r.to);
+            if r.expires <= now && here {
                 let request = self.requests.swap_remove(index);
                 self.unanswered(players, &request);
-            } else if !self.sessions.contains_key(&r.from) || !self.sessions.contains_key(&r.to) {
-                self.refuse(players, r, 2);
-                self.requests.swap_remove(index);
+            } else if !here {
+                let request = self.requests.swap_remove(index);
+                self.refuse(players, &request, 2);
             } else {
                 index += 1;
             }
@@ -363,9 +376,7 @@ impl Directory {
     fn queue(&mut self, players: &Players, owner: u32, op: Op) {
         let Some(s) = self.sessions.get(&owner) else { return };
         if self.queue.iter().filter(|j| j.owner == owner).count() >= 8 {
-            if let Some(c) = self.client(players, owner) {
-                op.fail(c, INVALID);
-            }
+            self.send(players, owner, op.failure(INVALID));
             return;
         }
         self.queue.push_back(Job {
@@ -375,7 +386,7 @@ impl Directory {
         });
     }
     fn request(&mut self, players: &Players, entity: Entity, cmd: &FriendCommand, now: Duration) {
-        let Ok((_, client, p)) = players.get(entity) else {
+        let Ok((_, _, p)) = players.get(entity) else {
             return;
         };
         let id = p.character.id;
@@ -388,7 +399,7 @@ impl Directory {
         let op = match cmd {
             FriendCommand::Add(AddFriend { name }) => {
                 match self.askable(players, id, name) {
-                    Ok((to, peer)) => {
+                    Ok(to) => {
                         self.next = self.next.wrapping_add(1).max(1);
                         let name = me.name.clone();
                         self.requests.push(Invitation {
@@ -397,9 +408,9 @@ impl Directory {
                             request: self.next,
                             expires: now + ANSWER_TIME,
                         });
-                        peer.send(FriendInvite { request: self.next, sender: id, name });
+                        self.send(players, to, FriendInvite { request: self.next, sender: id, name });
                     },
-                    Err(reason) => client.send(AddFriendReply::Failure { reason, refusal: None }),
+                    Err(reason) => self.send(players, id, AddFriendReply::Failure { reason, refusal: None }),
                 }
                 return;
             },
@@ -424,12 +435,13 @@ impl Directory {
     }
     fn complete(&mut self, players: &Players, job: Job, outcome: Outcome) {
         let owner = job.owner;
-        let actor = self
-            .client(players, owner)
-            .filter(|_| self.sessions[&owner].entity == job.session);
+        // An answer is only for the visit that asked.
+        let asked = self.sessions.get(&owner).is_some_and(|session| session.entity == job.session);
         match (&job.op, outcome) {
             (Op::Load, Outcome::Roster(mut roster)) => {
-                let Some(client) = actor else { return };
+                if !asked {
+                    return;
+                }
                 for f in &mut roster.friends {
                     f.offline = !self.sessions.contains_key(&f.char_id);
                 }
@@ -440,14 +452,13 @@ impl Directory {
                     // adds the groups to those it has.
                     roster.groups.clear();
                 }
-                client.send(roster);
+                self.send(players, owner, roster);
             },
             (Op::Link(to), Outcome::Added(entries)) => {
-                if let Some(c) = actor {
-                    c.send(AddFriendReply::Success);
+                if asked {
+                    self.send(players, owner, AddFriendReply::Success);
                 }
                 for id in [owner, *to] {
-                    let Some(c) = self.client(players, id) else { continue };
                     let Some(s) = self.sessions.get_mut(&id).filter(|s| s.ready) else {
                         continue;
                     };
@@ -457,56 +468,49 @@ impl Directory {
                         &entries[0]
                     };
                     if s.friends.insert(f.char_id, f.name.clone()).is_none() {
-                        c.send(FriendUpdate::Added {
-                            character: f.char_id,
-                            name: f.name.clone(),
-                            model: f.char_model,
-                        });
-                        if !self.sessions.contains_key(&f.char_id) {
-                            c.send(FriendUpdate::Presence {
-                                character: f.char_id,
-                                offline: true,
-                            });
+                        let character = f.char_id;
+                        let added = FriendUpdate::Added { character, name: f.name.clone(), model: f.char_model };
+                        self.send(players, id, added);
+                        if !self.sessions.contains_key(&character) {
+                            self.send(players, id, FriendUpdate::Presence { character, offline: true });
                         }
                     }
                 }
             },
             (Op::Remove(other), Outcome::Done) => {
-                if let Some(c) = actor {
-                    c.send(DeleteFriendReply::Success { character: *other });
+                if asked {
+                    self.send(players, owner, DeleteFriendReply::Success { character: *other });
                 }
                 for (id, character) in [(owner, *other), (*other, owner)] {
                     if self.sessions.get_mut(&id).is_some_and(|s| s.friends.remove(&character).is_some()) {
-                        if let Some(c) = self.client(players, id) {
-                            c.send(FriendUpdate::Removed { character });
-                        }
+                        self.send(players, id, FriendUpdate::Removed { character });
                     }
                 }
             },
             (Op::Create(name), Outcome::Created(group)) => {
-                if let Some(c) = actor {
-                    c.send(CreateGroupReply::Success {
+                if asked {
+                    self.send(players, owner, CreateGroupReply::Success {
                         group,
                         name: name.clone(),
                     });
                 }
             },
             (Op::Delete(group), Outcome::Done) => {
-                if let Some(c) = actor {
-                    c.send(DeleteGroupReply::Success { group: *group });
+                if asked {
+                    self.send(players, owner, DeleteGroupReply::Success { group: *group });
                 }
             },
             (Op::Move(character, group), Outcome::Done) => {
-                if let Some(c) = actor {
-                    c.send(MoveFriendReply::Success {
+                if asked {
+                    self.send(players, owner, MoveFriendReply::Success {
                         character: *character,
                         group: *group,
                     });
                 }
             },
             (_, Outcome::Failed(reason)) => {
-                if let Some(c) = actor {
-                    job.op.fail(c, reason);
+                if asked {
+                    self.send(players, owner, job.op.failure(reason));
                 }
             },
             _ => unreachable!("operation and result are paired by the database task"),
@@ -586,6 +590,7 @@ pub(super) fn update(
         state.sessions.remove(&id);
         state.presence(&players, id, true);
     }
+    state.release(&players);
     state.expire(&players, now);
     for e in joined.read() {
         let Ok((entity, _, p)) = players.get(e.player) else {
@@ -598,15 +603,7 @@ pub(super) fn update(
         if state.sessions.get(&id).is_some_and(|s| s.entity == entity) {
             continue;
         }
-        state.sessions.insert(
-            id,
-            Session {
-                entity,
-                name: p.character.name.clone(),
-                friends: HashMap::new(),
-                ready: false,
-            },
-        );
+        state.sessions.insert(id, Session::new(entity, p.character.name.clone()));
         state.presence(&players, id, false);
         for viewer in state.outdated(id, &p.character.name) {
             state.queue(&players, viewer, Op::Load);
@@ -622,6 +619,8 @@ pub(super) fn update(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    type Row = (Entity, &'static Client, &'static Player);
 
     #[test]
     fn accept_requires_live_request_and_recipient() {
@@ -655,7 +654,6 @@ mod tests {
     #[test]
     fn friends_hear_a_new_name_when_its_owner_is_back() {
         use crate::chat::fixture::{join, received};
-        use bevy::ecs::system::RunSystemOnce;
         let mut app = App::new();
         let (one, peer) = join(&mut app, 1, "P1");
         let mut state = Directory::default();
@@ -663,18 +661,15 @@ mod tests {
             let friend = FriendListEntry::new(2, name.into(), 1907, 7, true);
             Outcome::Roster(FriendListInfo::new(vec![FriendListGroup::not_assigned()], vec![friend]))
         };
-        let load = move || Job { owner: 1, session: one, op: Op::Load };
-        let session = Session { entity: one, name: "P1".into(), friends: HashMap::new(), ready: false };
-        state.sessions.insert(1, session);
-        app.world_mut()
-            .run_system_once(move |players: Players| {
-                state.complete(&players, load(), roster("Old"));
-                assert!(state.outdated(2, "Old").is_empty() && state.outdated(3, "New").is_empty());
-                assert_eq!(state.outdated(2, "New"), [1]);
-                state.complete(&players, load(), roster("New"));
-                assert!(state.outdated(2, "New").is_empty());
-            })
-            .unwrap();
+        let load = || Job { owner: 1, session: one, op: Op::Load };
+        state.sessions.insert(1, Session::new(one, "P1".into()));
+        let mut rows = app.world_mut().query::<Row>();
+        let players = rows.query(app.world());
+        state.complete(&players, load(), roster("Old"));
+        assert!(state.outdated(2, "Old").is_empty() && state.outdated(3, "New").is_empty());
+        assert_eq!(state.outdated(2, "New"), [1]);
+        state.complete(&players, load(), roster("New"));
+        assert!(state.outdated(2, "New").is_empty());
         let lists: Vec<_> = received::<FriendListInfo>(&peer)
             .into_iter()
             .map(|list| (list.groups.len(), list.friends[0].name.clone(), list.friends[0].group_id))
@@ -698,42 +693,38 @@ mod tests {
     #[test]
     fn each_failed_request_names_its_reason() {
         use crate::chat::fixture::join;
-        use bevy::ecs::system::RunSystemOnce;
         let mut app = App::new();
         let people: Vec<_> = (1..=4).map(|id| join(&mut app, id, &format!("P{id}"))).collect();
         let mut state = Directory::default();
         for (id, (entity, _)) in (1..).zip(&people) {
-            let session = Session { entity: *entity, name: format!("P{id}"), friends: HashMap::new(), ready: true };
-            state.sessions.insert(id, session);
+            state.sessions.insert(id, Session { ready: true, ..Session::new(*entity, format!("P{id}")) });
         }
         let start = Duration::from_secs(1);
         let actors: Vec<_> = people.iter().map(|(entity, _)| *entity).collect();
-        let ask = move |state: &mut Directory, players: &Players, from: usize, name: &str| {
+        let ask = |state: &mut Directory, players: &Players, from: usize, name: &str| {
             state.request(players, actors[from - 1], &FriendCommand::Add(AddFriend { name: name.into() }), start);
         };
-        app.world_mut()
-            .run_system_once(move |players: Players| {
-                ask(&mut state, &players, 1, "Nobody");
-                ask(&mut state, &players, 1, "p1");
-                state.sessions.get_mut(&1).unwrap().friends.insert(2, "P2".into());
-                ask(&mut state, &players, 1, "P2");
-                state.sessions.get_mut(&3).unwrap().friends = (100..150).map(|id| (id, String::new())).collect();
-                ask(&mut state, &players, 1, "P3");
-                ask(&mut state, &players, 3, "P1");
-                assert!(state.requests.is_empty());
-                // One question at a time, and nobody answers it.
-                ask(&mut state, &players, 1, " p4 ");
-                ask(&mut state, &players, 2, "P4");
-                state.expire(&players, start + ANSWER_TIME - Duration::from_millis(1));
-                assert_eq!(state.requests.len(), 1);
-                state.expire(&players, start + ANSWER_TIME);
-                assert!(state.requests.is_empty());
-                // Somebody says no.
-                ask(&mut state, &players, 2, "P4");
-                let answer = FriendAnswer { request: state.next, sender: 2, accept: 0 };
-                state.request(&players, players.iter().find(|p| p.2.character.id == 4).unwrap().0, &FriendCommand::Answer(answer), start);
-            })
-            .unwrap();
+        let mut rows = app.world_mut().query::<Row>();
+        let players = rows.query(app.world());
+        ask(&mut state, &players, 1, "Nobody");
+        ask(&mut state, &players, 1, "p1");
+        state.sessions.get_mut(&1).unwrap().friends.insert(2, "P2".into());
+        ask(&mut state, &players, 1, "P2");
+        state.sessions.get_mut(&3).unwrap().friends = (100..150).map(|id| (id, String::new())).collect();
+        ask(&mut state, &players, 1, "P3");
+        ask(&mut state, &players, 3, "P1");
+        assert!(state.requests.is_empty());
+        // One question at a time, and nobody answers it.
+        ask(&mut state, &players, 1, " p4 ");
+        ask(&mut state, &players, 2, "P4");
+        state.expire(&players, start + ANSWER_TIME - Duration::from_millis(1));
+        assert_eq!(state.requests.len(), 1);
+        state.expire(&players, start + ANSWER_TIME);
+        assert!(state.requests.is_empty());
+        // Somebody says no.
+        ask(&mut state, &players, 2, "P4");
+        let answer = FriendAnswer { request: state.next, sender: 2, accept: 0 };
+        state.request(&players, players.iter().find(|p| p.2.character.id == 4).unwrap().0, &FriendCommand::Answer(answer), start);
         assert_eq!(
             failures(&people[0].1),
             [
@@ -747,6 +738,41 @@ mod tests {
         assert_eq!(failures(&people[1].1), [(refusal::ALREADY_ASKED, None), (refusal::REFUSED, Some(0))]);
         assert_eq!(failures(&people[2].1), [(refusal::OWN_LIST_FULL, None)]);
         assert_eq!(failures(&people[3].1), [(refusal::REFUSED, Some(2))], "closes the question");
+    }
+
+    /// The Community window does not exist during a map change. A message about
+    /// a friend closed the client then.
+    #[test]
+    fn friend_messages_wait_for_the_end_of_a_map_change() {
+        use crate::chat::fixture::join;
+        let mut app = App::new();
+        let (one, peer) = join(&mut app, 1, "P1");
+        let mut state = Directory::default();
+        state.sessions.insert(1, Session { ready: true, ..Session::new(one, "P1".into()) });
+        state.sessions.get_mut(&1).unwrap().friends.extend([(2, "P2".into()), (3, "P3".into())]);
+        let mut travel = |state: &mut Directory, screen: SpawningState, ids: &[(u32, bool)]| {
+            app.world_mut().get_mut::<Player>(one).unwrap().character.state = screen;
+            let mut rows = app.world_mut().query::<Row>();
+            let players = rows.query(app.world());
+            state.release(&players);
+            for (id, offline) in ids {
+                state.presence(&players, *id, *offline);
+            }
+            crate::chat::fixture::received::<FriendUpdate>(&peer)
+                .into_iter()
+                .map(|update| match update {
+                    FriendUpdate::Presence { character, offline } => (character, offline),
+                    other => panic!("{other:?}"),
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(travel(&mut state, SpawningState::Finished, &[(2, false)]), [(2, false)]);
+        assert_eq!(travel(&mut state, SpawningState::Loading, &[(2, true), (3, false)]), []);
+        assert_eq!(travel(&mut state, SpawningState::Loading, &[(2, false)]), []);
+        // The old ones come first, and only once.
+        let all = [(2, true), (3, false), (2, false), (3, true)];
+        assert_eq!(travel(&mut state, SpawningState::Finished, &[(3, true)]), all);
+        assert_eq!(travel(&mut state, SpawningState::Finished, &[]), []);
     }
 
     #[tokio::test]

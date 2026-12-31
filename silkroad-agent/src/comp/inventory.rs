@@ -248,14 +248,19 @@ impl PlayerInventory {
     }
 
     pub(crate) fn stored_item(reference: &'static RefItemData, item: &CharacterWorldItem) -> Option<Item> {
-        Some(Item {
+        let mut restored = Item {
             magic: item.magic,
             advanced: item.advanced,
             sockets: item.sockets,
             reference,
             variance: item.variance,
             type_data: Self::item_type_data_for(reference, item)?,
-        })
+        };
+        // Storage policy is per reward stack. Never change the shared Media definition.
+        if crate::game::loot::is_bound_reward(&restored) && !crate::game::loot::mark_bound(&mut restored) {
+            return None;
+        }
+        Some(restored)
     }
 
     pub(crate) fn uses_equipment_data(ref_data: &RefItemData) -> Option<bool> {
@@ -290,6 +295,49 @@ impl PlayerInventory {
             quest_pending: false,
             exchange_held: false,
             market_held: false,
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+#[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 Media.pk2"]
+fn bound_reward_reload_preserves_the_marker_without_changing_plain_copies() {
+    use crate::game::loot::{is_bound_reward, mark_bound};
+    let items = crate::world::packed_test_items();
+    silkroad_protocol::spawn::register_ref_id(items.iter().filter_map(|def| {
+        Some((def.common.ref_id, ObjectType::from_type_id(&def.common.type_id)?))
+    }).collect());
+    for id in [24423, 33125, 40978, 24460, 42459, 35135, 35141] {
+        let def = items.find_id(id).unwrap();
+        let mut row = CharacterWorldItem {
+            magic: [0; 11], advanced: 0, sockets: [-1; 3],
+            slot: 17, reference_id: id, amount: 1, variance: None, upgrade_level: 0, durability: None,
+        };
+        let plain = PlayerInventory::stored_item(def, &row).unwrap();
+        let mut grant = plain;
+        assert!(mark_bound(&mut grant), "{id}");
+        row.variance = grant.variance;
+        let restored = PlayerInventory::stored_item(def, &row).unwrap();
+        assert!(is_bound_reward(&restored) && !restored.reference.can_store, "{id}");
+        assert!(!is_bound_reward(&plain) && plain.reference.can_store, "{id}");
+        assert!(!restored.same_stack_kind(&plain));
+        let wire = crate::game::chest::build_item_content_data(&restored);
+        assert_eq!(wire.res_id, id);
+        assert!(wire.stone_assimilation.is_none() && wire.essence_of.is_none());
+        assert_eq!(wire.expendable_data.unwrap().stack_size, 1);
+        if id == 24423 {
+            let mut chest = crate::game::chest::AccountChest::default();
+            let mut wallet = crate::comp::gold::GoldPouch::new(100);
+            let mut bag = PlayerInventory::for_test(18);
+            let slot = bag.slot_from_raw(17).unwrap();
+            bag.put_item_at(slot, plain).unwrap();
+            chest.deposit_with_fee(&mut bag, slot, 0, &mut wallet, 100).unwrap();
+            bag.put_item_at(slot, restored).unwrap();
+            assert!(chest.deposit_with_fee(&mut bag, slot, 1, &mut wallet, 100).is_err());
+            assert!(chest.withdraw_to_inventory(&mut bag, 0, slot).is_err());
+            assert!(is_bound_reward(bag.get_item_at(slot).unwrap()));
+            assert!(!is_bound_reward(chest.get_item(0).unwrap()));
         }
     }
 }

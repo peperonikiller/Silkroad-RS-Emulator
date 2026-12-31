@@ -11,6 +11,48 @@ use silkroad_loot::{Kill, LootTables, SystemRandom};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+#[path = "loot_bound.rs"]
+mod bound;
+pub(super) use bound::deliver;
+
+#[derive(Message)]
+pub(super) struct BoundGrant {
+    owner: Entity,
+    items: Vec<&'static str>,
+}
+
+// Server-only provenance for seven consumables with no variance on the wire.
+// Persisted with the stack, including splits. Never mark ordinary mall copies.
+pub(crate) const BOUND_REWARD: u64 = 0x424f_554e_4400_0000;
+
+pub(crate) fn is_bound_reward(item: &Item) -> bool {
+    item.variance == Some(BOUND_REWARD)
+        && matches!(item.type_data, ItemTypeData::Consumable { .. })
+        && silkroad_loot::CHARACTER_ITEMS.contains(&item.reference.common.id.as_str())
+}
+
+pub(crate) fn mark_bound(item: &mut Item) -> bool {
+    use silkroad_data::itemdata::RefItemData;
+    use std::sync::OnceLock;
+    static BOUND: [OnceLock<RefItemData>; silkroad_loot::CHARACTER_ITEMS.len()] =
+        [const { OnceLock::new() }; silkroad_loot::CHARACTER_ITEMS.len()];
+    let reference = item.reference;
+    let Some(index) = silkroad_loot::CHARACTER_ITEMS.iter().position(|&name| name == reference.common.id) else {
+        return false;
+    };
+    if reference.can_trade || reference.public_drop || !matches!(item.type_data, ItemTypeData::Consumable { .. }) {
+        return false;
+    }
+    item.reference = BOUND[index].get_or_init(|| {
+        let mut restricted = reference.clone();
+        restricted.can_store = false;
+        restricted.npc_sell_price = None;
+        restricted
+    });
+    item.variance = Some(BOUND_REWARD);
+    true
+}
+
 /// Agent-owned ECS resource adapting the framework-independent loot tables to
 /// Bevy systems.
 #[derive(Resource)]
@@ -26,7 +68,11 @@ impl LootResource {
     }
 
     pub(crate) fn generate(&self, monster_ref_id: u32, rarity: EntityRarity, kill: Kill) -> Vec<Item> {
-        let mut items = self.0.generate_for(monster_ref_id, rarity, kill, &mut SystemRandom);
+        self.generate_scheduled(monster_ref_id, rarity, kill, 0)
+    }
+
+    fn generate_scheduled(&self, id: u32, rarity: EntityRarity, kill: Kill, seconds: u64) -> Vec<Item> {
+        let mut items = self.0.generate_with_respawn(id, rarity, kill, seconds, &mut SystemRandom);
         if !self.1 {
             return items;
         }
@@ -57,6 +103,8 @@ pub(crate) fn generate_loot(
     tables: Res<LootResource>,
     parties: Res<Parties>,
     mut drops: MessageWriter<SpawnDrop>,
+    mut grants: MessageWriter<BoundGrant>,
+    timers: Option<Res<super::unique::UniqueTimers>>,
     instances: Option<Res<super::instance::Instances>>,
 ) {
     for event in deaths.read() {
@@ -72,13 +120,24 @@ pub(crate) fn generate_loot(
             summoned: matches!(origin, Some(SpawnedBy::Monster(_))),
             region: Some(position.location().region().id()),
         };
-        let items = tables.generate(game_entity.ref_id, monster.rarity, kill);
+        let seconds = if matches!(origin, Some(SpawnedBy::None)) && position.copy_number() == 0 {
+            timers.as_ref().and_then(|t| t.mean_seconds(game_entity.ref_id)).unwrap_or(0)
+        } else {
+            0
+        };
+        let items = tables.generate_scheduled(game_entity.ref_id, monster.rarity, kill, seconds);
         if items.is_empty() && !tables.has_plan(game_entity.ref_id) {
             warn_unknown_monster(game_entity.ref_id);
             continue;
         }
 
         let shared_party = event.killer.and_then(|killer| parties.loot_party(killer.0));
+        if let Some(owner) = event.killer.filter(|_| matches!(origin, Some(SpawnedBy::None | SpawnedBy::Spawner(_)))) {
+            let rewards = tables.0.character_rewards(game_entity.ref_id, &mut SystemRandom);
+            if !rewards.is_empty() {
+                grants.write(BoundGrant { owner: owner.0, items: rewards });
+            }
+        }
         for item in items {
             let shared_party = shared_party.filter(|_| !matches!(item.type_data, ItemTypeData::Gold { .. }));
             drops.write(SpawnDrop {
@@ -259,6 +318,7 @@ mod test {
     fn guaranteed_gold_pool_creates_exactly_one_death_drop() {
         let mut app = App::new();
         app.add_message::<EntityDeath>()
+            .add_message::<BoundGrant>()
             .add_message::<SpawnDrop>()
             .insert_resource(LootResource::new(fixture_tables()))
             .init_resource::<Parties>()

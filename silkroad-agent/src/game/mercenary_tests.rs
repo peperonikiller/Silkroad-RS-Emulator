@@ -133,6 +133,40 @@ fn a_master_calls_two_of_one_kind_for_a_while() {
 }
 
 #[test]
+fn dismissal_is_limited_to_the_visible_troop_and_cannot_be_replayed() {
+    let mut app = game();
+    let (master, peer) = login(&mut app, 1, "Dawn", FIRST);
+    let (other, visitor) = login(&mut app, 2, "Dusk", FIRST);
+    for _ in 0..2 {
+        assert_eq!(call(&mut app, master, &peer), None);
+    }
+    app.world_mut().write_message(PlayerInputEvent::new(other, DismissMercenaries));
+    app.update();
+    assert_eq!(received::<DismissMercenariesReply>(&visitor), [DismissMercenariesReply::Failure(0x4406)]);
+    assert_eq!(bodies(&mut app).len(), 2);
+    for _ in 0..2 {
+        app.world_mut().write_message(PlayerInputEvent::new(master, DismissMercenaries));
+    }
+    app.update();
+    let mut replies = Vec::new();
+    let mut removed = 0;
+    while let Some(packet) = peer.sent() {
+        if let Some(reply) = packet.as_packet::<DismissMercenariesReply>() {
+            replies.push(*reply);
+        }
+        if let Some(update) = packet.as_packet::<CompanionUpdate>() {
+            assert!(matches!(update.change, CompanionChange::Removed));
+            removed += 1;
+        }
+    }
+    assert_eq!(replies, [DismissMercenariesReply::Success, DismissMercenariesReply::Failure(0x4406)]);
+    assert_eq!(removed, 2);
+    assert!(bodies(&mut app).is_empty());
+    assert!(app.world().resource::<Troops>().0.is_empty());
+    assert_eq!((left(&app, master), left(&app, other)), (3, 5));
+}
+
+#[test]
 fn others_get_none_and_keep_the_scroll() {
     let mut app = game();
     let (member, m) = login(&mut app, 1, "Member", FIRST);

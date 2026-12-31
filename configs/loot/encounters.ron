@@ -1,4 +1,5 @@
-// Named encounters only. Preserve the existing collection, wreck and silver / top gold rolls.
+// Rate analysis groups. Haroeris and Seth receive their _DROP proxy rolls directly.
+// Shipwreck uses progression.ron. Flame and Togui use collection.rs.
 // Item weights are relative. Target fields are monster, chance, min copies, max copies.
 (version: 1, assigned_groups: [
     (name: "ITEM_ROCSET_DROPGROUP", items: [
@@ -80,8 +81,23 @@
     (name: "ITEM_SD_TOKEN1_DROPGROUP", items: [
         ("ITEM_ETC_SD_TOKEN_01", 10000),
     ], targets: [
+        ("MOB_SD_HORUS", 0.12, 1, 1),
+        ("MOB_SD_HORUS_2", 0.12, 2, 2),
+        ("MOB_SD_HORUS_3", 0.2, 2, 2),
         ("MOB_SD_NEITH", 0.8, 3, 3),
+        ("MOB_SD_NEPHTHYS", 0.12, 1, 1),
+        ("MOB_SD_NEPHTHYS_2", 0.12, 2, 2),
+        ("MOB_SD_NEPHTHYS_3", 0.2, 2, 2),
+        ("MOB_SD_OSIRIS", 0.12, 1, 1),
+        ("MOB_SD_OSIRIS_2", 0.12, 2, 2),
+        ("MOB_SD_OSIRIS_3", 0.2, 2, 2),
+        ("MOB_SD_SEKHMET", 0.12, 1, 1),
+        ("MOB_SD_SEKHMET_2", 0.12, 2, 2),
+        ("MOB_SD_SEKHMET_3", 0.2, 2, 2),
         ("MOB_SD_SELKIS", 0.8, 3, 3),
+        ("MOB_SD_SPHINX", 0.12, 1, 1),
+        ("MOB_SD_SPHINX_2", 0.12, 2, 2),
+        ("MOB_SD_SPHINX_3", 0.2, 2, 2),
     ]),
     (name: "ITEM_SD_TOKEN2_DROPGROUP", items: [
         ("ITEM_ETC_SD_TOKEN_02", 10000),
@@ -93,11 +109,34 @@
         ("MOB_SD_SELKIS", 0.5, 5, 5),
         ("MOB_SD_SETH", 1.0, 8, 8),
     ]),
+    (name: "ITEM_SD_TOKEN3_DROPGROUP", items: [
+        ("ITEM_ETC_SD_TOKEN_03", 10000),
+    ], targets: [
+        ("MOB_SD_HORUS", 0.12, 1, 1),
+        ("MOB_SD_HORUS_2", 0.12, 2, 2),
+        ("MOB_SD_HORUS_3", 0.2, 2, 2),
+        ("MOB_SD_NEITH", 0.8, 5, 5),
+        ("MOB_SD_NEPHTHYS", 0.12, 1, 1),
+        ("MOB_SD_NEPHTHYS_2", 0.12, 2, 2),
+        ("MOB_SD_NEPHTHYS_3", 0.2, 2, 2),
+        ("MOB_SD_OSIRIS", 0.12, 1, 1),
+        ("MOB_SD_OSIRIS_2", 0.12, 2, 2),
+        ("MOB_SD_OSIRIS_3", 0.2, 2, 2),
+        ("MOB_SD_SEKHMET", 0.12, 1, 1),
+        ("MOB_SD_SEKHMET_2", 0.12, 2, 2),
+        ("MOB_SD_SEKHMET_3", 0.2, 2, 2),
+        ("MOB_SD_SELKIS", 0.8, 5, 5),
+        ("MOB_SD_SPHINX", 0.12, 1, 1),
+        ("MOB_SD_SPHINX_2", 0.12, 2, 2),
+        ("MOB_SD_SPHINX_3", 0.2, 2, 2),
+    ]),
     (name: "ITEM_SD_TOKEN4_DROPGROUP", items: [
         ("ITEM_ETC_SD_TOKEN_04", 10000),
     ], targets: [
         ("MOB_SD_ANUBIS", 0.75, 3, 3),
+        ("MOB_SD_HAROERIS", 1.0, 4, 4),
         ("MOB_SD_ISIS", 0.75, 3, 3),
+        ("MOB_SD_SETH", 1.0, 6, 6),
     ]),
     (name: "ITEM_SHIELD_11_SET_A_RARE_DROPGROUP", items: [
         ("ITEM_CH_SHIELD_11_SET_A_RARE", 5000),
@@ -130,6 +169,39 @@
         ("MOB_GOD_GHOST_UNDINE_B2", 0.00027, 0, 1),
         ("MOB_GOD_GHOST_UNDINE_B3", 0.00045, 0, 1),
         ("MOB_GOD_GHOST_UNDINE_B4", 0.00057, 0, 1),
+    ]),
+    // Additional Arabia encounters from the R group assignments and active members.
+    (name: "ITEM_ARABIA1_DROPGROUP3", items: [
+        ("ITEM_ETC_SOCKET_STONE_ACTIONON_G", 1700),
+        ("ITEM_ETC_SOCKET_STONE_BL_G", 1700),
+        ("ITEM_ETC_SOCKET_STONE_CM_G", 1700),
+        ("ITEM_ETC_SOCKET_STONE_CS_G", 1500),
+        ("ITEM_ETC_SOCKET_STONE_FW_G", 1700),
+        ("ITEM_ETC_SOCKET_STONE_HD_G", 1700),
+    ], targets: [
+        ("MOB_ARABIA_GIANT_DEMON", 1.0, 1, 1),
+        ("MOB_ARABIA_MAD_GENERAL", 1.0, 1, 1),
+        ("MOB_ARABIA_THIEF_BOSS", 1.0, 1, 1),
+    ]),
+    (name: "ITEM_ARABIA1_DROPGROUP4", items: [
+        ("ITEM_ETC_AWAKEN_AC_12", 2500),
+        ("ITEM_ETC_AWAKEN_AR_12", 2500),
+        ("ITEM_ETC_AWAKEN_SH_12", 2500),
+        ("ITEM_ETC_AWAKEN_WE_12", 2500),
+    ], targets: [
+        ("MOB_ARABIA_GIANT_DEMON", 1.0, 1, 3),
+        ("MOB_ARABIA_MAD_GENERAL", 1.0, 3, 5),
+        ("MOB_ARABIA_THIEF_BOSS", 1.0, 3, 5),
+    ]),
+    (name: "ITEM_ARABIA1_DROPGROUP5", items: [
+        ("ITEM_ETC_ARCHEMY_ENHANCER_AC_13_N", 2500),
+        ("ITEM_ETC_ARCHEMY_ENHANCER_AR_13_N", 2500),
+        ("ITEM_ETC_ARCHEMY_ENHANCER_SH_13_N", 2500),
+        ("ITEM_ETC_ARCHEMY_ENHANCER_WE_13_N", 2500),
+    ], targets: [
+        ("MOB_ARABIA_GIANT_DEMON", 1.0, 3, 5),
+        ("MOB_ARABIA_MAD_GENERAL", 1.0, 4, 8),
+        ("MOB_ARABIA_THIEF_BOSS", 1.0, 4, 6),
     ]),
     (name: "ITEM_JUPITER_DROPGROUP1", items: [
         ("ITEM_ETC_ARCHEMY_MAGICSTONE_BURN_12", 720),
@@ -644,6 +716,7 @@
         ("MOB_JUPITER_DARK_DOG", 0.2, 1, 1),
         ("MOB_JUPITER_JUPITER", 0.2, 1, 1),
     ]),
+    // The R assignments scale Flame Cow King equipment and skill copies by star.
     (name: "ITEM_PET2_EQUIP_DROPGROUP_70_TO_80", items: [
         ("ITEM_PET2_EQUIP_ASS_CHARM_A_071", 1200),
         ("ITEM_PET2_EQUIP_ASS_SCALE_A_071", 1100),
@@ -655,9 +728,9 @@
         ("ITEM_PET2_EQUIP_PRO_SCALE_A_071", 1100),
         ("ITEM_PET2_EQUIP_PRO_TATTOO_A_071", 1100),
     ], targets: [
-        ("MOB_GOD_FLAME_COWKING_A1", 0.14, 4, 4),
-        ("MOB_GOD_FLAME_COWKING_A2", 0.14, 4, 4),
-        ("MOB_GOD_FLAME_COWKING_A3", 0.14, 4, 4),
+        ("MOB_GOD_FLAME_COWKING_A1", 0.07, 1, 1),
+        ("MOB_GOD_FLAME_COWKING_A2", 0.07, 2, 2),
+        ("MOB_GOD_FLAME_COWKING_A3", 0.14, 3, 3),
         ("MOB_GOD_FLAME_COWKING_A4", 0.14, 4, 4),
     ]),
     (name: "ITEM_PET2_EQUIP_DROPGROUP_80_TO_90", items: [
@@ -671,10 +744,10 @@
         ("ITEM_PET2_EQUIP_PRO_SCALE_A_081", 1100),
         ("ITEM_PET2_EQUIP_PRO_TATTOO_A_081", 1100),
     ], targets: [
-        ("MOB_GOD_FLAME_COWKING_B1", 0.14, 4, 4),
-        ("MOB_GOD_FLAME_COWKING_B2", 0.14, 4, 4),
-        ("MOB_GOD_FLAME_COWKING_B3", 0.14, 4, 4),
-        ("MOB_GOD_FLAME_COWKING_B4", 0.14, 4, 4),
+        ("MOB_GOD_FLAME_COWKING_B1", 0.15, 1, 1),
+        ("MOB_GOD_FLAME_COWKING_B2", 0.15, 2, 2),
+        ("MOB_GOD_FLAME_COWKING_B3", 0.28, 3, 3),
+        ("MOB_GOD_FLAME_COWKING_B4", 0.28, 4, 4),
     ]),
     (name: "ITEM_PET2_EQUIP_DROPGROUP_90_TO_100", items: [
         ("ITEM_PET2_EQUIP_ASS_CHARM_A_091", 1200),
@@ -771,9 +844,9 @@
         ("ITEM_PET2_PRO_75_E", 280),
         ("ITEM_PET2_PRO_75_F", 280),
     ], targets: [
-        ("MOB_GOD_FLAME_COWKING_A1", 0.14, 4, 4),
-        ("MOB_GOD_FLAME_COWKING_A2", 0.14, 4, 4),
-        ("MOB_GOD_FLAME_COWKING_A3", 0.14, 4, 4),
+        ("MOB_GOD_FLAME_COWKING_A1", 0.07, 1, 1),
+        ("MOB_GOD_FLAME_COWKING_A2", 0.07, 2, 2),
+        ("MOB_GOD_FLAME_COWKING_A3", 0.14, 3, 3),
         ("MOB_GOD_FLAME_COWKING_A4", 0.14, 4, 4),
     ]),
     (name: "ITEM_PET2_SOCKET_SKILL_DROPGROUP_80_TO_90", items: [
@@ -814,10 +887,10 @@
         ("ITEM_PET2_PRO_85_E", 280),
         ("ITEM_PET2_PRO_85_F", 280),
     ], targets: [
-        ("MOB_GOD_FLAME_COWKING_B1", 0.14, 4, 4),
-        ("MOB_GOD_FLAME_COWKING_B2", 0.14, 4, 4),
-        ("MOB_GOD_FLAME_COWKING_B3", 0.14, 4, 4),
-        ("MOB_GOD_FLAME_COWKING_B4", 0.14, 4, 4),
+        ("MOB_GOD_FLAME_COWKING_B1", 0.15, 1, 1),
+        ("MOB_GOD_FLAME_COWKING_B2", 0.15, 2, 2),
+        ("MOB_GOD_FLAME_COWKING_B3", 0.28, 3, 3),
+        ("MOB_GOD_FLAME_COWKING_B4", 0.28, 4, 4),
     ]),
     (name: "ITEM_PET2_SOCKET_SKILL_DROPGROUP_90_TO_100", items: [
         ("ITEM_PET2_ASS_100_A", 280),

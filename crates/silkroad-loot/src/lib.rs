@@ -5,6 +5,8 @@
 //! immutable [`LootTables`] value from their Media catalogues, then invoke it
 //! from their own game-loop adapter.
 
+mod character;
+pub use character::CHARACTER_ITEMS;
 mod compiler;
 mod definition;
 mod runtime;
