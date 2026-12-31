@@ -1,12 +1,134 @@
 # Official client 1.696 request review
 
-This review follows the original 113 unmatched request IDs from the [request scan](official-request-review.md). The scan now matches 72 of 181 IDs by name, with 109 still requiring review. A name match is only a routing lead.
+The [request index](official-request-review.md) covers **215 fixed IDs**. The sections below account for 34 newly indexed IDs, 68 earlier name matches and 113 earlier manual reviews. Each ID appears in one table. The tables use hexadecimal virtual addresses from the same executable as the index.
 
-The local x86 executable has SHA-256 `52118aaf075877851483d400b6b2905943e47b97b971d85b6cf59c3032c32d34`. REA confirmed the PE identity. The integrated analysis timed out. Ghidra 12.2 headless ran a focused read-only pass across 243 distinct candidate functions. The 113 rows account for 173 send sites, 147 candidate writer functions and 97 associated reply handlers. One function can handle multiple IDs or directions.
+## Routing checks
 
-The follow-up [alchemy review](alchemy.md) also identified direct sends of `7568` for awakening and rank upgrades outside the original scan. The reply reader is `00DAA460`. The historical scan counts above are unchanged.
+At `be7a7770`, 185 IDs match a protocol type by name in [agent input](../silkroad-agent/src/input/system.rs). Of the 30 without a match, 21 go through separate classifiers, seven have known exclusions and two need a dispatch check.
 
-Addresses are image virtual addresses. The sender column uses nearby x86 function prologues. The reply column uses handler registration for the paired reply ID. A dash means the pass found no paired registration. Text references may belong to adjacent paths. Every unimplemented label is provisional. No generic success responses were added. F10 is reserved for a later walkthrough.
+- **21 delegated IDs.** The agent calls [exchange](../silkroad-agent/src/game/exchange/input.rs) for `7081-7084`, [stalls](../silkroad-agent/src/game/stall/mod.rs) for `70B1-70B5`, `70BA` and `7461-7463`, and [consignment](../silkroad-agent/src/game/consignment/mod.rs) for `7506-750D`.
+- **Seven exclusions.** The console command `3555`, deferred F10 request `7121`, server merge rename `7450` and item locks `3585`, `7580`, `7581`, `7583` have no ordinary player route here.
+- **Two possible gaps.** For `74DF` and `74E0`, [the protocol](../crates/silkroad-protocol/src/egypt_temple.rs) registers both packets and [the points window](../silkroad-agent/src/game/egypt_temple/news.rs) reads both events. I found no conversion from the received packets to those events in `dispatch_events`. The [temple test](../silkroad-agent/src/game/egypt_temple/tests.rs) injects events directly. Check opening and refreshing the points window through the network path.
+
+## Newly indexed requests
+
+These 34 IDs account for 68 sites. The first push and total come from the full executable scan. The handler column gives the registered reader for the candidate reply (`7xxx` to `Bxxx`, or the same `3xxx` ID). Shared IDs can have independent meanings in each direction. A dash means no registration under that convention. The notes identify alternate updates where known.
+
+| ID | Sites | First push | Candidate handler | Purpose and routing |
+|---|---:|---|---|---|
+| 3555 | 1 | 00A8D7F1 | 00E09360 | [Developer console](systems/request-identification.md) command `nbot`. Incoming `MacroStatus` uses the same ID. |
+| 355C | 1 | 00D3D451 | - | Close the [item chest](../crates/silkroad-protocol/src/item_chest.rs). |
+| 3567 | 1 | 009A4D2D | 00DFC860 | Skip a [scripted scene](systems/test-arena.md). |
+| 3585 | 1 | 00D3E2D1 | - | [Item lock](systems/item-extras.md), empty message. Excluded. |
+| 7554 | 9 | 006EBEC5 | 00E08FC0 | Save [automation settings](automation.md) or toggle a section. |
+| 7557 | 1 | 00D462B1 | 00DE5C90 | List an item chest page. |
+| 7558 | 1 | 00D47211 | 00DE6210 | Claim an item chest entry or take all. |
+| 7559 | 1 | 00D42141 | 00DE4F60 | List item chest claim history. |
+| 755D | 1 | 00D3E830 | 00DE1550 | Open the [Silk Mall](systems/silk-mall.md). The agent declines the stock request. |
+| 7568 | 4 | 00E1E8AA | 00DAA460 | [Awakening and rank upgrades](alchemy.md). Four checks, starting at `00E1E8AA`. |
+| 7574 | 1 | 00D3E8D1 | 00DFAF10 | [Balloon event](systems/balloon-event.md) pump or tack. |
+| 7580 | 1 | 00D480DB | 00DFD890 | [Item lock](systems/item-extras.md) tool, item and code. Excluded. |
+| 7581 | 1 | 00887243 | 00E05C20 | [Item lock](systems/item-extras.md) bag slot. Excluded. |
+| 7583 | 2 | 00F4AAF8 | 00DFA040 | [Item lock](systems/item-extras.md) empty request. Excluded. |
+| 7586 | 2 | 00AA3705 | 00E08C20 | [Survey page](systems/request-identification.md). Unavailable route. |
+| 7588 | 2 | 00866CB9 | 00E0A760 | [Battlefield of Infinity](systems/battlefield-of-infinity.md) start or return. |
+| 758A | 1 | 00E7CB1E | 00DB97D0 | [Gem appraisal](systems/item-exchange.md). Refused pending verified rates. |
+| 758B | 1 | 00E7C9BE | 00DBEF10 | [Equipment exchange](systems/item-exchange.md). |
+| 7591 | 1 | 00EC5BDE | 00DBCE10 | [Coupon exchange](systems/item-exchange.md). |
+| 7597 | 1 | 00D494AB | 00DB8DC0 | Create a [party union](systems/party_extras.md). |
+| 7598 | 1 | 00D49A2D | 00DBCCF0 | Invite to a party union. |
+| 7599 | 1 | 00D49C91 | - | Leave a party union. |
+| 759D | 1 | 00D49731 | - | Confirm [transformation](systems/transformations.md). Watch for `320D`. |
+| 759E | 4 | 00BAB0BE | 00DA3BF0 | Save a [Reverse Return position](inventory-travel-1696.md). |
+| 759F | 4 | 00BAAAB6 | 00DA37F0 | List [party destinations](systems/party-guide.md) for Reverse Return. |
+| 7600 | 1 | 00BAABCD | 00DA3990 | List [saved positions](inventory-travel-1696.md). |
+| 7602 | 3 | 00A7413B | 00DDC930 | Wear or link [titles](systems/titles.md). |
+| 7604 | 2 | 00D2F24F | 00E0D170 | [Survival Arena](systems/survival-arena.md) registration or cancellation. |
+| 7605 | 1 | 00E318F2 | 00E0DA60 | Survival Arena ranking. |
+| 7619 | 1 | 00D3D01A | - | Cancel [Berserk appearance](systems/item-extras.md). Watch for `30BF`. |
+| 766A | 5 | 00866E6D | 00E05DE0 | [Vicious Shadows](systems/vicious-shadows.md) start, release or return. |
+| 766C | 2 | 009C2B99 | 00DC7F70 | [Guild or alliance crest](systems/guild-crests.md). |
+| 7679 | 1 | 0087F611 | 00D95E90 | [Prize table](systems/prize-draw.md). Availability depends on event configuration. |
+| 7680 | 7 | 008873D1 | 00DCAB70 | [Open a box](systems/item-boxes.md). Support depends on the box kind. |
+
+## Earlier name matches
+
+These 68 IDs already matched agent types before manual triage. The names identify where to follow each request. A single route can carry several operations. For example, `7034` covers inventory transfers across many windows, each with separate rules.
+
+| ID | Agent input type |
+|---|---|
+| 3053 | RebirthRequest |
+| 3080 | InvitationAnswer |
+| 308D | PartyMatchingAnswer |
+| 3091 | EmoteRequest |
+| 30D4 | QuestDialogueSelection |
+| 3303 | FriendAnswer |
+| 34B6 | WorldResetReady |
+| 34C6 | FinishLoading |
+| 3537 | TradesAllowedResponse |
+| 7001 | CharacterJoinRequest |
+| 7005 | LogoutRequest |
+| 7006 | CancelLogout |
+| 7007 | CharacterListRequest |
+| 7010 | GmCommand |
+| 7021 | PlayerMovementRequest |
+| 7023 | StopMovement |
+| 7024 | Rotation |
+| 7025 | ChatMessage |
+| 7034 | InventoryOperation |
+| 703C | StorageOpenRequest |
+| 703E | ItemRepairRequest |
+| 7045 | TargetEntity |
+| 7046 | NpcTalkRequest |
+| 704B | UnTargetEntity |
+| 704C | ItemUseRequest |
+| 704F | StanceRequest |
+| 7050 | IncreaseStr |
+| 7051 | IncreaseInt |
+| 7059 | SetReturnPoint |
+| 705A | GateTravel |
+| 7060 | PartyCreateRequest |
+| 7061 | PartyLeaveRequest |
+| 7062 | PartyInviteRequest |
+| 7063 | PartyKickRequest |
+| 7069 | PartyMatchingPublish |
+| 706A | PartyMatchingEdit |
+| 706B | PartyMatchingDelete |
+| 706C | PartyMatchingListRequest |
+| 706D | PartyMatchingApply |
+| 706E | PartyAppointRequest |
+| 706F | PartyMatchingInspect |
+| 7074 | PerformAction |
+| 70A1 | LearnSkill |
+| 70A2 | LevelUpMastery |
+| 70A7 | BerserkRequest |
+| 70D9 | AbandonQuest |
+| 70DE | MailRequest |
+| 70DF | ClaimMail |
+| 70EA | UpdateGameGuide |
+| 70F0 | GuildCreate |
+| 70F1 | GuildBreak |
+| 70F2 | GuildLeave |
+| 70F3 | GuildInvite |
+| 70F4 | GuildKick |
+| 7103 | GuildTransfer |
+| 7104 | GuildPermissions |
+| 7118 | MagicPopPlayRequest |
+| 7119 | MagicPopOpenRequest |
+| 7156 | HotbarUpdate |
+| 7302 | AddFriend |
+| 7304 | DeleteFriend |
+| 7310 | CreateFriendGroup |
+| 7311 | DeleteFriendGroup |
+| 7312 | MoveFriend |
+| 7402 | AppearanceRequest |
+| 747D | MentorPageRequest |
+| 74DD | AttendanceRequest |
+| 750E | ConsignmentList |
+
+## Earlier manual reviews
+
+The original Ghidra pass covered 113 IDs at 173 send sites, with 147 candidate writers and 97 associated reply handlers. The writer addresses below use nearby function prologues. The reply column uses registered handlers. A dash indicates no paired registration. Text references can belong to adjacent paths. The routing notes record static evidence and prior testing where stated.
 
 | ID | Sites | Candidate writers | Paired reply handler | Evidence or lead | Routing |
 |---|---:|---|---|---|---|
@@ -96,8 +218,8 @@ Addresses are image virtual addresses. The sender column uses nearby x86 functio
 | 7483 | 1 | 00866070 | 00DFFCB0 | Academy · `UIIT_MSG_TC_RECIEVE_BUFF` | Handled, see [academy](systems/academy.md) |
 | 74B2 | 1 | 00D2B060 | — | Capture the flag, register or cancel | Built, on by default. See [capture the flag](systems/capture-the-flag.md) |
 | 74D3 | 2 | 00D2B060, 00E40350 | — | Battle arena, register or cancel | Built, on by default. See [battle arena](systems/battle-arena.md) |
-| 74DF | 1 | 00D47CD0 | 00E05240 | List of temple points | Built, on by default. See [Egypt temple](systems/egypt-temple.md) |
-| 74E0 | 1 | 00D47C30 | 00E051B0 | Refreshes temple points | Built, on by default. See [Egypt temple](systems/egypt-temple.md) |
+| 74DF | 1 | 00D47CD0 | 00E05240 | List of temple points | Dispatch unconfirmed. See routing checks above and [Egypt temple](systems/egypt-temple.md) |
+| 74E0 | 1 | 00D47C30 | 00E051B0 | Refreshes temple points | Dispatch unconfirmed. See routing checks above and [Egypt temple](systems/egypt-temple.md) |
 | 74F6 | 1 | 00D3E950 | 00DFABC0 | Event entry · `UIIT_MSG_ENTER_FOR_EVENT_SUCCESS` | Built, closed until the owner sets dates and offers. See [prize draw](systems/prize-draw.md) |
 | 74F8 | 1 | 00885220 | 00DE4DE0 | Scroll of Skill Restore, absolute bag slot | [Validation and refusals](systems/skill-recall.md). Full reset pending |
 | 7501 | 1 | 00D40340 | 00DBC6D0 | History of spent guild points | Built, on by default. See [guild extras](systems/guild-extras.md) |
