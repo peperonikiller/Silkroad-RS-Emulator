@@ -6,7 +6,7 @@ Open **Administration → Swarm** at `/admin#swarm`. Save settings, then start a
 
 Use **Jangan · moving crowd**, three players, 30 seconds, one sign-in per second and a two-second action interval. Watch the session count, mean agent sign-in time and movement traffic. Switch to **Server health** for host metrics. Movement updates include nearby players. Attack requests do not prove damage, a kill or a win. The console audit file records end-of-run totals.
 
-The runner uses real local agent sessions and the trusted loopback reservation service. It does not measure gateway passwords, launcher downloads or rendering. It cannot take a remote destination, credentials, character names or arbitrary packets from the admin page. It never retries a refused login. Set **Session Limit** to 1,000 on Rusty. Every bot takes a normal session slot. Use up to eight sign-ins per second and a duration of up to three hours. A database lock prevents concurrent runs.
+The runner uses real local agent sessions and the trusted loopback reservation service. It does not measure gateway passwords, launcher downloads or rendering. It cannot take a remote destination, credentials, character names or arbitrary packets from the admin page. It never retries a refused login. The **Total server slots** setting defaults to 1,000 and accepts 1 through 10,000. Restart the game agent to apply changes. Population runs reserve 25 slots at the active limit and still allow at most 975 bots per run. Every bot takes a normal session slot. Use up to eight sign-ins per second and a duration of up to three hours. A database lock prevents concurrent runs.
 
 ## Population and headroom
 
