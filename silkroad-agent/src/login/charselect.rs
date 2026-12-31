@@ -428,7 +428,7 @@ pub(crate) fn handle_character_join_received(
         let quest_journal = QuestJournal::restore(&mut loaded, &starter_quests, settings.max_level);
         let berserk_level = BerserkLevel(loaded.berserk_level);
         let macro_session = MacroSession::restore(std::mem::take(&mut loaded.macro_settings));
-        let player = Player::from_loaded(playing.0.clone(), &loaded, &inventory);
+        let player = Player::from_loaded(playing.0.clone(), &loaded);
         let gold = GoldPouch::new(loaded.gold);
         // Normalize legacy Rust shortcuts without discarding unknown client actions.
         for (_, kind, data) in &mut loaded.hotbar {
@@ -468,25 +468,35 @@ pub(crate) fn handle_character_join_received(
         };
         let last_synchronized_equipment = LastSynchronizedEquipment::from_inventory(&inventory);
 
-        let dead = player.character.current_hp == 0;
+        let bundle = PlayerBundle::new(
+            player,
+            game_entity,
+            inventory,
+            gold,
+            agent,
+            position,
+            Visibility::with_radius(500.),
+            hotbar,
+        );
+        let dead = bundle.player.character.current_hp == 0;
         client.send(CharacterJoinResponse::success());
         let markers = send_spawn(
             client,
-            &game_entity,
-            &player.character,
-            &player.user,
-            player.preferences.guide_flags,
+            &bundle.game_entity,
+            &bundle.player.character,
+            &bundle.player.user,
+            bundle.player.preferences.guide_flags,
             berserk_level,
             BodyState::None,
             0,
             crate::game::arena::TeamMarks::default(),
-            &inventory,
-            &position,
-            &agent,
+            &bundle.inventory,
+            &bundle.pos,
+            &bundle.agent,
             settings.max_level,
             crate::game::events::client_flags(&settings),
             &settings.masteries,
-            &hotbar,
+            &bundle.hotbar,
             &macro_session,
             &quest_journal,
             &starter_quests,
@@ -500,16 +510,7 @@ pub(crate) fn handle_character_join_received(
 
         cmd.entity(entity)
             .insert((
-                PlayerBundle::new(
-                    player,
-                    game_entity,
-                    inventory,
-                    gold,
-                    agent,
-                    position,
-                    Visibility::with_radius(500.),
-                    hotbar,
-                ),
+                bundle,
                 last_synchronized_equipment,
                 quest_journal,
                 quest_session,

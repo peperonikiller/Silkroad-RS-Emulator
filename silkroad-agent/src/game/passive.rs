@@ -108,8 +108,25 @@ pub(crate) fn passives_for_test(
     status
 }
 
+fn passive_index() -> &'static PassiveIndex {
+    static INDEX: std::sync::OnceLock<PassiveIndex> = std::sync::OnceLock::new();
+    INDEX.get_or_init(|| index_skills(WorldData::skills()))
+}
+
+/// The spawn packet and the first world tick must use the same limits. Clamping
+/// to equipment alone first would permanently discard HP or MP from passives.
+pub(crate) fn on_login(
+    book: &SkillBook,
+    inv: &PlayerInventory,
+    level: &Leveled,
+    points: &StatPoints,
+) -> ActiveStatusEffects {
+    let mut status = ActiveStatusEffects::default();
+    update_passives(passive_index(), book, inv, level, points, &mut status);
+    status
+}
+
 pub(super) fn refresh(
-    mut index: Local<Option<PassiveIndex>>,
     mut players: Query<
         (
             &SkillBook,
@@ -127,7 +144,7 @@ pub(super) fn refresh(
         )>,
     >,
 ) {
-    let passives = index.get_or_insert_with(|| index_skills(WorldData::skills()));
+    let passives = passive_index();
     for (book, inv, level, points, mut status) in &mut players {
         update_passives(passives, book, inv, level, points, &mut status);
     }
