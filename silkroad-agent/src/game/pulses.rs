@@ -206,7 +206,7 @@ pub(super) fn tick(
                             skill: p.skill,
                             instance,
                             prepared: false,
-                            origin: crate::event::DamageOrigin::Effect,
+                            origin: crate::event::DamageOrigin::Periodic,
                         },
                         hits: vec![hit],
                         threat_pct,

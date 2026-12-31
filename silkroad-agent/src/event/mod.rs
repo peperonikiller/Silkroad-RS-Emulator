@@ -26,6 +26,8 @@ pub(crate) enum DamageOrigin {
     Direct,
     /// Nobody swings. The client shows the number alone.
     Effect,
+    /// A follow-up damage tick. Only the opening hit starts the combat timers.
+    Periodic,
     /// The Bloody Trap on its bearer. The client adds the explosion.
     BloodyTrap,
     /// World ID of the pet that strikes for its owner. It is shown as the attacker.
