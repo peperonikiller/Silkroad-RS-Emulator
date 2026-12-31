@@ -246,7 +246,7 @@ impl RefItemData {
     pub fn is_repair_hammer(&self) -> bool {
         self.common.type_id == silkroad_definitions::type_id::TypeId(3, 3, 13, 7)
             && matches!(self.code(), "ITEM_MALL_REPAIR_HAMMER" | "ITEM_PRE_MALL_REPAIR_HAMMER"
-                | "ITEM_EVENT_REPAIR_HAMMER" | "ITEM_EVENT_REPAIR_HAMMER_SUPPORT")
+                | "ITEM_EVENT_REPAIR_HAMMER" | "ITEM_EVENT_REPAIR_HAMMER_SUPPORT" | "ITEM_QNO_TQ_FINDTHIEF_2_02")
     }
 
     /// 1.696 item builders 0075EF20, 00760820 and 00760FB0 use the low
