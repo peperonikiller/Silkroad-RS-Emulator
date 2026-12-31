@@ -25,10 +25,23 @@ A resurrection returns a part of what the last death took.
 
 The amount is kept in memory. Signing out while dead forgets it.
 
+## Free revival at the present point
+
+The death dialog offers **Resurrect at the present point** until the character
+first reaches level 11. A character back at level 10 after reaching 11 sees
+**Waiting for other player's help**. Both can still return to the specified point.
+
+The 1.696 dialog reads the highest level at `00BB3C49` and compares it with 10
+at `00BB3C51`. To check this in the official client, let a monster kill two
+level 10 characters with saved highest levels of 10 and 11. Compare their
+second buttons with a level 11 character's. In 1.711 only the first character
+could revive on the spot. The other two could wait for help or return to town.
+
 ## Packets
 
 | ID | Direction | Layout | Evidence | Client address |
 | --- | --- | --- | --- | --- |
+| `3053` | request | u8 mode, `81` for the return point or `82` for free revival on the spot | Death dialog and RebirthRequest | `00BB3C49` (eligibility) |
 | `3056` | update | u32 source, i64 experience, i64 skill experience, u8 flags and more | Read | `00DDB810` |
 
 - A negative experience takes the branch at `00DDBCD4`. The client lowers the bar and prints `UIIT_MSG_STATE_LOSE_EXP`, "[%I64d] experience points lost."

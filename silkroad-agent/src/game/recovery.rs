@@ -555,7 +555,11 @@ pub(crate) fn begin_recovery(
         let Ok((client,mut player,health,level,position,mut visibility,fallen))=players.get_mut(entity) else{continue};
         if !health.is_dead() || player.character.state!=SpawningState::Finished {continue;}
         let (present,restore)=if let Some(req)=req {
-            if !req.available_at(level.current_level()){continue;}
+            // The present-point button checks the highest level reached (1.696, 00BB3C49).
+            let highest = level.max_level_reached().max(level.current_level());
+            if !req.available_at(highest) {
+                continue;
+            }
             (req.mode == RebirthRequest::PRESENT_POINT, RevivalEffect { vitals: Restore(0,100,0,0), experience: 0, followup: None })
         }else if let Some(restore)=answer.and_then(|reply|offers.answer(entity,game_time.elapsed(),reply)){
             (true,restore)
