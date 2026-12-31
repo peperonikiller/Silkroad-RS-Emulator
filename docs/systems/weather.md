@@ -18,3 +18,5 @@ The client data holds no table for the weather.
 ## Unknown
 
 The upper end of the strength. The server stays between 30 and 80.
+
+During Freezing Winter, normal outdoor China, West China, Oasis, Roc and European climates receive snow at local strength 60. Dry regions resume their regular climate after winter. Dungeons, private copies, arenas and fortress areas keep their ordinary rules. The weather switch still takes precedence.

@@ -38,6 +38,9 @@ pub(crate) struct ReceivePlugin;
 
 impl Plugin for ReceivePlugin {
     fn build(&self, app: &mut App) {
+        app.add_observer(|old: On<bevy::ecs::lifecycle::Discard, crate::comp::net::Client>, mut commands: Commands| {
+            commands.entity(old.entity).try_remove::<crate::comp::net::CombatFeed>();
+        });
         app.add_systems(First, handle_packet_inputs)
             .add_message::<PlayerInputEvent<silkroad_protocol::attendance::AttendanceRequest>>()
             .add_systems(Update, handle_identity_information)

@@ -11,6 +11,9 @@ pub(crate) struct LastAction(pub(crate) Instant);
 #[derive(Component, Deref)]
 pub(crate) struct Client(pub(crate) Connection);
 
+#[derive(Component)]
+pub(crate) struct CombatFeed;
+
 impl Client {
     /// 3026 source 7 uses the chat window even during map load (00DB3827).
     /// Skip time-sensitive broadcasts until the client has rebuilt its UI.

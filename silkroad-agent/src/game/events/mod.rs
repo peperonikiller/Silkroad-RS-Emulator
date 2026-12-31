@@ -49,6 +49,10 @@ pub(super) fn install(app: &mut App) {
         .init_resource::<seasonal::Seasonal>()
         .add_systems(Update, (
             seasonal::tick.before(doors::watch),
+            seasonal::tracker.after(seasonal::tick).run_if(
+                bevy::time::common_conditions::on_timer(std::time::Duration::from_secs(1))
+                    .or_eager(on_message::<PlayerInputEvent<silkroad_protocol::character::FinishLoading>>),
+            ),
             seasonal::announce_bonus.after(seasonal::tick),
             seasonal::spawns.after(seasonal::tick),
             seasonal::kills.after(seasonal::tick),

@@ -1,4 +1,8 @@
-# Rusty Rat GM test
+# Rusty Rat retirement
+
+RustyRoad 1.712 retires both the test monster and the fountain NPC. Their definitions and spawn references are absent from the live packs. The native patch replaces retired files with empty entries because older launchers cannot unlink them. Keep the Rust launcher archives and the native update on the same build. Do not use the historical instructions below on current packs.
+
+## Historical GM test
 
 Run the launcher to install RustyRoad 1.708, then enter a field with a GM character and use `/LOADMONSTER MOB_RUSTY_RAT 1`. Attack the rat to start combat. Use a character that can survive at least four attacks. Check the name, moving chest and jacket, and the full fall after death. Ordinary Manyangs should still have their original appearance.
 

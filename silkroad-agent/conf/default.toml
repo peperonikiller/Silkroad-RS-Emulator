@@ -3,7 +3,7 @@ name = "Rusty"
 rpc-address = "localhost"
 rpc-port = 1337
 region = "EU"
-max-player-count = 10
+max-player-count = 1000
 listen-address = "0.0.0.0"
 listen-port = 15780
 

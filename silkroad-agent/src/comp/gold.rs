@@ -3,7 +3,7 @@ use bevy::prelude::*;
 /// Session totals stay with a wallet through checkout drafts. Only replacing
 /// the live wallet after a successful checkout makes the change count.
 #[derive(Component, Copy, Clone)]
-#[require(Tallied)]
+#[require(Tallied, crate::game::community::Cursor)]
 pub(crate) struct GoldPouch {
     balance: u64,
     totals: Tallied,

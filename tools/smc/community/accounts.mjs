@@ -44,7 +44,7 @@ export function accounts(pool,mail,history){
     const sessions=new Map();
     const fallback=bcrypt.hashSync(fresh(),12);
     const keyOf=(req,secure)=>digest((req.headers.cookie||"").split(/;\s*/).find(v=>v.startsWith(cookieName(secure)+"="))?.split("=")[1]||"");
-    async function issue(res,secure,id,hash,remember=false){
+    async function issue(res,secure,id,hash,remember=false,discord=null){
         const seconds=remember&&secure?2592000:86400;
         const token=fresh();
         if(id!==null){
@@ -53,7 +53,7 @@ export function accounts(pool,mail,history){
                 await pool.query("INSERT INTO road_remember(token_digest,account,password_digest,expires) VALUES($1,$2,$3,now()+interval '30 days')",[digest(token),id,digest(hash)]);
             }else{
                 if(sessions.size>=5000)sessions.delete(sessions.keys().next().value);
-                sessions.set(digest(token),{id,hash:digest(hash),secure,until:Date.now()+seconds*1000});
+                sessions.set(digest(token),{id,hash:digest(hash),secure,discord,until:Date.now()+seconds*1000});
             }
         }
         res.setHeader("Set-Cookie",cookieName(secure)+"="+(id===null?"":token)+"; Path=/; HttpOnly; SameSite=Strict; Max-Age="+(id===null?0:seconds)+(secure?"; Secure":""));
@@ -76,6 +76,12 @@ export function accounts(pool,mail,history){
         }
         if(s.secure===secure && s.until>Date.now() && (!s.idle || s.idle>Date.now())){
             const {rows:[user]}=await pool.query(credentials+"WHERE u.id=$1",[s.id]);
+            if(user && s.discord){
+                const link=await pool.query("SELECT 1 FROM road_discord WHERE user_id=$1 AND discord_id=$2",[s.id,s.discord]);
+                if(!link.rowCount){sessions.delete(key);return null}
+                // Administrative access always requires the site's password.
+                user.admin=false;
+            }
             if(user && digest(user.password)===s.hash){s.idle=Date.now()+(user.admin?60:240)*60000;delete user.password;return user}
         }
         sessions.delete(key);return null;
@@ -131,6 +137,20 @@ export function accounts(pool,mail,history){
         return {ok:true};
     }
     return {current,
+        sessionKey:req=>keyOf(req,true),
+        async confirmPassword(user,value){
+            const {rows:[row]}=await pool.query(credentials+"WHERE u.id=$1",[user.id]);
+            requireThat(row&&await bcrypt.compare(existing(value),row.password),"Check your current password.",403);
+        },
+        revokeDiscord(id){
+            for(const [key,s] of sessions)if(s.id===id&&s.discord)sessions.delete(key);
+        },
+        async discordLogin(req,res,id){
+            const {rows:[row]}=await pool.query(credentials+"JOIN road_discord d ON d.user_id=u.id WHERE d.discord_id=$1",[id]);
+            requireThat(row,"Sign in with your email first and link Discord in Manage account.",401);
+            sessions.delete(keyOf(req,true));
+            await issue(res,true,row.id,row.password,false,id);
+        },
         async logout(req,res,secure){
             const key=keyOf(req,secure);
             sessions.delete(key);

@@ -17,6 +17,7 @@ pub mod guild_war;
 #[cfg(test)]
 mod codec_test;
 pub mod local_guild;
+pub mod addons;
 pub mod mail;
 pub mod combat;
 pub mod community;
