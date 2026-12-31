@@ -383,6 +383,12 @@ fn settle_one(
         change.pet.prepare_transport(owner.player.user.job, owner.career.as_deref(), owner.book);
     }
     let state = change.pet.record();
+    let occupied = match &change.effect {
+        Effect::Move(Operation::DepositPetItem { pet_slot, .. }) => {
+            keeper.get(change.pet.id).and_then(|pet| pet.bag.get(*pet_slot)).is_some()
+        },
+        _ => false,
+    };
     keeper.put(change.pet.clone());
     match &change.effect {
         Effect::Fellow(act) => act.settled(&mut owner, companions.get_mut(change.player, Kind::Fellow), &change.pet, shown),
@@ -395,8 +401,13 @@ fn settle_one(
             owner.client.send(reply);
         },
         Effect::Move(operation) | Effect::Drop { operation, .. } => {
-            if let Some(reply) = shown.and_then(|uid| accepted(*operation, uid)) {
-                owner.client.send(InventoryOperationResult::Success(reply));
+            if let Some(uid) = shown {
+                if let Some(reply) = accepted(*operation, uid) {
+                    owner.client.send(InventoryOperationResult::Success(reply));
+                    if let Operation::DepositPetItem { pet_slot, .. } = *operation {
+                        refresh_deposit(owner.client, uid, &change.pet, pet_slot, occupied);
+                    }
+                }
             }
         },
         Effect::ScrollChange { slot, remaining, type_id, scroll } => {
@@ -479,6 +490,27 @@ fn refuse(client: &Client, effect: &Effect) {
         Effect::Raid { manual: true, .. } => client.send(PetReleaseResponse::Failure { reason: BUSY }),
         // Tried again by `raid::fall`.
         Effect::Raid { .. } => {},
+    }
+}
+
+/// B034/1B reads the selected page but writes the result into page one.
+/// Reconcile only the two affected cells after the normal acknowledgement.
+fn refresh_deposit(client: &Client, uid: u32, pet: &Pet, target: u8, occupied: bool) {
+    if pet.kind != Kind::Pickup || target < PET_BAG_PAGE {
+        return;
+    }
+    // B034/11 changes only the count in an occupied cell. Clear the
+    // misplaced item first so the original icon and tooltip return too.
+    let first = target % PET_BAG_PAGE;
+    for slot in [first, target] {
+        if slot == first || occupied {
+            client.send(InventoryOperationResult::Success(Reply::DropPetItem { pet: uid, slot }));
+        }
+        if let Some(stack) = pet.bag.get(slot) {
+            let content = crate::game::chest::build_item_content_data(stack);
+            let item = ItemInfo { rent: crate::game::devil::rent(stack), content };
+            client.send(InventoryOperationResult::Success(Reply::PetPickup { pet: uid, slot, item }));
+        }
     }
 }
 
