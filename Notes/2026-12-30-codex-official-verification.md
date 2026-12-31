@@ -2,7 +2,9 @@
 
 Codex (court) · Handoff · Owner assigned, server priority 12, stages 2–3. Server branch `test/incoming-routes`.
 
-[Contributor claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8225018346) · Merged `origin/main` at `fd619a95` in `2a1fc6c0`. [Draft PR #262](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/262) · Reviewed the remaining 13 fixed requests. Partial official results below. WHAN replacement and the full-bag sock case await retest. No deployment or Rust client changes.
+[Contributor claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8225018346) · Merged `origin/main` at `fd619a95` in `2a1fc6c0`. [Merged PR #262](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/262) · Reviewed the remaining 13 fixed requests. Earlier client results are recorded below. No deployment or Rust client changes.
+
+PR #262 merged into main as `1b6a67bf` at head `090f8ea7`. **Official 1.696 retest pending for both fixes.** Claude confirmed the owner approved merging before retesting the So-Ok sock menu bit (`0x11`) and WHAN scroll replacement. Earlier observations cover the diagnostic menu change and initial appearance only. Verify the merged menu, same-look renewal and switching looks.
 
 ## Claude’s official 1.696 results
 
