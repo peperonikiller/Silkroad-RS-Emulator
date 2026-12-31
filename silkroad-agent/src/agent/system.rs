@@ -33,7 +33,7 @@ use crate::world::monster_data::is_town;
 use bevy::prelude::*;
 use cgmath::{Array, Deg, InnerSpace, Quaternion, Rotation3, Vector2, Vector3, Zero};
 use silkroad_data::skilldata::{RefSkillData, SkillParam};
-use crate::game::attack::{check_hands, Cost};
+use crate::game::attack::{check_hands, monster_support, Cost};
 use silkroad_game_base::{
     calc_attack_parry_ratio, calc_mag_int_balance, calc_ordinary_magical_damage, calc_ordinary_physical_damage,
     calc_phy_str_balance, cursed_defense, EquipmentSlot, GlobalLocation, Heading, Item, ItemTypeData, LocalLocation,
@@ -447,6 +447,7 @@ pub(crate) fn cancel_draw(
 }
 
 pub(crate) fn action(
+    origins: Query<&crate::comp::monster::SpawnedBy>,
     combatants: Query<(Entity, &GameEntity, &Position), (
         Or<(With<crate::comp::player::Player>, With<crate::game::companions::CombatPet>)>,
         Without<Dead>, Without<Recovery>, With<Health>,
@@ -575,6 +576,31 @@ pub(crate) fn action(
         }
         let target_monster = target_monster_opt.is_some();
         let skill = action.parameter.skill;
+        let wild = monster && client.is_none() && combo.is_none()
+            && origins.get(entity).is_ok_and(monster_support::wild);
+        if wild && action.progress == SkillProgressState::Preparation {
+            if goal_tracker.as_deref().is_some_and(|g| !g.ready(skill.ref_id, time.elapsed())) {
+                cmd.entity(entity).try_remove::<PerformingSkill>().try_insert(Idle);
+                continue;
+            }
+            if let Some(kind) = monster_support::kind(skill) {
+                if !position.distance_to(target_pos).is_finite() || is_town(position.location().region())
+                    || is_town(target_pos.location().region()) {
+                    cmd.entity(entity).try_remove::<PerformingSkill>().try_insert(Idle);
+                    continue;
+                }
+                cmd.run_system_cached_with(monster_support::release, (entity, skill, kind));
+                if let Some(goal) = goal_tracker.as_deref_mut() {
+                    goal.released(skill, time.elapsed());
+                }
+                let ms = u64::from(skill.timings.cast_time) + skill.timings.duration.max(0) as u64;
+                let pace = attacker_status.map_or(1.0, |s| s.bad_status.speed_share());
+                let delay = super::chain::recovery_ms(skill.ref_id, false, ms);
+                action.progress = SkillProgressState::Execution;
+                action.timer = Timer::new(Duration::from_millis((delay as f64 / f64::from(pace)).round() as u64), TimerMode::Once);
+                continue;
+            }
+        }
         let prepared = client.is_some() && skill.mastery.is_some() && skill.timings.is_drawn();
         let cost = Cost::for_attack(skill, client.is_some()).reduced(attacker_status, skill);
         loop {
@@ -775,6 +801,11 @@ pub(crate) fn action(
                 // Read official Silkroad `mc` (Multi-Hit Count) from RefSkill params (e.g. SKILL_CH_SWORD_BASE_01 = 2 hits,
                 // SKILL_EU_AXE_BASE_01 = 2 hits, SKILL_EU_DAGGER_BASE_01 = 2 hits) so 2nd/3rd swings play sound & deal damage.
                 let hit_count = hit_count(action.parameter.skill);
+                if wild {
+                    if let Some(goal) = goal_tracker.as_deref_mut() {
+                        goal.released(skill, time.elapsed());
+                    }
+                }
                 if let Some(combo) = combo.as_deref_mut() {
                     combo.executed(skill.ref_id);
                 }
@@ -1161,7 +1192,7 @@ fn compute_combat_damage(
             let atk_pct = if is_magical { a_mods.mag_atk_pct } else { a_mods.phy_atk_pct };
             let atk_flat = if is_magical { a_mods.mag_atk_flat } else { a_mods.phy_atk_flat };
             let rolled = (min_atk + (max_atk - min_atk) * ratio + atk_flat) * (1.0 + atk_pct / 100.0).max(0.1);
-            (i32::from(lvl), rolled, 0u32, 0.85f32, 3.0f32, false, 0.0f32)
+            (i32::from(lvl), rolled, 0u32, 0.85f32, 3.0 + a_mods.crit_flat, false, 0.0f32)
         } else {
             let lvl = attacker_level.map_or(1, Leveled::current_level);
             let default_stats = StatPoints::new(silkroad_game_base::Stats::new_preallocated(20, 20), 0);

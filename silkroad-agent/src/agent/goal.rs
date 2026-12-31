@@ -12,7 +12,7 @@ use crate::comp::status::ActiveStatusEffects;
 use crate::comp::GameEntity;
 use crate::config::GameConfig;
 use crate::ext::Navmesh;
-use crate::game::attack::{Attack};
+use crate::game::attack::{Attack, monster_support};
 use crate::game::recovery::Recovery;
 use crate::game::macro_settings::MacroSession;
 use crate::game::macro_settings::hunt::{Approach, Run};
@@ -29,11 +29,16 @@ use silkroad_protocol::combat::{
 };
 use std::time::Duration;
 
+#[cfg(test)]
+#[path = "monster_tests.rs"]
+mod monster_tests;
+
 pub struct AttackingGoal {
     pub(crate) target: Entity,
     pub(crate) skill: Option<&'static RefSkillData>,
     /// What a monster has chosen for its next blow. It keeps the choice while it walks up to the target.
     rolled: Option<&'static RefSkillData>,
+    retry: Duration,
     acknowledged: bool,
 }
 
@@ -93,7 +98,7 @@ impl AgentGoal {
     }
 
     pub fn attacking(target: Entity) -> Self {
-        Self::Attacking(AttackingGoal { target, skill: None, rolled: None, acknowledged: false })
+        Self::Attacking(AttackingGoal { target, skill: None, rolled: None, retry: Duration::ZERO, acknowledged: false })
     }
 
     pub fn attacking_with(target: Entity, skill: &'static RefSkillData) -> Self {
@@ -101,6 +106,7 @@ impl AgentGoal {
             target,
             skill: Some(skill),
             rolled: None,
+            retry: Duration::ZERO,
             acknowledged: false,
         })
     }
@@ -142,6 +148,8 @@ impl AgentGoal {
 pub struct GoalTracker {
     goal: AgentGoal,
     notify_reached: bool,
+    // Survives goal changes, never shared between spawns. Monster group is usually zero.
+    reuse: Vec<(u32, Duration)>,
 }
 
 impl GoalTracker {
@@ -206,11 +214,34 @@ impl GoalTracker {
         }
     }
 
-    /// Lets a monster choose its next blow, unless it has done so.
-    fn choose_blow(&mut self, monster: GameEntity) {
+    /// Record only released skills, never the roll or a cancelled approach.
+    pub(super) fn released(&mut self, skill: &RefSkillData, now: Duration) {
+        self.reuse.retain(|&(id, until)| until > now && id != skill.ref_id);
+        if skill.timings.cooldown != 0 {
+            self.reuse.push((skill.ref_id, now + Duration::from_millis(skill.timings.cooldown.into())));
+        }
+    }
+
+    pub(super) fn ready(&self, id: u32, now: Duration) -> bool {
+        Self::off_cooldown(&self.reuse, id, now)
+    }
+
+    fn off_cooldown(reuse: &[(u32, Duration)], id: u32, now: Duration) -> bool {
+        !reuse.iter().any(|&(other, until)| other == id && now < until)
+    }
+
+    fn choose_blow(&mut self, monster: GameEntity, now: Duration, support: Option<&ActiveStatusEffects>) {
         if let AgentGoal::Attacking(attack) = &mut self.goal {
-            if attack.skill.is_none() && attack.rolled.is_none() {
-                attack.rolled = Attack::roll_attack_for_monster(monster);
+            if attack.skill.is_none() && attack.rolled.is_none() && now >= attack.retry {
+                let reuse = &self.reuse;
+                attack.rolled = Attack::roll_attack_for_monster(monster,
+                    |skill| Self::off_cooldown(reuse, skill.ref_id, now), support);
+                // Do not scan the data tables every tick while all choices are unavailable.
+                if attack.rolled.is_none() {
+                    let poll = now + Duration::from_millis(250);
+                    attack.retry = reuse.iter().map(|&(_, until)| until)
+                        .filter(|&until| until > now).min().unwrap_or(poll).min(poll);
+                }
             }
         }
     }
@@ -278,6 +309,7 @@ pub(crate) fn apply_goal(
     navmesh: Res<Navmesh>,
     mut hunts: Query<&mut Run>,
     combos: Query<&crate::game::spawn::RatCombo>,
+    origins: Query<&crate::comp::monster::SpawnedBy, With<Monster>>,
     time: Res<Time>,
 ) {
     let mut pursuit_budget = std::time::Duration::from_millis(3);
@@ -288,8 +320,10 @@ pub(crate) fn apply_goal(
         }
         let rooted = status.is_some_and(ActiveStatusEffects::is_movement_blocked);
         let auto_hunt = macro_session.is_some_and(MacroSession::hunt_active);
-        if inventory.is_none() && performing_skill.is_none() && goal.is_attacking() {
-            goal.choose_blow(*game_entity);
+        let wild = inventory.is_none() && goal.is_attacking() && !raider && !combos.contains(entity)
+            && origins.get(entity).is_ok_and(monster_support::wild);
+        if inventory.is_none() && performing_skill.is_none() && goal.is_attacking() && !combos.contains(entity) {
+            goal.choose_blow(*game_entity, time.elapsed(), status.filter(|_| wild));
         }
         match &goal.goal {
             AgentGoal::Attacking(args) => {
@@ -343,6 +377,10 @@ pub(crate) fn apply_goal(
                         Err(_) => args.rolled,
                     },
                 }) else {
+                    // The victim is still valid. Wait for a cooldown or an active buff to end.
+                    if wild {
+                        continue;
+                    }
                     if let Some(client) = client.filter(|_| goal.should_notify()) {
                         client.reject_action(PerformActionError::InvalidWeapon);
                     }
@@ -367,6 +405,13 @@ pub(crate) fn apply_goal(
                         client.reject_action(PerformActionError::InvalidTarget);
                     }
                     goal.reset();
+                    continue;
+                }
+                if wild && monster_support::kind(skill).is_some() {
+                    // Keep the hostile goal to resume after recovery. Support is centered on the caster.
+                    let cast = AgentState::PerformSkill(SkillParameter::new(SkillTarget::Entity(args.target), skill));
+                    state.push(Transition::create(cast, TransitionPriority::Default, true));
+                    goal.forget_blow();
                     continue;
                 }
                 if target_monster && !rooted {
