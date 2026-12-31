@@ -595,16 +595,25 @@ pub(crate) fn use_item(
     let now = time.elapsed();
     let mut begun = Vec::new();
     // Whatever was gathered goes through all of the checks once more.
-    let done = gathered.read().map(|Gathered(event)| (event, true));
-    for (event, done) in done.chain(requests.read().map(|event| (event, false))) {
+    let finished = gathered.read().map(|bar| (&bar.request, Some(bar)));
+    for (event, bar) in finished.chain(requests.read().map(|event| (event, None))) {
         let Ok((player, mut session, mut bag, (gathering, moving))) = players.get_mut(event.player) else { continue };
         let Some((slot, item)) = used_item(&bag, event.input.slot) else { continue };
         let id = item.reference.ref_id();
+        // The slot and the client's type bytes can match a different quest tool.
+        // The original use was acknowledged at start. Never use the replacement.
+        if bar.is_some_and(|b| b.item != id) {
+            continue;
+        }
+        let done = bar.is_some();
         let character = player.player.character.id;
         let fail = |error_code| player.client.send(ItemUseResponse::Failure { error_code });
         pauses.retain(|_, until| *until > now);
         let open = player.journal.quests.values().filter(|row| row.state == QuestState::Hunting).find_map(|row| {
             let usage = of(row.id)?.usage.filter(|usage| usage.item() == id)?;
+            if bar.is_some_and(|b| b.quest != row.id || !usage.gathers()) {
+                return None;
+            }
             let index = row.objective_counts.iter().position(|&count| count == 0).unwrap_or(row.objective_counts.len());
             Some((rules.by_id(row.id)?, usage, index))
         });
@@ -681,7 +690,7 @@ pub(crate) fn use_item(
             pauses.insert((character, id), now + usage.pause());
             player.client.send(answer(item.stack_size()));
             begun.push(event.player);
-            commands.entity(event.player).try_insert(pace.begin(rule.id(), event.input.clone(), &player, now));
+            commands.entity(event.player).try_insert(pace.begin(rule.id(), id, event.input.clone(), &player, now));
             continue;
         }
         if matches!(usage, Usage::Lure { .. }) {

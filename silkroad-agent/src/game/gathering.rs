@@ -46,6 +46,7 @@ pub(crate) struct Pace(u8);
 #[derive(Component)]
 pub(crate) struct Gathering {
     quest: u32,
+    item: u32,
     input: ItemUseRequest,
     from: Position,
     ends: Duration,
@@ -53,7 +54,11 @@ pub(crate) struct Gathering {
 
 /// The bar is full, so the item does its work now.
 #[derive(Message)]
-pub(crate) struct Gathered(pub(crate) PlayerInputEvent<ItemUseRequest>);
+pub(crate) struct Gathered {
+    pub(super) quest: u32,
+    pub(super) item: u32,
+    pub(super) request: PlayerInputEvent<ItemUseRequest>,
+}
 
 pub(super) fn install(app: &mut App) {
     app.add_message::<Gathered>().add_message::<PlayerInputEvent<CancelGathering>>().add_systems(
@@ -72,9 +77,9 @@ impl Pace {
         (settings.systems.gathering && seconds > 0).then_some(Self(seconds))
     }
 
-    pub(super) fn begin(&self, quest: u32, input: ItemUseRequest, player: &QuestPlayerItem<'_, '_>, now: Duration) -> Gathering {
+    pub(super) fn begin(&self, quest: u32, item: u32, input: ItemUseRequest, player: &QuestPlayerItem<'_, '_>, now: Duration) -> Gathering {
         player.client().send(GatheringStarted { quest, seconds: self.0 });
-        Gathering { quest, input, from: *player.position(), ends: now + Duration::from_secs(self.0.into()) }
+        Gathering { quest, item, input, from: *player.position(), ends: now + Duration::from_secs(self.0.into()) }
     }
 }
 
@@ -87,14 +92,19 @@ impl Gathering {
 /// 70DB. The item stays in the bag.
 pub(super) fn cancel(
     mut requests: MessageReader<PlayerInputEvent<CancelGathering>>,
-    players: Query<(&Client, Option<&Gathering>), With<Player>>,
+    players: Query<(&Client, &Player, Option<&Gathering>), Without<Recovery>>,
     time: Res<Time<Real>>,
     mut commands: Commands,
 ) {
     // The component goes at the end of this system, so a second click still finds it.
     let mut stopped = Vec::new();
     for event in requests.read() {
-        let Ok((client, gathering)) = players.get(event.player) else { continue };
+        let Ok((client, player, gathering)) = players.get(event.player) else { continue };
+        // A cancel can be queued just before travel. The following watch system
+        // removes the bar silently while the client has no collection window.
+        if player.character.state != SpawningState::Finished {
+            continue;
+        }
         let quest = event.input.quest;
         let runs = gathering.is_some_and(|gathering| gathering.quest == quest && gathering.can_be_closed(time.elapsed()));
         if runs && !stopped.contains(&event.player) {
@@ -127,7 +137,11 @@ pub(super) fn watch(
             }
         } else if now >= gathering.ends {
             commands.entity(entity).try_remove::<Gathering>();
-            done.write(Gathered(PlayerInputEvent { player: entity, input: gathering.input.clone() }));
+            done.write(Gathered {
+                quest: gathering.quest,
+                item: gathering.item,
+                request: PlayerInputEvent { player: entity, input: gathering.input.clone() },
+            });
         }
     }
 }

@@ -21,6 +21,8 @@ All four are **read** from the client. The bar closes itself at its end (`00ADC0
 
 - The items are the crystals of 357 and 371, the essence of 140 and the pickaxes of 286. That these have the bar is **inferred** from their texts and their reuse times. No client file names the quests with a bar.
 - All checks run at the beginning and again at the end. The item is used up at the end, together with its result.
+- The server keeps the quest ID, item reference and original slot for the duration of the bar. The crystal and bell share the same item type, and quests 357 and 371 both use crystal 23342. A different tool in the slot cannot inherit a completed bar. Another stack of the same reference in that slot is equivalent.
+- A cancel that arrives during loading or recovery receives no bar update. The server drops the pending collection without sending a close instruction to a window that may already be gone.
 - Moving, dying, a teleport, a logout and giving up the quest end it. The item stays. Being hit does not end it (local choice).
 - A second use while the bar runs is refused as busy (`181E`).
 - In the last second the server no longer closes the bar, because the client's own bar may be over by then. A cancel is refused in that second. Moving away still ends the search without a message.
@@ -44,3 +46,5 @@ More than 5 counts as 5, the shortest pause. 0 works like the switch.
 2. Use another one and press cancel at once. The bar closes with a text and the crystal stays.
 3. Use another one and walk away. The same happens.
 4. Use one and press cancel at the very end. The client must not close.
+5. If the bag allows it, move the crystals out of their original slot before completion and put a different quest tool there. No item should be used or reward granted. Check both stacks and the quest after reconnecting.
+6. Start a collection and travel while cancelling if the client permits it. Check that the loading screen finishes normally and the item remains.
