@@ -312,11 +312,7 @@ pub(crate) fn pickup(
                 cmd.entity(entity).try_insert(crate::game::companions::raid::GoodsWanted(pickup.parameter.target));
                 continue;
             }
-            // Tracked drops already went to QuestPickup. Jooa counts Rubber Pieces
-            // directly, so hand pickup needs no active quest for this one item.
-            if crate::game::quest::is_quest_item(&drop.item) && !crate::game::events::is_carnival_rubber(&drop.item)
-                && !crate::game::treasure_boxes::is_key(&drop.item)
-                && !season.as_ref().is_some_and(|s|s.accepts(&drop.item,claims.get(entity).ok())) {
+            if !allows_bag_pickup(&drop.item, season.as_deref(), claims.get(entity).ok()) {
                 client.send(InventoryOperationResult::Failure(InventoryOperationError::CannotBePicked));
                 continue;
             }
@@ -418,6 +414,19 @@ pub(crate) fn may_pick_up(drop: &drop::Drop, entity: Entity, player: &GameEntity
     drop.owned_by(player, character)
         || (matches!(drop.item.type_data, ItemTypeData::Gold { .. })
             && parties.loot_party(entity).is_some_and(|party| parties.loot_party(owner.0) == Some(party)))
+}
+
+/// Manual and pet pickup both reach this after journal objectives, specialty
+/// sacks and transport cargo have been routed to their own handlers.
+pub(crate) fn allows_bag_pickup(
+    item: &Item,
+    season: Option<&crate::game::events::seasonal::Seasonal>,
+    claims: Option<&crate::game::events::claims::Claims>,
+) -> bool {
+    !crate::game::quest::is_quest_item(item)
+        || crate::game::events::is_carnival_rubber(item)
+        || crate::game::treasure_boxes::is_key(item)
+        || season.is_some_and(|s| s.accepts(item, claims))
 }
 
 pub(crate) fn receive_pickup(client: &Client, inventory: &mut PlayerInventory, item: Item) -> bool {

@@ -8,7 +8,7 @@ use super::way::{Searches, Step, Way};
 use super::*;
 use crate::agent::component::Agent;
 use crate::agent::spacing::Space;
-use crate::agent::system::{may_pick_up, receive_pickup};
+use crate::agent::system::{allows_bag_pickup, may_pick_up, receive_pickup};
 use crate::comp::drop::Drop;
 use crate::comp::gold::GoldPouch;
 use crate::comp::inventory::PlayerInventory;
@@ -57,6 +57,7 @@ const GONE: u16 = 3;
 const LOCKED_BY_OTHERS: u16 = 0x1812;
 const TRY_LATER: u16 = 0x1813;
 const CANNOT_BE_PICKED: u16 = 0x1839;
+const PLAYER_BAG_FULL: u16 = 0x1807;
 const PET_BAG_FULL: u16 = 0x18b4;
 
 pub(super) struct Job {
@@ -738,31 +739,34 @@ fn collect(
         return Err(LOCKED_BY_OTHERS);
     }
     let pet = active.object.unique_id;
-    let seasonal = crate::game::events::seasonal::collectible(&drop.item);
-    if drop.quest_id.is_some() || seasonal || crate::game::events::is_carnival_rubber(&drop.item)
-        || crate::game::treasure_boxes::is_key(&drop.item)
-    {
+    if drop.quest_id.is_some() {
         if !drop.owned_by(owner.entity, owner.player.character.id) || drop.shared_party.is_some() {
             return Err(LOCKED_BY_OTHERS);
         }
-        if drop.quest_id.is_some() {
-            // The journal validates the objective and confirms the order after commit.
-            commands.write_message(crate::game::quest::QuestPickup {
-                player: entity, drop: job.drop, pet: Some((pet, job.uid)),
-            });
-            return Ok(Collection::QuestPending);
-        }
-        if seasonal && !season.is_some_and(|s| s.accepts(&drop.item, owner.claims)) {
+        // The journal validates the objective and confirms the order after commit.
+        commands.write_message(crate::game::quest::QuestPickup {
+            player: entity, drop: job.drop, pet: Some((pet, job.uid)),
+        });
+        return Ok(Collection::QuestPending);
+    }
+    let shared = drop.shared_party.filter(|&party| parties.active_loot_party(party));
+    if is_trade_goods(drop.item.reference) || !allows_bag_pickup(&drop.item, season, owner.claims) {
+        return Err(CANNOT_BE_PICKED);
+    }
+    // Party loot has no individual owner. A restriction on pet storage must
+    // not prevent delivery to the player whose turn it is.
+    let collectible = crate::game::events::seasonal::collectible(&drop.item)
+        || crate::game::events::is_carnival_rubber(&drop.item)
+        || crate::game::treasure_boxes::is_key(&drop.item);
+    let player_bag = collectible || may_be_carried(&drop.item).is_err();
+    if player_bag && shared.is_none() {
+        if !collectible {
             return Err(CANNOT_BE_PICKED);
         }
-        if !receive_pickup(owner.client, &mut owner.inventory, drop.item) {
-            return Err(0x1807);
+        if !drop.owned_by(owner.entity, owner.player.character.id) || drop.shared_party.is_some() {
+            return Err(LOCKED_BY_OTHERS);
         }
-        drop.claimed = true;
-        commands.entity(job.drop).despawn();
-        return Ok(Collection::Done);
     }
-    may_be_carried(&drop.item).map_err(|_| CANNOT_BE_PICKED)?;
     if let ItemTypeData::Gold { amount } = drop.item.type_data {
         let (origin, locked) = (*owner.position, vitals.held(owner.player.character.id));
         let mut mates = parties.gold_mates(entity, &drop);
@@ -807,7 +811,11 @@ fn collect(
         }
     } else {
         let item = drop.item;
+        let full = if player_bag { PLAYER_BAG_FULL } else { PET_BAG_FULL };
         let mut receive = |owner: &mut CollectorItem| {
+            if player_bag {
+                return receive_pickup(owner.client, &mut owner.inventory, item);
+            }
             let Some(record) = owner.keeper.as_deref_mut().and_then(|keeper| keeper.get_mut(active.pet)) else {
                 return false;
             };
@@ -822,7 +830,7 @@ fn collect(
             true
         };
         let mut finder = entity;
-        if let Some(party) = drop.shared_party.filter(|&party| parties.active_loot_party(party)) {
+        if let Some(party) = shared {
             if parties.loot_party(entity) != Some(party) {
                 return Err(CANNOT_BE_PICKED);
             }
@@ -836,20 +844,23 @@ fn collect(
                 {
                     return false;
                 }
+                if player_bag && !allows_bag_pickup(&item, season, member_row.claims) {
+                    return false;
+                }
                 if member == entity {
                     receive(&mut member_row)
                 } else {
                     receive_pickup(member_row.client, &mut member_row.inventory, item)
                 }
             });
-            let Some(recipient) = recipient else { return Err(PET_BAG_FULL) };
+            let Some(recipient) = recipient else { return Err(full) };
             finder = recipient;
             parties.tell_loot(recipient, &item, |member| {
                 let row = players.get(member).ok()?;
                 (row.player.character.state == SpawningState::Finished).then_some((row.client, row.entity.unique_id))
             });
         } else if !receive(&mut owner) {
-            return Err(PET_BAG_FULL);
+            return Err(full);
         }
         let news = players.get(finder).ok()
             .and_then(|row| crate::game::announcements::found(&drop, released, &row.player.character.name, at));
