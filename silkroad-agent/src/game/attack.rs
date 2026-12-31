@@ -11,6 +11,9 @@ use silkroad_protocol::combat::PerformActionError as Error;
 
 pub struct Attack;
 
+#[path = "monster_support.rs"]
+pub(crate) mod monster_support;
+
 /// A player, as the rule below sees one.
 #[derive(Clone, Copy)]
 pub(crate) struct Fighter {
@@ -211,18 +214,31 @@ impl Attack {
     }
 
     /// The next blow of a monster, with the chances of `usage_chance`.
-    pub(crate) fn roll_attack_for_monster(monster: GameEntity) -> Option<&'static RefSkillData> {
-        let blows: Vec<_> = Self::attacks_of_monster(monster).collect();
+    pub(crate) fn roll_attack_for_monster(
+        monster: GameEntity,
+        mut ready: impl FnMut(&RefSkillData) -> bool,
+        support: Option<&ActiveStatusEffects>,
+    ) -> Option<&'static RefSkillData> {
+        let blows: Vec<_> = Self::skills_of_monster(monster).filter(|skill| {
+            skill.usage_chance > 0 && ready(skill) && (Self::damaging(skill)
+                || support.is_some_and(|status| monster_support::available(skill, status)))
+        }).collect();
         let total = blows.iter().map(|skill| u32::from(skill.usage_chance)).sum();
         let roll = if total > 0 { rand::random_range(0..total) } else { 0 };
         choose_blow(&blows, roll)
     }
 
     fn attacks_of_monster(monster: GameEntity) -> impl Iterator<Item = &'static RefSkillData> {
+        Self::skills_of_monster(monster).filter(|skill| Self::damaging(skill))
+    }
+
+    fn damaging(skill: &RefSkillData) -> bool {
+        skill.directed_damage().is_some() || skill.params.iter().any(|p| matches!(p, SkillParam::Attack { .. }))
+    }
+
+    fn skills_of_monster(monster: GameEntity) -> impl Iterator<Item = &'static RefSkillData> {
         let skills = WorldData::characters().find_id(monster.ref_id).map_or(&[][..], |def| &def.skills);
-        skills.iter().filter_map(|id| WorldData::skills().find_id(*id)).filter(|skill| {
-            skill.directed_damage().is_some() || skill.params.iter().any(|p| matches!(p, SkillParam::Attack { .. }))
-        })
+        skills.iter().filter_map(|id| WorldData::skills().find_id(*id))
     }
 }
 
