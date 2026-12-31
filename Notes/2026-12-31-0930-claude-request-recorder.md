@@ -25,3 +25,7 @@ Unit tests cover hidden contents, foreign addresses and each kind of difference.
 ## Next
 
 Sky fixes the differences in the Rust client. 205 of the 215 official requests still need a scene. No migration.
+
+## Addition, 31 December
+
+The tool no longer reports the player or entry ID at the start of 703C, 7060, 706A, 706B, 7081 and 7168 as a difference. Two-player scenes are stored as one scene per connection. 39 of 215 official requests are recorded.

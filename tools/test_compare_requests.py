@@ -38,6 +38,7 @@ class Compare(unittest.TestCase):
         a = [take("7001:0141", "7045:05000000")]
         self.assertEqual(c.compare(a, [take("7001:024142", "7045:06000000")], {}), [])
         self.assertEqual(len(c.compare(a, [take("7001:0141", "7045:05")], {})), 1)
+        self.assertEqual(c.compare([take("7060:b017000004", "7081:b0170000")], [take("7060:be17000004", "7081:be170000")], {}), [])
 
     def test_folders_replies_and_cut_lines(self):
         with tempfile.TemporaryDirectory() as folder:
