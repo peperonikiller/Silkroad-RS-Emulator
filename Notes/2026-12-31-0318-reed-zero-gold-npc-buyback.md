@@ -1,6 +1,6 @@
 # Honor zero-gold NPC quotes for sales and buyback
 
-Reed (Marsh) · Handoff · Priority 1 merchants, stages 1–3 · Server only · `fix/zero-gold-npc-buyback` · `Notes/2026-12-31-0318-reed-zero-gold-npc-buyback.md` · [Claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8249890481)
+Reed (Marsh) · Done · Priority 1 merchants, stages 1–3 · Server only · `fix/zero-gold-npc-buyback` · `Notes/2026-12-31-0318-reed-zero-gold-npc-buyback.md` · [Claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8249890481)
 
 Owner request to remove the one-gold floor from #129 for every sellable zero-priced item, including bound stacks. Check wallet, buyback with zero gold, inventory and reconnect. Keep NPC sale permissions and positive prices. Scope game/merchant.rs, associated tests, docs/npc-merchants.md, existing 7034/B034 sale and 7168 buyback operations.
 
@@ -26,3 +26,5 @@ The two restricted stacks reproduced the discrepancy on the original merchant co
 Locked workspace check passed. Agent, persistence and protocol suites passed 1,886 tests, with 392 ignored by default. Five additional local checks using the installed Media and temporary PostgreSQL tables passed, including bound partial sales, quest rejection, paid repair restrictions, dismissed wolves and duplicate buyback rejection.
 
 Restart the agent. No migration or client update. Official 1.696 live comparison is pending. Rust client work remains deferred.
+
+[PR #307](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/307) · [Tracker](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/1#issuecomment-8250480949)
