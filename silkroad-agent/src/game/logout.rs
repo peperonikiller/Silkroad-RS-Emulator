@@ -4,7 +4,7 @@ use crate::agent::state::Dead;
 use crate::comp::inventory::PlayerInventory;
 use crate::comp::net::Client;
 use crate::config::GameConfig;
-use crate::event::{ClientDisconnectedEvent, DamageReceiveEvent};
+use crate::event::{ClientDisconnectedEvent, DamageOrigin, DamageReceiveEvent};
 use crate::input::PlayerInputEvent;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
@@ -86,7 +86,10 @@ pub(crate) fn note_combat(
 ) {
     let now = time.elapsed();
     combats.0.retain(|_, blow| now.saturating_sub(*blow) < COMBAT.max(AFTER_FIGHT));
-    for blow in blows.read().filter(|blow| fighters.allowed(blow.source.0, blow.target.0)) {
+    for blow in blows.read() {
+        if blow.attack.origin == DamageOrigin::Periodic || !fighters.allowed(blow.source.0, blow.target.0) {
+            continue;
+        }
         for fighter in [blow.source.0, blow.target.0] {
             if fighters.is_player(fighter) {
                 combats.0.insert(fighter, now);
@@ -161,7 +164,7 @@ mod tests {
     use crate::comp::monster::Monster;
     use crate::comp::player::Player;
     use crate::comp::{EntityReference, GameEntity};
-    use crate::event::{DamageOrigin, SkillDefinition};
+    use crate::event::{DamageHitInstance, SkillDefinition};
     use silkroad_definitions::rarity::EntityRarityType;
     use skrillax_server::{Connection, DetachedPeer};
 
@@ -235,6 +238,54 @@ mod tests {
             assert!(!closed(&mut app, u64::from(seconds) - 1));
             assert!(closed(&mut app, 1));
         }
+    }
+
+    #[test]
+    fn warlock_ticks_do_not_extend_logout_or_job_restrictions() {
+        use crate::comp::{Health, pos::Position};
+        use crate::game::{party::Parties, pulses};
+        use silkroad_data::skilldata::{SkillParam, SkillType};
+        use silkroad_game_base::{GlobalPosition, Heading};
+
+        let mut app = app();
+        let place = Position::new(GlobalPosition(cgmath::Vector3::new(10_000., 0., 10_000.)), Heading(0.));
+        app.init_resource::<Parties>()
+            .init_resource::<pulses::Pulses>()
+            .insert_resource(crate::ext::Navmesh::flat_for_test(place.position().region()))
+            .add_systems(Update, pulses::tick.before(note_combat));
+        let (player, peer) = join(&mut app);
+        let caster = GameEntity { unique_id: 1, ref_id: 1 };
+        let victim = GameEntity { unique_id: 2, ref_id: 2 };
+        app.world_mut().entity_mut(player).insert((caster, place, Health::new(100)));
+        let mob = app.world_mut().spawn((
+            Monster { target: None, rarity: EntityRarityType::Normal.into() }, victim, place, Health::new(100),
+        )).id();
+        let mut skill = crate::game::status::tests::dummy_skill(
+            SkillType::Action, vec![SkillParam::Duration(18_000), SkillParam::Interval(9_000)],
+        );
+        skill.id = "SKILL_EU_WARLOCK_TEST".into();
+        let target = EntityReference(mob, victim);
+        let opener = DamageReceiveEvent {
+            source: EntityReference(player, caster),
+            primary: target,
+            target,
+            attack: SkillDefinition { origin: DamageOrigin::Direct, skill: Box::leak(Box::new(skill)), instance: 1, prepared: false },
+            hits: vec![DamageHitInstance { amount: 5, is_crit: false, is_blocked: false, is_knockdown: false, is_knockback: false }],
+            threat_pct: 100,
+        };
+        app.world_mut().resource_mut::<pulses::Pulses>().damage(Duration::ZERO, &opener, 0);
+        app.world_mut().write_message(opener);
+        assert_eq!(leave(&mut app, player, &peer), Err(IN_COMBAT));
+        assert!(!closed(&mut app, 9));
+        assert!(app.world_mut().resource_mut::<Messages<DamageReceiveEvent>>().drain()
+            .any(|hit| hit.attack.origin == DamageOrigin::Periodic && hit.hits[0].amount == 5));
+        assert_eq!(leave(&mut app, player, &peer), Err(IN_COMBAT));
+        assert!(!closed(&mut app, 1));
+        assert_eq!(leave(&mut app, player, &peer), Ok(5));
+        app.world_mut().entity_mut(player).remove::<Logout>();
+        assert!(app.world().resource::<Combats>().just_fought(player, COMBAT));
+        assert!(!closed(&mut app, 10));
+        assert!(!app.world().resource::<Combats>().just_fought(player, AFTER_FIGHT));
     }
 
     #[test]

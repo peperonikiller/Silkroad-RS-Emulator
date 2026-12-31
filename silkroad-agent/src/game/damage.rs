@@ -418,7 +418,7 @@ pub(crate) fn handle_damage(
         }
 
         let part = PerEntityDamage { target: target.unique_id, damage:hit_parts };
-        if matches!(damage_event.attack.origin, DamageOrigin::Effect | DamageOrigin::BloodyTrap) {
+        if matches!(damage_event.attack.origin, DamageOrigin::Effect | DamageOrigin::Periodic | DamageOrigin::BloodyTrap) {
             // No cast is replayed. The client only shows the number.
             if total_applied > 0 && !structure {
                 let amount = total_applied.min(u32::MAX.into()) as u32;

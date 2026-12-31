@@ -42,16 +42,13 @@ impl Points {
         self.remember(3, pos);
     }
 
-    /// No scroll leads into an arena, so a death there keeps the older point.
     pub(crate) fn death(&mut self, pos: Position) {
-        if !super::arena::contains(pos.location().region()) {
-            self.remember(4, pos);
-        }
+        self.remember(4, pos);
     }
 
-    /// Nobody returns into a copy of a map, it may be gone by then.
+    /// Keep the last usable origin when a scroll cannot enter the new map.
     fn remember(&mut self, slot: usize, pos: Position) {
-        if pos.copy_number() == 0 {
+        if pos.copy_number() == 0 && !closed(pos.location().region()) {
             self.slots[slot] = Some(pos);
             self.dirty[slot] = true;
         }
@@ -235,6 +232,27 @@ fn no_scroll_leads_into_a_fortress() {
         assert!(!crate::world::monster_data::is_town(inside.into()));
     }
     assert!(!closed(25000u16.into()));
+}
+
+#[test]
+fn closed_maps_preserve_both_saved_origins_without_queuing_writes() {
+    super::fortress::catalog::set_regions_for_test();
+    let place = |region: u16| Position::new(
+        LocalPosition(region.into(), cgmath::Vector3::new(150., 10., 300.)).to_global(),
+        Heading::from(0u16),
+    );
+    let mut points = Points::default();
+    points.recall(place(25000));
+    points.death(place(25001));
+    assert!(points.dirty[3] && points.dirty[4]);
+    points.dirty.fill(false);
+    for region in [17221, 17990, 14661, 29910] {
+        points.death(place(region));
+        points.recall(place(region));
+        assert_eq!(points.destination(ReverseTarget::Recall).unwrap().location().region().id(), 25000);
+        assert_eq!(points.destination(ReverseTarget::Death).unwrap().location().region().id(), 25001);
+        assert_eq!(points.dirty, [false; 5]);
+    }
 }
 
 #[test]
