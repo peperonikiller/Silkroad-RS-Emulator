@@ -85,13 +85,15 @@ impl<'a> LootCompiler<'a> {
         };
 
         if issues.is_empty() {
-            Ok(LootTables::new(
+            let mut tables = LootTables::new(
                 plans,
                 gold_items.expect("checked above"),
                 modifiers,
                 self.rate,
                 areas,
-            ))
+            );
+            self.compile_character_rewards(&mut tables, &mut issues);
+            if issues.is_empty() { Ok(tables) } else { Err(LootStartupError::Validation(issues)) }
         } else {
             Err(LootStartupError::Validation(issues))
         }
@@ -123,6 +125,50 @@ impl<'a> LootCompiler<'a> {
 
     fn source_path(&self) -> std::path::PathBuf {
         self.directory.to_path_buf()
+    }
+
+    fn compile_character_rewards(&self, tables: &mut LootTables, issues: &mut Vec<LootValidationIssue>) {
+        use std::collections::HashSet;
+        let mut groups = HashSet::new();
+        for group in &self.definitions.character_rewards {
+            let problem = |reason| self.issue("character reward", Some(group.name.clone()), reason);
+            if group.name.is_empty() || !groups.insert(&group.name) || group.items.is_empty() || group.targets.is_empty() {
+                issues.push(problem("empty or duplicate group".into()));
+                continue;
+            }
+            let mut entries = Vec::new();
+            let mut total = 0;
+            for (code, weight) in &group.items {
+                let allowed = crate::CHARACTER_ITEMS.iter().copied().find(|name| *name == code);
+                let Some(name) = allowed.filter(|_| self.items.find_code(code).is_some_and(|item| {
+                    item.common.service && !item.can_trade && !item.public_drop && item.max_stack_size > 0
+                        && matches!(item.common.type_id, silkroad_definitions::TypeId(3, 3, ..))
+                })) else {
+                    issues.push(problem(format!("unsupported character item {code}")));
+                    continue;
+                };
+                if *weight == 0 || *weight > 10_000 - total || entries.iter().any(|&(old, _)| old == name) {
+                    issues.push(problem(format!("invalid share or duplicate item {code}")));
+                    continue;
+                }
+                total += *weight;
+                entries.push((name, total));
+            }
+            let mut seen = HashSet::new();
+            for (code, min, max) in &group.targets {
+                let Some(id) = self.monsters.find_code(code).map(|m| m.common.ref_id).filter(|id| tables.has_plan(*id)) else {
+                    issues.push(problem(format!("unknown target {code}")));
+                    continue;
+                };
+                let draws = tables.character.entry(id).or_default();
+                if !seen.insert(id) || min > max || *max == 0
+                    || draws.iter().map(|d| usize::from(d.max)).sum::<usize>() + usize::from(*max) > 8 {
+                    issues.push(problem(format!("invalid or duplicate target {code}")));
+                    continue;
+                }
+                draws.push(crate::character::Draw { items: entries.clone(), min: *min, max: *max });
+            }
+        }
     }
 
     fn issue(&self, kind: &'static str, name: Option<String>, reason: String) -> LootValidationIssue {

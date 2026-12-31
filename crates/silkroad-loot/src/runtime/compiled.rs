@@ -28,6 +28,7 @@ pub(crate) struct UniqueLoot {
     /// The ordinary profiles without the pools that `drops` replaces.
     pub(crate) profiles: Vec<CompiledProfile>,
     pub(crate) drops: std::sync::Arc<CompiledProfile>,
+    pub(crate) bonuses: std::sync::Arc<[(u64, CompiledProfile)]>,
 }
 
 #[derive(Clone)]
