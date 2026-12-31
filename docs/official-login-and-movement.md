@@ -46,6 +46,8 @@ In the local 1.706 client, holding Up for 6.8 seconds on foot sent 192 four-byte
 
 A directional run projects a `0xB021` destination 40 metres ahead and refreshes it after 24 metres. On release the client finishes the last advertised leg. The agent remembers the rounded destination and continues toward it at the current speed without projecting another one. Walls, new destinations and movement restrictions still apply. The next mouse move starts at the current server position.
 
+When an on-foot runner enters another player's view mid-leg, the group spawn includes the active waypoint. On the local 1.711 client, the spawn alone left the runner stationary. After the group ends, the server sends that observer a B021 from the runner's current position to the same rounded waypoint. This also covers the remainder of a leg after releasing Up. A new or refreshed leg uses normal movement distribution. No extra waypoint is projected.
+
 ## Interrupted movement
 
 A click less than one field unit (10 cm) from a moving character cancels the current route. A movement block such as Bind also cancels the route. A direction aimed into a closed region gets a waypoint on the open side, and the server checks each actual stride as before.
