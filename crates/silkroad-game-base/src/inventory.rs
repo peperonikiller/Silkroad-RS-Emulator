@@ -10,8 +10,11 @@ use std::collections::HashMap;
 
 const EQUIPMENT_SLOT_COUNT: u8 = 17;
 const FIRST_BAG_SLOT: u8 = EQUIPMENT_SLOT_COUNT;
-// 0xFD is `EquipmentSlot::AvatarExtra`, 0xFE and 0xFF are reserved by the protocol.
-const LAST_ITEM_SLOT: u8 = 0xFC;
+// 0xF2 to 0xFC hold worn job equipment, 0xFD is `EquipmentSlot::AvatarExtra`,
+// 0xFE and 0xFF are reserved by the protocol.
+const LAST_ITEM_SLOT: u8 = FIRST_JOB_SLOT - 1;
+const FIRST_JOB_SLOT: u8 = EquipmentSlot::JobHead as u8;
+const LAST_JOB_SLOT: u8 = EquipmentSlot::JobRightRing as u8;
 
 /// A zero-based position in the bag section of the main inventory.
 ///
@@ -57,7 +60,7 @@ pub enum MainInventorySlot {
 impl MainInventorySlot {
     /// Decodes the representation shared by the protocol and current database schema.
     pub fn from_raw(raw: u8) -> Result<Self, InvalidInventorySlot> {
-        if raw < EQUIPMENT_SLOT_COUNT || raw == EquipmentSlot::AvatarExtra as u8 {
+        if raw < EQUIPMENT_SLOT_COUNT || (FIRST_JOB_SLOT..=EquipmentSlot::AvatarExtra as u8).contains(&raw) {
             return Ok(Self::Equipment(
                 raw.try_into().expect("every equipment slot value has a definition"),
             ));
@@ -66,6 +69,11 @@ impl MainInventorySlot {
         BagSlot::from_raw(raw)
             .map(Self::Bag)
             .ok_or(InvalidInventorySlot::ReservedOrInvalid { raw })
+    }
+
+    /// A cell of the job equipment window. Messages count these cells from zero.
+    pub const fn is_job(self) -> bool {
+        matches!(self, Self::Equipment(slot) if slot as u8 >= FIRST_JOB_SLOT && slot as u8 <= LAST_JOB_SLOT)
     }
 
     /// Encodes this slot for the protocol or current database schema.
@@ -569,9 +577,13 @@ impl Inventory {
         Some(size)
     }
 
-    /// Decodes and validates a protocol or persistence slot for this inventory.
+    /// Decodes and validates a protocol slot for this inventory. No message
+    /// names worn job equipment this way, so those slots are refused here.
     pub fn slot_from_raw(&self, raw: u8) -> Result<MainInventorySlot, InvalidInventorySlot> {
         let slot = MainInventorySlot::from_raw(raw)?;
+        if slot.is_job() {
+            return Err(InvalidInventorySlot::ReservedOrInvalid { raw });
+        }
         self.ensure_slot(slot)?;
         Ok(slot)
     }
@@ -603,10 +615,21 @@ impl Inventory {
         self.items.get(&slot)
     }
 
+    /// Worn equipment that everybody sees and that always counts. Job equipment
+    /// is neither, see `job_items`.
     pub fn equipment_items(&self) -> impl Iterator<Item = (EquipmentSlot, &Item)> {
-        self.items.iter().filter_map(|(slot, item)| match slot {
-            MainInventorySlot::Equipment(slot) => Some((*slot, item)),
-            MainInventorySlot::Bag(_) => None,
+        self.worn(false)
+    }
+
+    /// What is in the job equipment window.
+    pub fn job_items(&self) -> impl Iterator<Item = (EquipmentSlot, &Item)> {
+        self.worn(true)
+    }
+
+    fn worn(&self, job: bool) -> impl Iterator<Item = (EquipmentSlot, &Item)> {
+        self.items.iter().filter_map(move |(slot, item)| match slot {
+            MainInventorySlot::Equipment(worn) if slot.is_job() == job => Some((*worn, item)),
+            _ => None,
         })
     }
 

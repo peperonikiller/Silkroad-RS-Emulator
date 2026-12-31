@@ -318,6 +318,21 @@ pub(crate) fn handle_inventory_input(
                     Err(error) => client.send(InventoryOperationResult::Failure(error)),
                 }
             },
+            InventoryOperationRequest::EquipJob { bag, cell, .. } | InventoryOperationRequest::UnequipJob { bag, cell, .. } => {
+                if player.character.state != silkroad_game_base::SpawningState::Finished || shop_context.0.is_dead() {
+                    client.send(InventoryOperationResult::Failure(InventoryOperationError::Busy));
+                    continue;
+                }
+                let equip = matches!(event.input.data, InventoryOperationRequest::EquipJob { .. });
+                let mut draft = checkout::Draft::new(&inventory, *gold);
+                let result = wardrobe.career(event.player).ok_or(InventoryOperationError::OutfitNotAllowed)
+                    .and_then(|career| super::jobs::gear::change(&mut draft.inventory, career, player.user.job, bag, cell, equip));
+                tracing::info!(bag, cell, equip, accepted=result.is_ok(), "7034 job equipment move");
+                match result {
+                    Ok(reply) => store.submit(event.player, player, &mut inventory, draft, checkout::Receipt::Trade(reply), client),
+                    Err(error) => client.send(InventoryOperationResult::Failure(error)),
+                }
+            },
             InventoryOperationRequest::Move { source, target, amount } => {
                 if player.character.state != silkroad_game_base::SpawningState::Finished {
                     client.send(InventoryOperationResult::Failure(InventoryOperationError::Busy));

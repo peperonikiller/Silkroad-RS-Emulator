@@ -236,14 +236,14 @@ fn worn_clothes_are_no_bag_items_and_the_bag_never_grows_into_them() {
         assert!(matches!(slot, MainInventorySlot::Equipment(_)) && cell(slot).is_some());
         assert_eq!(slot.as_raw(), raw);
     }
-    for raw in (0..13).chain(17..=252) {
+    for raw in (0..13).chain(17..=241) {
         assert!(cell(MainInventorySlot::from_raw(raw).unwrap()).is_none());
     }
     assert!(MainInventorySlot::from_raw(254).is_err() && MainInventorySlot::from_raw(255).is_err());
-    let mut full = Inventory::new(253);
+    let mut full = Inventory::new(242);
     assert!(full.expand_bag(1).is_none());
     let item: Item = piece(9, 1).into();
-    for raw in 17..=252 {
+    for raw in 17..=241 {
         full.set_item(MainInventorySlot::from_raw(raw).unwrap(), item).unwrap();
     }
     assert!(full.empty_slot().is_none());
