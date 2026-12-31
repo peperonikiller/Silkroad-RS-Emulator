@@ -6,6 +6,10 @@ Roadmap priority 4. The agent handles the six request families below. Local veri
 
 The 1.701 Y window sends the selected targets only. For example, processing two Straw in a single stack sent 7155 method 1 with one slot. Confirming a Copper Sword sent 7157 with just the sword slot. The server charges Void Rondos for the material quantity or Destroyer Rondos for the equipment degree, scanning bag slots in ascending order. It checks the costs and space for all rewards before committing. Explicit Rondo requests still use the selected stack. Advanced dismantling still needs an explicit advanced Rondo.
 
+During Disjoint the official window tracks the selected bag cells. On 1.711, immediately filling them with elements left the old material icons on screen with the new stack counts. After using six Void Rondos, the window asked for 24 more. The saved inventory and charges were correct.
+
+The server merges elements into existing stacks first. It then prefers empty cells outside the material selection, including any emptied Rondo cells. When space is tight it can still use the selected cells so the same recipes fit. The stale icons can still appear when those cells are the only ones available. Closing and reopening the window clears them. This affects placement only. To check, put two 7101, three 7102 and one 7103 in the first three bag cells, with Void Rondos split into stacks of three and five. Open Y, choose Disjoint and select all three materials. Expect 9 Earth, 6 Water, 9 Fire and 8 Wind, with two Rondos left. Check the selected cells, then log in again and compare the bag.
+
 ## Feather Pen of Fortune
 
 When a pen changes one blue option, B151 effect 02 carries a 16-bit byte length and the ASCII option code before the old and new 32-bit values. The 1.696 reader at 00D9B5A0 calls the string reader at 00D97DE0, which consumes at most 127 bytes of text. Omitting the string shifts the slot and equipment fields. The agent uses the selected MagicOption code, for example `MATTR_STR`. The precise option label displayed by the client remains unverified. An unchanged roll keeps effect 01 without these extra fields.

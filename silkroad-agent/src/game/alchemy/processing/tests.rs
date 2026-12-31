@@ -251,6 +251,36 @@ fn official_disjoint_charges_only_void_rondos_across_bag_stacks() {
 }
 
 #[test]
+fn disjoint_keeps_selected_cells_clear_when_elements_can_go_elsewhere() {
+    let data = catalog();
+    let mut inv = Inventory::new(26);
+    for (raw, id, amount) in [(17, 7, 1), (18, 7, 1), (19, 8, 1), (25, 8, 2)] {
+        place(&mut inv, data, raw, id, amount);
+    }
+    let mut selected = super::super::inputs(&inv, &[17, 18]).unwrap();
+    let out = automatic_rondo(&mut inv, &mut selected, data).unwrap();
+    // Earth spills into a second stack. The spent Rondo cell can be reused.
+    assert_eq!(out, [19, 20, 21, 22, 23]);
+    for raw in [17, 18] {
+        assert!(inv.get_item_at(inv.slot_from_raw(raw).unwrap()).is_none());
+    }
+    assert_eq!([1, 2, 3, 4, 7, 8].map(|id| count(&inv, id)), [12, 4, 2, 2, 0, 1]);
+}
+
+#[test]
+fn disjoint_can_still_use_the_last_two_cells_freed_by_materials() {
+    let data = catalog();
+    let mut inv = Inventory::new(22);
+    place(&mut inv, data, 17, 7, 1);
+    place(&mut inv, data, 18, 7, 1);
+    place(&mut inv, data, 19, 8, 2);
+    let mut selected = super::super::inputs(&inv, &[17, 18]).unwrap();
+    let out = automatic_rondo(&mut inv, &mut selected, data).unwrap();
+    assert_eq!(out, [19, 20, 21, 17, 18]);
+    assert_eq!([1, 2, 3, 4, 7, 8].map(|id| count(&inv, id)), [12, 4, 2, 2, 0, 0]);
+}
+
+#[test]
 fn official_dismantle_consumes_one_destroyer_and_only_the_selected_sword() {
     let data = catalog();
     let mut inv = Inventory::new(59);
