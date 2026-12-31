@@ -240,7 +240,8 @@ impl PlayerInventory {
         let mut inventory = Inventory::new(size);
 
         for item in items {
-            let slot = inventory.slot_from_raw(item.slot).ok()?;
+            // Saved slots include the job equipment window. `set_item` checks the bag size.
+            let slot = silkroad_game_base::MainInventorySlot::from_raw(item.slot).ok()?;
             inventory.set_item(slot, item_from_stored(item)?).ok()?;
         }
 

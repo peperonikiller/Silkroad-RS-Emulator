@@ -21,7 +21,7 @@ The error texts are in `00CDDF20`: `7801` not learned, `7802` invalid level, `78
 
 ## Rules
 
-- The player uses item `3828`, `24440` or `41619` from the bag. The client opens the window by itself (`00C91760`). No request reaches the server at that moment.
+- The player uses item `3828`, `9236`, `24440`, `35257`, `41619` or `43678` from the bag (`texttooltipdata.txt` lists them for this window). The client opens the window by itself (`00C91760`). No request reaches the server at that moment.
 - One potion pays for one rank or one mastery level. The client window shows the same count and a refund of 100 percent.
 - A skill gives back the skill points of every removed rank from the game data. A mastery gives back what its removed levels cost. Learning uses the same tables.
 - Potion merchants show "Withdrawing Skill". With potion `3673` in the bag, `3204` opens the window. Without it, or while the window may still be open, the dialogue is refused. See below.
@@ -67,7 +67,7 @@ Without enough gold the reply is `7804`.
 
 - A window from a merchant closes with `704B` (`00C56290`). The answer `B04B` destroys it, but only if no trade window and no dialogue is shown. Otherwise `B04B` closes that one first (`00893940`).
 - The server keeps the same order: trade window, dialogue, withdrawal window. After `3204` the entry is refused until a `B04B` has closed the withdrawal window. If the player opens another NPC over the window, closing that dialogue does not count.
-- A potion opens the window without any request, and closing it sends none. So a player who has or had potion `3828`, `24440` or `41619` since entering the world gets no window from the merchant until the next login. The potions themselves work as before.
+- A potion opens the window without any request, and closing it sends none. So a player who has or had one of these potions since entering the world gets no window from the merchant until the next login. The potions themselves work as before.
 - If the client refuses `3204`, because its macro window is open (`00892900`), the server still counts the window as open. The next login clears this.
 
 The rule is read from the client and not tested live.

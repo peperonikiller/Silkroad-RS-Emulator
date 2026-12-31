@@ -13,9 +13,12 @@ mod progress;
 pub(crate) mod robbery;
 pub(crate) mod sack;
 mod store;
+pub(crate) mod gear;
 pub(in crate::game) mod tickets;
 #[cfg(test)]
 mod dress_tests;
+#[cfg(test)]
+mod gear_tests;
 #[cfg(test)]
 pub(super) mod tests;
 
@@ -337,6 +340,10 @@ impl Career {
 impl Wardrobe<'_, '_> {
     pub(crate) fn completed_countdowns(&self) -> Vec<PlayerInputEvent<silkroad_protocol::inventory::InventoryOperation>> {
         self.changing.iter().filter_map(|(entity, change)| change.completed(entity)).collect()
+    }
+
+    pub(crate) fn career(&self, entity: Entity) -> Option<&Career> {
+        self.careers.get(entity).ok()
     }
 
     pub(crate) fn active(&self, entity: Entity) -> bool {

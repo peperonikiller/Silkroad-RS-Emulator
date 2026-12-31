@@ -114,7 +114,7 @@ pub(super) fn start_teleport(
 ) {
     let region = destination.position().region().id();
     player.character.state = SpawningState::Loading;
-    *visibility = Visibility::with_radius(visibility.visibility_radius);
+    super::visibility::leave_world(client, visibility);
     goals.reset();
     queue.clear();
     commands
@@ -476,7 +476,7 @@ pub(crate) fn begin_gate_travel(
 
         player.reverse.recall(*position);
         player.character.state = SpawningState::Loading;
-        *visibility = Visibility::with_radius(visibility.visibility_radius);
+        super::visibility::leave_world(client, &mut visibility);
         goals.reset();
         queue.clear();
         commands.entity(request.player)
@@ -582,7 +582,7 @@ pub(crate) fn begin_recovery(
         };
         let region = destination.position().region().id();
         player.character.state = SpawningState::Loading;
-        *visibility = Visibility::with_radius(visibility.visibility_radius);
+        super::visibility::leave_world(client, &mut visibility);
         offers.clear(entity);
         commands.entity(entity).try_remove::<Target>().try_insert(Recovery {
             phase: Phase::AwaitingReset { destination, fare: None, restore_vitals: Some(restore) },

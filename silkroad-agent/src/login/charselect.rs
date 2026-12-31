@@ -435,7 +435,7 @@ pub(crate) fn handle_character_join_received(
             if *kind == 2 {
                 *kind = HotbarItem::SKILL;
             } else if *kind == 1 {
-                if let Some(item) = loaded.items.iter().find(|it| (17..=252).contains(&it.slot) && it.reference_id == *data) {
+                if let Some(item) = loaded.items.iter().find(|it| (17..=241).contains(&it.slot) && it.reference_id == *data) {
                     *kind = HotbarItem::INVENTORY;
                     *data = u32::from(item.slot);
                 }
@@ -751,18 +751,26 @@ pub(crate) fn send_spawn(
 
     let mut inventory_items = Vec::new();
     let mut avatar_items = Vec::new();
+    let mut job_items = Vec::new();
     for (slot, item) in inventory.items() {
         let avatar = crate::game::avatars::cell(slot);
+        let job = crate::game::jobs::gear::cell(slot);
         let mut content_data = crate::game::chest::build_item_content_data(item);
         if let Some(state) = pets.and_then(|pets| pets.resting_scroll(item)) {
             content_data.pet_state = Some(state);
         }
         let entry = InventoryItemData {
-            slot: avatar.unwrap_or_else(|| slot.into()),
+            slot: avatar.or(job).unwrap_or_else(|| slot.into()),
             rent_data: crate::game::devil::rent(item),
             content_data,
         };
-        if avatar.is_some() { avatar_items.push(entry); } else { inventory_items.push(entry); }
+        if avatar.is_some() {
+            avatar_items.push(entry);
+        } else if job.is_some() {
+            job_items.push(entry);
+        } else {
+            inventory_items.push(entry);
+        }
     }
 
     let mut skills = skills::SpawnSkills::new(&character_data.skills, WorldData::skills(), crate::agent::chain::is_follow_up);
@@ -818,6 +826,7 @@ pub(crate) fn send_spawn(
         user.permissions.can_open_console(),
         skills.shortcuts(hotbar),
     );
+    spawn.job_bag = BagContent::new(crate::game::jobs::gear::CELLS, job_items);
     if let Some(career) = career {
         spawn.specialty_bag = career.specialty_bag(user.job, character_data.skills.iter().copied());
     }

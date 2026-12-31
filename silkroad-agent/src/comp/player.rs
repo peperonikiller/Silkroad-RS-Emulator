@@ -339,6 +339,14 @@ impl StatPoints {
         self.has_gained_points = true;
     }
 
+    /// Spent points become free again. A point that was spent meanwhile stays spent.
+    pub(crate) fn take_back(&mut self, strength: u16, intelligence: u16) {
+        let taken = (strength.min(self.stats.strength()), intelligence.min(self.stats.intelligence()));
+        self.stats = Stats::new(self.stats.strength() - taken.0, self.stats.intelligence() - taken.1);
+        self.has_spent_points = true;
+        self.gain_points(taken.0.saturating_add(taken.1));
+    }
+
     /// Official Silkroad level-up stat award (verified SR_GameServer.exe Phase 1D):
     /// +1 base STR, +1 base INT, and +3 allocatable free stat points.
     pub(crate) fn apply_level_up(&mut self) {

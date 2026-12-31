@@ -288,6 +288,9 @@ fn plan(worker: &WorkerItem, options: u64, npc: Option<u32>, request: &JobReques
             if dressed {
                 return Err(JobError::LeaveWithOutfit);
             }
+            if worker.bag.job_items().next().is_some() {
+                return Err(JobError::LeaveWithEquipment);
+            }
             // Without a job nobody could sell these goods.
             if worker.pets.as_deref().is_some_and(PetKeeper::leads_transport) {
                 return Err(JobError::TransportOut);

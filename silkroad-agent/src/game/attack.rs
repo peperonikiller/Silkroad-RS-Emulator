@@ -8,6 +8,7 @@ use silkroad_definitions::type_id::{
 };
 use silkroad_game_base::{AttackSkill, AttackSkillError, EquipmentSlot, Item, ItemTypeData, MainInventorySlot};
 use silkroad_protocol::combat::PerformActionError as Error;
+use silkroad_protocol::inventory::{InventoryOperationResponseData, InventoryOperationResult};
 
 pub struct Attack;
 
@@ -168,6 +169,46 @@ impl Cost {
             return Err(Error::InsufficientMP);
         }
         Ok(())
+    }
+
+    /// The off-hand is empty or holds too little of the right ammunition.
+    /// A shield or other ammunition there stays where the player put it.
+    pub(crate) fn wants_reload(self, bag: &PlayerInventory) -> bool {
+        self.ammo.is_some_and(|(kind, count)| {
+            bag.get_equipment_item(EquipmentSlot::SecondaryWeapon)
+                .is_none_or(|item| item.reference.common.type_id == kind && item.stack_size() < count)
+        })
+    }
+
+    /// Put the next stack from the bag into the off-hand with an ordinary move.
+    /// The item that was `used` comes first, then the lowest slot. A rest that is
+    /// too small for this attack changes places with the new stack.
+    pub(crate) fn reload(self, bag: &mut PlayerInventory, used: Option<&Item>) -> Option<InventoryOperationResult> {
+        let (kind, count) = self.ammo?;
+        if !self.wants_reload(bag) || bag.busy() || bag.exchange_held || bag.market_held {
+            return None;
+        }
+        let hand = MainInventorySlot::Equipment(EquipmentSlot::SecondaryWeapon);
+        let empty = bag.get_item_at(hand).is_none();
+        let (source, amount) = bag
+            .items()
+            // 00D986B0 knows the raw slots 17 to 119 as bag cells.
+            .filter(|(slot, item)| {
+                matches!(slot, MainInventorySlot::Bag(_)) && slot.as_raw() <= 119
+                    && item.reference.common.type_id == kind
+            })
+            .filter(|(_, item)| item.stack_size() >= if empty { 1 } else { count })
+            .min_by_key(|(slot, item)| {
+                let other = used.is_none_or(|used| used.reference.common.ref_id != item.reference.common.ref_id);
+                (item.stack_size() < count, other, slot.as_raw())
+            })
+            .map(|(slot, item)| (slot, item.stack_size()))?;
+        bag.move_item(source, hand, amount).ok()?;
+        Some(InventoryOperationResult::Success(InventoryOperationResponseData::move_item(
+            source.as_raw(),
+            hand.as_raw(),
+            amount,
+        )))
     }
 
     /// Recheck on release, then do the only fallible mutation before spending

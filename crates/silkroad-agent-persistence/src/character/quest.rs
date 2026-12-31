@@ -232,7 +232,7 @@ pub struct SavedProgression {
     pub academy_xp_applied: bool,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SavedStats {
     pub strength: u16,
     pub intelligence: u16,
