@@ -39,12 +39,26 @@ fn a_refund_can_restore_the_old_level_without_a_second_award() {
         let mut xp = Experienced::new(start, 9);
         let lost = LostExperience::charge(&mut level, &mut xp, 2, None, |_| Some(10_000));
         assert_eq!(level.current_level(), 139);
-        lost.refund(rate, &mut level, &mut xp);
+        lost.refund(rate, &mut level, &mut xp, false);
         assert_eq!((level.current_level(), xp.experience()), expected);
         assert_eq!((level.max_level_reached(), xp.sp_experience()), (140, 9));
         assert_eq!(xp.experience_gains().len(), 1);
         assert_eq!(xp.experience_gains()[0].new_level, None);
+
+        // Without a reset the client hears of the gain, and of the level once it is back.
+        let mut level = Leveled::new(140, 140);
+        let mut xp = Experienced::new(start, 9);
+        let lost = LostExperience::charge(&mut level, &mut xp, 2, None, |_| Some(10_000));
+        lost.refund(rate, &mut level, &mut xp, true);
+        assert_eq!((level.current_level(), xp.experience()), expected);
+        assert_eq!((level.max_level_reached(), xp.sp_experience()), (140, 9));
+        let told: Vec<_> = xp.experience_gains().iter().map(|gain| (gain.exp, gain.new_level)).collect();
+        let back = i64::from(rate) * 2;
+        assert_eq!(told, [(-200, None), (back, (expected.0 == 140).then_some(140))]);
     }
+    let (mut level, mut xp) = (Leveled::new(20, 20), Experienced::new(500, 0));
+    LostExperience::for_test(100).refund(0, &mut level, &mut xp, true);
+    assert!(xp.experience_gains().is_empty(), "nothing came back, nothing to tell");
 }
 
 #[test]
