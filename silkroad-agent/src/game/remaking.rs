@@ -66,7 +66,7 @@ pub(super) fn plan(
         let place = bag_slot(bag, target).ok_or(WORN)?;
         let armor = *bag.get_item_at(place).ok_or(WRONG_TARGET)?;
         let other = other_gender(items, &armor, scroll.params[0])?;
-        draft.inventory.set_item(place, Item { reference: other, ..armor }).map_err(|_| WRONG_TARGET)?;
+        draft.inventory.put_item_at(place, Item { reference: other, ..armor }).map_err(|_| WRONG_TARGET)?;
         Some(BagItemUpdate::item(target, other.common.ref_id))
     };
     draft.inventory.take_from_slot(slot, 1).map_err(|_| INVALID_ITEM)?;

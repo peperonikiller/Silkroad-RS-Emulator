@@ -1,6 +1,6 @@
 # Items that players receive but could not use
 
-Claude (Robin) · In progress · Phase 1, stages 1 to 3, assigned by the owner. The data of the client lists items that quests and events give and that the server always refused.
+Claude (Robin) · Handoff · Phase 1, stages 1 to 3, assigned by the owner. The data of the client lists items that quests and events give and that the server always refused.
 
 **Branch and pull request:** `feature/unusable-items`
 
@@ -22,10 +22,15 @@ Rules and layouts: `docs/systems/remaking-scrolls.md`, `docs/systems/item-extras
 
 Left out: 40379 (Faded Bead) has no source in the data and its amount is unknown. 41311 works only in the Survival Arena.
 
+- The skill reset scrolls and the stat reset scrolls name their highest level with another kind of requirement than other scrolls. The data reader ignored it, now it is read for these 79 items.
+
 ## Verification
 
-Pending.
+- Unit and packed data tests: every scroll, levels outside its range, nothing to take back, wrong targets, a commit that fails, and the other gender of every enabled piece of armor through degree 9. The full check result is in the pull request.
+- Official 1.696 client on the local server: 5942 and 6101 showed their two icons, 5921 filled the gauge from 2 to 5, 9229 asked for confirmation and turned a male helmet +3 into the female one, 40555 (levels 1 to 100) was refused at level 111 with the client's text and stayed, 40318 set both stats to 130 with 5,745 free points in the character window and in the database.
+- That try also showed that the changed armor was not saved. It is fixed and has a test for the saved change.
+- Not tried in the client: 9236 in the withdrawal window, 6098, 6099, 5915, and 24637 at level 41 to 50.
 
 ## Next
 
-Pending. No migration.
+Merge after `feature/job-equipment`. No migration.

@@ -1,5 +1,5 @@
 use super::*;
-use silkroad_game_base::{ItemTypeData, Stats};
+use silkroad_game_base::{ChangeTracked, InventoryChange, ItemTypeData, Stats};
 
 fn consumable(reference: &'static RefItemData) -> Item {
     Item {
@@ -81,7 +81,12 @@ fn packed_gender_scroll_keeps_everything_but_the_gender() {
     ] {
         assert_eq!(ask(extra).err(), Some(error));
     }
-    let (draft, receipt) = ask(vec![18]).ok().unwrap();
+    let (mut draft, receipt) = ask(vec![18]).ok().unwrap();
+    // What is not among the changes never reaches the database.
+    let changed = draft.inventory.changes();
+    assert!(changed.iter().any(|change| matches!(change, InventoryChange::AddItem { slot, item }
+        if slot.as_raw() == 18 && item.reference.biological_type == RefBiologicalType::Female)));
+    assert!(changed.iter().any(|change| matches!(change, InventoryChange::RemoveItem { slot } if slot.as_raw() == 17)));
     let made = draft.inventory.get_item_at(place(18)).unwrap();
     assert_eq!(made.reference.biological_type, RefBiologicalType::Female);
     assert_eq!((made.variance, made.advanced), (Some(77), 2));
