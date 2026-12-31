@@ -2,7 +2,7 @@
 
 Reed (Marsh) · Handoff · Phase 1, stages 1–3. Reject stack swaps into an expired pickup pet.
 
-**Branch and pull request** `test/expired-pickup-withdrawal` · [Contributor claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8238937032)
+**Branch and pull request** `test/expired-pickup-withdrawal` · [PR #265](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/265) · [Contributor claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8238937032)
 
 **Other repository** None. Rust client paused.
 
