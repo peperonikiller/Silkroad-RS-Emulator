@@ -169,6 +169,10 @@ fn open_window(
             .any(|(slot, item)| matches!(slot, MainInventorySlot::Bag(_)) && is_potion(item, QUEST_POTION));
         if held && windows.is_none_or(ClientWindows::may_open) {
             ClientWindows::note(&mut cmd, entity, ClientWindows::open);
+            // The request selects withdrawal (0A), but B046 records the active
+            // NPC service. The window opened by 3204 sends 704B on close only
+            // in a dialogue context (00C56290). Echoing 0A leaves it stuck.
+            client.send(NpcTalkResponse::Success { option: silkroad_protocol::world::NPC_OPTION_TALK_START });
             client.send(OpenWithdrawal);
         } else {
             client.send(NpcTalkResponse::Failure { error: 0 });
