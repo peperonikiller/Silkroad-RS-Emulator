@@ -14,8 +14,39 @@ use crate::world::EntityLookup;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use silkroad_game_base::SpawningState;
-use silkroad_protocol::guild_extras::AllianceInvite;
+use silkroad_protocol::guild_extras::{AllianceDeparture, AllianceInvite};
+use silkroad_protocol::local_guild::GuildChange;
 use silkroad_protocol::party::{InvitationAnswer, PartyInvitation};
+
+/// Before the new roster arrives, 1.696 resolves the name in its old map.
+/// 0070BB90 returns null for an unknown guild and neither caller checks it.
+pub(super) fn notify(
+    queue: &mut Queue,
+    entity: Entity,
+    client: &Client,
+    current_guild: u32,
+    alliance: u32,
+    change: AllianceDeparture,
+) {
+    if queue.is_local(entity) {
+        return;
+    }
+    let Some(sheet) = queue.sheet(entity) else { return };
+    let Some(known) = &sheet.alliance else { return };
+    if known.id != alliance || sheet.guild != current_guild {
+        return;
+    }
+    if let AllianceDeparture::Left { guild } | AllianceDeparture::Expelled { guild } = change {
+        if !known.guilds.iter().any(|entry| entry.id == guild) {
+            return;
+        }
+    }
+    client.send(GuildChange::Alliance { change });
+    if change == AllianceDeparture::Breakup {
+        // 00DBB149 clears the map. Another transaction may finish this frame.
+        queue.forget_alliance(entity);
+    }
+}
 
 #[derive(SystemParam)]
 pub(in crate::chat) struct Prompts<'w> {

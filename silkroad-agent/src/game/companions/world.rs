@@ -300,7 +300,7 @@ impl Companions {
             blocked_until: Duration::ZERO,
             destination: None,
             way: Way::default(),
-            speed: Agent::from_character_data(pet.model),
+            speed: pet.transport.speed(Agent::from_character_data(pet.model)),
             job: None,
             viewers: HashSet::new(),
             stale: None,

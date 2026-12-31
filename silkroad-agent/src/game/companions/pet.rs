@@ -242,6 +242,8 @@ pub(crate) struct Pet {
     pub hunger: u32,
     /// Zero is a dead pet. Only pets that fight keep it when they leave.
     pub hp: u32,
+    /// Recomputed from the owner's job skills on each summon, never persisted.
+    pub(super) transport: super::summons::TransportBonus,
     /// Level, satiety and skills of a fellow pet.
     pub fellow: Option<super::fellow::Fellow>,
     pub(super) bag: PetBag,
@@ -262,6 +264,7 @@ impl Pet {
             experience: 0,
             hunger: FULL_HUNGER,
             hp: 0,
+            transport: Default::default(),
             fellow: (kind == Kind::Fellow).then(|| super::fellow::Fellow::new(model)),
             bag: PetBag::new(bag_size(model, largest)),
         };
@@ -287,7 +290,8 @@ impl Pet {
     }
 
     pub fn full_hp(&self) -> u32 {
-        self.fellow.as_ref().map_or(self.model.hp, |fellow| fellow.full_hp(self.model)).max(1)
+        let base = self.fellow.as_ref().map_or(self.model.hp, |fellow| fellow.full_hp(self.model)).max(1);
+        if self.kind == Kind::Transport { self.transport.hp(base) } else { base }
     }
 
     pub fn is_dead(&self) -> bool {

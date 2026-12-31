@@ -143,11 +143,16 @@ pub struct RidingRemoved {
 
 /// 70C5 operations for attack and fellow pets (00AC7440).
 pub const COMPANION_ATTACK: u8 = 2;
+/// The mounted forms of 7023 and 7024 (00D89883 and 00D89AC9).
+pub const MOUNT_STOP: u8 = 3;
+pub const MOUNT_TURN: u8 = 4;
 pub const COMPANION_FOLLOW: u8 = 9;
 /// Use a skill of a fellow pet on a target (00741120).
 pub const COMPANION_SKILL: u8 = 0x0D;
 /// 70C5 and B0C5 operation for collecting a drop.
 pub const COMPANION_PICKUP: u8 = 8;
+/// Pet charm button, 0087B89A. No payload after the operation.
+pub const COMPANION_CHARM: u8 = 0x0B;
 
 // Multiple unrelated companion actions share this envelope. Only decode
 // movement inside an exact-length command. A dungeon has longer coordinates.
@@ -160,6 +165,13 @@ pub struct CompanionRequest {
 }
 
 impl CompanionRequest {
+    pub fn mounted_heading(&self) -> Option<u16> {
+        match (self.operation, self.payload.as_slice()) {
+            (MOUNT_STOP | MOUNT_TURN, &[lo, hi]) => Some(u16::from_le_bytes([lo, hi])),
+            _ => None,
+        }
+    }
+
     /// The world ID of the drop to collect (sender 0075D5D0).
     pub fn pickup(&self) -> Option<u32> {
         self.target(COMPANION_PICKUP)

@@ -23,10 +23,24 @@ pub(super) enum Change {
     Role { member: i32, role: u8 },
 }
 
+/// Capture the alliance under the same lock as the deletion. Once the
+/// transaction commits a fresh read can no longer identify the old roster.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct Saved {
+    pub guilds: Vec<i32>,
+    pub departure: Option<(u32, AllianceDeparture)>,
+}
+
+impl Saved {
+    pub(super) fn sync(guilds: Vec<i32>) -> Self {
+        Self { guilds, departure: None }
+    }
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Settled {
     /// Stored. The clients in these guilds need the new state.
-    Saved(Vec<i32>),
+    Saved(Saved),
     /// Nothing changed.
     Refused(u16),
     /// The connection was lost at the commit.
@@ -80,15 +94,15 @@ pub(super) async fn run(pool: PgPool, actor: i32, guild: i32, change: Change) ->
     let attempt = async {
         let mut tx = pool.begin().await?;
         sqlx::query("SET LOCAL lock_timeout = '5s'").execute(&mut *tx).await?;
-        let guilds = match apply(&mut tx, actor, guild, &change).await? {
-            Ok(guilds) => guilds,
+        let saved = match apply(&mut tx, actor, guild, &change).await? {
+            Ok(saved) => saved,
             Err(error) => {
                 tx.rollback().await?;
                 return Ok(Settled::Refused(error));
             },
         };
         Ok(match WriteOutcome::of(tx.commit().await.map(|()| 1), actor as u32, "guild change") {
-            WriteOutcome::Stored => Settled::Saved(guilds),
+            WriteOutcome::Stored => Settled::Saved(saved),
             WriteOutcome::Rejected => Settled::Refused(NOT_DONE),
             WriteOutcome::Uncertain => Settled::Unknown,
         })
@@ -105,7 +119,7 @@ pub(super) async fn apply(
     actor: i32,
     guild: i32,
     change: &Change,
-) -> Result<Result<Vec<i32>, u16>, sqlx::Error> {
+) -> Result<Result<Saved, u16>, sqlx::Error> {
     lock_guilds(db).await?;
     let Some(seat) = seat(db, actor, guild).await? else { return Ok(Err(DENIED)) };
     match change {
@@ -162,7 +176,7 @@ pub(super) async fn apply(
             .execute(&mut *db)
             .await?;
             let Change::Contribute { left, .. } = change else {
-                return Ok(Ok(vec![guild]));
+                return Ok(Ok(Saved::sync(vec![guild])));
             };
             let paid = sqlx::query("UPDATE characters SET sp = $1 WHERE id = $2 AND deletion_end IS NULL")
                 .bind(left)
@@ -183,8 +197,12 @@ pub(super) async fn apply(
             let Some((alliance, leader, guilds)) = alliance(db, guild).await? else {
                 return Ok(Err(NO_GUILD));
             };
-            leave(db, alliance, guild, leader == guild || guilds.len() <= 2).await?;
-            return Ok(Ok(guilds));
+            let change = if leader == guild {
+                AllianceDeparture::Breakup
+            } else {
+                AllianceDeparture::Left { guild: guild as u32 }
+            };
+            return leave(db, alliance, guilds, change).await;
         },
         Change::Role { member, role } => return assign(db, guild, seat, *member, *role).await,
         Change::ExpelAlly { guild: target } => {
@@ -194,14 +212,14 @@ pub(super) async fn apply(
             match alliance(db, guild).await? {
                 Some((_, leader, _)) if leader != guild || !seat.master() => return Ok(Err(DENIED)),
                 Some((alliance, _, guilds)) if guilds.contains(target) => {
-                    leave(db, alliance, *target, guilds.len() <= 2).await?;
-                    return Ok(Ok(guilds));
+                    let change = AllianceDeparture::Expelled { guild: *target as u32 };
+                    return leave(db, alliance, guilds, change).await;
                 },
                 _ => return Ok(Err(NO_GUILD)),
             }
         },
     }
-    Ok(Ok(vec![guild]))
+    Ok(Ok(Saved::sync(vec![guild])))
 }
 
 async fn owns_fortress(db: &mut PgConnection, guild: i32) -> Result<bool, sqlx::Error> {
@@ -214,7 +232,7 @@ async fn assign(
     actor: Seat,
     member: i32,
     role: u8,
-) -> Result<Result<Vec<i32>, u16>, sqlx::Error> {
+) -> Result<Result<Saved, u16>, sqlx::Error> {
     if !actor.master() {
         return Ok(Err(DENIED));
     }
@@ -253,7 +271,7 @@ async fn assign(
         .bind(guild)
         .execute(db)
         .await?;
-    Ok(Ok(vec![guild]))
+    Ok(Ok(Saved::sync(vec![guild])))
 }
 
 type Alliance = (i32, i32, Vec<i32>);
@@ -277,13 +295,21 @@ async fn alliance(db: &mut PgConnection, guild: i32) -> Result<Option<Alliance>,
     Ok(found)
 }
 
-async fn leave(db: &mut PgConnection, alliance: i32, guild: i32, dissolve: bool) -> Result<(), sqlx::Error> {
-    let (statement, id) = if dissolve {
-        ("DELETE FROM local_alliance WHERE id = $1", alliance)
-    } else {
-        ("DELETE FROM local_alliance_guild WHERE guild_id = $1", guild)
+async fn leave(
+    db: &mut PgConnection,
+    alliance: i32,
+    guilds: Vec<i32>,
+    change: AllianceDeparture,
+) -> Result<Result<Saved, u16>, sqlx::Error> {
+    let change = if guilds.len() <= 2 { AllianceDeparture::Breakup } else { change };
+    let (statement, id) = match change {
+        AllianceDeparture::Breakup => ("DELETE FROM local_alliance WHERE id = $1", alliance),
+        AllianceDeparture::Left { guild } | AllianceDeparture::Expelled { guild } => {
+            ("DELETE FROM local_alliance_guild WHERE guild_id = $1", guild as i32)
+        },
     };
-    sqlx::query(statement).bind(id).execute(db).await.map(drop)
+    sqlx::query(statement).bind(id).execute(db).await?;
+    Ok(Ok(Saved { guilds, departure: Some((alliance as u32, change)) }))
 }
 
 async fn ally(
@@ -292,7 +318,7 @@ async fn ally(
     leader: Seat,
     master: i32,
     joining: i32,
-) -> Result<Result<Vec<i32>, u16>, sqlx::Error> {
+) -> Result<Result<Saved, u16>, sqlx::Error> {
     if guild == joining {
         return Ok(Err(OWN_GUILD));
     }
@@ -330,7 +356,7 @@ async fn ally(
     };
     join(db, id, joining).await?;
     guilds.push(joining);
-    Ok(Ok(guilds))
+    Ok(Ok(Saved::sync(guilds)))
 }
 
 async fn join(db: &mut PgConnection, alliance: i32, guild: i32) -> Result<(), sqlx::Error> {
