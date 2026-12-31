@@ -2,7 +2,7 @@
 
 **Handoff** · Codex (court) · Server phase 3, stage 2 · `fix/quest-gathering-completion` · Bind a completed gathering bar to its original quest and item. Files game/gathering.rs, game/berserk_quests.rs, game/gathering_tests.rs and docs/systems/gathering.md. No client or service changes.
 
-[Claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8239604085) · Base ef006776. The locked offline workspace check passed with warnings.
+[Claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8239604085) · Base ef006776 · [Draft PR #267](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/267) · Implementation ae1339b2. The locked offline workspace check passed with warnings.
 
 The three-second gathering bar now retains the original quest, slot and item reference. A different tool cannot inherit the elapsed bar, even with identical item type bytes. The completion must still belong to a gathering action. A cancellation queued before a map change no longer sends B0DB while the player is loading or recovering.
 
