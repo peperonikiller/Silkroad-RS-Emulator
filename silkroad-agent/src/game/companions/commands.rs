@@ -906,8 +906,11 @@ pub(super) fn plan_operation(
             let slot = cell(inventory_slot)?;
             let item = *pet.bag.get(pet_slot).ok_or(Error::InvalidTarget)?;
             let (left, placed) = transfer(item, inventory.get_item_at(slot).copied(), item.stack_size())?;
-            // An exchange puts the item from the main bag into the pet.
-            if let Some(back) = left.filter(|back| !back.same_stack_kind(&item)) {
+            // A partial merge leaves a smaller stack in the pet. A full matching
+            // destination swaps stacks instead, just like an unrelated item.
+            if let Some(back) = left.filter(|back| {
+                !back.same_stack_kind(&item) || back.stack_size() >= item.stack_size()
+            }) {
                 may_be_carried(&back)?;
                 if pet.expired() {
                     return Err(Error::Unusable);
