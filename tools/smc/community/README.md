@@ -66,3 +66,17 @@ Install the matching game agent, apply migration `20261231220000_world_sightings
 Display preferences and up to 80 saved topics are local to the signed-in account on this browser. Forum reads still enforce access checks.
 
 The F10 cart belongs to one ten-minute game shop session. Opening a new session clears it. Add up to 30 packs, adjust quantities and review both Silk totals before confirming once. Each pack is delivered to the Item Chest. The database rolls back the entire order if any delivery or debit fails. Single-item Review is still available.
+
+## Optional Discord integration
+
+Use the public website over HTTPS. Apply the game migration for community activity. On an existing website apply discord.sql once as the database owner. Fresh provisioning includes it. Keep the portal and agent on the same shard. Install the locked dependencies with npm ci --ignore-scripts --omit=dev.
+
+Create a Discord application, add the exact HTTPS redirect /community/discord/callback on the public host, and leave the Interactions Endpoint URL empty. Run Discord-Setup.ps1 locally as the Windows account hosting the website. Supply -GuildId for the server and -StatsId, -StatusId and -GlobalsId for the three text channels. The form reads the public host from community.json. Invite the bot with bot and applications.commands scopes. Only View Channels and Send Messages are needed, with no privileged intents. Restrict those permissions to the intended channels. The protected settings stay in the Windows user's SMC directory. The website reloads them automatically.
+
+Players sign in normally, open Manage account, enter their current password and approve Discord. One Discord identity maps to one account. Only identify is requested. Login and unlink use the normal HTTPS site. Discord sessions cannot administer the website. Unlinking ends those sessions. Discord sign-in never changes the game password or secondary code.
+
+Use /stats in #rusty-bot for a private reply. The highest level and guild reflect the highest active character. The current shard's active characters contribute to totals. Kills and gameplay gold changes start at the migration date. Transfers, storage, dropped gold and real money are excluded. Counters are asynchronous and not an accounting ledger.
+
+#server-status has a single editable status post with an online count, transition notices and restart warnings from the shard. The bot polls for health and updates the count at most once per minute. #globals carries only accepted public Global chat scrolls. It suppresses mentions and uses yellow ANSI formatting on clients that support it. Item links become [item]. During downtime the relay lease expires after 30 seconds. On reconnect the bot discards lines more than 90 seconds old. Joining Discord does not automatically link an account.
+
+Run node --test discord.test.mjs against a disposable portal database as described above. Discord replies are mocked. To verify a deployment, link a test account, sign out, sign in with Discord, run /stats from that account, and compare a single Global scroll in game and in #globals. Check that unlinking invalidates the Discord session.

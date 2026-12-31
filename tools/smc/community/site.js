@@ -6,7 +6,7 @@ const e=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt
 const num=v=>v==null?"—":/^-?\d+$/.test(v)?BigInt(v).toLocaleString(locale):e(v);
 const when=v=>new Date(v).toLocaleString(locale,{month:"short",day:"numeric",year:"numeric",hour:"numeric",minute:"2-digit"});
 
-let user,mail,local,sequence=0,toastTimer;
+let user,mail,local,discord,sequence=0,toastTimer;
 // Invalidate the other tabs' views without sending account data or tokens.
 const sessionEvents=typeof BroadcastChannel==="function"?new BroadcastChannel("rusty-session"):null;
 function clearAccountView(){
@@ -255,7 +255,7 @@ function auth(page,token){
     };
     const [title,fields,submit,after]=options[page];
     return `<section class="auth"><aside class="authart"><div><div class="eyebrow">RustyRoad</div><h2>One account. Two ways in.</h2><p>Use your email here and your game login in the client. Both share one password.</p></div></aside>${form(page,
-        `<h1>${title}</h1>${setup||linking||page==="reset"?"<p>Your email signs you in here. Your game login and the same password work in the client.</p>":""}${linking?"<p>Use the email on file. If none is set, enter the address you want to link.</p>":""}`+fields,submit,after)}</section>`;
+        `<h1>${title}</h1>${setup||linking||page==="reset"?"<p>Your email signs you in here. Your game login and the same password work in the client.</p>":""}${linking?"<p>Use the email on file. If none is set, enter the address you want to link.</p>":""}`+fields,submit,after+(page==="login"&&discord?'<button type="button" class="outline" id="discord-login">Sign in with Discord</button><p>For accounts already linked to Discord.</p>':""))}</section>`;
 }
 function slots(c,ids){
     return ids.map(id=>{const item=c.gear?.find(i=>i.slot===id);
@@ -279,6 +279,7 @@ function character(c){
 async function account(){
     const chars=await api("characters");
     return heading("My characters","Account · "+user.username,`<div class="buttons">${btn("Saved topics","#forum/all/0/saved=1")}${btn("Manage account","#security")}</div>`)+preferences()+
+        (discord&&!discord.linked?btn("Link Discord","#security"):"")+
         (mail&&!user.verified?`<div class="card spread"><span>Confirm your email to enable recovery.</span><button data-op="resend">Send confirmation</button></div>`:"")+
         (chars.length?`<p>Your highest-level listed character represents you on the forum. Select a guild name to view its members or manage its icons.</p><div class="roster">${chars.map(character).join("")}</div>`:
         `<div class="card"><h2>Your first character</h2><p>Sign in to Rusty with <strong>${e(user.username)}</strong> and create a character. Come back here after saving to manage its profile.</p>${btn("Refresh characters","#account")}</div>`);
@@ -306,6 +307,8 @@ function security(){
     ${details([["Email",e(user.email)],["Game login",e(user.username)],["Email status",user.verified?"Confirmed":mail?"Unconfirmed":"Delivery off"]])}
     ${mail&&!user.verified?'<button data-op="resend">Send confirmation</button>':""}
     ${user.admin?(local?btn("Email delivery","#sender"):'<p>Manage email delivery on the server computer.</p>'):""}
+    ${discord?`<h2 class="panelgap">Discord</h2><p>${discord.linked?"Linked to Discord ID ending in "+e(discord.suffix)+". Use /stats in #rusty-bot for a private report.":"Link one Discord account for website sign-in and private game stats. Your game login stays the same."}</p>
+    ${form(discord.linked?"discord/unlink":"discord/start",hidden("intent","link")+pass("current",true),discord.linked?"Unlink Discord":"Link Discord")}`:""}
     <h2 class="panelgap">Secondary login code</h2>
     <p><strong>${user.hasPasscode?"Enabled":"Disabled"}</strong> · The official game client asks for this code after your password. Use 6–8 digits. Keep it safe. You need it to change or disable the code.</p>
     ${loginCode()}
@@ -331,7 +334,7 @@ async function render(){
     try{
         const identity=await api("me");
         if(n!==sequence)return;
-        ({user,mail,local}=identity);
+        ({user,mail,local,discord}=identity);
         if(!user&&["moderation","review","history","account","botting","security","new","silk","mall","notices","sender","verify","player","guild"].includes(page))page="login";
         if(user&&["login","signup","link"].includes(page))page="account";
         appearance();access(page);localize($("access"));
@@ -349,6 +352,12 @@ async function render(){
     }
 }
 function go(hash){if(location.hash===hash)render();else location.hash=hash}
+document.addEventListener("click",async ev=>{
+    if(ev.target.id!=="discord-login")return;
+    ev.target.disabled=true;
+    try{location.assign((await api("discord/start",{intent:"login"})).url)}
+    catch(err){toast(err.message);ev.target.disabled=false}
+});
 document.addEventListener("submit",async ev=>{
     ev.preventDefault();
     const f=ev.target,action=f.dataset.action,b=Object.fromEntries(new FormData(f)),button=f.querySelector("button"),error=f.querySelector(".error");
@@ -394,6 +403,8 @@ document.addEventListener("submit",async ev=>{
             await api("sender",b);toast(b.action==="test"?"Check your inbox for a setup code.":"Delivery enabled. Confirm your own email from Account.");render();return;
         }
         const data=await api(action==="link"?"signup":action,b);
+        if(action==="discord/start"){location.assign(data.url);return}
+        if(action==="discord/unlink"){toast("Discord unlinked.");await render();return}
         if(action==="passcode"){toast("Login code settings saved.");await render();return}
         if(action==="login" && (location.hash.startsWith("#mall") || location.hash==="#new/bugs" || location.hash==="#silk" || location.hash==="#sender" || location.hash.startsWith("#verify/")))render();
         else if(action==="thread")go("#topic/"+data.id);

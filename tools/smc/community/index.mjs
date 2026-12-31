@@ -13,6 +13,8 @@ import { accounts, email, field, InputError, requireThat } from "./accounts.mjs"
 import {readFile as readTile} from "node:fs/promises";
 import { botting, outdoorTile, mapOwner, characterRequest, liveMap, dungeonTile, checkChat } from "./botting.mjs";
 import { world } from "./world.mjs";
+import {discordAuth} from "./discord-auth.mjs";
+import {discordService} from "./discord-bot.mjs";
 import { brevo, protect } from "./mail.mjs";
 
 export async function site({agent,settings,root,dir,observe,reply,jsonBody,mailAdapter,database}) {
@@ -31,6 +33,8 @@ export async function site({agent,settings,root,dir,observe,reply,jsonBody,mailA
     const mail=mailAdapter||brevo(dir,"https://"+host);
     const history=adminHistory(pool,settings.server);
     const users=accounts(pool,mail,history);
+    const bot=discordService({pool,server:settings.server,observe,dir,host});
+    const discord=discordAuth({pool,host,users,settings:bot.settings});
     const mall=store(pool,settings.server);
     const extra=extras({pool,server:settings.server,dir,root,agent});
     const game=world(pool,settings.server,observe,agent);
@@ -91,7 +95,7 @@ export async function site({agent,settings,root,dir,observe,reply,jsonBody,mailA
         const u=await users.current(req,secure);
         if(!posted){
             if(path==="portrait")return portrait(query.get("id"));
-            if(path==="me")return {user:u?{...u,publisher:await game.read("publisher",u,query)}:null,mail:mail.enabled,local:!secure};
+            if(path==="me")return {discord:await discord.summary(u,secure),user:u?{...u,publisher:await game.read("publisher",u,query)}:null,mail:mail.enabled,local:!secure};
             if(path==="mall"||path==="silk")return mall.view(u,path==="silk");
             if(path==="bot-maps"){
                 requireThat(u,"Please sign in.",401);
@@ -155,6 +159,11 @@ export async function site({agent,settings,root,dir,observe,reply,jsonBody,mailA
         }
         const b=await jsonBody(req,20000);
         requireThat(b && typeof b==="object" && !Array.isArray(b));
+        if(["discord/start","discord/finish","discord/unlink"].includes(path)){
+            limit("discord:"+ip,24);
+            if(u)limit("discord-user:"+u.id,12);
+            return discord.post(path,b,u,req,res,secure);
+        }
         if(path==="bot-character"){
             const request=characterRequest(u,b);
             limit("training:"+u.id,40);
@@ -231,6 +240,7 @@ export async function site({agent,settings,root,dir,observe,reply,jsonBody,mailA
         return users.handle(path,b,u,req,res,secure);
     }
     const assets=new Map([["/","index.html"],["/community/banner.png","banner.png"],["/community/wordmark.png","wordmark.png"],["/community/crest.png","crest.png"],["/community/site.css","site.css"],["/community/languages.js","languages.js"],["/community/site.js","site.js"],["/community/world-ui.js","world-ui.js"],["/community/world.css","world.css"],["/community/botting.js","botting.js"],["/community/botting.css","botting.css"],["/community/caravan.js","caravan.js"],["/community/valley.svg","valley.svg"]]);
+    assets.set("/community/discord-callback.js","discord-callback.js");
     assets.set("/community/guide.css","guide.css");
     const stopPurge=schedulePurge(pool);
     for(const path of guideImages)assets.set(path,path.slice("/community/".length));
@@ -238,7 +248,7 @@ export async function site({agent,settings,root,dir,observe,reply,jsonBody,mailA
     const clock=setInterval(sample,60000);
     clock.unref();
     sample();
-    return {host,history,close:()=>{clearInterval(clock);stopPurge();return pool.end()},current:users.current,logout:users.logout,
+    return {host,history,close:()=>{bot.close();clearInterval(clock);stopPurge();return pool.end()},current:users.current,logout:users.logout,
         async handle(req,res,secure){
             const [path,qs]=req.url.split("?");
             // A short, fixed path fits the official client shortcut. Never forward input.
@@ -249,7 +259,9 @@ export async function site({agent,settings,root,dir,observe,reply,jsonBody,mailA
             }
             if(path!=="/genie"&&!assets.has(path)&&!path.startsWith("/community/"))return false;
             try{
-                if(req.method==="GET" && path==="/genie"){
+                if(req.method==="GET"&&path==="/community/discord/callback"&&secure){
+                    reply(res,200,Buffer.from('<!doctype html><html lang="en"><meta charset="utf-8"><title>Discord · RustyRoad</title><link rel="stylesheet" href="/community/site.css"><main class="compact"><h1>RustyRoad</h1><p>Checking Discord sign-in…</p><a href="/#login">Return to RustyRoad</a></main><script src="/community/discord-callback.js"></script></html>'),"text/html; charset=utf-8");
+                }else if(req.method==="GET" && path==="/genie"){
                     // The game appends its mall parameters here. Never copy them to the destination.
                     const {rows:[guide]}=await pool.query(
                         "SELECT id FROM road_topics WHERE board='help' AND pinned AND NOT hidden AND staff_character IS NOT NULL AND title=$1 ORDER BY id LIMIT 1",
