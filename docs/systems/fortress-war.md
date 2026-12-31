@@ -144,7 +144,7 @@ The structures and the guards stand only in a war, as the owner decided. Until t
 - A guard has the level of the person who assigns it, up to 140. The scroll names a guard of level 1, and the files have one for each level.
 - A post is at most 220 units away from the person.
 - A guard that stays goes 8 units from its post, and one that patrols 500, as in column 94 of the character data. The first one attacks whoever is in reach of its weapon, the other one sees 200 units far.
-- A guard that lost its enemy goes back to its post and has full health there, like a monster.
+- A guard that lost its enemy goes back to its post and [heals there like a monster](monster-skills.md#healing-after-a-fight).
 - Temptation does not work on guards.
 - A guard cannot be dismissed. In the war the client has a text against it, and in peace nobody sees the guards.
 
