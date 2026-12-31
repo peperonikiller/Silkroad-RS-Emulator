@@ -28,6 +28,7 @@ pub(super) struct Doors {
     pub(super) balloon: Option<Opening>,
     pub(super) giveaway: Option<Opening>,
     pub(super) draw: Option<Opening>,
+    pub(super) socks: bool,
 }
 
 impl Doors {
@@ -56,6 +57,7 @@ impl Doors {
         Self {
             balloon,
             giveaway,
+            socks: events.christmas_socks.open(now),
             draw: (systems.prize_draw && draw.planned())
                 .then(|| draw.schedule.current(now))
                 .flatten(),
@@ -97,6 +99,7 @@ pub(super) fn watch(
     mut doors: ResMut<Doors>,
     mut next: Local<Duration>,
     npcs: Query<(Entity, &Host, Option<&HoldsEvent>)>,
+    mut menus: Query<&mut NPC>,
     mut cmd: Commands,
 ) {
     let managed = seasons.as_deref().and_then(super::seasonal::Seasonal::carnival);
@@ -107,6 +110,14 @@ pub(super) fn watch(
         doors.set_if_neq(now);
     }
     for (entity, host, held) in &npcs {
+        if *host == Host::SoOk {
+            if let Ok(mut npc) = menus.get_mut(entity) {
+                let updated = super::christmas::menu(npc.option_mask, doors.socks);
+                if npc.option_mask != updated {
+                    npc.option_mask = updated;
+                }
+            }
+        }
         let mask = seasons.as_ref().map_or(0, |s| s.menu());
         let topic = if *host == Host::SoOk && mask != 0 {
             Some(Topic::Seasonal(mask, doors.draw.is_some()))

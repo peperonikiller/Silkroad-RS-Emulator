@@ -37,6 +37,9 @@ fn independent_cooldowns_survive_retarget_and_expire_at_the_boundary() {
     assert!(!goal.ready(42, now + Duration::from_millis(9999)));
     assert!(goal.ready(42, now + Duration::from_secs(10)));
     assert!(GoalTracker::default().ready(42, now));
+    // A guard keeps its target for this long, whatever it was made by.
+    assert!(goal.cooling(now + Duration::from_millis(9999)) && !goal.cooling(now + Duration::from_secs(10)));
+    assert!(!GoalTracker::default().cooling(now));
 }
 
 fn at(x: f32) -> Position {

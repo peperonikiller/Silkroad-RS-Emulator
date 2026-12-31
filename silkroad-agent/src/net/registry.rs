@@ -29,12 +29,14 @@ pub(crate) fn agent_packet_registry() -> PacketRegistry {
     let packets = silkroad_protocol::jobs::register_agent_packets(packets);
     let packets = silkroad_protocol::free_pvp::register_agent_packets(packets);
     let packets = silkroad_protocol::withdrawal::register_agent_packets(packets);
+    let packets = silkroad_protocol::unavailable::register_agent_packets(packets);
     let packets = silkroad_protocol::crafting::register_agent_packets(packets);
     let packets = silkroad_protocol::item_exchange::register_agent_packets(packets);
     let packets = silkroad_protocol::item_box::register_agent_packets(packets);
     let packets = silkroad_protocol::boosters::register_agent_packets(packets);
     let packets = silkroad_protocol::dungeon::register_agent_packets(packets);
     let packets = silkroad_protocol::announcements::register_agent_packets(packets);
+    let packets = silkroad_protocol::christmas::register_agent_packets(packets);
     let packets = silkroad_protocol::balloon::register_agent_packets(packets);
     let packets = silkroad_protocol::prize_draw::register_agent_packets(packets);
     let packets = silkroad_protocol::avatar_options::register_agent_packets(packets);

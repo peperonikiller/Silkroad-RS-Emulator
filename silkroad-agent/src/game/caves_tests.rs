@@ -504,6 +504,34 @@ fn a_direction_never_leads_through_a_wall() {
 }
 
 #[test]
+fn present_point_uses_the_highest_level_reached() {
+    use silkroad_protocol::world::RebirthRequest;
+    let mut app = world(two_floors());
+    app.init_resource::<super::super::revival::Offers>()
+        .add_message::<crate::input::PlayerInputEvent<RebirthRequest>>()
+        .add_message::<super::super::prompts::Reply>()
+        .add_systems(Update, recovery::begin_recovery);
+    let spot = place(DONWHANG, 100., 0., 100.);
+    let cases = [(10, 10, true), (10, 11, false), (11, 11, false), (11, 10, false)];
+    for (current, highest, allowed) in cases {
+        let (player, peer) = join(&mut app, current, spot);
+        app.world_mut().get_mut::<Health>(player).unwrap().current_health = 0;
+        app.world_mut().entity_mut(player).remove::<Idle>()
+            .insert((crate::agent::state::Dead, Leveled::new(current, highest)));
+        let request = RebirthRequest { mode: RebirthRequest::PRESENT_POINT };
+        // A double click can start at most one reset.
+        for _ in 0..2 {
+            app.world_mut().write_message(crate::input::PlayerInputEvent::new(player, request));
+        }
+        tick(&mut app, 16);
+        let recovery = app.world().get::<Recovery>(player);
+        assert_eq!(recovery.is_some(), allowed, "level {current}, highest {highest}");
+        assert_eq!(sent::<WorldReset>(&peer), usize::from(allowed));
+        app.world_mut().despawn(player);
+    }
+}
+
+#[test]
 #[ignore = "set SILKROAD_MEDIA_PK2 and SILKROAD_DATA_PK2 to local 1.696 archives"]
 fn a_dead_player_in_a_cave_rises_there_or_in_town() {
     use silkroad_protocol::world::RebirthRequest;

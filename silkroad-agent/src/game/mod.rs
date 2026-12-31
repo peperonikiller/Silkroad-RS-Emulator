@@ -82,6 +82,7 @@ pub(crate) mod late_areas;
 pub(crate) mod fortress;
 pub(crate) mod free_pvp;
 pub(crate) mod withdrawal;
+pub(crate) mod unavailable;
 pub(crate) mod logout;
 pub(crate) mod loot;
 pub(crate) mod magic_pop;
@@ -166,6 +167,7 @@ impl Plugin for GamePlugin {
         guild_storage::install(app);
         free_pvp::install(app);
         withdrawal::install(app);
+        unavailable::install(app);
         crafting::install(app);
         instance::install(app);
         item_boxes::install(app);

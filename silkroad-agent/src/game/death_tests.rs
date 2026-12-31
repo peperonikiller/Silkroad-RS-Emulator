@@ -5,13 +5,69 @@ use crate::game::companions::tests::main_bag;
 use crate::game::jobs::{tests::outfit, Career};
 
 #[test]
-fn the_price_is_a_part_of_the_level_and_never_the_level() {
-    assert_eq!(price(20, 50_000, 100_000, 2), 2_000);
-    assert_eq!(price(20, 1_999, 100_000, 2), 1_999);
-    assert_eq!(price(20, 0, 100_000, 2), 0);
-    assert_eq!((price(4, 50, 100, 2), price(5, 50, 100, 2)), (0, 2));
-    assert_eq!((price(20, 50_000, 100_000, 0), price(20, 50_000, 100_000, 255)), (0, 50_000));
-    assert_eq!((LostExperience(2_000).part(30), LostExperience(2_000).part(0)), (600, 0));
+fn charge_only_crosses_a_bar_if_the_loss_exceeds_current_exp() {
+    let death = |current, start, rate| {
+        let mut level = Leveled::new(current, current);
+        let mut xp = Experienced::new(start, 17);
+        let lost = LostExperience::charge(&mut level, &mut xp, rate, None, |l| Some(if l == current { 100_000 } else { 80_000 }));
+        assert_eq!(level.max_level_reached(), current);
+        assert_eq!(xp.sp_experience(), 17);
+        let sent: Vec<_> = xp.experience_gains().iter().map(|gain| gain.exp).collect();
+        if lost.amount == 0 {
+            assert!(sent.is_empty());
+        } else {
+            assert_eq!(sent, [-(lost.amount as i64)]);
+        }
+        (level.current_level(), xp.experience(), lost.amount)
+    };
+    assert_eq!(death(140, 50_000, 2), (140, 48_000, 2_000));
+    assert_eq!(death(140, 2_000, 2), (140, 0, 2_000));
+    assert_eq!(death(140, 1_999, 2), (139, 79_999, 2_000));
+    assert_eq!(death(140, 0, 2), (139, 78_000, 2_000));
+    assert_eq!(death(6, 0, 2), (5, 78_000, 2_000));
+    assert_eq!(death(5, 50, 2), (5, 0, 50));
+    assert_eq!(death(4, 50, 2), (4, 50, 0));
+    assert_eq!(death(20, 50_000, 0), (20, 50_000, 0));
+    assert_eq!(death(20, 50_000, 255), (19, 30_000, 100_000));
+    assert_eq!(death(20, 0, 100), (19, 0, 80_000));
+}
+
+#[test]
+fn a_refund_can_restore_the_old_level_without_a_second_award() {
+    for (start, rate, expected) in [(0, 60, (139, 9_920)), (80, 60, (140, 0)), (100, 60, (140, 20)), (44, 100, (140, 44))] {
+        let mut level = Leveled::new(140, 140);
+        let mut xp = Experienced::new(start, 9);
+        let lost = LostExperience::charge(&mut level, &mut xp, 2, None, |_| Some(10_000));
+        assert_eq!(level.current_level(), 139);
+        lost.refund(rate, &mut level, &mut xp);
+        assert_eq!((level.current_level(), xp.experience()), expected);
+        assert_eq!((level.max_level_reached(), xp.sp_experience()), (140, 9));
+        assert_eq!(xp.experience_gains().len(), 1);
+        assert!(!xp.experience_gains()[0].trigged_level_up);
+    }
+}
+
+#[test]
+#[ignore = "set SILKROAD_MEDIA_PK2 to a local archive with levels through 140"]
+fn earning_the_lost_level_again_grants_no_extra_stats() {
+    let media = pk2_sync::sync::readonly::Pk2::open_readonly(
+        std::env::var_os("SILKROAD_MEDIA_PK2").unwrap(),
+        crate::world::BLOWFISH_KEY,
+    )
+    .unwrap();
+    WorldData::load_data_from(&media).unwrap();
+    let required = |l| WorldData::levels().get_exp_for_level(l);
+    let penalty = required(140).unwrap() * 2 / 100;
+    let mut level = Leveled::new(140, 140);
+    let mut xp = Experienced::new(penalty - 1, 399);
+    let mut sp = crate::comp::exp::SP::new(13);
+    let lost = LostExperience::charge(&mut level, &mut xp, 2, None, required);
+    assert_eq!(lost.amount, penalty);
+    assert_eq!((level.current_level(), xp.experience()), (139, required(139).unwrap() - 1));
+    crate::game::exp::apply_gain(&mut level, &mut xp, &mut sp, 140, 45, 2, None, |_| panic!("repeat stat award"));
+    assert_eq!((level.current_level(), level.max_level_reached(), xp.experience()), (140, 140, 44));
+    assert_eq!((sp.current(), xp.sp_experience()), (14, 1));
+    assert!(xp.experience_gains().last().unwrap().trigged_level_up);
 }
 
 #[test]
@@ -51,7 +107,7 @@ fn only_a_death_by_a_monster_outside_of_contests_costs_experience() {
         app.world_mut().write_message(EntityDeath { died: of(victim), killer: killer.map(of) });
         app.update();
         let lost = whole / 2 - app.world().get::<Experienced>(victim).unwrap().experience();
-        assert_eq!(app.world().get::<LostExperience>(victim).map(|last| last.0).unwrap_or(0), lost);
+        assert_eq!(app.world().get::<LostExperience>(victim).map(|last| last.amount).unwrap_or(0), lost);
         app.world_mut().despawn(victim);
         lost
     };

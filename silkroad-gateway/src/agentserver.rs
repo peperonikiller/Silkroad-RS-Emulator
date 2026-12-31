@@ -117,6 +117,7 @@ impl AgentServer {
 
 #[derive(Clone)]
 pub(crate) struct AgentServerManager {
+    pub(crate) queues: crate::queue::Queues,
     local_handoff: bool,
     farms: Vec<Farm>,
     servers: Arc<RwLock<Vec<AgentServer>>>,
@@ -160,6 +161,16 @@ async fn fetch_servers(pool: PgPool) -> Vec<AgentServer> {
 }
 
 impl AgentServerManager {
+    #[cfg(test)]
+    pub(crate) fn isolated(server: AgentServer) -> Self {
+        Self {
+            queues: Default::default(),
+            local_handoff: false,
+            farms: Vec::new(),
+            servers: Arc::new(RwLock::new(vec![server])),
+        }
+    }
+
     pub(crate) fn new(poll_interval: Duration, farms: Vec<Farm>, db: PgPool) -> Self {
         let servers: Arc<RwLock<Vec<AgentServer>>> = Arc::new(RwLock::new(Vec::new()));
         let server_copy = servers.clone();
@@ -193,7 +204,12 @@ impl AgentServerManager {
             }
         });
 
-        AgentServerManager { servers, farms, local_handoff: false }
+        AgentServerManager {
+            servers,
+            farms,
+            local_handoff: false,
+            queues: Default::default(),
+        }
     }
 
     pub(crate) fn use_local_handoff(&mut self) {
@@ -235,6 +251,7 @@ impl AgentServerManager {
         drop(servers);
         let request = Client::new()
             .post(&request_url)
+            .timeout(Duration::from_secs(10))
             .header("TOKEN", token)
             .json(&ReserveRequest {
                 user_id,

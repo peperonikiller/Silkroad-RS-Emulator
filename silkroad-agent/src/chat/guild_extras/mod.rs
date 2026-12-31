@@ -82,6 +82,8 @@ pub(super) fn install(app: &mut App) {
         .add_message::<PlayerInputEvent<NoticeRequest>>()
         .add_message::<PlayerInputEvent<TitleRequest>>()
         .add_message::<PlayerInputEvent<ContributeRequest>>()
+        .add_message::<PlayerInputEvent<MercenaryAbilityRequest>>()
+        .add_systems(Update, refuse_mercenary_abilities.run_if(enabled))
         .add_message::<PlayerInputEvent<LevelUpRequest>>()
         .add_message::<PlayerInputEvent<AllianceInvite>>()
         .add_message::<PlayerInputEvent<AllianceLeave>>()
@@ -326,6 +328,36 @@ fn at_manager(target: Option<&Target>, position: &Position, npcs: &Query<Npc, Wi
 }
 
 type Visitor = (&'static Player, &'static Health, &'static Position, Option<&'static Target>);
+
+/// The den menu also enables six unrelated actions. Keep it hidden and refuse
+/// purchases and resets without scheduling a wallet or guild-point write.
+fn refuse_mercenary_abilities(
+    mut incoming: MessageReader<PlayerInputEvent<MercenaryAbilityRequest>>,
+    players: Query<(&Client, Visitor)>,
+    directory: Res<Directory>,
+    npcs: Query<Npc, Without<Player>>,
+) {
+    // Guild error table 00CD8A19, case 00CD9443.
+    const MERCENARY_DENIED: u16 = 0x4c52;
+    for event in incoming.read() {
+        let Ok((client, (player, health, position, target))) = players.get(event.player) else { continue };
+        let error = if player.character.state != SpawningState::Finished {
+            BUSY
+        } else if health.is_dead() {
+            DEAD
+        } else if !directory.0.contains_key(&event.player) {
+            NO_GUILD
+        } else if !target.and_then(|target| npcs.get(target.entity()).ok()).is_some_and(|(npc, place, _)| {
+            npc.unique_id == event.input.npc && place.gap_to(position) < MAX_TARGET_DISTANCE
+        }) {
+            TOO_FAR
+        } else {
+            // No ability is authorized, even for a guild master.
+            MERCENARY_DENIED
+        };
+        client.send(MercenaryAbilityReply::Failure { error });
+    }
+}
 
 /// The checks of requests that neither take gold nor items.
 #[derive(SystemParam)]

@@ -14,25 +14,62 @@ use bevy::prelude::*;
 /// SRO_MSGTIP_54, "Experience will be decreased when you die from level 5 onwards."
 const FROM_LEVEL: u8 = 5;
 
-/// What the last death took. A resurrection skill gives a part of it back.
-#[derive(Component)]
-pub(crate) struct LostExperience(u64);
-
-impl LostExperience {
-    pub(super) fn part(&self, percent: u8) -> u64 {
-        self.0 * u64::from(percent.min(100)) / 100
-    }
+/// What the last death took, including the size of any bar we fell back into.
+#[derive(Component, Default)]
+pub(crate) struct LostExperience {
+    amount: u64,
+    lower_bar: Option<u64>,
 }
 
-/// Counted from what the whole level needs. The level itself is never lost.
-fn price(level: u8, experience: u64, required: u64, percent: u8) -> u64 {
-    if level < FROM_LEVEL { 0 } else { (required * u64::from(percent.min(100)) / 100).min(experience) }
+fn percent_of(value: u64, percent: u8) -> u64 {
+    (u128::from(value) * u128::from(percent.min(100)) / 100) as u64
+}
+
+impl LostExperience {
+    fn charge(
+        level: &mut Leveled,
+        xp: &mut Experienced,
+        percent: u8,
+        killer: Option<crate::comp::EntityReference>,
+        required: impl Fn(u8) -> Option<u64>,
+    ) -> Self {
+        let current = level.current_level();
+        if current < FROM_LEVEL || percent == 0 {
+            return Self::default();
+        }
+        let cost = percent_of(required(current).unwrap_or(0), percent);
+        // The client accepts one level down in a negative 0x3056, only above level 5.
+        let lower_bar = if cost > xp.experience() && current > FROM_LEVEL {
+            required(current - 1).filter(|&bar| bar > 0)
+        } else {
+            None
+        };
+        if let Some(bar) = lower_bar {
+            level.delevel();
+            xp.restore(bar);
+        }
+        let amount = cost.min(xp.experience());
+        if amount > 0 {
+            xp.lose(amount, killer);
+        }
+        Self { amount, lower_bar }
+    }
+
+    /// The reset sends the final level and EXP together. Regaining a level grants no new stats.
+    pub(super) fn refund(&self, percent: u8, level: &mut Leveled, xp: &mut Experienced) {
+        xp.restore(percent_of(self.amount, percent));
+        if let Some(bar) = self.lower_bar {
+            if xp.consume_bar(bar) {
+                level.level_up();
+            }
+        }
+    }
 }
 
 pub(crate) fn lose_experience(
     mut deaths: MessageReader<EntityDeath>,
     mut players: Query<
-        (&Leveled, &mut Experienced, Option<&FreePvp>, Option<&Contests>, Dress, Has<Contestant>, Option<&Position>),
+        (&mut Leveled, &mut Experienced, Option<&FreePvp>, Option<&Contests>, Dress, Has<Contestant>, Option<&Position>),
         With<Player>,
     >,
     everyone: Query<Has<Player>>,
@@ -46,7 +83,7 @@ pub(crate) fn lose_experience(
         if killer == Some(true) {
             continue;
         }
-        let Ok((level, mut experience, pvp, contests, dress, contestant, place)) = players.get_mut(death.died.0) else {
+        let Ok((mut level, mut experience, pvp, contests, dress, contestant, place)) = players.get_mut(death.died.0) else {
             continue;
         };
         let organised = [ContestKind::Fortress, ContestKind::Arena, ContestKind::Flag];
@@ -57,15 +94,14 @@ pub(crate) fn lose_experience(
             || fights(ContestKind::GuildWar);
         let duel = instances.as_ref().zip(place).is_some_and(|(instances, place)| instances.spares(place));
         let spared = contestant || duel || organised.into_iter().any(fights) || killer.is_none() && opponents;
-        let required = WorldData::levels().get_exp_for_level(level.current_level()).unwrap_or(0);
-        let lost = match spared {
-            true => 0,
-            false => price(level.current_level(), experience.experience(), required, settings.death_experience_loss),
+        let lost = if spared {
+            LostExperience::default()
+        } else {
+            LostExperience::charge(&mut level, &mut experience, settings.death_experience_loss, death.killer, |l| {
+                WorldData::levels().get_exp_for_level(l)
+            })
         };
-        if lost > 0 {
-            experience.lose(lost, death.killer);
-        }
-        commands.entity(death.died.0).try_insert(LostExperience(lost));
+        commands.entity(death.died.0).try_insert(lost);
     }
 }
 

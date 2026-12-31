@@ -203,7 +203,7 @@ impl CharacterJoinResult {
     }
 }
 
-#[derive(Clone, Deserialize, Serialize, ByteSize)]
+#[derive(Clone, PartialEq, ByteSize)]
 pub enum TimeInformation {
     #[silkroad(value = 1)]
     Deleting {
@@ -212,6 +212,57 @@ pub enum TimeInformation {
     },
     #[silkroad(value = 0)]
     Playable { last_logout: PackedSilkroadTime },
+}
+
+// B007 displays the month and day fields directly. PackedSilkroadTime
+// indexes both from zero. Preserve the all-zero "never logged out" value.
+const ROSTER_DATE_OFFSET: u32 = (1 << 6) | (1 << 10);
+
+impl Serialize for TimeInformation {
+    fn write_to(&self, writer: &mut bytes::BytesMut, ctx: &SerdeContext) -> Result<(), SerializationError> {
+        let (last_logout, remaining) = match self {
+            Self::Playable { last_logout } => (last_logout, None),
+            Self::Deleting {
+                last_logout,
+                deletion_time_remaining,
+            } => (last_logout, Some(deletion_time_remaining)),
+        };
+        let raw = last_logout.as_u32()?;
+        let date = if raw == 0 { 0 } else { raw + ROSTER_DATE_OFFSET };
+        u8::from(remaining.is_some()).write_to(writer, ctx)?;
+        date.write_to(writer, ctx)?;
+        if let Some(minutes) = remaining {
+            minutes.write_to(writer, ctx)?;
+        }
+        Ok(())
+    }
+}
+
+impl Deserialize for TimeInformation {
+    fn read_from<T: std::io::Read + skrillax_serde::__internal::byteorder::ReadBytesExt>(
+        reader: &mut T,
+        ctx: &SerdeContext,
+    ) -> Result<Self, SerializationError> {
+        let deleting = u8::read_from(reader, ctx)?;
+        if deleting > 1 {
+            return Err(SerializationError::UnknownVariation(deleting.into(), "TimeInformation"));
+        }
+        let raw = u32::read_from(reader, ctx)?;
+        let last_logout = if raw == 0 {
+            PackedSilkroadTime::zero()
+        } else {
+            // Reject a zero calendar field before subtraction can borrow into another field.
+            if (raw >> 6) & 15 == 0 || (raw >> 10) & 31 == 0 {
+                return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "invalid roster date").into());
+            }
+            PackedSilkroadTime::from_u32(raw - ROSTER_DATE_OFFSET)?
+        };
+        Ok(if deleting == 1 {
+            Self::deleting(last_logout, u32::read_from(reader, ctx)?)
+        } else {
+            Self::playable(last_logout)
+        })
+    }
 }
 
 impl Debug for TimeInformation {
@@ -663,4 +714,41 @@ fn a_roster_avatar_entry_has_a_byte_after_its_id() {
     let mut wire = bytes::BytesMut::new();
     CharacterListAvatarItem::new(23293, 7).write_to(&mut wire, &SerdeContext::default()).unwrap();
     assert_eq!(&wire[..], &[0xFD, 0x5A, 0, 0, 7]);
+}
+
+#[test]
+fn roster_dates_are_one_based_and_preserve_deletion_minutes() {
+    use chrono::{TimeZone, Utc};
+
+    let ctx = SerdeContext::default();
+    for (month, day) in [(1, 1), (2, 29), (12, 31)] {
+        let time = Utc.with_ymd_and_hms(2024, month, day, 23, 59, 59).unwrap();
+        let packed = PackedSilkroadTime::try_from(time).unwrap();
+        for entry in [TimeInformation::playable(packed), TimeInformation::deleting(packed, 10079)] {
+            let mut wire = bytes::BytesMut::new();
+            entry.write_to(&mut wire, &ctx).unwrap();
+            let mut expected = vec![u8::from(matches!(entry, TimeInformation::Deleting { .. }))];
+            expected.extend_from_slice(&crate::local_guild::packed_date(time).to_le_bytes());
+            if expected[0] == 1 {
+                expected.extend_from_slice(&10079u32.to_le_bytes());
+            }
+            assert_eq!(&wire[..], &expected[..]);
+            assert_eq!(entry.byte_size(), wire.len());
+            let mut input = &wire[..];
+            assert_eq!(TimeInformation::read_from(&mut input, &ctx).unwrap(), entry);
+            assert!(input.is_empty());
+        }
+    }
+}
+
+#[test]
+fn roster_dates_preserve_zero_and_reject_missing_calendar_fields() {
+    let ctx = SerdeContext::default();
+    let mut wire = bytes::BytesMut::new();
+    TimeInformation::playable(PackedSilkroadTime::zero()).write_to(&mut wire, &ctx).unwrap();
+    assert_eq!(&wire[..], &[0; 5]);
+    for raw in [1u32 << 6, 1 << 10] {
+        wire[1..].copy_from_slice(&raw.to_le_bytes());
+        assert!(TimeInformation::read_from(&mut &wire[..], &ctx).is_err());
+    }
 }
