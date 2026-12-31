@@ -291,12 +291,22 @@ test("portal routes enforce session, role and character ownership before the gam
         headers:{cookie,"Content-Type":"application/json"},body:b?JSON.stringify(b):undefined});
     for(const path of ["bot-maps","botting?id=1","mall"])assert.equal((await call(path)).status,401);
     const login="Qa"+randomBytes(5).toString("hex");
-    const signup=await call("signup",{login,email:login+"@example.invalid",password:randomBytes(10).toString("hex")});
+    const current=randomBytes(10).toString("hex");
+    assert.equal((await call("passcode",{})).status,401);
+    const signup=await call("signup",{login,email:login+"@example.invalid",password:current});
     assert.equal(signup.status,200);
     cookie=signup.headers.get("set-cookie").split(";")[0];
     const me=await (await call("me")).json();
     assert.equal(me.user.admin,false);
     assert.ok(!("password" in me.user));
+    assert.equal(me.user.hasPasscode,false);
+    const code="012345";
+    assert.equal((await call("passcode",{action:"enable",current,code,confirm:code})).status,200);
+    const enabled=await (await call("me")).json();
+    assert.equal(enabled.user.hasPasscode,true);
+    assert.ok(!("passcode" in enabled.user));
+    assert.equal((await call("passcode",{action:"disable",current,previous:code})).status,200);
+    assert.equal((await (await call("me")).json()).user.hasPasscode,false);
     for(const path of ["history","notices","silk","cover","sender","moderation"])
         assert.equal((await call(path)).status,403,path);
     assert.equal((await call("botting?id=2147483647")).status,404);

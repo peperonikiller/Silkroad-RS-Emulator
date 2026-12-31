@@ -14,6 +14,16 @@ The opt-in Rust test `session::local_roster_handoff` uses the existing local log
 
 For native verification, use Play Local Silkroad and sign in at normal speed. Repeat on fresh launches, including one login around ten seconds after the server list appears. Confirm character selection and entry into the world. Check the timeline for any new exception. A crash before the gateway handoff would be evidence against the timing workaround.
 
+## Full servers and optional login code
+
+After password and any secondary code checks, the gateway reserves a place with the game agent. Only a full response starts a visible queue. Both listeners in the same gateway process share one line per shard. Each line accepts up to 4,096 accounts. The first player retries once per second and a departure wakes the next player. Keepalives maintain the connection. Canceling, disconnecting or going silent for five minutes releases the place. A gateway restart clears the line.
+
+The local Global 1.696 login reader at 00585E00 handles A10A error 1A with the queue total and milliseconds per place. The 210E reader at 005866B0 also takes a position with status 1. The client multiplies the estimate by position at 00BC755A. Rusty starts at 30 seconds per place and smooths observed admission intervals. These timing and queue limits are local choices. Action 1 on 610F cancels with A10F acknowledgment. The optional action 2 browser service is unavailable. Admission uses the normal A10A success.
+
+Under Account settings, players can enable, change or disable a secondary game login code. Use 6–8 digits, including leading zeros (0057232A and 00572330). Changes require the password and any existing code. The website stores a bcrypt hash and shows only whether a code is enabled. The gateway prompts with 2116 and answers keypad entries with A117. The success byte 3 records accepted terms, while the last byte on a failed entry counts attempts (00587C40 and 0100BB7D).
+
+Apply the website login code migration before updating the portal. New provisions and upgrade-grants.sql also include the column grant. Reload the portal and restart the gateway. Existing signed-in game sessions do not need an agent restart.
+
 ## Last logout on the character list
 
 The last logout in B007 is a UTC calendar timestamp. The client displays the month and day fields directly, starting at one. Only the roster applies this conversion to the zero-based fields of `PackedSilkroadTime`. The server drops PostgreSQL microseconds for the packet and preserves them in storage. Zero means no usable logout. The separate deletion countdown stays in minutes.

@@ -193,7 +193,7 @@ impl LoginResult {
     }
 }
 
-#[derive(Clone, Serialize, ByteSize)]
+#[derive(Clone, Serialize, ByteSize, Debug)]
 pub struct QueueUpdateStatus {
     pub total_in_queue: u16,
     pub expected_wait_time: u32,
@@ -379,12 +379,18 @@ impl LoginResponse {
     }
 }
 
-#[derive(Clone, Serialize, Deserialize, ByteSize, Packet, Debug)]
+#[derive(Clone, Serialize, Deserialize, ByteSize, Packet)]
 #[packet(opcode = 0x6117)]
 pub struct SecurityCodeInput {
     pub action: SecurityCodeAction,
     pub inner_size: u16,
     pub data: [u8; 8],
+}
+
+impl std::fmt::Debug for SecurityCodeInput {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("SecurityCodeInput([REDACTED])")
+    }
 }
 
 #[derive(Clone, Deserialize, Serialize, ByteSize, Packet, Debug)]
@@ -533,17 +539,31 @@ impl PasscodeRequiredResponse {
     }
 }
 
-#[derive(Clone, Serialize, ByteSize, Packet)]
+// 1.696, 005866B0. Status 1 carries a total, milliseconds per place
+// and position. Status 2 is an error with no trailing fields.
+#[derive(Clone, Serialize, ByteSize, Packet, Debug)]
 #[packet(opcode = 0x210E)]
 pub struct QueueUpdate {
-    pub still_in_queue: bool,
-    pub status: QueueUpdateStatus,
+    pub result: u8,
+    #[silkroad(when = "result == 1")]
+    pub status: Option<QueueUpdateStatus>,
 }
 
-impl QueueUpdate {
-    pub fn new(still_in_queue: bool, status: QueueUpdateStatus) -> Self {
-        QueueUpdate { still_in_queue, status }
-    }
+#[derive(Clone, Deserialize, Serialize, ByteSize, Packet, Debug)]
+#[packet(opcode = 0x610F)]
+pub struct QueueRequest {
+    pub action: u8,
+}
+
+// 00586780. Action 1 cancels. Action 2 opens an optional web service
+// which Rusty does not provide. Reject it without removing the ticket.
+#[derive(Clone, Serialize, ByteSize, Packet, Debug)]
+#[packet(opcode = 0xA10F)]
+pub struct QueueResponse {
+    pub action: u8,
+    pub result: u8,
+    #[silkroad(when = "result == 2")]
+    pub error: Option<u8>,
 }
 
 #[derive(Clone, Deserialize, Serialize, ByteSize, Packet, Debug)]
@@ -625,6 +645,24 @@ pub struct UnknownLargePacketDInnerInner {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn official_queue_and_code_packets() {
+        fn wire(packet: impl Serialize + ByteSize, expected: &[u8]) {
+            let mut bytes = skrillax_serde::__internal::bytes::BytesMut::new();
+            packet.write_to(&mut bytes, &SerdeContext::default()).unwrap();
+            assert_eq!(packet.byte_size(), expected.len());
+            assert_eq!(&bytes[..], expected);
+        }
+        wire(LoginResponse::error(SecurityError::loginqueue(3, 30000)), &[2, 26, 3, 0, 48, 117, 0, 0]);
+        wire(QueueUpdate { result: 1, status: Some(QueueUpdateStatus::new(4, 1000, 2)) },
+            &[1, 4, 0, 232, 3, 0, 0, 2, 0]);
+        wire(QueueRequest { action: 1 }, &[1]);
+        wire(QueueResponse { action: 1, result: 1, error: None }, &[1, 1]);
+        wire(QueueResponse { action: 2, result: 2, error: Some(1) }, &[2, 2, 1]);
+        wire(PasscodeRequiredResponse::passcode_required(), &[1]);
+        wire(SecurityCodeResponse::new(PasscodeAccountStatus::Ok, 2, 2), &[4, 2, 2]);
+    }
 
     #[test]
     fn ping_server_v1696_wire_order_matches_client() {

@@ -191,7 +191,11 @@ export async function site({agent,settings,root,dir,observe,reply,jsonBody,mailA
             limit("silk:"+u.id,30);
             return mall.apply(u,b,path==="silk");
         }
-        if(["login","signup","reset","password"].includes(path)){
+        if(path==="passcode"){
+            requireThat(u,"Please sign in.",401);
+            limit("passcode:"+u.id,6,900000);
+        }
+        if(["login","signup","reset","password","passcode"].includes(path)){
             limit("hash:"+ip,12);
             limit("global:hash",50);
             if(path==="login"||path==="signup")limit("login:"+email(b.email),8);

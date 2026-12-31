@@ -33,7 +33,7 @@ try{
             GRANT SELECT(id,leader) ON local_alliance TO rusty_website;
             GRANT SELECT(guild_id,alliance_id) ON local_alliance_guild TO rusty_website;
             GRANT SELECT ON local_guild_crest,local_alliance_crest TO rusty_website;
-            GRANT SELECT(id,username,email,password), INSERT(username,email,password),UPDATE(email,password) ON users TO rusty_website;
+            GRANT SELECT(id,username,email,password,passcode), INSERT(username,email,password),UPDATE(email,password,passcode) ON users TO rusty_website;
             GRANT SELECT,INSERT(user_id,email),UPDATE(verified) ON road_accounts TO rusty_website;
             REVOKE INSERT,UPDATE ON road_topics,road_replies FROM rusty_website;
             GRANT SELECT,INSERT(board,user_id,title,body,staff_character),UPDATE(bumped,locked,hidden) ON road_topics TO rusty_website;

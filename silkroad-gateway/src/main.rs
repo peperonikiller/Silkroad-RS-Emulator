@@ -7,6 +7,9 @@ mod news;
 mod passcode;
 mod patch;
 mod protocol;
+mod queue;
+#[cfg(test)]
+mod queue_tests;
 mod server;
 
 use crate::agentserver::AgentServerManager;
