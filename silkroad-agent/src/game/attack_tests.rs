@@ -127,12 +127,18 @@ async fn attack_ammunition_last_bolt_saves_and_the_reserve_follows() {
     crate::comp::inventory::save_inventory(&pool, 11, &bag.changes(), None).await.unwrap();
     assert_eq!(rows(pool.clone()).await, [(7, 99)]);
     // The last shot and the new stack in one save, then a rest of two that changes places.
-    equip(&mut bag, 7, 10376, 3);
-    equip(&mut bag, 18, 10376, 5);
+    let tracked = |bag: &mut PlayerInventory, slot, amount| {
+        equip(bag, slot, 10376, amount);
+        let place = bag.slot_from_raw(slot).unwrap();
+        let bolts = *bag.get_item_at(place).unwrap();
+        bag.put_item_at(place, bolts).unwrap();
+    };
+    tracked(&mut bag, 7, 3);
+    tracked(&mut bag, 18, 5);
     crate::comp::inventory::save_inventory(&pool, 11, &bag.changes(), None).await.unwrap();
     for (hand, left) in [(vec![(7, 5)], 0), (vec![(7, 40), (30, 2)], 2)] {
         if left == 2 {
-            equip(&mut bag, 30, 10376, 40);
+            tracked(&mut bag, 30, 40);
         }
         assert_eq!(cost.pay(&mut hp, Some(&mut mp), Some(&mut bag)).unwrap(), Some(left));
         assert!(cost.reload(&mut bag, None).is_some());

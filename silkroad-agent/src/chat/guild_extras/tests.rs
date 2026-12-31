@@ -1,5 +1,6 @@
 use super::super::fixture::{join, received};
 use super::*;
+use store::Saved;
 use crate::comp::npc::NpcMenu;
 use crate::game::prompts::{Owner, Reply};
 use crate::world::EntityLookup;
@@ -225,7 +226,7 @@ fn a_stored_contribution_is_paid_once_and_an_unknown_one_keeps_the_hold() {
     ask(&mut app, player, ContributeRequest { amount: 60 });
     // Points gained meanwhile stay.
     app.world_mut().get_mut::<SP>(player).unwrap().gain(7);
-    answer(&mut app, Some(Settled::Saved(vec![9])));
+    answer(&mut app, Some(Settled::Saved(Saved::sync(vec![9]))));
     assert_eq!(received::<ContributeReply>(&peer), [ContributeReply::Success { amount: 60 }]);
     assert_eq!((points(&app, player), disconnects(&app), held(&app, player)), (47, 0, false));
     app.world_mut().resource_mut::<Time>().advance_by(Duration::from_secs(5));
@@ -282,7 +283,7 @@ fn notices_and_titles_are_checked_before_the_database() {
     ask(&mut app, player, TitleRequest { member: 2, title: "%s".into() });
     assert_eq!(received::<TitleReply>(&peer), [TitleReply::Failure { error: BAD_LETTERS }]);
     ask(&mut app, player, TitleRequest { member: 2, title: "Ace".into() });
-    answer(&mut app, Some(Settled::Saved(vec![9])));
+    answer(&mut app, Some(Settled::Saved(Saved::sync(vec![9]))));
     assert_eq!(received::<TitleReply>(&peer), [TitleReply::Success { guild: 9, member: 2, title: "Ace".into() }]);
     app.world_mut().get_mut::<Health>(player).unwrap().current_health = 0;
     ask(&mut app, player, NoticeRequest { title: "a".into(), text: "b".into() });
@@ -297,6 +298,63 @@ fn reply(app: &mut App, player: Entity, answer: u8) {
     let input = InvitationAnswer::Accept { answer };
     app.world_mut().write_message(Reply { player, owner: Owner::Guild, input });
     app.update();
+}
+
+#[test]
+fn alliance_departure_only_reaches_clients_with_the_old_roster_after_commit() {
+    use silkroad_protocol::local_guild::GuildChange;
+    let runtime = Arc::new(Runtime::new().unwrap());
+    let mut app = app(&runtime, true);
+    let (leader, first) = master(&mut app, 1, 9, 0.0);
+    let (ally, second) = master(&mut app, 2, 10, 0.0);
+    let (third, other) = master(&mut app, 3, 11, 0.0);
+    let (stale, missing) = master(&mut app, 4, 9, 0.0);
+    let (private, local) = master(&mut app, 5, 9, 0.0);
+    let (_, new) = master(&mut app, 6, 9, 0.0);
+    let (outsider, foreign) = master(&mut app, 7, 12, 0.0);
+    let roster = |guild, count: u32| sheet::Sheet {
+        guild,
+        alliance: Some(AllianceInfo {
+            id: 8,
+            leader: 9,
+            emblem: 0,
+            guilds: (9..9 + count)
+                .map(|id| AllianceGuild {
+                    id, name: format!("G{id}"), level: 2, master: "Master".into(), model: 1907, members: 1,
+                })
+                .collect(),
+        }),
+        ..default()
+    };
+    let mut queue = app.world_mut().resource_mut::<Queue>();
+    for (entity, guild) in [(leader, 9), (ally, 10), (third, 11), (private, 9), (outsider, 12)] {
+        queue.remember_sheet(entity, roster(guild, 3));
+    }
+    queue.remember_sheet(stale, roster(9, 2));
+    queue.subscribe_local(private);
+    let saved = |change| Some(Settled::Saved(Saved { guilds: vec![9, 10, 11], departure: Some((8, change)) }));
+    let changes = |peer: &DetachedPeer| received::<GuildChange>(peer);
+    ask(&mut app, leader, AllianceExpel { guild: 11 });
+    answer(&mut app, Some(Settled::Refused(DENIED)));
+    assert_eq!(error(&received::<AllianceExpelReply>(&first)[0].result), DENIED);
+    assert!(changes(&second).is_empty() && changes(&other).is_empty());
+    ask(&mut app, leader, AllianceExpel { guild: 11 });
+    assert!(changes(&first).is_empty());
+    answer(&mut app, saved(AllianceDeparture::Expelled { guild: 11 }));
+    for peer in [&first, &second, &other] {
+        assert!(matches!(changes(peer)[..], [GuildChange::Alliance { change: AllianceDeparture::Expelled { guild: 11 } }]));
+    }
+    for peer in [&missing, &local, &new, &foreign] {
+        assert!(changes(peer).is_empty());
+    }
+    app.update();
+    assert!(changes(&second).is_empty(), "do not repeat the notice on another tick");
+
+    // The leader dissolves the alliance. No guild ID is required for this form.
+    ask(&mut app, leader, AllianceLeave);
+    answer(&mut app, saved(AllianceDeparture::Breakup));
+    assert!(matches!(changes(&second)[..], [GuildChange::Alliance { change: AllianceDeparture::Breakup }]));
+    assert!(app.world().resource::<Queue>().sheet(ally).unwrap().alliance.is_none());
 }
 
 #[test]
@@ -352,7 +410,7 @@ fn an_alliance_needs_two_masters_who_stand_together_and_agree() {
     ask(&mut app, one, AllianceInvite { target: 2 });
     reply(&mut app, two, 1);
     assert!(!idle(&app));
-    answer(&mut app, Some(Settled::Saved(vec![9, 10])));
+    answer(&mut app, Some(Settled::Saved(Saved::sync(vec![9, 10]))));
     assert_eq!(error(&received::<AllianceInviteReply>(&one_peer)[0].result), 0);
 }
 
@@ -398,24 +456,24 @@ async fn guild_transactions() -> Result<(), sqlx::Error> {
     let notice = Change::Notice(Notice { title: "Hi".into(), text: "가".into() });
     assert_eq!(apply(&mut tx, 2, 1, &notice).await?, Err(DENIED));
     assert_eq!(apply(&mut tx, 3, 2, &notice).await?, Err(DENIED), "not their guild");
-    assert_eq!(apply(&mut tx, 3, 1, &notice).await?, Ok(vec![1]));
+    assert_eq!(apply(&mut tx, 3, 1, &notice).await?, Ok(Saved::sync(vec![1])));
     // Guildless, stale and zero awards must not enter either balance.
     assert_eq!(apply(&mut tx, 9, 1, &Change::Hunt(5)).await?, Err(DENIED));
     assert_eq!(apply(&mut tx, 2, 2, &Change::Hunt(5)).await?, Err(DENIED));
     assert_eq!(apply(&mut tx, 2, 1, &Change::Hunt(0)).await?, Err(NOT_DONE));
     sqlx::query("SAVEPOINT hunting").execute(&mut *tx).await?;
     for earned in [1, 7] {
-        assert_eq!(apply(&mut tx, 2, 1, &Change::Hunt(earned)).await?, Ok(vec![1]));
+        assert_eq!(apply(&mut tx, 2, 1, &Change::Hunt(earned)).await?, Ok(Saved::sync(vec![1])));
     }
     let totals = "SELECT g.points, m.contribution, c.sp FROM local_guild g JOIN local_guild_member m
                   ON g.id=m.guild_id JOIN characters c ON c.id=m.character_id WHERE c.id=2";
     assert_eq!(sqlx::query_as::<_, (i32,i32,i32)>(totals).fetch_one(&mut *tx).await?, (8, 8, 6000));
     sqlx::query("UPDATE local_guild SET points = 999999999 WHERE id=1").execute(&mut *tx).await?;
-    assert_eq!(apply(&mut tx, 2, 1, &Change::Hunt(7)).await?, Ok(vec![1]));
+    assert_eq!(apply(&mut tx, 2, 1, &Change::Hunt(7)).await?, Ok(Saved::sync(vec![1])));
     assert_eq!(sqlx::query_as::<_, (i32,i32,i32)>(totals).fetch_one(&mut *tx).await?, (MAX_POINTS, 9, 6000));
     sqlx::query("ROLLBACK TO hunting").execute(&mut *tx).await?;
     let give = Change::Contribute { amount: 5_500, left: 500 };
-    assert_eq!(apply(&mut tx, 2, 1, &give).await?, Ok(vec![1]));
+    assert_eq!(apply(&mut tx, 2, 1, &give).await?, Ok(Saved::sync(vec![1])));
 
     // Level 1 to 2 costs 5,400 points and 3,000,000 gold.
     assert_eq!(try_raise(&mut tx, 3, 3, 1, 5_000_000).await?, Raised::Refused(DENIED));
@@ -451,7 +509,7 @@ async fn guild_transactions() -> Result<(), sqlx::Error> {
     assert_eq!(apply(&mut tx, 1, 1, &title(2, "Ace")).await?, Err(DENIED), "guild level 4");
     sqlx::query("UPDATE local_guild SET level=4").execute(&mut *tx).await?;
     assert_eq!(apply(&mut tx, 1, 1, &title(10, "Ace")).await?, Err(NO_MEMBER));
-    assert_eq!(apply(&mut tx, 1, 1, &title(2, "Ace")).await?, Ok(vec![1]));
+    assert_eq!(apply(&mut tx, 1, 1, &title(2, "Ace")).await?, Ok(Saved::sync(vec![1])));
 
     let role = |member, role| Change::Role { member, role };
     assert_eq!(apply(&mut tx, 2, 1, &role(3, 1)).await?, Err(DENIED));
@@ -464,23 +522,23 @@ async fn guild_transactions() -> Result<(), sqlx::Error> {
     sqlx::query(own).execute(&mut *tx).await?;
     assert_eq!(apply(&mut tx, 1, 1, &role(2, 4)).await?, Err(NO_FORTRESS), "another guild owns it");
     sqlx::query("UPDATE local_fortress SET guild_id=1 WHERE fortress_id=3").execute(&mut *tx).await?;
-    assert_eq!(apply(&mut tx, 1, 1, &role(2, 4)).await?, Ok(vec![1]));
-    assert_eq!(apply(&mut tx, 1, 1, &role(2, 0)).await?, Ok(vec![1]));
-    assert_eq!(apply(&mut tx, 1, 1, &role(2, 1)).await?, Ok(vec![1]));
+    assert_eq!(apply(&mut tx, 1, 1, &role(2, 4)).await?, Ok(Saved::sync(vec![1])));
+    assert_eq!(apply(&mut tx, 1, 1, &role(2, 0)).await?, Ok(Saved::sync(vec![1])));
+    assert_eq!(apply(&mut tx, 1, 1, &role(2, 1)).await?, Ok(Saved::sync(vec![1])));
     assert_eq!(apply(&mut tx, 1, 1, &role(2, 2)).await?, Err(HAS_ROLE));
     assert_eq!(apply(&mut tx, 1, 1, &role(3, 1)).await?, Err(ROLE_TAKEN));
-    assert_eq!(apply(&mut tx, 1, 1, &role(3, 2)).await?, Ok(vec![1]));
-    assert_eq!(apply(&mut tx, 1, 1, &role(3, 0)).await?, Ok(vec![1]));
+    assert_eq!(apply(&mut tx, 1, 1, &role(3, 2)).await?, Ok(Saved::sync(vec![1])));
+    assert_eq!(apply(&mut tx, 1, 1, &role(3, 0)).await?, Ok(Saved::sync(vec![1])));
 
     // One guild asks two others. Only the first one can expel.
     let ally = |master, guild| Change::Ally { master, guild };
     assert_eq!(apply(&mut tx, 3, 1, &ally(10, 2)).await?, Err(DENIED));
     assert_eq!(apply(&mut tx, 1, 1, &ally(2, 1)).await?, Err(OWN_GUILD));
-    assert_eq!(apply(&mut tx, 1, 1, &ally(10, 2)).await?, Ok(vec![1, 2]));
+    assert_eq!(apply(&mut tx, 1, 1, &ally(10, 2)).await?, Ok(Saved::sync(vec![1, 2])));
     assert_eq!(apply(&mut tx, 1, 1, &ally(10, 2)).await?, Err(ALLIED_ALREADY));
     assert_eq!(apply(&mut tx, 10, 2, &ally(20, 3)).await?, Err(DENIED));
     assert_eq!(apply(&mut tx, 20, 3, &ally(10, 2)).await?, Err(TARGET_ALLIED));
-    assert_eq!(apply(&mut tx, 1, 1, &ally(20, 3)).await?, Ok(vec![1, 2, 3]));
+    assert_eq!(apply(&mut tx, 1, 1, &ally(20, 3)).await?, Ok(Saved::sync(vec![1, 2, 3])));
     assert_eq!(apply(&mut tx, 10, 2, &Change::ExpelAlly { guild: 3 }).await?, Err(DENIED));
     let mut allies = sheet::with_allies(&mut tx, vec![2]).await?;
     allies.sort_unstable();
@@ -488,11 +546,23 @@ async fn guild_transactions() -> Result<(), sqlx::Error> {
     let sheets = sheet::load(&mut tx, &[2]).await?;
     let info = sheets[&2].alliance.as_ref().unwrap();
     assert_eq!((info.leader, info.guilds.len(), info.guilds[0].master.as_str()), (1, 3, "Player1"));
-    assert_eq!(apply(&mut tx, 1, 1, &Change::ExpelAlly { guild: 3 }).await?, Ok(vec![1, 2, 3]));
+    let departed = |change| Ok(Saved { guilds: vec![1, 2, 3], departure: Some((info.id, change)) });
+    sqlx::query("SAVEPOINT departures").execute(&mut *tx).await?;
+    assert_eq!(apply(&mut tx, 20, 3, &Change::LeaveAlliance).await?, departed(AllianceDeparture::Left { guild: 3 }));
+    sqlx::query("ROLLBACK TO departures").execute(&mut *tx).await?;
+    assert_eq!(apply(&mut tx, 1, 1, &Change::LeaveAlliance).await?, departed(AllianceDeparture::Breakup));
+    sqlx::query("ROLLBACK TO departures").execute(&mut *tx).await?;
+    assert_eq!(
+        apply(&mut tx, 1, 1, &Change::ExpelAlly { guild: 3 }).await?,
+        departed(AllianceDeparture::Expelled { guild: 3 })
+    );
 
     let ask = |op, argument: &str| GuildRequest { op, guild: 1, argument: argument.into() };
     assert_eq!(refusal(&mut tx, 1, &ask(DISBAND, ""), true).await?, Some(ALLIED));
-    assert_eq!(apply(&mut tx, 10, 2, &Change::LeaveAlliance).await?, Ok(vec![1, 2]));
+    assert_eq!(
+        apply(&mut tx, 10, 2, &Change::LeaveAlliance).await?,
+        Ok(Saved { guilds: vec![1, 2], departure: Some((info.id, AllianceDeparture::Breakup)) })
+    );
     let left: i64 = sqlx::query_scalar("SELECT count(*) FROM local_alliance").fetch_one(&mut *tx).await?;
     assert_eq!(left, 0);
     assert_eq!(refusal(&mut tx, 1, &ask(DISBAND, ""), true).await?, None);
@@ -740,7 +810,7 @@ fn a_role_reaches_the_master_once() {
     answer(&mut app, Some(Settled::Refused(ROLE_TAKEN)));
     assert_eq!(received::<RoleReply>(&peer), [RoleReply::Failure { error: ROLE_TAKEN }]);
     ask(&mut app, player, RoleRequest { member: 2, role: 2 });
-    answer(&mut app, Some(Settled::Saved(vec![9])));
+    answer(&mut app, Some(Settled::Saved(Saved::sync(vec![9]))));
     assert_eq!(received::<RoleReply>(&peer), [RoleReply::Success { guild: 9, member: 2, role: 2 }]);
     // The next read finds no difference for this client, but does for the others.
     assert_eq!(app.world().resource::<Queue>().sheet(player).unwrap().people[&2].role, 2);

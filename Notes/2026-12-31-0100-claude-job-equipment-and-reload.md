@@ -1,6 +1,6 @@
 # Job equipment, ammunition reload and a client crash at teleports
 
-Claude (Robin) · In progress · Phase 1, stages 1 to 3, assigned by the owner. Hunters and thieves can wear the job equipment they craft. Arrows and bolts follow from the bag when the equipped ones run out, reported by the owner.
+Claude (Robin) · Handoff · Phase 1, stages 1 to 3, assigned by the owner. Hunters and thieves can wear the job equipment they craft. Arrows and bolts follow from the bag when the equipped ones run out, reported by the owner.
 
 **Branch and pull request:** `feature/job-equipment`
 
@@ -22,8 +22,11 @@ Rules, layouts and what is a local reading: `docs/systems/jobs.md`, "Job equipme
 
 ## Verification
 
-Pending.
+- Unit, packed data and database tests for the gear, the reload and the despawn before a teleport. The full check result is in the pull request.
+- Official 1.696 client on the local server, build of `7ca5083d`: a hunter put a weapon, a hat and a ring on in the job page of the inventory and took the ring off again. Weapon and hat were still worn after signing in again. With two bolts equipped and 77 in the bag, the last shot moved the 77 to the equipped slot by itself, and the next shot used one of them.
+- `game::loot::test::packed_monster_equipment_pickup_preserves_rolls` already failed on main: since the reference drop tables a monster can drop more than one piece of gear. The test now allows that.
+- Not tried in the client: a teleport while somebody nearby attacks in several hits. The crash itself could not be produced on purpose.
 
 ## Next
 
-Pending. No migration.
+Merge. No migration, but a server without this change cannot load a character with job equipment in slots 242 to 252.

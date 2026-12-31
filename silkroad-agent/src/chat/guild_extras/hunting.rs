@@ -15,7 +15,7 @@ pub(super) fn credit(
     pending.retain_mut(|(guild, result)| {
         match result.try_recv() {
             Err(TryRecvError::Empty) => return true,
-            Ok(Settled::Saved(ids)) => queue.sync(ids),
+            Ok(Settled::Saved(saved)) => queue.sync(saved.guilds),
             Ok(Settled::Refused(_)) => (), // Left the guild or reached the cap.
             Ok(Settled::Unknown) | Err(TryRecvError::Closed) => {
                 // Never retry a delta after a lost commit acknowledgement.

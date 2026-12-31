@@ -390,6 +390,28 @@ mod tests {
 
     #[cfg(feature = "riding-horses")]
     #[test]
+    fn mounted_turn_addresses_the_vehicle_for_rider_and_observers() {
+        use crate::game::mounts::Rides;
+        use silkroad_protocol::movement::MovementDestination;
+        let mut app = App::new();
+        app.init_resource::<SynchronizationCollector>().init_resource::<Rides>()
+            .add_systems(bevy::prelude::Update, collect_movement_update);
+        let place = silkroad_game_base::GlobalLocation::from_ingame_location(6450., 959.).with_y(0.);
+        let mut pos = Position::new(place, silkroad_game_base::Heading(0.));
+        pos.rotate(silkroad_game_base::Heading::from(0x4000u16));
+        let owner = app.world_mut().spawn((GameEntity { ref_id: 1907, unique_id: 1 }, pos, Idle)).id();
+        app.world_mut().resource_mut::<Rides>().mount_for_test(owner, 50.);
+        app.update();
+        let updates = app.world_mut().resource_mut::<SynchronizationCollector>().collect_updates();
+        assert_eq!(updates.len(), 1);
+        let check = |p: &PlayerMovementResponse| p.player_id == 900
+            && matches!(p.destination, MovementDestination::Direction { moving: false, heading: 0x4000 });
+        assert!(matches!(&updates[0].change_self, Some(SelfUpdate::PlayerMovementResponse(p)) if check(p)));
+        assert!(matches!(&updates[0].change_others, Some(OtherUpdate::PlayerMovementResponse(p)) if check(p)));
+    }
+
+    #[cfg(feature = "riding-horses")]
+    #[test]
     fn transport_correction_stops_the_vehicle_for_rider_and_observers() {
         use crate::game::mounts::Rides;
         let mut app = App::new();

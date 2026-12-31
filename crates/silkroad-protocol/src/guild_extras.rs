@@ -246,6 +246,30 @@ pub struct AllianceInfo {
     pub guilds: Vec<AllianceGuild>,
 }
 
+/// 38F5 kind 12h. Breakup has no guild field (00DBB0E4).
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, ByteSize, PartialEq, Eq)]
+pub enum AllianceDeparture {
+    #[silkroad(value = 1)]
+    Left { guild: u32 },
+    #[silkroad(value = 2)]
+    Expelled { guild: u32 },
+    #[silkroad(value = 3)]
+    Breakup,
+}
+
+#[test]
+fn alliance_departure_layouts() {
+    use crate::local_guild::GuildChange;
+    let encode = |change| {
+        let mut bytes = bytes::BytesMut::new();
+        GuildChange::Alliance { change }.write_to(&mut bytes, &SerdeContext::default()).unwrap();
+        bytes.to_vec()
+    };
+    assert_eq!(encode(AllianceDeparture::Left { guild: 0x1234 }), [0x12, 1, 0x34, 0x12, 0, 0]);
+    assert_eq!(encode(AllianceDeparture::Expelled { guild: 9 }), [0x12, 2, 9, 0, 0, 0]);
+    assert_eq!(encode(AllianceDeparture::Breakup), [0x12, 3]);
+}
+
 /// 38F5 kind 5, reader 00EB5B70. Bits 2 (name) and 40h (flag) are not used here.
 #[derive(Clone, Debug, Serialize, Deserialize, ByteSize, PartialEq, Eq)]
 pub struct GuildInfo {
