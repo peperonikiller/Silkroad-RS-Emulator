@@ -227,7 +227,7 @@ fn packed_archer_reloads_from_the_bag_and_stops_without_a_reserve() {
     let seen: Vec<_> = std::iter::from_fn(|| archer.peer.sent()).filter_map(|packet| {
         if let Some(count) = packet.as_packet::<AmmunitionUpdate>() { return Some((0, count.remaining)); }
         match packet.as_packet::<InventoryOperationResult>()? {
-            InventoryOperationResult::Success(Moved::UpdateSlots { source_slot, target_slot: 7, amount, .. }) => Some((source_slot, amount)),
+            InventoryOperationResult::Success(Moved::UpdateSlots { source_slot, target_slot: 7, amount, .. }) => Some((*source_slot, *amount)),
             other => panic!("{other:?}"),
         }
     }).collect();

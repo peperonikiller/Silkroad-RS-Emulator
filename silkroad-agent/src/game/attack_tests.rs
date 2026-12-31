@@ -90,7 +90,7 @@ async fn attack_ammunition_last_bolt_saves_and_the_reserve_follows() {
     .execute(&pool)
     .await
     .unwrap();
-    let mut bag = PlayerInventory::for_test(20);
+    let mut bag = PlayerInventory::for_test(45);
     equip(&mut bag, 6, 10733, 1);
     equip(&mut bag, 7, 10376, 6);
     equip(&mut bag, 17, 10376, 99);
@@ -151,7 +151,7 @@ fn attack_ammunition_reload_takes_the_next_stack_that_is_enough() {
     let one = Cost::for_attack(skill(70), true);
     let three = Cost::for_attack(skill(8130), true);
     let arrow = *{
-        let mut bag = PlayerInventory::for_test(20);
+        let mut bag = PlayerInventory::for_test(45);
         equip(&mut bag, 7, ARROW, 1);
         bag
     }
@@ -173,7 +173,7 @@ fn attack_ammunition_reload_takes_the_next_stack_that_is_enough() {
         (three, None, vec![(17, BOLT, 2), (18, BOLT, 3)], Some((18, 3))),
         (three, None, vec![(17, BOLT, 2)], Some((17, 2))),
     ] {
-        let mut bag = PlayerInventory::for_test(20);
+        let mut bag = PlayerInventory::for_test(45);
         for &(slot, id, count) in &reserve {
             equip(&mut bag, slot, id, count);
         }
