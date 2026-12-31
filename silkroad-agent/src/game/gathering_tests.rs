@@ -88,6 +88,63 @@ fn the_crystal_is_used_up_when_the_bar_is_full() {
 }
 
 #[test]
+fn replacing_the_crystal_with_another_active_quest_tool_does_not_use_it() {
+    let (mut game, peer) = Game::digger();
+    game.use_up(CRYSTAL);
+    assert_eq!(seen(&peer), [Used(3), Started(QUEST, 3)]);
+    let player = game.player;
+    let raw = *game.stored.bag.iter().find(|(_, held)| held.0 == CRYSTAL).unwrap().0;
+    let world = game.app.world_mut();
+    let bell = quest_item(23329, 1).unwrap();
+    assert_eq!(bell.reference.common.type_id.to_packed_le_bytes(),
+        quest_item(CRYSTAL, 1).unwrap().reference.common.type_id.to_packed_le_bytes());
+    world.get_mut::<QuestJournal>(player).unwrap().quests.insert(349, StoredQuest::new(349, QuestState::Hunting));
+    {
+        let mut bag = world.get_mut::<PlayerInventory>(player).unwrap();
+        let slot = bag.slot_from_raw(raw).unwrap();
+        bag.take_from_slot(slot, 3).unwrap();
+        bag.put_item_at(slot, bell).unwrap();
+        bag.take_final_slots();
+    }
+    game.pass(3);
+    assert!(!game.gathers());
+    assert_eq!(game.open_writes(), 0);
+    assert!(game.drain::<SpawnMonster>().is_empty());
+    assert!(seen(&peer).is_empty(), "no reply or notice for a bell the player never used");
+    let bag = game.app.world().get::<PlayerInventory>(player).unwrap();
+    assert_eq!(bag.get_item_at(bag.slot_from_raw(raw).unwrap()).unwrap().reference.common.ref_id, 23329);
+}
+
+#[test]
+fn a_bar_for_the_other_crystal_quest_cannot_finish_this_quest() {
+    let (mut game, peer) = Game::digger();
+    let slot = *game.stored.bag.iter().find(|(_, held)| held.0 == CRYSTAL).unwrap().0;
+    let type_id = quest_item(CRYSTAL, 1).unwrap().reference.common.type_id.to_packed_le_bytes();
+    game.app.world_mut().write_message(Gathered {
+        quest: 371,
+        item: CRYSTAL,
+        request: PlayerInputEvent { player: game.player, input: ItemUseRequest { slot, type_id, extra: vec![] } },
+    });
+    game.app.update();
+    assert_eq!(game.open_writes(), 0);
+    assert_eq!(game.has(CRYSTAL), 3);
+    assert_eq!(seen(&peer), [Failed(feats::INVALID_ITEM)]);
+}
+
+#[test]
+fn a_cancel_queued_before_loading_cannot_close_a_bar_on_the_loading_screen() {
+    let (mut game, peer) = Game::digger();
+    game.use_up(CRYSTAL);
+    assert_eq!(seen(&peer), [Used(3), Started(QUEST, 3)]);
+    game.app.world_mut().get_mut::<Player>(game.player).unwrap().character.state = SpawningState::Loading;
+    game.send(CancelGathering { quest: QUEST });
+    assert!(!game.gathers());
+    assert!(seen(&peer).is_empty());
+    game.pass(5);
+    assert_eq!((game.open_writes(), game.has(CRYSTAL)), (0, 3));
+}
+
+#[test]
 fn the_button_stops_it_and_the_crystal_stays() {
     let (mut game, peer) = Game::digger();
     game.send(CancelGathering { quest: QUEST });
