@@ -1257,25 +1257,39 @@ impl CelestialUpdate {
 
 #[derive(Clone, Copy, Serialize, ByteSize, Deserialize, Packet, Debug)]
 #[packet(opcode = 0x34F2)]
-pub struct LunarEventInfo {
-    pub unknown_1: u8,
-    pub unknown_2: u8,
-    pub unknown_3: u32,
-    pub unknown_4: u32,
-    pub current_achieved: u32,
-    pub total: u32,
+pub enum LunarEventInfo {
+    #[silkroad(value = 2)]
+    Progress { flags: u8, count: u32, mission: u32, current: u32, total: u32 },
+    #[silkroad(value = 3)]
+    Visibility { mission: u32, visible: u8 },
 }
 
 impl LunarEventInfo {
-    pub fn new(current_achieved: u32, total: u32) -> Self {
-        LunarEventInfo {
-            unknown_1: 2,
-            unknown_2: 3,
-            unknown_3: 1,
-            unknown_4: 0x7535,
-            current_achieved,
-            total,
-        }
+    pub const SNOW_FLAKES: u32 = 30_001;
+
+    pub fn snow_flakes(current: u32, total: u32) -> Self {
+        Self::Progress { flags: 3, count: 1, mission: Self::SNOW_FLAKES, current, total }
+    }
+
+    pub fn hide_snow_flakes() -> Self {
+        Self::Visibility { mission: Self::SNOW_FLAKES, visible: 0 }
+    }
+
+    pub fn new(current: u32, total: u32) -> Self {
+        Self::Progress { flags: 3, count: 1, mission: 30_005, current, total }
+    }
+}
+
+#[test]
+fn winter_counter_packets() {
+    let mut buf = BytesMut::new();
+    for (message, expected) in [
+        (LunarEventInfo::snow_flakes(10, 1000), &[2,3,1,0,0,0,49,117,0,0,10,0,0,0,232,3,0,0][..]),
+        (LunarEventInfo::hide_snow_flakes(), &[3,49,117,0,0,0][..]),
+    ] {
+        buf.clear();
+        message.write_to(&mut buf, &SerdeContext::default()).unwrap();
+        assert_eq!(&buf[..], expected);
     }
 }
 

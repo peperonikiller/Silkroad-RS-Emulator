@@ -352,6 +352,15 @@ pub(crate) fn handle_packet_inputs(
                         continue;
                     }
 
+                    if let Some(req) = packet.as_packet::<silkroad_protocol::addons::Subscribe>() {
+                        if health.is_some() && req.version == 1 {
+                            cmd.entity(entity).insert(crate::comp::net::CombatFeed);
+                            client.send(silkroad_protocol::addons::Damage { actor: 0, skill: 0, removed: 0 });
+                        } else {
+                            cmd.entity(entity).remove::<crate::comp::net::CombatFeed>();
+                        }
+                        continue;
+                    }
                     if packet.opcode() == MentorPageRequest::ID && health.is_some() && !settings.systems.academy {
                         if let Some(request) = packet.as_packet::<MentorPageRequest>() {
                             tracing::debug!(page = request.page, "Mentor matching list requested");
@@ -568,6 +577,24 @@ mod tests {
             app.world_mut().entity_mut(client).insert(Health::new(100));
         }
         (app, client, peer)
+    }
+
+    #[test]
+    fn addons_only_subscribe_in_game_and_with_supported_version() {
+        use silkroad_protocol::addons::{Subscribe, Damage};
+        for joined in [false, true] {
+            let (mut app, client, peer) = app(joined);
+            for version in [2, 1, 0] {
+                assert!(peer.push(Subscribe { version }));
+                app.update();
+                let enabled = joined && version == 1;
+                assert_eq!(app.world().get::<crate::comp::net::CombatFeed>(client).is_some(), enabled);
+                if enabled {
+                    assert_eq!(peer.sent().unwrap().as_packet::<Damage>().unwrap().removed, 0);
+                }
+                assert!(peer.sent().is_none());
+            }
+        }
     }
 
     fn flood(joined: bool, budget: usize) {

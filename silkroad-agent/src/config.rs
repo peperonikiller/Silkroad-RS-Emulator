@@ -514,7 +514,11 @@ impl GameServerConfig {
         if let Some(settings) = std::env::var_os("SKRILLAX_SMC_SETTINGS") {
             builder = builder.add_source(config::File::new(&settings.to_string_lossy(), FileFormat::Json));
         }
-        builder.build().and_then(|c| c.try_deserialize())
+        let config = builder.build()?.try_deserialize::<Self>()?;
+        if !(1..=10_000).contains(&config.max_player_count) {
+            return Err(ConfigError::Message("max-player-count must be 1 through 10000".into()));
+        }
+        Ok(config)
     }
 }
 

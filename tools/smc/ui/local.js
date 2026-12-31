@@ -97,6 +97,12 @@ async function loadSettings() {
         }
         input.value = settings.overrides[f.key] ?? "";
         label.append(input);
+        if (f.key === "max-player-count") {
+            input.placeholder = "Default " + metric(f.default);
+            const hint = document.createElement("small");
+            hint.textContent = "1 to " + metric(f.max) + ". " + f.description;
+            label.append(hint);
+        }
         if (f.key.startsWith("game.caravans.")) {
             input.placeholder = "Default " + f.default;
             trade.append(label);

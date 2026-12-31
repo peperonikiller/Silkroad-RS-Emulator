@@ -66,6 +66,8 @@ pub(crate) fn agent_packet_registry() -> PacketRegistry {
         .register_outgoing::<silkroad_protocol::mail::ClaimResult>()
         .register_outgoing::<silkroad_protocol::mail::MailReply>()
         .register_outgoing::<silkroad_protocol::mail::NewPost>()
+        .register_incoming::<silkroad_protocol::addons::Subscribe>()
+        .register_outgoing::<silkroad_protocol::addons::Damage>()
         .register::<silkroad_protocol::local_guild::GuildRequest>()
         .register::<silkroad_protocol::local_guild::GuildCreate>()
         .register_incoming::<silkroad_protocol::local_guild::GuildBreak>()
