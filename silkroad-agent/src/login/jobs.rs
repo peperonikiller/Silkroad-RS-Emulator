@@ -5,7 +5,7 @@ use crate::login::{finished, CharacterSelect};
 use crate::server_plugin::ServerId;
 use crate::tasks::TaskCreator;
 use bevy::prelude::*;
-use chrono::Utc;
+use chrono::{DateTime, SubsecRound, Utc};
 use silkroad_agent_persistence::{CharacterListItem, CharacterOwner, CharacterWriteError, ListedCharacter};
 use silkroad_protocol::character::{
     CharacterListAction, CharacterListAvatarItem, CharacterListContent, CharacterListEntry, CharacterListEquippedItem, CharacterListError,
@@ -129,11 +129,14 @@ async fn roster_job_persists_and_cannot_overwrite_an_existing_choice() -> Result
     Ok(())
 }
 
+fn roster_last_logout(time: Option<DateTime<Utc>>) -> PackedSilkroadTime {
+    // PostgreSQL saves microseconds, but the roster packet holds whole seconds.
+    time.and_then(|time| time.trunc_subsecs(0).try_into().ok())
+        .unwrap_or_else(PackedSilkroadTime::zero)
+}
+
 fn from_character(character: &ListedCharacter) -> CharacterListEntry {
-    let last_logout = character
-        .last_logout
-        .and_then(|time| time.try_into().ok())
-        .unwrap_or(PackedSilkroadTime::zero());
+    let last_logout = roster_last_logout(character.last_logout);
     let playtime_information = character
         .deletion_end
         .map(|end| (end - Utc::now()).num_minutes().max(0) as u32)
@@ -321,6 +324,26 @@ mod tests {
     use super::*;
     use silkroad_agent_persistence::{CharacterPersistence, CharacterRace, NewCharacter};
     use sqlx::postgres::PgPoolOptions;
+
+    #[test]
+    fn roster_last_logout_preserves_the_whole_second() {
+        use chrono::TimeZone;
+
+        let second = Utc.with_ymd_and_hms(2026, 12, 31, 23, 59, 59).unwrap();
+        for micros in [0, 1, 987_654, 999_999] {
+            let saved = second + chrono::Duration::microseconds(micros);
+            assert_eq!(roster_last_logout(Some(saved)).into_datetime(), second);
+        }
+    }
+
+    #[test]
+    fn roster_last_logout_keeps_the_sentinel_for_unavailable_dates() {
+        use chrono::TimeZone;
+
+        for time in [None, Some(Utc.with_ymd_and_hms(2064, 1, 1, 0, 0, 0).unwrap())] {
+            assert_eq!(roster_last_logout(time), PackedSilkroadTime::zero());
+        }
+    }
 
     #[test]
     fn create_failures_use_the_replies_of_the_client() {

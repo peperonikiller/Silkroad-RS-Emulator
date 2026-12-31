@@ -93,7 +93,7 @@ It adds the guild notice, guild points, guild levels, member titles, guild stora
 - **Alliances.** Both masters stand near each other. The first guild leads. Only its master can invite and expel. If the leading guild leaves, or one guild would remain, the alliance ends. An allied guild cannot be disbanded.
 
 - **Live changes.** A change also reaches the online members of allied guilds, because their alliance page shows the level, the master and the size of each guild. If reading the guild fails, the server tries again after five seconds.
-- **Member list.** The last logout comes from `characters.last_logout`, in UTC. A date has 6 bits for the year since 2000, 4 month, 5 day, 5 hour, 6 minute and 6 second. Month and day start at 1 (`00707F54`), unlike in the character list. The other date (`00708078`) marks a new highest level for a week. The server does not store that day and sends 0, so the mark appears only while the window is loaded.
+- **Member list.** The last logout comes from `characters.last_logout`, in UTC. A date has 6 bits for the year since 2000, 4 month, 5 day, 5 hour, 6 minute and 6 second. Month and day start at 1 (`00707F54`), as in the character list. The other date (`00708078`) marks a new highest level for a week. The server does not store that day and sends 0, so the mark appears only while the window is loaded.
 - A new level of a member who is online reaches the others at once, a new region at most every three seconds. The list shows these values and not the ones of the last save.
 - **Refusals.** The replies to inviting, leaving, expelling, transferring and disbanding name the reason:
 
