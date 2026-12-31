@@ -1063,3 +1063,65 @@ fn a_late_viewer_sees_the_rest_of_the_countdown() {
     ask(&mut app, 0);
     assert_eq!(seen(&mut app, 6), 0, "taken back");
 }
+
+#[test]
+fn arrival_protection_blocks_both_directions_until_five_seconds_after_loading() {
+    use crate::game::arrival::{self, Untouchable};
+    use silkroad_protocol::world::{BodyState, EntityUpdateState, UpdatedState};
+
+    let mut app = arena();
+    app.init_resource::<Time<Real>>()
+        .add_systems(PreUpdate, arrival::expire)
+        .add_systems(PostUpdate, arrival::protect.before(crate::sync::synchronize_updates))
+        .add_systems(Update, crate::game::damage::handle_damage);
+    let (a, peer) = player(&mut app, 1, 1, field(0.));
+    let (b, _) = player(&mut app, 2, 2, field(2.));
+    let monster = mob(&mut app, 3, field(5.));
+    for target in [a, b] {
+        put(&mut app, target, crate::comp::inventory::PlayerInventory::for_test(20));
+    }
+    let advance = |app: &mut App, ms: u64| {
+        app.world_mut().resource_mut::<Time<Real>>().advance_by(Duration::from_millis(ms));
+        step(app, ms);
+    };
+    let states = || std::iter::from_fn(|| peer.sent()).filter_map(|p| match p.as_packet::<EntityUpdateState>() {
+        Some(EntityUpdateState { unique_id: 1, update: UpdatedState::Body(body) }) => Some(*body),
+        _ => None,
+    }).collect::<Vec<_>>();
+    advance(&mut app, 1);
+    assert!(!app.world().entity(a.0).contains::<Untouchable>(), "ordinary login");
+    put(&mut app, a, Recovery::for_test());
+    advance(&mut app, 12_000);
+    app.world_mut().entity_mut(a.0).remove::<Recovery>();
+    advance(&mut app, 1);
+    assert_eq!(states(), [BodyState::Untouchable]);
+    let skill = strike(vec![]);
+    let hits = |app: &mut App| {
+        for (from, to) in [(a, b), (b, a), (monster, a), (a, monster)] {
+            hit(app, from, to, 10, skill);
+        }
+    };
+    hits(&mut app);
+    advance(&mut app, 4999);
+    assert_eq!([a, b, monster].map(|target| hp(&app, target)), [100, 100, 100]);
+    hits(&mut app);
+    advance(&mut app, 1);
+    assert_eq!(states(), [BodyState::None]);
+    assert_eq!([a, b, monster].map(|target| hp(&app, target)), [80, 90, 90]);
+
+    // Standing up without a load starts a new window. A second trip resets it.
+    put(&mut app, a, Dead);
+    advance(&mut app, 1);
+    app.world_mut().entity_mut(a.0).remove::<Dead>();
+    advance(&mut app, 1);
+    assert_eq!(states(), [BodyState::Untouchable]);
+    advance(&mut app, 4000);
+    put(&mut app, a, Recovery::for_test());
+    advance(&mut app, 1);
+    app.world_mut().entity_mut(a.0).remove::<Recovery>();
+    advance(&mut app, 1);
+    advance(&mut app, 4999);
+    assert!(app.world().entity(a.0).contains::<Untouchable>());
+    advance(&mut app, 1);
+    assert!(!app.world().entity(a.0).contains::<Untouchable>());
+}

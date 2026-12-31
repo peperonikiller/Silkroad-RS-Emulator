@@ -128,6 +128,7 @@ pub(crate) struct Fighters<'w, 's> {
     caravans: Query<'w, 's, (&'static super::jobs::caravans::Convoy, &'static Position)>,
     carts: Query<'w, 's, &'static Cart>,
     raiders: Query<'w, 's, &'static super::companions::ambush::Raider>,
+    protected: Query<'w, 's, (), With<super::arrival::Untouchable>>,
     carriers: Query<'w, 's, (), With<super::arena::FlagCarrier>>,
     structures: Query<'w, 's, &'static Structure>,
     guards: Query<'w, 's, &'static Guard>,
@@ -170,6 +171,9 @@ impl Fighters<'_, '_> {
     /// Also asked for damage that a link moves: nobody aims at the carrier, so
     /// hiding must not free the carrier from it.
     pub(crate) fn rule_allows(&self, source: Entity, target: Entity) -> bool {
+        if self.protected.contains(source) || self.protected.contains(target) {
+            return false;
+        }
         if !super::arena::permits(self.origins.get(target).ok(), self.contests.get(source).ok())
             || !super::arena::permits(self.origins.get(source).ok(), self.contests.get(target).ok()) {
             return false;
@@ -232,7 +236,7 @@ impl Fighters<'_, '_> {
 }
 
 /// For the action handler, which already borrows every position mutably.
-pub(crate) type Kinds<'w, 's> = Query<'w, 's, (Has<Player>, Has<Monster>, Option<&'static FreePvp>, Option<&'static Contests>, Option<&'static Cart>, Has<Contestant>, Option<&'static Structure>, Option<&'static Guard>, Option<&'static crate::comp::monster::SpawnedBy>, Option<&'static super::jobs::caravans::Convoy>)>;
+pub(crate) type Kinds<'w, 's> = Query<'w, 's, (Has<Player>, Has<Monster>, Option<&'static FreePvp>, Option<&'static Contests>, Option<&'static Cart>, Has<Contestant>, Option<&'static Structure>, Option<&'static Guard>, Option<&'static crate::comp::monster::SpawnedBy>, Option<&'static super::jobs::caravans::Convoy>, Has<super::arrival::Untouchable>)>;
 
 /// `None` if this is no structure. Otherwise whether this player may hit it.
 pub(crate) fn may_besiege(
@@ -245,20 +249,24 @@ pub(crate) fn may_besiege(
     Some(structure.attack(kinds.get(source).ok().and_then(|kind| kind.3), skill))
 }
 
+pub(super) fn untouchable(kinds: &Kinds, entity: Entity) -> bool {
+    kinds.get(entity).is_ok_and(|(.., protected)| protected)
+}
+
 pub(crate) fn may_attack(source: Entity, target: Entity, kinds: &Kinds, positions: &Query<&mut Position>) -> bool {
     let get = |entity| {
         let (player, monster, pvp, contests, _, contestant, ..) = kinds.get(entity).ok()?;
         Some((player.then(|| fighter(entity, pvp, positions.get(entity).ok(), contestant)), monster, contests))
     };
     let copy = |entity| positions.get(entity).ok().map(Position::copy_number);
-    if copy(source) != copy(target) {
+    if untouchable(kinds, source) || untouchable(kinds, target) || copy(source) != copy(target) {
         return false;
     }
     if !super::arena::permits(kinds.get(target).ok().and_then(|k| k.8), get(source).and_then(|k| k.2))
         || !super::arena::permits(kinds.get(source).ok().and_then(|k| k.8), get(target).and_then(|k| k.2)) {
         return false;
     }
-    if let Ok((..,Some(convoy)))=kinds.get(target){
+    if let Ok((..,Some(convoy),_))=kinds.get(target){
         return get(source).is_some_and(|(fighter,_,side)| fighter.is_some_and(|a| !a.in_town && !a.contestant)
             && positions.get(target).is_ok_and(|pos| convoy.raidable(pos,side)));
     }

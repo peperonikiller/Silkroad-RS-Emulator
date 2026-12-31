@@ -114,6 +114,7 @@ pub(crate) fn visibility_update(
 }
 
 pub(crate) fn player_visibility_update(
+    protected: Query<(), With<super::arrival::Untouchable>>,
     plates: Res<crate::chat::guild_extras::Plates>,
     guilds: Res<crate::chat::guild::Directory>,
     parties: Res<super::party::Parties>,
@@ -172,6 +173,9 @@ pub(crate) fn player_visibility_update(
                         appearances.push(silkroad_protocol::world::AppearanceUpdate { uid: entity.unique_id, flags });
                     }
                     let mut state = entity_state_from_agent(agent, dead, status_opt, entity.unique_id);
+                    if protected.contains(added) && state.body_state == BodyState::None {
+                        state.body_state = BodyState::Untouchable;
+                    }
                     state.berserk_speed = EntityState::NORMAL_PLAYER_ACTION_DURATION;
                     if let Some(items)=consumables {
                         if let Some(b)=&items.speed_drug {state.active_buffs.push(ActiveBuffData::new(b.skill_id,b.token));}

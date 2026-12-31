@@ -37,7 +37,7 @@ pub(crate) fn movement_monster(
         ),
         (Without<Dead>, Without<Player>),
     >,
-    players: Query<(Entity, &Position, &Health, &Player, Option<&ActiveStatusEffects>, Option<&Contests>), (Without<Monster>, Without<Recovery>, Without<Invisible>, Without<crate::game::stealth::Hidden>)>,
+    players: Query<(Entity, &Position, &Health, &Player, Option<&ActiveStatusEffects>, Option<&Contests>), (Without<Monster>, Without<Recovery>, Without<super::arrival::Untouchable>, Without<Invisible>, Without<crate::game::stealth::Hidden>)>,
     carts: Query<(&super::companions::raid::Cart, &Position, &Health), Without<Monster>>,
     stones: Query<(&Position, &Health), (With<GuardianStone>, Without<Monster>)>,
     delta: Res<Time>,
