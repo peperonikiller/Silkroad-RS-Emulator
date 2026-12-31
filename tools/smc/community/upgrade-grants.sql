@@ -1,4 +1,5 @@
 -- Existing website role only. Apply with schema.sql as the game database owner.
+GRANT SELECT(passcode), UPDATE(passcode) ON users TO rusty_website;
 GRANT SELECT(character_type) ON characters TO rusty_website;
 GRANT SELECT(grade,title) ON local_guild_member TO rusty_website;
 GRANT SELECT(id,leader) ON local_alliance TO rusty_website;
