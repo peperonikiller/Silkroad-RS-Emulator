@@ -628,6 +628,19 @@ pub(crate) fn action(
                 }
             }
 
+            // Arrows or bolts in the bag count as soon as the off-hand runs short.
+            if let Some(client) = client.filter(|_| {
+                matches!(next, SkillProgressState::Casting | SkillProgressState::Execution)
+                    && inventories.get(entity).is_ok_and(|bag| cost.wants_reload(bag) && check_hands(skill, bag).is_ok())
+            }) {
+                if let Some(update) = inventories.get_mut(entity).ok().and_then(|mut bag| {
+                    let used = bag.get_equipment_item(EquipmentSlot::SecondaryWeapon).copied();
+                    cost.reload(&mut bag, used.as_ref())
+                }) {
+                    client.send(update);
+                }
+            }
+
             let inventory = inventories.get(entity).ok();
             if matches!(next, SkillProgressState::Casting | SkillProgressState::Execution) {
                 // Check both before announcing a draw and at release. A save
@@ -768,10 +781,14 @@ pub(crate) fn action(
             if next == SkillProgressState::Execution {
                 // Only borrow the inventory mutably for shots that spend ammunition.
                 let mut bag = if cost.uses_ammo() { inventories.get_mut(entity).ok() } else { None };
+                let used = bag.as_deref().and_then(|bag| bag.get_equipment_item(EquipmentSlot::SecondaryWeapon)).copied();
                 match cost.pay(&mut health, mana.as_deref_mut(), bag.as_deref_mut()) {
                     Ok(Some(remaining)) => {
                         if let Some(client) = client {
                             client.send(silkroad_protocol::inventory::AmmunitionUpdate { remaining });
+                            if let Some(update) = bag.as_deref_mut().and_then(|bag| cost.reload(bag, used.as_ref())) {
+                                client.send(update);
+                            }
                             tracing::info!(source = game_entity.unique_id, remaining, "3201 ammunition");
                         }
                     },

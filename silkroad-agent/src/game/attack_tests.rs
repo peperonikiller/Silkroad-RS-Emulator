@@ -70,7 +70,7 @@ fn attack_ammunition_variants_use_their_packed_type() {
 
 #[tokio::test]
 #[ignore = "requires SILKROAD_TEST_DATABASE_URL and SILKROAD_MEDIA_PK2, temporary tables only"]
-async fn attack_ammunition_last_bolt_saves_without_touching_backpack() {
+async fn attack_ammunition_last_bolt_saves_and_the_reserve_follows() {
     let pool = sqlx::postgres::PgPoolOptions::new()
         .max_connections(1)
         .after_connect(|conn, _| {
@@ -120,6 +120,82 @@ async fn attack_ammunition_last_bolt_saves_without_touching_backpack() {
         Err(Error::InsufficientAmmunition)
     ));
     assert!(bag.changes().is_empty());
+    let rows = |pool: sqlx::PgPool| async move {
+        sqlx::query_as::<_, (i16, i16)>("SELECT slot,amount FROM character_items ORDER BY slot").fetch_all(&pool).await.unwrap()
+    };
+    assert!(cost.reload(&mut bag, None).is_some());
+    crate::comp::inventory::save_inventory(&pool, 11, &bag.changes(), None).await.unwrap();
+    assert_eq!(rows(pool.clone()).await, [(7, 99)]);
+    // The last shot and the new stack in one save, then a rest of two that changes places.
+    equip(&mut bag, 7, 10376, 3);
+    equip(&mut bag, 18, 10376, 5);
+    crate::comp::inventory::save_inventory(&pool, 11, &bag.changes(), None).await.unwrap();
+    for (hand, left) in [(vec![(7, 5)], 0), (vec![(7, 40), (30, 2)], 2)] {
+        if left == 2 {
+            equip(&mut bag, 30, 10376, 40);
+        }
+        assert_eq!(cost.pay(&mut hp, Some(&mut mp), Some(&mut bag)).unwrap(), Some(left));
+        assert!(cost.reload(&mut bag, None).is_some());
+        crate::comp::inventory::save_inventory(&pool, 11, &bag.changes(), None).await.unwrap();
+        assert_eq!(rows(pool.clone()).await, hand);
+    }
+}
+
+#[test]
+#[ignore = "set SILKROAD_MEDIA_PK2 for the 1.696 gear and skill tables"]
+fn attack_ammunition_reload_takes_the_next_stack_that_is_enough() {
+    // Plain arrows, quiver, bolts, shield.
+    const ARROW: u32 = 62;
+    const QUIVER: u32 = 3823;
+    const BOLT: u32 = 10376;
+    let one = Cost::for_attack(skill(70), true);
+    let three = Cost::for_attack(skill(8130), true);
+    let arrow = *{
+        let mut bag = PlayerInventory::for_test(20);
+        equip(&mut bag, 7, ARROW, 1);
+        bag
+    }
+    .get_equipment_item(EquipmentSlot::SecondaryWeapon)
+    .unwrap();
+    for (cost, hand, reserve, expected) in [
+        // The item that ran out comes first, then the lowest slot of its kind.
+        (one, None, vec![(17, BOLT, 9), (18, QUIVER, 500), (20, ARROW, 7), (19, ARROW, 8)], Some((19, 8))),
+        (one, None, vec![(17, BOLT, 9), (21, QUIVER, 500)], Some((21, 500))),
+        (one, None, vec![(17, BOLT, 9)], None),
+        (one, None, vec![], None),
+        // Enough in the hand, or something the player chose.
+        (one, Some((ARROW, 1)), vec![(17, ARROW, 9)], None),
+        (one, Some((BOLT, 1)), vec![(17, ARROW, 9)], None),
+        (one, Some((251, 1)), vec![(17, ARROW, 9)], None),
+        // Three bolts for one shot: a rest is replaced only by a stack that is enough.
+        (three, Some((BOLT, 2)), vec![(17, BOLT, 2), (18, BOLT, 3)], Some((18, 3))),
+        (three, Some((BOLT, 2)), vec![(17, BOLT, 2)], None),
+        (three, None, vec![(17, BOLT, 2), (18, BOLT, 3)], Some((18, 3))),
+        (three, None, vec![(17, BOLT, 2)], Some((17, 2))),
+    ] {
+        let mut bag = PlayerInventory::for_test(20);
+        for &(slot, id, count) in &reserve {
+            equip(&mut bag, slot, id, count);
+        }
+        if let Some((id, count)) = hand {
+            equip(&mut bag, 7, id, count);
+        }
+        bag.changes();
+        let update = cost.reload(&mut bag, Some(&arrow));
+        let Some((source, amount)) = expected else {
+            assert!(update.is_none() && bag.changes().is_empty(), "{reserve:?}");
+            continue;
+        };
+        assert!(
+            matches!(&update, Some(InventoryOperationResult::Success(InventoryOperationResponseData::UpdateSlots {
+                source_slot, target_slot: 7, amount: moved, additional,
+            })) if (*source_slot, *moved) == (source, amount) && additional.is_empty()),
+            "{reserve:?} {update:?}"
+        );
+        let at = |slot| bag.get_item_at(MainInventorySlot::from_raw(slot).unwrap()).map(Item::stack_size);
+        assert_eq!((at(7), at(source)), (Some(amount), hand.map(|(_, count)| count)));
+        assert!(cost.reload(&mut bag, Some(&arrow)).is_none() || amount < 3);
+    }
 }
 
 #[test]
