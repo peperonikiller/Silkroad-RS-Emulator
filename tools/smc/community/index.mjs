@@ -242,6 +242,7 @@ export async function site({agent,settings,root,dir,observe,reply,jsonBody,mailA
     const assets=new Map([["/","index.html"],["/community/banner.png","banner.png"],["/community/wordmark.png","wordmark.png"],["/community/crest.png","crest.png"],["/community/site.css","site.css"],["/community/languages.js","languages.js"],["/community/site.js","site.js"],["/community/world-ui.js","world-ui.js"],["/community/world.css","world.css"],["/community/botting.js","botting.js"],["/community/botting.css","botting.css"],["/community/caravan.js","caravan.js"],["/community/valley.svg","valley.svg"]]);
     assets.set("/community/discord-callback.js","discord-callback.js");
     assets.set("/community/guide.css","guide.css");
+    assets.set("/community/discord-privacy","discord-privacy.html");
     const stopPurge=schedulePurge(pool);
     for(const path of guideImages)assets.set(path,path.slice("/community/".length));
     const sample=()=>observe().then(game.sample).catch(()=>{});
@@ -300,7 +301,7 @@ export async function site({agent,settings,root,dir,observe,reply,jsonBody,mailA
                 }else if(req.method==="GET" && path==="/community/launcher"){
                     limit("panel",360);
                     await panel(res);
-                }else if(req.method==="GET" && assets.has(path)){
+                }else if((req.method==="GET" || (req.method==="HEAD" && path==="/community/discord-privacy")) && assets.has(path)){
                     const name=assets.get(path),type={html:"text/html",js:"text/javascript",css:"text/css",png:"image/png",svg:"image/svg+xml"}[name.split(".").at(-1)];
                     reply(res,200,readFileSync(new URL("./"+name,import.meta.url)),type+"; charset=utf-8");
                 }else{

@@ -5,6 +5,8 @@
     const info=document.querySelector("p");
     try{
         const response=await fetch("/community/discord/finish",{method:"POST",redirect:"error",mode:"same-origin",
+            // Match the portal after removing the private query string from the URL.
+            referrerPolicy:"same-origin",
             headers:{"Content-Type":"application/json"},body:JSON.stringify({state:q.get("state"),code:q.get("code")})});
         const result=await response.json();
         if(response.ok&&result.ok){location.replace("/#account");return}

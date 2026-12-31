@@ -255,7 +255,7 @@ function auth(page,token){
     };
     const [title,fields,submit,after]=options[page];
     return `<section class="auth"><aside class="authart"><div><div class="eyebrow">RustyRoad</div><h2>One account. Two ways in.</h2><p>Use your email here and your game login in the client. Both share one password.</p></div></aside>${form(page,
-        `<h1>${title}</h1>${setup||linking||page==="reset"?"<p>Your email signs you in here. Your game login and the same password work in the client.</p>":""}${linking?"<p>Use the email on file. If none is set, enter the address you want to link.</p>":""}`+fields,submit,after+(page==="login"&&discord?'<button type="button" class="outline" id="discord-login">Sign in with Discord</button><p>For accounts already linked to Discord.</p>':""))}</section>`;
+        `<h1>${title}</h1>${setup||linking||page==="reset"?"<p>Your email signs you in here. Your game login and the same password work in the client.</p>":""}${linking?"<p>Use the email on file. If none is set, enter the address you want to link.</p>":""}`+fields,submit,after+(page==="login"&&discord?'<button type="button" class="outline" id="discord-login">Sign in with Discord</button><p>For accounts already linked to Discord. <a href="/community/discord-privacy">Discord privacy policy</a></p>':""))}</section>`;
 }
 function slots(c,ids){
     return ids.map(id=>{const item=c.gear?.find(i=>i.slot===id);
@@ -307,7 +307,7 @@ function security(){
     ${details([["Email",e(user.email)],["Game login",e(user.username)],["Email status",user.verified?"Confirmed":mail?"Unconfirmed":"Delivery off"]])}
     ${mail&&!user.verified?'<button data-op="resend">Send confirmation</button>':""}
     ${user.admin?(local?btn("Email delivery","#sender"):'<p>Manage email delivery on the server computer.</p>'):""}
-    ${discord?`<h2 class="panelgap">Discord</h2><p>${discord.linked?"Linked to Discord ID ending in "+e(discord.suffix)+". Use /stats in #rusty-bot for a private report.":"Link one Discord account for website sign-in and private game stats. Your game login stays the same."}</p>
+    ${discord?`<h2 class="panelgap">Discord</h2><p>${discord.linked?"Linked to Discord ID ending in "+e(discord.suffix)+". Use /stats in #rusty-bot for a private report.":"Link one Discord account for website sign-in and private game stats. Your game login stays the same."} <a href="/community/discord-privacy">Discord privacy policy</a></p>
     ${form(discord.linked?"discord/unlink":"discord/start",hidden("intent","link")+pass("current",true),discord.linked?"Unlink Discord":"Link Discord")}`:""}
     <h2 class="panelgap">Secondary login code</h2>
     <p><strong>${user.hasPasscode?"Enabled":"Disabled"}</strong> · The official game client asks for this code after your password. Use 6–8 digits. Keep it safe. You need it to change or disable the code.</p>

@@ -1,5 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import {runInNewContext} from "node:vm";
 import {randomBytes} from "node:crypto";
 import pg from "pg";
 import {accounts} from "./accounts.mjs";
@@ -7,6 +9,22 @@ import {discordAuth} from "./discord-auth.mjs";
 import {command,relayMessage,stats,statusPanel} from "./discord-bot.mjs";
 
 const host="rusty.invalid";
+
+test("Discord callback clears the code before a same-origin finish request", async()=>{
+    const script=readFileSync(new URL("./discord-callback.js",import.meta.url),"utf8");
+    const info={},calls=[];
+    await runInNewContext(script,{
+        URLSearchParams, document:{querySelector:()=>info},
+        location:{search:"?code=c&state=s",replace:url=>calls.push(url)},
+        history:{replaceState:(_,__,url)=>calls.push(url)},
+        fetch:async(url,options)=>{
+            calls.push(url,options.referrerPolicy,options.mode,options.redirect,JSON.parse(options.body));
+            return {ok:true,json:async()=>({ok:true})};
+        }
+    });
+    assert.deepEqual(calls,["/community/discord/callback","/community/discord/finish",
+        "same-origin","same-origin","error",{state:"s",code:"c"},"/#account"]);
+});
 test("Global messages stay yellow, single-line and unable to ping or break the code block",()=>{
     const result=relayMessage({speaker:"Player",body:"\x02"+"123\x03 @everyone\n```\x1b[0mhello"});
     assert.ok(result.content.startsWith("```ansi\n\x1b[1;33mPlayer : [item]"));

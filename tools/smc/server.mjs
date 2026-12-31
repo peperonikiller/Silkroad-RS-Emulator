@@ -227,7 +227,7 @@ const server = createServer(async (request, response) => {
         // cookie and one-use order nonce. A supplied Origin must still match.
         const nativeForm = viaHttps && request.method === "POST" && /^\/community\/game-shop\/[0-9a-f]{32}$/.test(request.url)
             && request.headers.origin === undefined && !request.headers["sec-fetch-site"];
-        if (!nativeForm && (request.headers.origin !== undefined || (community && request.method !== "GET" && !(request.method === "HEAD" && request.url === "/b")))
+        if (!nativeForm && (request.headers.origin !== undefined || (community && request.method !== "GET" && !(request.method === "HEAD" && ["/b", "/community/discord-privacy"].includes(request.url.split("?")[0]))))
             && request.headers.origin !== origin) {
             return reply(response, 403, { error: "Invalid origin" });
         }
