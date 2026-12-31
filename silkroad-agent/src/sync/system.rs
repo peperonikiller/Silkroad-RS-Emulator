@@ -238,9 +238,9 @@ pub(crate) fn system_collect_sp_update(
 pub(crate) fn system_collect_exp_update(
     collector: Res<SynchronizationCollector>,
     mut hunts: Query<&mut crate::game::macro_settings::hunt::Run>,
-    mut query: Query<(Entity, &Leveled, &Experienced, Option<&StatPoints>), Changed<Experienced>>,
+    query: Query<(Entity, &Experienced, Option<&StatPoints>), Changed<Experienced>>,
 ) {
-    for (entity, level, exp, stats) in query.iter_mut() {
+    for (entity, exp, stats) in &query {
         for event in exp.experience_gains() {
             if let Ok(mut run)=hunts.get_mut(entity){run.gain(event.exp)}
             collector.send_update(Update::self_update(
@@ -249,15 +249,56 @@ pub(crate) fn system_collect_exp_update(
                     exp_origin: event.from.map(|source| source.1.unique_id).unwrap_or(0),
                     experience: event.exp as u64,
                     sp: event.sp_exp,
-                    unknown: if event.trigged_level_up { 0x10 } else { 0 },
+                    unknown: if event.new_level.is_some() { 0x10 } else { 0 },
                     bonus_exp: None,
-                    new_level: event.trigged_level_up.then(|| level.current_level() as u32),
-                    level_up_param: event.trigged_level_up.then_some(0),
-                    stat_points: event.trigged_level_up.then(|| stats.map_or(0, StatPoints::remaining_points)),
+                    new_level: event.new_level.map(u32::from),
+                    level_up_param: event.new_level.map(|_| 0),
+                    stat_points: event.new_level.map(|_| event.stat_points.unwrap_or_else(|| stats.map_or(0, StatPoints::remaining_points))),
                 },
             ));
         }
     }
+}
+
+#[test]
+fn experience_packets_keep_each_level_and_point_balance_before_a_same_tick_death() {
+    let mut app = App::new();
+    app.init_resource::<SynchronizationCollector>()
+        .add_message::<LevelUpEvent>()
+        .add_systems(bevy::prelude::Update, crate::game::exp::reset_health_mana_on_level)
+        .add_systems(PostUpdate, system_collect_exp_update);
+    let stats = StatPoints::new(Player::for_test("hero").character.stats, 7);
+    let id = app.world_mut().spawn((stats, Health::new(0), Mana::with_max(9))).id();
+    let target = EntityReference(id, GameEntity { unique_id: 1, ref_id: 1 });
+    let mut level = Leveled::new(137, 138);
+    let mut xp = Experienced::default();
+    // Recover 138, then earn 139 and 140 separately. Only the latter two award points.
+    for reached in 138..=140 {
+        xp.receive(100, 0, None);
+        assert!(xp.try_level_up(100, &mut level));
+        if reached > 138 {
+            app.world_mut().write_message(LevelUpEvent { target, level: reached });
+        }
+    }
+    xp.receive(0, 2, None);
+    level.delevel();
+    xp.restore(100);
+    xp.lose(5, None);
+    app.world_mut().entity_mut(id).insert((level, xp));
+    app.update();
+
+    let sent: Vec<_> = app.world_mut().resource_mut::<SynchronizationCollector>().collect_updates()
+        .into_iter().map(|update| {
+            let Some(SelfUpdate::ReceiveExperience(packet)) = update.change_self else { panic!("expected 0x3056") };
+            (packet.experience as i64, packet.sp, packet.unknown, packet.new_level, packet.level_up_param, packet.stat_points)
+        }).collect();
+    assert_eq!(sent, [
+        (100, 0, 0x10, Some(138), Some(0), Some(7)),
+        (100, 0, 0x10, Some(139), Some(0), Some(10)),
+        (100, 0, 0x10, Some(140), Some(0), Some(13)),
+        (0, 2, 0, None, None, None),
+        (-5, 0, 0, None, None, None),
+    ]);
 }
 
 pub(crate) fn system_collect_level_up(
