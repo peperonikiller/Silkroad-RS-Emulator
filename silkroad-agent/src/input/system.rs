@@ -270,6 +270,11 @@ fn dispatch_events(packet: DynamicPacket, cmd: &mut Commands, entity: Entity) ->
             silkroad_protocol::mounts::CompanionRequest,
             silkroad_protocol::mounts::DismissPet,
             silkroad_protocol::companions::PetReleaseRequest,
+            silkroad_protocol::companions::SellTransport,
+            silkroad_protocol::christmas::SockRequest,
+            silkroad_protocol::world::CancelBerserkLook,
+            silkroad_protocol::guild_extras::MercenaryAbilityRequest,
+            silkroad_protocol::companions::DismissMercenaries,
             silkroad_protocol::companions::PetRenameRequest,
             silkroad_protocol::companions::PetSettingsRequest,
             silkroad_protocol::fellow::FellowSkillSwitch,
@@ -279,6 +284,14 @@ fn dispatch_events(packet: DynamicPacket, cmd: &mut Commands, entity: Entity) ->
             silkroad_protocol::jobs::JobRequest,
             silkroad_protocol::free_pvp::FreePvpRequest,
             silkroad_protocol::withdrawal::WithdrawSkillRequest,
+            silkroad_protocol::withdrawal::RecallRequest,
+            silkroad_protocol::unavailable::ModeThreeRequest,
+            silkroad_protocol::unavailable::LegacyNpcRequest,
+            silkroad_protocol::unavailable::LegacyContributionRequest,
+            silkroad_protocol::unavailable::StallEffectEndRequest,
+            silkroad_protocol::unavailable::FormerStorageRequest,
+            silkroad_protocol::unavailable::JoinSurveyRequest,
+            silkroad_protocol::unavailable::GemAppraisalRequest,
             silkroad_protocol::withdrawal::WithdrawMasteryRequest,
             silkroad_protocol::crafting::LearnRecipeRequest,
             silkroad_protocol::crafting::CraftRequest,
@@ -409,6 +422,103 @@ mod tests {
     use silkroad_protocol::auth::LogoutMode;
     use skrillax_server::{Connection, DetachedPeer};
     use std::time::Duration;
+
+    #[test]
+    fn unavailable_requests_refuse_only_the_sender_even_on_repeat() {
+        use skrillax_packet::OutgoingPacket;
+        let registry = crate::net::agent_packet_registry();
+        let mut app = App::new();
+        crate::game::unavailable::install(&mut app);
+        let (connection, peer) = Connection::detached();
+        let (other, observer) = Connection::detached();
+        let player = app.world_mut().spawn(Client(connection)).id();
+        app.world_mut().spawn(Client(other));
+        let unavailable = &[2, 0x3e, 0x18][..];
+        for (op, body, expected) in [
+            (0x703F, &[4, 3, 2, 1, 17][..], unavailable),
+            (0x70C0, &[4, 3, 2, 1][..], unavailable),
+            (0x70F6, &[1, 0, 0, 0, 2, 0, 0, 0][..], unavailable),
+            (0x7160, &[5, 0, 0, 0, 6, 0, 0, 0][..], &[2, 0][..]),
+            (0x7451, &[4, 3, 2, 1, 2, 0, 65, 66][..], unavailable),
+            (0x7586, &[][..], &[2][..]),
+            (0x758A, &[4, 3, 2, 1, 17][..], unavailable),
+        ] {
+            for end in 0..body.len() {
+                assert!(registry.decode(op, &body[..end], &Default::default()).is_err());
+            }
+            for _ in 0..2 {
+                let (read, packet) = registry.decode(op, body, &Default::default()).unwrap();
+                assert_eq!(read, body.len());
+                let world = app.world_mut();
+                assert!(dispatch_events(packet, &mut world.commands(), player).is_ok());
+                world.flush();
+                app.update();
+                let reply = registry.encode(peer.sent().unwrap(), &Default::default()).unwrap();
+                let OutgoingPacket::Simple { opcode, data } = reply else { panic!("unexpected framing") };
+                assert_eq!(opcode, op + 0x4000);
+                assert_eq!(&data[..], expected);
+                assert!(peer.sent().is_none() && observer.sent().is_none());
+            }
+        }
+    }
+
+    #[test]
+    fn official_look_and_guild_controls_dispatch_from_wire() {
+        use silkroad_protocol::companions::DismissMercenaries;
+        use silkroad_protocol::guild_extras::MercenaryAbilityRequest;
+        use silkroad_protocol::world::CancelBerserkLook;
+        use silkroad_protocol::withdrawal::RecallRequest;
+        let registry = crate::net::agent_packet_registry();
+        let mut app = App::new();
+        app.add_message::<PlayerInputEvent<CancelBerserkLook>>()
+            .add_message::<PlayerInputEvent<MercenaryAbilityRequest>>()
+            .add_message::<PlayerInputEvent<RecallRequest>>()
+            .add_message::<PlayerInputEvent<DismissMercenaries>>();
+        let world = app.world_mut();
+        let player = world.spawn_empty().id();
+        for (op, bytes) in [
+            (0x7619, &[0x14, 0, 0xf1, 0xa0, 0, 0][..]),
+            (0x7259, &[4, 3, 2, 1, 8][..]),
+            (0x725a, &[][..]),
+            (0x74f8, &[19][..]),
+        ] {
+            let (read, packet) = registry.decode(op, bytes, &Default::default()).unwrap();
+            assert_eq!(read, bytes.len());
+            assert!(dispatch_events(packet, &mut world.commands(), player).is_ok());
+        }
+        world.flush();
+        let look = world.resource_mut::<Messages<PlayerInputEvent<CancelBerserkLook>>>().drain().next().unwrap();
+        assert_eq!(look.player, player);
+        assert_eq!(look.input, CancelBerserkLook { state: 0x14, active: 0, item: 41201 });
+        let recall = world.resource_mut::<Messages<PlayerInputEvent<RecallRequest>>>().drain().next().unwrap();
+        assert_eq!((recall.player, recall.input.slot), (player, 19));
+        assert_eq!(world.resource::<Messages<PlayerInputEvent<MercenaryAbilityRequest>>>().len(), 1);
+        assert_eq!(world.resource::<Messages<PlayerInputEvent<DismissMercenaries>>>().len(), 1);
+    }
+
+    #[test]
+    fn shop_and_event_requests_reach_their_player_from_wire_bytes() {
+        use silkroad_protocol::{christmas::SockRequest, companions::SellTransport};
+        let registry = crate::net::agent_packet_registry();
+        let mut app = App::new();
+        app.add_message::<PlayerInputEvent<SellTransport>>()
+            .add_message::<PlayerInputEvent<SockRequest>>();
+        let world = app.world_mut();
+        let player = world.spawn_empty().id();
+        for (opcode, body) in [(0x70c7, &[4, 3, 2, 1, 3][..]), (0x70ed, &[][..])] {
+            let (read, packet) = registry.decode(opcode, body, &Default::default()).unwrap();
+            assert_eq!(read, body.len());
+            assert!(dispatch_events(packet, &mut world.commands(), player).is_ok());
+        }
+        world.flush();
+        let mut sales = world.resource_mut::<Messages<PlayerInputEvent<SellTransport>>>();
+        let sale = sales.drain().next().unwrap();
+        assert_eq!(sale.player, player);
+        assert_eq!(sale.input, SellTransport { npc: 0x01020304, mode: 3 });
+        let mut socks = world.resource_mut::<Messages<PlayerInputEvent<SockRequest>>>();
+        assert_eq!(socks.drain().next().unwrap().player, player);
+        assert!(registry.decode(0x70c7, &[4, 3, 2, 1], &Default::default()).is_err());
+    }
 
     #[derive(Resource, Default)]
     struct Seen {

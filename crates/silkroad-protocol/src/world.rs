@@ -1382,6 +1382,26 @@ pub enum UpdatedState {
     Battle(bool),
     #[silkroad(value = 11)]
     Scroll(u8),
+    /// 1.696 reader 00DDA3E0 consumes seconds only when the look starts.
+    #[silkroad(value = 0x14)]
+    BerserkLook(BerserkLookState),
+}
+
+#[derive(Clone, Copy, Serialize, ByteSize, Deserialize, Debug)]
+pub enum BerserkLookState {
+    #[silkroad(value = 0)]
+    Ended { item: u32 },
+    #[silkroad(value = 1)]
+    Active { item: u32, seconds: u32 },
+}
+
+/// The sender clicks the appearance icon. Validate both state bytes before removal.
+#[derive(Clone, Copy, Serialize, ByteSize, Deserialize, Packet, Debug, PartialEq, Eq)]
+#[packet(opcode = 0x7619)]
+pub struct CancelBerserkLook {
+    pub state: u8,
+    pub active: u8,
+    pub item: u32,
 }
 
 /// The berserk rank of a player. The client changes the name of the rank over the head
@@ -1401,6 +1421,14 @@ pub struct EntityUpdateState {
 }
 
 impl EntityUpdateState {
+    pub fn berserk_look(unique_id: u32, item: u32, seconds: Option<u32>) -> Self {
+        let look = match seconds {
+            Some(seconds) => BerserkLookState::Active { item, seconds },
+            None => BerserkLookState::Ended { item },
+        };
+        Self { unique_id, update: UpdatedState::BerserkLook(look) }
+    }
+
     pub fn life(unique_id: u32, new: AliveState) -> Self {
         EntityUpdateState {
             unique_id,
@@ -1966,6 +1994,7 @@ impl WorldPacketRegistryExt for PacketRegistryBuilder {
             .register::<BerserkLevelUpdate>()
             .register::<CharacterPointsUpdate>()
             .register::<BerserkRequest>()
+            .register_incoming::<CancelBerserkLook>()
             .register::<BerserkResponse>()
             .register::<WeatherUpdate>()
             .register::<GameNotification>()

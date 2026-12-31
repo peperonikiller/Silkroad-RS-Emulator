@@ -9,6 +9,21 @@ use skrillax_serde::{ByteSize, Deserialize, Serialize};
 /// Largest pet bag that the server creates: five pages of 28.
 pub const PET_BAG_PAGE: u8 = 28;
 
+/// 00AC7FB8 calls 00D43260 for kind 5. No target ID follows.
+#[derive(Clone, Copy, Debug, Packet, Serialize, Deserialize, ByteSize, PartialEq, Eq)]
+#[packet(opcode = 0x725A)]
+pub struct DismissMercenaries;
+
+/// 00DE6CF0 stops after success. Other results carry a two-byte error.
+#[derive(Clone, Copy, Debug, Packet, Serialize, Deserialize, ByteSize, PartialEq, Eq)]
+#[packet(opcode = 0xB25A)]
+pub enum DismissMercenariesReply {
+    #[silkroad(value = 1)]
+    Success,
+    #[silkroad(value = 2)]
+    Failure(u16),
+}
+
 /// 1.696 handler 00DC3430. Each value is gold per unit, before fortress tax.
 /// The client updates entries by item ID, with no town or percentage on the wire.
 #[derive(Clone, Debug, Packet, Serialize, Deserialize, ByteSize)]
@@ -61,6 +76,24 @@ pub enum CompanionChange {
     /// A grown pet has another model (00DD45E0, value 7 is entry 6 of the table at 00DD4810).
     #[silkroad(value = 7)]
     Model(u32),
+}
+
+/// Drag the transport onto a shop (00D3BFC1). The native action sends mode 3.
+#[derive(Clone, Copy, Debug, Packet, Serialize, Deserialize, ByteSize, PartialEq, Eq)]
+#[packet(opcode = 0x70C7)]
+pub struct SellTransport {
+    pub npc: u32,
+    pub mode: u8,
+}
+
+/// Reader 00DD4B60 consumes a padding byte on success.
+#[derive(Clone, Copy, Debug, Packet, Serialize, Deserialize, ByteSize, PartialEq, Eq)]
+#[packet(opcode = 0xB0C7)]
+pub enum SellTransportReply {
+    #[silkroad(value = 1)]
+    Success(u8),
+    #[silkroad(value = 2)]
+    Refused(u16),
 }
 
 /// Send a horse or a transport away (sender 00D3E1F0, called by the pet window
@@ -204,8 +237,12 @@ pub fn register_agent_packets(
 ) -> skrillax_stream::registry::PacketRegistryBuilder {
     builder
         .register_incoming::<CompanionRequest>()
+        .register_incoming::<DismissMercenaries>()
+        .register_outgoing::<DismissMercenariesReply>()
         .register_incoming::<DismissPet>()
         .register_incoming::<PetReleaseRequest>()
+        .register_incoming::<SellTransport>()
+        .register_outgoing::<SellTransportReply>()
         .register_incoming::<PetRenameRequest>()
         .register_incoming::<PetSettingsRequest>()
         .register_outgoing::<CompanionResponse>()
@@ -257,6 +294,16 @@ mod tests {
         copy.write_to(&mut bytes, &ctx).unwrap();
         assert_eq!(&bytes[..], expected);
         assert!(T::read_from(&mut &expected[..expected.len() - 1], &ctx).is_err());
+    }
+
+    #[test]
+    fn mercenary_dismissal_has_no_target_or_success_payload() {
+        assert_eq!(DismissMercenaries::ID, 0x725a);
+        assert_eq!(DismissMercenariesReply::ID, 0xb25a);
+        assert_eq!(DismissMercenaries.byte_size(), 0);
+        assert_eq!(DismissMercenaries::read_from(&mut &[][..], &SerdeContext::default()).unwrap(), DismissMercenaries);
+        exact(DismissMercenariesReply::Success, &[1]);
+        exact(DismissMercenariesReply::Failure(0x4406), &[2, 6, 0x44]);
     }
 
     fn potion(count: u16) -> ItemContentData {

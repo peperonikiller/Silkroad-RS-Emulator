@@ -92,6 +92,45 @@ pub(in crate::game) fn put(bag: &mut Inventory, raw: u8, reference: &'static Ref
 }
 
 #[test]
+fn full_recall_checks_the_slot_level_and_state_without_spending_the_scroll() {
+    let mut app = App::new();
+    app.add_message::<PlayerInputEvent<RecallRequest>>().add_systems(Update, recall);
+    let (connection, peer) = skrillax_server::Connection::detached();
+    let mut player = Player::for_test("Recall");
+    player.character.state = SpawningState::Finished;
+    let mut bag = PlayerInventory::for_test(40);
+    let mut scroll = potion(42275, 13).clone();
+    scroll.params[0] = 5;
+    scroll.required_level = NonZeroU8::new(1);
+    scroll.equip_requirements.up_to = NonZeroU8::new(100);
+    put(&mut bag, 17, Box::leak(Box::new(scroll)), 1);
+    put(&mut bag, 18, potion(9253, 13), 1);
+    let entity = app.world_mut().spawn((
+        Client(connection), player, bag, Health::new(100), Leveled::new(100, 100),
+        MasteryKnowledge::new(&[(257, 0)]), SkillBook::new(&[]),
+    )).id();
+    let ask = |app: &mut App, slot, error| {
+        app.world_mut().write_message(PlayerInputEvent::new(entity, RecallRequest { slot }));
+        app.update();
+        assert_eq!(peer.sent().unwrap().as_packet::<RecallReply>().unwrap(), &RecallReply::Failure { error });
+        assert!(peer.sent().is_none());
+    };
+    for raw in [0, 16, 18, 19, 145, 255] {
+        ask(&mut app, raw, recall_codes::UNAVAILABLE);
+    }
+    ask(&mut app, 17, recall_codes::NOTHING_TO_RESET);
+    app.world_mut().entity_mut(entity).insert(Leveled::new(101, 101));
+    ask(&mut app, 17, recall_codes::UNAVAILABLE);
+    app.world_mut().entity_mut(entity).insert((Leveled::new(100, 100), SkillBook::new(&[(10, 3)])));
+    ask(&mut app, 17, recall_codes::UNAVAILABLE);
+    ask(&mut app, 17, recall_codes::UNAVAILABLE);
+    app.world_mut().get_mut::<PlayerInventory>(entity).unwrap().exchange_held = true;
+    ask(&mut app, 17, recall_codes::BUSY);
+    assert!(app.world().get::<SkillBook>(entity).unwrap().knows_rank(10, 3));
+    assert!(recall_scroll(app.world().get::<PlayerInventory>(entity).unwrap(), 17, 100));
+}
+
+#[test]
 fn potions_come_from_the_first_stacks_and_only_from_the_named_item() {
     let mut bag = PlayerInventory::for_test(40);
     put(&mut bag, 17, potion(35257, 0), 1);

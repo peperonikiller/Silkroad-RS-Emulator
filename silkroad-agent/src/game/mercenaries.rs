@@ -30,7 +30,7 @@ use serde::Deserialize;
 use silkroad_data::skilldata::RefSkillData;
 use silkroad_definitions::TypeId;
 use silkroad_game_base::{AttackSkill, Inventory, Item, MainInventorySlot, Race, SpawningState};
-use silkroad_protocol::companions::{CompanionChange, CompanionUpdate};
+use silkroad_protocol::companions::{CompanionChange, CompanionUpdate, DismissMercenaries, DismissMercenariesReply};
 use silkroad_protocol::inventory::{ItemUseRequest, ItemUseResponse};
 use silkroad_protocol::mounts::RidingInfo;
 use silkroad_protocol::world::PvpCape;
@@ -72,9 +72,10 @@ impl Default for MercenaryConfig {
 pub(super) fn install(app: &mut App) {
     let enabled = |settings: Res<GameConfig>| settings.systems.guild_mercenaries;
     app.init_resource::<Troops>()
+        .add_message::<PlayerInputEvent<DismissMercenaries>>()
         .add_message::<PlayerInputEvent<ItemUseRequest>>()
         .add_message::<DamageReceiveEvent>()
-        .add_systems(Update, (call, lead).chain().after(super::inventory::handle_item_use_input).run_if(enabled));
+        .add_systems(Update, (dismiss, call, lead).chain().after(super::inventory::handle_item_use_input).run_if(enabled));
 }
 
 /// On the body of a mercenary.
@@ -226,7 +227,7 @@ fn call(
         let troop = troops.0.entry(character).or_insert_with(|| Troop {
             family: family.to_owned(), level, soldiers: vec![], owner: None, prey: None,
         });
-        if troop.soldiers.is_empty() {
+        if troop.soldiers.iter().all(|soldier| soldier.until <= now) {
             troop.family = family.to_owned();
         }
         troop.level = level;
@@ -252,6 +253,38 @@ type Owner = (
     Has<Recovery>,
 );
 type Prey = (&'static GameEntity, &'static Position, &'static Health, &'static Monster, Option<&'static ActiveStatusEffects>);
+
+/// There is no soldier ID in 725A. Only the current master can dismiss the
+/// visible troop. Expire its existing soldiers before processing new scrolls.
+fn dismiss(
+    mut requests: MessageReader<PlayerInputEvent<DismissMercenaries>>,
+    owners: Query<Owner>,
+    mut troops: ResMut<Troops>,
+    ranks: Res<Queue>,
+    time: Res<Time>,
+) {
+    let now = time.elapsed();
+    for event in requests.read() {
+        let Ok((entity, client, identity, player, _, _, _, _, travelling)) = owners.get(event.player) else { continue };
+        let troop = troops.0.get_mut(&player.character.id).filter(|troop| {
+            troop.owner == Some(EntityReference(entity, *identity))
+                && troop.soldiers.iter().any(|s| s.body.is_some() && s.until > now)
+        });
+        let reply = if travelling || player.character.state != SpawningState::Finished || !ranks.is_master(entity) {
+            DismissMercenariesReply::Failure(0x4407)
+        } else if let Some(troop) = troop {
+            for soldier in &mut troop.soldiers {
+                soldier.until = now;
+            }
+            troop.prey = None;
+            // lead sends 30C9 and despawns each expired body as usual.
+            DismissMercenariesReply::Success
+        } else {
+            DismissMercenariesReply::Failure(0x4406)
+        };
+        client.send(reply);
+    }
+}
 
 #[allow(clippy::too_many_arguments)]
 fn lead(

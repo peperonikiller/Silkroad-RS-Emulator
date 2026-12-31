@@ -207,6 +207,15 @@ fn load_recipes(
 /// The client drops the list while it has no recipe window, so it is sent after
 /// each loading screen and again when an NPC opens that window.
 fn announce(
+    loaded: MessageReader<PlayerInputEvent<FinishLoading>>,
+    talks: MessageReader<PlayerInputEvent<NpcTalkRequest>>,
+    players: Query<(&Client, &Player, &mut KnownRecipes)>,
+) {
+    announce_from(catalog(), loaded, talks, players);
+}
+
+fn announce_from(
+    catalog: Option<&catalog::Catalog>,
     mut loaded: MessageReader<PlayerInputEvent<FinishLoading>>,
     mut talks: MessageReader<PlayerInputEvent<NpcTalkRequest>>,
     mut players: Query<(&Client, &Player, &mut KnownRecipes)>,
@@ -219,6 +228,7 @@ fn announce(
             known.announced = false;
         }
     }
+    let Some(catalog) = catalog else { return };
     for (client, player, mut known) in &mut players {
         // A new job brings its recipes. The client cannot forget those of the old one.
         if known.announced && known.job == player.user.job || player.character.state != SpawningState::Finished {
@@ -226,12 +236,14 @@ fn announce(
         }
         known.announced = true;
         known.job = player.user.job;
-        let trade = catalog()
-            .into_iter()
-            .flat_map(|catalog| catalog.recipes.values())
-            .filter(|recipe| recipe.learned != Learned::Taught && known.knows(recipe, known.job))
-            .map(|recipe| recipe.id);
-        let ids: BTreeSet<_> = known.ids.iter().copied().chain(trade).collect();
+        // Saved IDs can outlive a catalog change. Apply the same eligibility
+        // check as crafting, without removing saved lessons or cooldowns.
+        let ids: BTreeSet<_> = catalog
+            .recipes
+            .values()
+            .filter(|recipe| known.knows(recipe, known.job))
+            .map(|recipe| recipe.id)
+            .collect();
         let now = unix_now();
         // The count is one byte. All tables together have 172 recipes.
         let recipes: Vec<_> = ids

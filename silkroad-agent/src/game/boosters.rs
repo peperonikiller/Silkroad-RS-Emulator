@@ -24,6 +24,8 @@ use tokio::sync::oneshot::{error::TryRecvError, Receiver};
 
 #[path="tickets.rs"]
 pub(crate) mod tickets;
+#[path = "berserk_look.rs"]
+mod look;
 const BOOSTER: TypeId = TypeId(3, 3, 13, 21);
 const EFFECT: TypeId = TypeId(3, 3, 3, 10);
 const PACKAGE: TypeId = TypeId(3, 3, 13, 14);
@@ -77,6 +79,14 @@ pub(crate) enum Kind {
     Time = 4,
     SkillTime = 5,
     Expert = 6,
+    BerserkLook = 7,
+}
+
+impl Kind {
+    // The official client asks for confirmation before discarding the current look.
+    fn replaceable(self) -> bool {
+        self == Kind::BerserkLook
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -178,14 +188,16 @@ impl Boosters {
         self.running.extend(boosts);
     }
 
-    /// One of each kind at a time. The client itself refuses the same scroll a second time
-    /// (00887C4C), and the item data leaves out that a scroll adds to a booster.
+    /// Ordinary boosts cannot be replaced. WHAN restarts with the new scroll's duration.
     fn blocks(&self, boosts: &[Boost], now: i64) -> bool {
         self.running.iter().any(|old| old.until > now && boosts.iter().any(|new| tickets::incompatible(old,new)))
     }
 }
 
 fn effects(reference: &RefItemData, find: impl Fn(u32) -> Option<&'static RefItemData>, now: i64) -> Vec<Boost> {
+    if let Some(look) = look::effect(reference, now) {
+        return vec![look];
+    }
     if let Some(t)=tickets::get(reference.common.ref_id){
         return vec![Boost{kind:t.kind, budget:Default::default(),item:reference.common.ref_id,
             percent:t.xp.max(t.sp).max(1),refills:0,until:now+t.period}];
@@ -229,6 +241,10 @@ fn effects(reference: &RefItemData, find: impl Fn(u32) -> Option<&'static RefIte
 }
 
 fn icon(boost: &Boost, now: i64, client: &Client) {
+    // A look belongs to the character, not the generic item effect list.
+    if boost.kind == Kind::BerserkLook {
+        return;
+    }
     if let Some(reference) = WorldData::items().find_id(boost.item) {
         show(boost, reference, now, client);
     }
@@ -387,11 +403,12 @@ fn use_scroll(
         Occupied,
         Has<super::arena::Contestant>,
         Has<Risen>,
+        Option<&ActiveStatusEffects>,
     )>,
     mut store: Store,
 ) {
     for event in requests.read() {
-        let Ok((client, player, mut bag, gold, level, berserk, health, boosters, occupied, contestant, risen)) =
+        let Ok((client, player, mut bag, gold, level, berserk, health, boosters, occupied, contestant, risen, status)) =
             players.get_mut(event.player)
         else {
             continue;
@@ -405,6 +422,8 @@ fn use_scroll(
             free(player, health, occupied)
         };
         let planned = match boosters {
+            Some(_) if look::effect(item.reference, 0).is_some()
+                && !status.is_some_and(|state| !state.is_berserk() && !state.is_action_blocked()) => Err(codes::NOT_NOW),
             Some(_) if resurrection && contestant => Err(codes::CANNOT_BE_USED),
             Some(boosters) if ready && !bag.busy() => {
                 let mut draft = Draft::new(&bag, *gold);
@@ -498,12 +517,13 @@ impl Boost {
             4 => Kind::Time,
             5 => Kind::SkillTime,
             6 => Kind::Expert,
+            7 if look::duration(item as u32).is_some() => Kind::BerserkLook,
             _ => return None,
         };
         Some(Self { budget:tickets::Budget{day,spent,carry,hit},kind, item: item as u32, percent: percent as u32, refills: refills as u8, until })
     }
 
-    /// False when the stored one still runs, so that no transaction shortens it.
+    /// Only a confirmed appearance change may replace a still-running row.
     pub(in crate::game) async fn write(
         &self,
         connection: &mut sqlx::PgConnection,
@@ -514,7 +534,9 @@ impl Boost {
             "INSERT INTO character_boosters AS stored(character_id, kind, item_ref_id, percent, expires_at_ms, refills)
              VALUES ($1, $2, $3, $4, $5, $7)
              ON CONFLICT(character_id, kind) DO UPDATE SET item_ref_id = EXCLUDED.item_ref_id,
-             percent = EXCLUDED.percent, expires_at_ms = EXCLUDED.expires_at_ms, refills = EXCLUDED.refills, ticket_day=0,ticket_spent=0,ticket_carry=0,ticket_hit=0 WHERE stored.expires_at_ms <= $6",
+             percent = EXCLUDED.percent, expires_at_ms = EXCLUDED.expires_at_ms, refills = EXCLUDED.refills,
+             ticket_day=0,ticket_spent=0,ticket_carry=0,ticket_hit=0
+             WHERE stored.expires_at_ms <= $6 OR $8",
         )
         .bind(character)
         .bind(self.kind as i16)
@@ -523,6 +545,7 @@ impl Boost {
         .bind(self.until)
         .bind(now)
         .bind(i16::from(self.refills))
+        .bind(self.kind.replaceable())
         .execute(connection)
         .await?;
         Ok(written.rows_affected() == 1)
@@ -620,6 +643,7 @@ fn announce(
 }
 
 pub(super) fn install(app: &mut App) {
+    look::install(app);
     app.add_message::<PlayerInputEvent<ItemUseRequest>>()
         .add_message::<PlayerInputEvent<UseLentItem>>()
         .add_systems(Update, (load, use_scroll, use_refill).chain().after(super::inventory::checkout::finish))

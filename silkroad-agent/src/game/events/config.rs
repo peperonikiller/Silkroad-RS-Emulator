@@ -19,6 +19,43 @@ pub(crate) struct EventsConfig {
     pub(crate) balloon: BalloonConfig,
     pub(crate) prize_draw: PrizeDrawConfig,
     pub(crate) weekend_gifts: WeekendGiftsConfig,
+    pub(crate) christmas_socks: ChristmasSocksConfig,
+}
+
+#[derive(Deserialize, Clone, Debug, Default)]
+#[serde(rename_all = "kebab-case", default, deny_unknown_fields)]
+pub(crate) struct ChristmasSocksConfig {
+    pub(crate) schedule: Schedule,
+    pub(crate) gifts: Rewards,
+}
+
+impl ChristmasSocksConfig {
+    pub(super) fn open(&self, now: chrono::NaiveDateTime) -> bool {
+        !self.gifts.is_empty() && self.schedule.current(now).is_some()
+    }
+
+    fn check(&self, items: &DataMap<RefItemData>) -> Result<(), String> {
+        if self.schedule.is_empty() && self.gifts.is_empty() {
+            return Ok(());
+        }
+        if self.schedule.is_empty() || !self.schedule.has_date_bounds() {
+            return Err("each window requires first-date and last-date".into());
+        }
+        let code = super::christmas::SOCK;
+        check_stack(items, code, 1)?;
+        if !items.find_code(code).is_some_and(|item| item.common.ref_id == 3657) {
+            return Err("expected red socks with item ID 3657".into());
+        }
+        self.gifts.check(items)?;
+        if self.gifts.0.iter().any(|gift| gift.item.as_deref() == Some(code)) {
+            return Err("a gift cannot return the sock".into());
+        }
+        let total = self.gifts.0.iter().map(|gift| gift.chance).sum::<f64>();
+        if (total - 1.0).abs() > 1e-9 {
+            return Err("gift chances must add up to 1".into());
+        }
+        Ok(())
+    }
 }
 
 /// When Event So-Ok gives three of these scrolls, once a day to each account. The defaults are
@@ -137,7 +174,8 @@ impl EventsConfig {
     /// Every wrong entry stops the start of the agent, also while the event is off.
     pub(crate) fn check(&self, items: &DataMap<RefItemData>) -> Result<(), String> {
         self.balloon.check(items).map_err(|error| format!("game.events.balloon: {error}"))?;
-        self.prize_draw.check(items).map_err(|error| format!("game.events.prize-draw: {error}"))
+        self.prize_draw.check(items).map_err(|error| format!("game.events.prize-draw: {error}"))?;
+        self.christmas_socks.check(items).map_err(|error| format!("game.events.christmas-socks: {error}"))
     }
 }
 
@@ -271,6 +309,29 @@ mod tests {
             item
         };
         DataMap::new(codes.iter().enumerate().map(item).collect())
+    }
+
+    #[test]
+    fn socks_need_real_dates_and_a_guaranteed_gift() {
+        let data = DataMap::new(vec![
+            ticket(3657, super::super::christmas::SOCK, 1).reference.clone(),
+            ticket(8, "POTION", 1).reference.clone(),
+        ]);
+        let check = |window: &str, gift: &str| {
+            let text = format!("[christmas-socks]\nschedule = [{{ {window} }}]\ngifts = [{{ {gift} }}]");
+            let config = load(&text)?.christmas_socks;
+            config.check(&data)?;
+            Ok::<_, String>(config)
+        };
+        let dates = r#"first-date = "2026-12-24", last-date = "2026-12-25""#;
+        let potion = r#"item = "POTION", amount = 1"#;
+        let config = check(dates, potion).unwrap();
+        let open = |day| config.open(chrono::NaiveDate::from_ymd_opt(2026, 12, day).unwrap().and_hms_opt(0, 0, 0).unwrap());
+        assert!(!open(23) && open(24) && open(25) && !open(26));
+        assert!(check(r#"first-date = "2026-12-24""#, potion).is_err());
+        assert!(check(dates, "gold = 10, chance = 0.5").is_err());
+        assert!(check(dates, r#"item = "MISSING""#).is_err());
+        assert!(check(dates, r#"item = "ITEM_ETC_E041225_RED_SOCKS""#).is_err());
     }
 
     #[test]

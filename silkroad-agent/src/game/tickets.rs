@@ -208,7 +208,7 @@ impl Boost {
 pub(super) fn incompatible(a: &Boost, b: &Boost) -> bool {
     use Kind::*;
     if a.kind == b.kind {
-        return true;
+        return !a.kind.replaceable();
     }
     let pair = (a.kind, b.kind);
     if matches!(pair, (Berserk, _) | (_, Berserk)) {

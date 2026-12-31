@@ -3,6 +3,28 @@
 use skrillax_packet::Packet;
 use skrillax_serde::*;
 
+/// 00887190 writes the absolute bag position, unlike the potion requests.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, ByteSize, Packet, PartialEq, Eq)]
+#[packet(opcode = 0x74f8)]
+pub struct RecallRequest {
+    pub slot: u8,
+}
+
+/// 00DE4DE0. Only the refusal is supported until reset synchronization is verified.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, ByteSize, Packet, PartialEq, Eq)]
+#[packet(opcode = 0xb4f8)]
+pub enum RecallReply {
+    #[silkroad(value = 2)]
+    Failure { error: u16 },
+}
+
+pub mod recall_codes {
+    pub const BUSY: u16 = 0x181e;
+    pub const UNAVAILABLE: u16 = 0x183e;
+    /// 00CDE199, entry 00CDF734, UIIT_STT_SKILL_POINT_RECALL_ERROR.
+    pub const NOTHING_TO_RESET: u16 = 0x184c;
+}
+
 /// Writer 00D481D0. The client names the potion by its item ID, not its slot.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, ByteSize, Packet, PartialEq, Eq)]
 #[packet(opcode = 0x7202)]
@@ -64,6 +86,8 @@ pub fn register_agent_packets(
     builder: skrillax_stream::registry::PacketRegistryBuilder,
 ) -> skrillax_stream::registry::PacketRegistryBuilder {
     builder
+        .register_incoming::<RecallRequest>()
+        .register_outgoing::<RecallReply>()
         .register_incoming::<WithdrawSkillRequest>()
         .register_incoming::<WithdrawMasteryRequest>()
         .register_outgoing::<OpenWithdrawal>()

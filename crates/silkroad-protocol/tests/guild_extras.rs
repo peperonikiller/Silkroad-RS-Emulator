@@ -28,6 +28,21 @@ fn cut_short<T: Deserialize>(bytes: &[u8]) {
 }
 
 #[test]
+fn mercenary_ability_layouts_include_reset_and_permission_denied() {
+    use skrillax_packet::Packet;
+    assert_eq!(MercenaryAbilityRequest::ID, 0x7259);
+    assert_eq!(MercenaryAbilityReply::ID, 0xb259);
+    for ability in [0, 1, 2, 4, 8, 16] {
+        let request = [4, 3, 2, 1, ability];
+        assert_eq!(parse::<MercenaryAbilityRequest>(&request), MercenaryAbilityRequest { npc: 0x01020304, ability });
+        cut_short::<MercenaryAbilityRequest>(&request);
+        assert_eq!(wire(&MercenaryAbilityReply::Success { ability }), [1, ability]);
+    }
+    assert_eq!(wire(&MercenaryAbilityReply::Failure { error: 0x4c52 }), [2, 0x52, 0x4c]);
+    cut_short::<MercenaryAbilityReply>(&[2, 0x52, 0x4c]);
+}
+
+#[test]
 fn requests_match_the_client_writers() {
     // 00D3FFE0: two UTF-16 strings, counted in units.
     let notice: NoticeRequest = parse(&[2, 0, b'H', 0, 0x00, 0xac, 1, 0, b'x', 0]);
