@@ -1,4 +1,6 @@
 //! Local admin workload. Only fixed scenarios, non-login test accounts and loopback endpoints.
+#[path = "swarm/capture.rs"]
+mod capture;
 #[allow(dead_code)]
 #[path = "stress_probe/peer.rs"]
 mod peer;
@@ -252,11 +254,11 @@ async fn prepare(plan: Plan) -> Result<(World, PgConnection), Failure> {
     let mut tx = db.begin().await?;
     let mut users = Vec::new();
     let mut guilds = [0i32; 2];
-    // Roster 0..63 is the crowd, 64..127 Arena, 128..191 CTF. Guild masters are 192/193.
+    // Roster 0..63 is the crowd, 64..127 Arena, 464..527 equipped CTF (legacy 128..191 untouched). Guild masters are 192/193.
     let first = match plan.mode {
         Mode::Crowd => 0,
         Mode::Population => 1000,
-        Mode::Capture => 128,
+        Mode::Capture => 464,
         Mode::Apply | Mode::Siege => 192,
         _ => 64,
     };
@@ -303,7 +305,22 @@ async fn prepare(plan: Plan) -> Result<(World, PgConnection), Failure> {
             let cid=sqlx::query_scalar::<_,i32>("INSERT INTO characters(user_id,server_id,charname,race,character_type,scale,level,max_level,current_hp,current_mp,sp,gold,x,y,z,region,last_logout)
  VALUES ($1,1,$2,'chinese'::race,1907,68,80,80,300,200,0,$3,$4,$5,$6,$7,now()) RETURNING id")
  .bind(id).bind(&name).bind(if master{2500000i64}else{0}).bind(spot.x).bind(spot.y).bind(spot.z).bind(i32::from(spot.region)).fetch_one(&mut *tx).await?;
-            sqlx::query("INSERT INTO character_items(character_id,item_obj_id,upgrade_level,slot,amount) VALUES ($1,3632,0,6,1)").bind(cid).execute(&mut *tx).await?;
+            // Level 80 all-STR build, ninth-degree glaive. Only on creation of a
+            // dedicated non-login CTF fixture. Never change existing equipment.
+            // The ninth-degree rare chest requires 81, so use the level 77 chest.
+            if plan.mode == Mode::Capture {
+                sqlx::query("UPDATE characters SET strength=336,intelligence=99 WHERE id=$1")
+                    .bind(cid)
+                    .execute(&mut *tx)
+                    .await?;
+                sqlx::query("INSERT INTO character_items(character_id,item_obj_id,upgrade_level,slot,amount,durability) VALUES
+                    ($1,4254,7,0,1,100),($1,418,7,1,1,100),($1,4326,7,2,1,100),
+                    ($1,4434,7,3,1,100),($1,4398,7,4,1,100),($1,4470,7,5,1,100),
+                    ($1,4146,9,6,1,100),($1,5802,7,9,1,100),($1,5838,7,10,1,100),
+                    ($1,5766,7,11,1,100),($1,5766,7,12,1,100)").bind(cid).execute(&mut *tx).await?;
+            } else {
+                sqlx::query("INSERT INTO character_items(character_id,item_obj_id,upgrade_level,slot,amount) VALUES ($1,3632,0,6,1)").bind(cid).execute(&mut *tx).await?;
+            }
             (id, cid)
         };
         if gate.is_some() {
@@ -397,10 +414,17 @@ struct Stats {
     moves: u64,
     login_ms: u64,
     attempts: u64,
+    capture: std::collections::HashMap<usize, [u64; 11]>,
 }
 type Shared = Arc<Mutex<Stats>>;
 fn report(stats: &Shared, stage: &str) {
     let s = stats.lock().unwrap();
+    let mut progress = [0u64; 11];
+    for row in s.capture.values() {
+        for (sum, n) in progress.iter_mut().zip(row) {
+            *sum += n;
+        }
+    }
     let mut times = s.latency.clone();
     times.sort_unstable();
     let p95 = times
@@ -412,7 +436,7 @@ fn report(stats: &Shared, stage: &str) {
         json!({"stage":stage,"peak":s.peak,"p95":p95,"paused":s.paused,"capacityHold":s.hold_for_capacity,
         "left":s.left,"sessions":s.sessions,"reservations":s.reservations,"frames":s.frames,"online":s.online.len(),"joined":s.joined,"failed":s.failed,"actions":s.actions,
  "accepted":s.accepted,"rejected":s.rejected,"transfers":s.transfers,"moves":s.moves,
- "loginMs":s.login_ms/s.joined.max(1),"attempts":s.attempts})
+ "loginMs":s.login_ms/s.joined.max(1),"attempts":s.attempts,"captureProgress":progress})
     );
 }
 async fn register(p: &mut Peer, w: &World) -> Result<bool, Failure> {
@@ -497,6 +521,9 @@ async fn play(w: Arc<World>, i: usize, s: Shared) -> Result<(), Failure> {
     };
     let mut entered = false;
     let mut heartbeat = Instant::now();
+    let mut route = capture::Route::default();
+    let name = World::character(i);
+    let mut progress = [0u64; 11];
     loop {
         if p.closed() {
             return Err("connection ended".into());
@@ -504,6 +531,7 @@ async fn play(w: Arc<World>, i: usize, s: Shared) -> Result<(), Failure> {
         if p.count(peer::RESET) > resets {
             p.finish_reset(resets).await?;
             resets += 1;
+            route = capture::Route::default();
             entered = true;
             let mut state = s.lock().unwrap();
             state.online.insert(i, p.uid());
@@ -540,7 +568,41 @@ async fn play(w: Arc<World>, i: usize, s: Shared) -> Result<(), Failure> {
             sleep(Duration::from_millis(500)).await;
             continue;
         }
-        if matches!(mode, Mode::Crowd | Mode::Population) {
+        if mode == Mode::Capture {
+            use capture::Action;
+            let action = {
+                let v = p.view.lock().unwrap();
+                let c = &v.capture;
+                progress[0] = c.clocks.into();
+                progress[1] =
+                    progress[1].max(c.objects.values().filter(|o| matches!(o.0, 24344..=24349)).count() as u64);
+                progress[2] = u64::from(c.open);
+                progress[3] = progress[3].max(u64::from(c.carrier.as_deref() == Some(&name)));
+                progress[4] = progress[4].max(u64::from(c.planted.is_some()));
+                progress[5] = u64::from(c.result == Some(17));
+                progress[6] = u64::from(c.result == Some(22));
+                progress[7] = c.rejected.into();
+                progress[8] = c.attacks.into();
+                progress[9] = c.keys_seen.into();
+                progress[10] = c.channels.into();
+                route.next(c, &name, entered && v.event_fighting)
+            };
+            s.lock().unwrap().capture.insert(i, progress);
+            match action {
+                Action::Walk(x, z) => p.send(0x7021, &capture::walk(x, z)).await?,
+                Action::Guard(id) => {
+                    p.send(0x7045, &id.to_le_bytes()).await?;
+                    let mut req = vec![1, 1, 1];
+                    req.extend(id.to_le_bytes());
+                    p.send(0x7074, &req).await?;
+                },
+                Action::Select(id) => p.send(0x7045, &id.to_le_bytes()).await?,
+                Action::Wait => {},
+            }
+            if action != Action::Wait {
+                s.lock().unwrap().actions += 1;
+            }
+        } else if matches!(mode, Mode::Crowd | Mode::Population) {
             let angle = step as f32 * 1.7;
             let mut req = vec![1];
             let pt = site;

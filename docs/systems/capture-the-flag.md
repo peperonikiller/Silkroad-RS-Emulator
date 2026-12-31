@@ -34,7 +34,7 @@ All layouts were read completely from the client.
 | `FF 0A` | none | The other team has the flag |
 | `FF 0B` | u32 player, u8 team, text | Key taken and door open. Only this team shows it |
 | `FF 0C` | none | Window for return or revival. Not sent |
-| `FF 0E` | u32 ms | Elapsed time. Shows a timer of 20 minutes less this |
+| `FF 0E` | u32 ms | Elapsed time. The client subtracts this from 20 minutes. The server sends the staging countdown on entry and resets it to the remaining match time at the start of combat and on re-entry. |
 | `FF 0F` | none | The flag was dropped |
 | `FF 10` | u8 team, text | The flag was planted |
 | `FF 11`, `16`, `17` | none | Won, lost, draw |

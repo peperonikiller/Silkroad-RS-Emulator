@@ -571,7 +571,11 @@ impl Match {
             (Stage::Waiting, Game::Battle(kind, _)) => {
                 acts.push(Act::Battle(player, BattleArenaEvent::Entered { kind, team }));
             },
-            (Stage::Waiting, Game::Capture) => {},
+            // The client forgets its clock on transfer. Show only the remaining
+            // preparation time here. Started and a fresh timer follow at combat.
+            (Stage::Waiting, Game::Capture) => {
+                self.show_fight(member, now, acts);
+            },
             (Stage::Waiting, _) => {
                 acts.push(Act::Survival(player, SurvivalEvent::Waiting { team }));
                 let millis = self.left(now).as_millis() as u32;

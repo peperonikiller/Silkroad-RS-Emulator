@@ -14,6 +14,12 @@ The opt-in Rust test `session::local_roster_handoff` uses the existing local log
 
 For native verification, use Play Local Silkroad and sign in at normal speed. Repeat on fresh launches, including one login around ten seconds after the server list appears. Confirm character selection and entry into the world. Check the timeline for any new exception. A crash before the gateway handoff would be evidence against the timing workaround.
 
+## Last logout on the character list
+
+The last logout in B007 is a UTC calendar timestamp. The client displays the month and day fields directly, starting at one. Only the roster applies this conversion to the zero-based fields of `PackedSilkroadTime`. The server drops PostgreSQL microseconds for the packet and preserves them in storage. Zero means no usable logout. The separate deletion countdown stays in minutes.
+
+On local 1.711, set two offline test characters' last logout to 27 December 2026 at 17:15:00 UTC. Add 987654 microseconds to just one. Before the fix, the first displayed month 11 and day 26. The fractional one displayed zeros. After the fix both displayed month 12, day 27 and 17:15. Select each before entering the world, since logging out updates the timestamp. After reconnecting, the character awaiting deletion still displayed the original date alongside the countdown. The other character displayed its new logout time.
+
 ## Client requests
 
 | Request | Server behavior |
