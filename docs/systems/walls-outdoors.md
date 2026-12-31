@@ -51,3 +51,9 @@ A click on the horizon gets a `B021` with a point 400 units ahead, and a new one
 - 12660 runs from all arrival places, 5877 of them up to a wall: nobody ended in a trap.
 - From every arrival place of 232 gates and towns at least one direction leads 200 units away. Only the small starting rooms of the arenas have one or two.
 - One step costs about 7 microseconds in a debug build.
+
+## Tracing a player
+
+Trace starts moving when the other player is more than 3 metres away. The server aims for a point 2 metres behind them along the line of approach. It keeps the current destination while the new one is less than a metre from it. These are local movement choices shared with the existing follower logic.
+
+At matching speeds, targeting exactly 3 metres behind a moving player could finish each step before the server sent the walking destination (`B021`). The leader would see the follower standing still while their actual position kept changing. Longer steps give both clients a destination to animate. Trace still uses normal collision and follow limits.
