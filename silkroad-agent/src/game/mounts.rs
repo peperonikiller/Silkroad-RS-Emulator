@@ -19,7 +19,7 @@ use silkroad_game_base::{Inventory, ItemTypeData, MainInventorySlot};
 use silkroad_protocol::{
     companions::{CompanionChange, CompanionUpdate, PetReleaseRequest, PetReleaseResponse},
     mounts::*,
-    movement::{MovementTarget, PlayerMovementRequest},
+    movement::{MovementTarget, PlayerMovementRequest, Rotation, StopMovement},
     spawn::{EntityDespawn, EntitySpawn, EntityTypeSpawnData},
     world::{ActionState, AliveState, BodyState, EntityState, InteractOptions},
 };
@@ -31,6 +31,7 @@ pub(crate) fn install(app: &mut App) {
         .add_message::<PlayerInputEvent<RideRequest>>()
         .add_message::<PlayerInputEvent<PetReleaseRequest>>()
         .add_message::<PlayerInputEvent<CompanionRequest>>()
+        .add_message::<PlayerInputEvent<Rotation>>()
         .add_systems(PreUpdate, commands.before(AgentSet::Input))
         .add_systems(
             PostUpdate,
@@ -260,6 +261,8 @@ fn commands(
     mut releases: MessageReader<PlayerInputEvent<PetReleaseRequest>>,
     mut moves: MessageReader<PlayerInputEvent<CompanionRequest>>,
     mut motion: MessageWriter<PlayerInputEvent<PlayerMovementRequest>>,
+    idle: Query<(), With<crate::agent::state::Idle>>,
+    mut turns: MessageWriter<PlayerInputEvent<Rotation>>,
 ) {
     for request in requests.read() {
         let Ok((client, pos, hp, status)) = players.get(request.player) else {
@@ -337,15 +340,15 @@ fn commands(
         };
         let CompanionRequest { vehicle, operation, .. } = request.input;
         // The companion system answers the orders for pets.
-        if matches!(operation, COMPANION_ATTACK | COMPANION_FOLLOW | COMPANION_PICKUP | COMPANION_SKILL) {
+        if matches!(operation, COMPANION_ATTACK | COMPANION_FOLLOW | COMPANION_PICKUP | COMPANION_SKILL | COMPANION_CHARM) {
             continue;
         }
+        let controlled = rides.controlled(request.player, vehicle).is_some()
+            && !hp.is_dead() && !status.is_movement_blocked();
         let target = request
             .input
             .movement()
-            .filter(|_| {
-                rides.controlled(request.player, vehicle).is_some() && !hp.is_dead() && !status.is_movement_blocked()
-            })
+            .filter(|_| controlled)
             .filter(|target| match target {
                 MovementTarget::TargetLocation { region, .. } => {
                     let here = pos.as_protocol().region;
@@ -353,10 +356,13 @@ fn commands(
                 },
                 _ => true,
             });
+        let heading = request.input.mounted_heading().filter(|_| controlled);
         if let Some(kind) = target {
-            tracing::info!(vehicle, "70C5 mounted movement");
             motion.write(PlayerInputEvent::new(request.player, PlayerMovementRequest { kind }));
-            client.send(CompanionResponse::Success { operation, vehicle, item: None });
+        } else if let (MOUNT_STOP, Some(heading)) = (operation, heading) {
+            motion.write(PlayerInputEvent::new(request.player, StopMovement { heading }.into()));
+        } else if let (MOUNT_TURN, Some(heading), true) = (operation, heading, idle.contains(request.player)) {
+            turns.write(PlayerInputEvent::new(request.player, Rotation { heading }));
         } else {
             // A zero reason shows no message. The client still reads the vehicle.
             client.send(CompanionResponse::Failure {
@@ -365,8 +371,53 @@ fn commands(
                 vehicle,
                 item: None,
             });
+            continue;
         }
+        client.send(CompanionResponse::Success { operation, vehicle, item: None });
     }
+}
+
+#[test]
+fn mounted_heading_controls_require_a_live_ride_and_exact_payload() {
+    use crate::agent::state::Idle;
+    let mut app = App::new();
+    app.init_resource::<Time>()
+        .init_resource::<Rides>()
+        .init_resource::<super::logout::Combats>()
+        .add_message::<PlayerInputEvent<RideRequest>>()
+        .add_message::<PlayerInputEvent<PetReleaseRequest>>()
+        .add_message::<PlayerInputEvent<CompanionRequest>>()
+        .add_message::<PlayerInputEvent<PlayerMovementRequest>>()
+        .add_message::<PlayerInputEvent<Rotation>>()
+        .add_systems(Update, commands);
+    let (connection, peer) = skrillax_server::Connection::detached();
+    let here = silkroad_game_base::GlobalLocation::from_ingame_location(6450., 959.).with_y(0.);
+    let owner = app.world_mut().spawn((
+        Client(connection), Position::new(here, silkroad_game_base::Heading(0.)),
+        Health::new(100), ActiveStatusEffects::default(), Idle,
+    )).id();
+    app.world_mut().resource_mut::<Rides>().mount_for_test(owner, 50.);
+    let send = |app: &mut App, vehicle, operation, bytes: &[u8]| {
+        let request = CompanionRequest { vehicle, operation, payload: bytes.to_vec() };
+        app.world_mut().write_message(PlayerInputEvent::new(owner, request));
+        app.update();
+        peer.sent().unwrap().into_packet::<CompanionResponse>().unwrap()
+    };
+    let heading = [0x34, 0xab];
+    assert!(matches!(send(&mut app, 900, 3, &heading), CompanionResponse::Success { vehicle: 900, operation: 3, .. }));
+    let stop = app.world_mut().resource_mut::<Messages<PlayerInputEvent<PlayerMovementRequest>>>().drain().next().unwrap();
+    assert!(matches!(stop.input.kind, MovementTarget::Direction { unknown: 0, angle: 0xab34 }));
+    assert!(matches!(send(&mut app, 900, 4, &heading), CompanionResponse::Success { vehicle: 900, operation: 4, .. }));
+    let turn = app.world_mut().resource_mut::<Messages<PlayerInputEvent<Rotation>>>().drain().next().unwrap();
+    assert_eq!(turn.input.heading, 0xab34);
+    app.world_mut().entity_mut(owner).remove::<Idle>();
+    for (id, op, bytes) in [(900, 4, &heading[..]), (901, 3, &heading), (900, 3, &[1]), (900, 3, &[1, 2, 3])] {
+        assert!(matches!(send(&mut app, id, op, bytes), CompanionResponse::Failure { reason: 0, .. }));
+        assert!(app.world().resource::<Messages<PlayerInputEvent<PlayerMovementRequest>>>().is_empty());
+        assert!(app.world().resource::<Messages<PlayerInputEvent<Rotation>>>().is_empty());
+    }
+    app.world_mut().resource_mut::<Rides>().controlled(owner, 900).unwrap().ending = true;
+    assert!(matches!(send(&mut app, 900, 3, &heading), CompanionResponse::Failure { .. }));
 }
 
 impl Ride {
