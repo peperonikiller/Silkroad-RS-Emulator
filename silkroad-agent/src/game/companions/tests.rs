@@ -602,6 +602,12 @@ impl Game {
         entity
     }
 
+    fn shared_drop(&mut self, uid: u32, item: Item, party: u32) -> Entity {
+        let ground = self.drop_item(uid, 1000., item, None);
+        self.app.world_mut().get_mut::<Drop>(ground).unwrap().shared_party = Some(party);
+        ground
+    }
+
     /// Enough time for a pet to reach what it walks to.
     fn walk(&mut self) {
         for _ in 0..20 {
@@ -1380,6 +1386,140 @@ fn a_stray_number_is_no_pet_but_a_stored_or_unknown_one_stays_locked() {
     game.use_scroll(owner);
     assert!(matches!(sent(&peer)[..], [Sent::Used(false)]));
     assert!(game.app.world().resource::<Pending>().0.is_empty());
+}
+
+#[test]
+fn pickup_pet_delivers_winter_snowflakes_in_party_order() {
+    use crate::game::events::seasonal::{simulate_final_wave, Seasonal};
+
+    let mut game = Game::new();
+    let flake = item(28244, TypeId(3, 3, 9, 0), 1);
+    let (owner, peer) = game.join(1, &[(17, scroll()), (18, flake)]);
+    let (mate, _other) = game.join(2, &[(18, flake)]);
+    game.use_scroll(owner);
+    let pet = game.shown(owner).unwrap();
+    sent(&peer);
+    game.app.init_resource::<Seasonal>();
+    let party = Parties::for_test(&[owner, mate], 2);
+    let share = party.loot_party(owner).unwrap();
+    game.app.insert_resource(party);
+
+    let ground = game.shared_drop(9001, flake, share);
+    game.send(owner, collect(pet, 9001));
+    game.walk();
+    assert!(!game.app.world().get::<Drop>(ground).unwrap().claimed, "winter is inactive");
+    sent(&peer);
+
+    simulate_final_wave(game.app.world_mut());
+    let count = |game: &Game, entity| {
+        let bag = game.app.world().get::<PlayerInventory>(entity).unwrap();
+        bag.get_item_at(bag_slot(bag, 18)).unwrap().stack_size()
+    };
+    for (uid, expected) in [(9001, [2, 1]), (9002, [2, 2])] {
+        let drop = if uid == 9001 { ground } else { game.shared_drop(uid, flake, share) };
+        game.send(owner, collect(pet, uid));
+        game.walk();
+        assert_eq!([count(&game, owner), count(&game, mate)], expected);
+        assert!(game.app.world().get_entity(drop).is_err());
+        assert!(sent(&peer).iter().any(|m| matches!(m, Sent::Picked(None))));
+        game.send(owner, collect(pet, uid));
+        game.walk();
+        assert_eq!([count(&game, owner), count(&game, mate)], expected);
+    }
+    assert!(game.keeper(owner).get(PET).unwrap().bag.get(0).is_none());
+}
+
+#[test]
+fn shared_pet_pickup_respects_membership_and_player_bag_capacity() {
+    let mut game = Game::new();
+    let mut rubber = item(36260, TypeId(3, 3, 9, 0), 1);
+    let mut reference = rubber.reference.clone();
+    reference.common.id = "ITEM_ETC_E101216_RUBBER".into();
+    rubber.reference = Box::leak(Box::new(reference));
+    let (owner, peer) = game.join(1, &[(17, scroll())]);
+    let (mate, _other) = game.join(2, &[]);
+    let (outsider, _third) = game.join(3, &[]);
+    game.use_scroll(owner);
+    let pet = game.shown(owner).unwrap();
+    sent(&peer);
+    let party = Parties::for_test(&[outsider, mate], 2);
+    let share = party.loot_party(mate).unwrap();
+    game.app.insert_resource(party);
+    let ground = game.shared_drop(9001, rubber, share);
+    let visible_owner = |game: &Game, viewer| {
+        let world = game.app.world();
+        crate::game::visibility::drop_owner(
+            world.get::<Drop>(ground).unwrap(),
+            viewer,
+            world.get::<GameEntity>(viewer).unwrap(),
+            world.get::<Player>(viewer).unwrap(),
+            world.resource::<Parties>(),
+        )
+    };
+    assert_eq!(visible_owner(&game, owner), Some(u32::MAX));
+    assert_eq!(visible_owner(&game, mate), Some(game.app.world().get::<GameEntity>(mate).unwrap().unique_id));
+    let attempt = |game: &mut Game| {
+        game.send(owner, collect(pet, 9001));
+        game.walk();
+        sent(&peer)
+    };
+    assert!(attempt(&mut game).iter().any(|m| matches!(m, Sent::Picked(Some(0x1839)))));
+    assert!(!game.app.world().get::<Drop>(ground).unwrap().claimed);
+
+    let party = Parties::for_test(&[owner, mate], 2);
+    game.app.world_mut().get_mut::<Drop>(ground).unwrap().shared_party = party.loot_party(owner);
+    game.app.insert_resource(party);
+    assert_eq!(visible_owner(&game, owner), Some(game.app.world().get::<GameEntity>(owner).unwrap().unique_id));
+    for member in [owner, mate] {
+        let mut bag = game.app.world_mut().get_mut::<PlayerInventory>(member).unwrap();
+        while let Some(slot) = bag.empty_slot() {
+            bag.put_item_at(slot, potions(50)).unwrap();
+        }
+    }
+    assert!(attempt(&mut game).iter().any(|m| matches!(m, Sent::Picked(Some(0x1807)))));
+    assert!(!game.app.world().get::<Drop>(ground).unwrap().claimed);
+    let slot = bag_slot(game.app.world().get::<PlayerInventory>(mate).unwrap(), 18);
+    game.app.world_mut().get_mut::<PlayerInventory>(mate).unwrap().remove_from_slot(slot);
+    assert!(attempt(&mut game).iter().any(|m| matches!(m, Sent::Picked(None))));
+    assert!(game.app.world().get_entity(ground).is_err());
+    let bag = game.app.world().get::<PlayerInventory>(mate).unwrap();
+    assert_eq!(bag.get_item_at(slot).unwrap().reference.common.ref_id, 36260);
+    assert!(game.keeper(owner).get(PET).unwrap().bag.get(0).is_none());
+}
+
+#[test]
+fn shared_rewards_can_bypass_pet_storage_but_not_pickup_rules() {
+    let mut game = Game::new();
+    let (owner, peer) = game.join(1, &[(17, scroll())]);
+    let (mate, _other) = game.join(2, &[]);
+    game.use_scroll(owner);
+    let pet = game.shown(owner).unwrap();
+    sent(&peer);
+    let party = Parties::for_test(&[owner, mate], 2);
+    let share = party.loot_party(owner).unwrap();
+    game.app.insert_resource(party);
+    for (uid, obj) in [
+        (9001, item(40198, TypeId(3, 3, 9, 0), 1)),
+        (9002, item(35024, TypeId(3, 3, 8, 3), 1)),
+    ] {
+        let ground = game.shared_drop(uid, obj, share);
+        game.send(owner, collect(pet, uid));
+        game.walk();
+        assert!(sent(&peer).iter().any(|m| matches!(m, Sent::Picked(Some(0x1839)))));
+        assert!(!game.app.world().get::<Drop>(ground).unwrap().claimed);
+    }
+    let mut reward = item(24423, TypeId(3, 3, 3, 3), 1);
+    let mut reference = reward.reference.clone();
+    reference.common.id = "ITEM_EVENT_REVERSE_RETURN_SCROLL".into();
+    reward.reference = Box::leak(Box::new(reference));
+    reward.variance = Some(crate::game::loot::BOUND_REWARD);
+    let ground = game.shared_drop(9003, reward, share);
+    game.send(owner, collect(pet, 9003));
+    game.walk();
+    assert!(sent(&peer).iter().any(|m| matches!(m, Sent::Picked(None))));
+    let bag = game.app.world().get::<PlayerInventory>(owner).unwrap();
+    assert!(bag.items().any(|(_, item)| crate::game::loot::is_bound_reward(item)));
+    assert!(game.keeper(owner).get(PET).unwrap().bag.get(0).is_none());
 }
 
 #[test]

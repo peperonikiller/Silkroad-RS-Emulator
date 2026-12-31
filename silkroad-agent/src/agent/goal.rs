@@ -69,7 +69,7 @@ pub struct FollowingGoal {
 /// Local choice: the pause after each search for a way around a wall.
 const SEARCH_PAUSE: Duration = Duration::from_millis(500);
 
-/// Local choice: those without a client come this much closer than they have to, and keep a leg until
+/// Local choice: followers come this much closer than they have to, and keep a leg until
 /// its end is this far from the best place. A leg that ends in the tick of its start is never sent
 /// (`collect_movement_starts`), and a new one with every tick would be a B021 with every tick.
 const LEG: f32 = 10.;
@@ -641,7 +641,7 @@ pub(crate) fn apply_goal(
                     goal.reset();
                 } else if !rooted && distance_to_target > args.distance_squared {
                     let distance = args.distance_squared.sqrt();
-                    let behind = if client.is_none() { (distance - LEG).max(distance / 2.) } else { distance };
+                    let behind = (distance - LEG).max(distance / 2.);
                     let mut target_location = position.location().point_in_line_with_range(target_pos.location(), behind);
                     // Nobody else leads those without a client around the walls of a dungeon.
                     if client.is_none() && position.location().region().is_dungeon() && navmesh.separated(position, target_pos) {
@@ -658,7 +658,7 @@ pub(crate) fn apply_goal(
                     }
                     let good = |leg: &Moving| matches!(leg.parameter, MovementTarget::Location(end)
                         if end.to_location().0.distance2(target_location.0) < LEG * LEG);
-                    if client.is_none() && moving.is_some_and(good) {
+                    if moving.is_some_and(good) {
                         continue;
                     }
                     let height = match navmesh.footing(position.position(), target_location) {
