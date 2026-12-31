@@ -15,6 +15,25 @@ import { accounts,email } from "./accounts.mjs";
 import { brevo } from "./mail.mjs";
 import { world } from "./world.mjs";
 
+test("Discord terms and privacy are public HTML pages with reciprocal links",async t=>{
+    const dir=mkdtempSync(join(tmpdir(),"portal-policy-"));
+    t.mock.method(pg.Pool.prototype,"query",async()=>({rows:[{elevated:false}]}));
+    const app=await site({database:"postgres://127.0.0.1/unused",root:dir,dir,
+        settings:{server:1,publicHost:"test.invalid"},mailAdapter:{enabled:false},
+        observe:async()=>null,reply(res,status,data,type){Object.assign(res,{status,data,type})}});
+    t.after(async()=>{await app.close();rmSync(dir,{recursive:true,force:true})});
+    const terms="/community/discord-terms",privacy="/community/discord-privacy";
+    for(const [url,other] of [[terms,privacy],[privacy,terms]]){
+        for(const method of ["GET","HEAD"]){
+            const res={};
+            assert.equal(await app.handle({url,method,headers:{}},res,true),true);
+            assert.equal(res.status,200);
+            assert.equal(res.type,"text/html; charset=utf-8");
+            assert.ok(res.data.toString().includes('href="'+other+'"'));
+        }
+    }
+});
+
 test("account addresses normalize and reject invalid input",()=>{
     assert.equal(email(" Test@Example.Org "),"test@example.org");
     for(const v of ["bad","a..b@example.org","test@invalid","x@a.net\r\nBCC:fake"])assert.throws(()=>email(v));

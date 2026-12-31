@@ -243,6 +243,7 @@ export async function site({agent,settings,root,dir,observe,reply,jsonBody,mailA
     assets.set("/community/discord-callback.js","discord-callback.js");
     assets.set("/community/guide.css","guide.css");
     assets.set("/community/discord-privacy","discord-privacy.html");
+    assets.set("/community/discord-terms","discord-terms.html");
     const stopPurge=schedulePurge(pool);
     for(const path of guideImages)assets.set(path,path.slice("/community/".length));
     const sample=()=>observe().then(game.sample).catch(()=>{});
@@ -301,7 +302,7 @@ export async function site({agent,settings,root,dir,observe,reply,jsonBody,mailA
                 }else if(req.method==="GET" && path==="/community/launcher"){
                     limit("panel",360);
                     await panel(res);
-                }else if((req.method==="GET" || (req.method==="HEAD" && path==="/community/discord-privacy")) && assets.has(path)){
+                }else if((req.method==="GET" || (req.method==="HEAD" && ["/community/discord-privacy","/community/discord-terms"].includes(path))) && assets.has(path)){
                     const name=assets.get(path),type={html:"text/html",js:"text/javascript",css:"text/css",png:"image/png",svg:"image/svg+xml"}[name.split(".").at(-1)];
                     reply(res,200,readFileSync(new URL("./"+name,import.meta.url)),type+"; charset=utf-8");
                 }else{

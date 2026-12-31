@@ -69,7 +69,9 @@ The F10 cart belongs to one ten-minute game shop session. Opening a new session 
 
 ## Optional Discord integration
 
-Use the public website over HTTPS. Apply the game migration for community activity. On an existing website apply discord.sql once as the database owner. Fresh provisioning includes it. Keep the portal and agent on the same shard. Install the locked dependencies with npm ci --ignore-scripts --omit=dev.
+Use the public website over HTTPS. Review the public Terms of Service at /community/discord-terms and privacy policy at /community/discord-privacy before adding their full HTTPS URLs in the Discord Developer Portal. Customize the operator, support links and service rules for your deployment.
+
+Apply the game migration for community activity. On an existing website apply discord.sql once as the database owner. Fresh provisioning includes it. Keep the portal and agent on the same shard. Install the locked dependencies with npm ci --ignore-scripts --omit=dev.
 
 Create a Discord application, add the exact HTTPS redirect /community/discord/callback on the public host, and leave the Interactions Endpoint URL empty. Run Discord-Setup.ps1 locally as the Windows account hosting the website. Supply -GuildId for the server and -StatsId, -StatusId and -GlobalsId for the three text channels. The form reads the public host from community.json. Invite the bot with bot and applications.commands scopes. Only View Channels and Send Messages are needed, with no privileged intents. Restrict those permissions to the intended channels. The protected settings stay in the Windows user's SMC directory. The website reloads them automatically.
 
