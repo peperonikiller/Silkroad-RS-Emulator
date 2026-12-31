@@ -56,6 +56,7 @@ fn catalog() -> Catalog {
         (15, "ITEM_CH_SWORD_13_B_RARE", 38),
         (16, "ITEM_CH_SWORD_01_A_DEF", 1),
         (17, "ITEM_CH_SWORD_21_A_RARE", 61),
+        (83, "ITEM_CH_SWORD_05_A", 13),
     ] {
         let mut weapon = def(id, name, 1, 1);
         weapon.common.type_id = TypeId(3, 1, 6, 2);
@@ -63,7 +64,13 @@ fn catalog() -> Catalog {
         weapon.standard_exchange_flags = id != 16;
         weapon.durability_range = [50, 100];
         weapon.repair_cost = 90;
+        if id == 83 {
+            weapon.price = 150_000;
+        }
         defs.push(weapon);
+    }
+    for (i, kind) in ["EARTH", "WATER", "FIRE", "WIND"].iter().enumerate() {
+        defs.push(def(84 + i as u32, &format!("ITEM_ETC_ARCHEMY_ELEMENT_{kind}_05"), 5, 10));
     }
     let mut attr = def(19, "ITEM_ETC_ARCHEMY_ATTRSTONE_PA_01", 2, 20);
     attr.params = [1, 0x0A141E00, 0x05230000, 50];
@@ -313,6 +320,44 @@ fn official_dismantle_consumes_one_destroyer_and_only_the_selected_sword() {
     automatic_rondo(&mut inv, &mut selected, data).unwrap();
     assert_eq!([1, 2, 3, 4, 8, 9, 14].map(|id| count(&inv, id)), [1, 1, 1, 1, 2, 0, 1]);
     assert!(super::super::inputs(&inv, &[50]).is_err());
+}
+
+#[test]
+fn classic_destroyer_quotes_follow_base_price() {
+    for (price, cost) in [
+        (15_250, 1),
+        (19_999, 1),
+        (20_000, 2),
+        (38_750, 2),
+        (150_000, 8),
+        (500_000, 26),
+        (1_724_000, 87),
+        (5_614_000, 281),
+        (8_268_000, 414),
+        (9_142_000, 458),
+    ] {
+        assert_eq!(destroyer_rondos(price), Ok(cost));
+    }
+    assert_eq!(destroyer_rondos(u64::MAX), Err(Invalid));
+}
+
+#[test]
+fn classic_dismantle_debits_the_full_quote_and_preserves_degree_yields() {
+    let data = catalog();
+    let mut inv = Inventory::new(49);
+    place(&mut inv, data, 17, 9, 7);
+    place(&mut inv, data, 18, 83, 1);
+    let mut selected = super::super::inputs(&inv, &[18]).unwrap();
+    assert_eq!(automatic_rondo(&mut inv, &mut selected, data), Err(Invalid));
+    assert_eq!(process_with(&mut inv, &[17, 18], data, &mut rand::rng()), Err(Invalid));
+    assert!(inv.changes().is_empty());
+    assert_eq!([9, 83].map(|id| count(&inv, id)), [7, 1]);
+
+    place(&mut inv, data, 25, 9, 2);
+    let mut selected = super::super::inputs(&inv, &[18]).unwrap();
+    automatic_rondo(&mut inv, &mut selected, data).unwrap();
+    assert_eq!([9, 83].map(|id| count(&inv, id)), [1, 0]);
+    assert_eq!([84, 85, 86, 87].map(|id| count(&inv, id)), [5; 4]);
 }
 
 #[test]

@@ -4,7 +4,9 @@ Roadmap priority 4. The agent handles the six request families below. Local veri
 
 ## Official Disjoint and Dismantle
 
-The 1.701 Y window sends the selected targets only. For example, processing two Straw in a single stack sent 7155 method 1 with one slot. Confirming a Copper Sword sent 7157 with just the sword slot. The server charges Void Rondos for the material quantity or Destroyer Rondos for the equipment degree, scanning bag slots in ascending order. It checks the costs and space for all rewards before committing. Explicit Rondo requests still use the selected stack. Advanced dismantling still needs an explicit advanced Rondo.
+The 1.701 Y window sends the selected targets only. For example, processing two Straw in a single stack sent 7155 method 1 with one slot. Confirming a Copper Sword sent 7157 with just the sword slot. The server scans bag slots in ascending order for Void Rondos (materials) or Destroyer Rondos (equipment). It checks the costs and space for all rewards before committing. Explicit Rondo requests still use the selected stack. Advanced dismantling still needs an explicit advanced Rondo.
+
+Classic Dismantle charges `1 + floor(base item price / 20,000)` Destroyer Rondos (ItemData column 26, zero-based). Degree controls the element yields. The official 1.711 window quoted 1 and 2 for degree-three swords priced at 15,250 and 38,750, 26 for the 500,000 Lord’s Sword and 458 for the 9,142,000 Reaper Ghost Sword.
 
 ## Feather Pen of Fortune
 

@@ -285,6 +285,12 @@ fn dissolve(
     Ok(total)
 }
 
+// Classic Dismantle quotes one Destroyer Rondo plus one per full 20,000 gold
+// of base price, independent of degree and the NPC resale value.
+fn destroyer_rondos(price: u64) -> Result<u16, ProcessError> {
+    u16::try_from(1 + price / 20_000).map_err(|_| Invalid)
+}
+
 fn dismantle(
     gear: Item,
     high: bool,
@@ -329,8 +335,8 @@ fn dismantle(
         return Ok(cost);
     }
 
-    // One Destroyer Rondo per degree yields that many of each element and
-    // one independent chance at a uniformly selected same-degree stone.
+    let cost = destroyer_rondos(reference.price)?;
+    // Degree still controls element yields and the bonus stone pool.
     // Exclude event, token, and protection stone families.
     for kind in ["EARTH", "WATER", "FIRE", "WIND"] {
         let code = format!("ITEM_ETC_ARCHEMY_ELEMENT_{kind}_{degree:02}");
@@ -357,7 +363,7 @@ fn dismantle(
             rewards.push((stone, 1));
         }
     }
-    Ok(u16::from(degree))
+    Ok(cost)
 }
 
 pub(in crate::game) fn deposit(staged: &mut Inventory, product: Item, mut amount: u32, slots: &mut Vec<u8>) -> Result<(), ProcessError> {
