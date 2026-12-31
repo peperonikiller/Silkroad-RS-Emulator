@@ -106,7 +106,7 @@ More about kits, cures and states:
 - Moving an item between the bags is one transaction. Both bags are locked until it is stored. A rejected change leaves both as they were. If the answer of the database is lost, both stay locked and the player is disconnected.
 - A dropped item appears only after the change is stored, even if the player left in the meantime.
 - Pickup follows the same rules as by hand: owner, party share, quest item and room. A party share of the pet's owner goes into the pet. The share of another member goes into that member's own bag. Gold goes to the owner.
-- A pet's time starts at the first summon and runs in real time. The pet leaves when it ends. If its bag still holds items it can be summoned again, but only to take them out.
+- A pet's time starts at the first summon and runs in real time. The pet leaves when it ends. If its bag still holds items it can be summoned again, but only to take them out. An expired pet can withdraw into an empty slot or top up a matching stack with space. A full matching stack would swap the two stacks, so the server refuses that move until the owner extends the pet's time.
 - If the pets of a character cannot be loaded, the character still joins and every used scroll is refused. Then nothing tells a used scroll from a new one.
 - A scroll can hold a number that never belonged to a pet of its character. Such a scroll counts as unused, and its first use replaces the number and makes an empty pet. Until then it still cannot be sold or traded. If the pet exists but its data cannot be read, the scroll stays locked with `1803`.
 
@@ -312,6 +312,7 @@ The game data contains 69 pickup pet scrolls. Six of them, items 35579 to 35584,
 6. Teleport with the pet out. Log out with items in it, log in and summon it.
 7. With an active pickup pet carrying an item, try to sell, drop, store and trade its scroll. All must fail. Dismiss it, deposit the scroll and switch characters on the same account. Verify the name in storage, withdraw, summon and check its bag. Reconnect and repeat the bag check. Empty the bag, dismiss the pet and sell the scroll. Check that no buyback entry appears and the pet stays gone after login.
 8. Use the time extension on the scroll while the pet is out and while it is away.
+9. Give a Monkey three small MP potions. Keep stacks of 50 and 48 in the player bag. After expiry, summon the Monkey and move its three onto the 50. Both counts should stay put. Moving them onto the 48 should leave one in the pet and 50 in the bag. Move the last potion into an empty player slot and check both bags after reconnecting.
 
 For transports the switch `jobs` must be on too, which is the default:
 

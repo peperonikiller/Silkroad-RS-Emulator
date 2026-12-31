@@ -217,6 +217,28 @@ fn a_pet_carries_no_scrolls_and_an_expired_pet_takes_nothing() {
 }
 
 #[test]
+fn expired_pickup_pet_can_only_reduce_its_stack_on_withdrawal() {
+    let bag = main_bag(&[(17, potions(50)), (18, potions(48))]);
+    let mut monkey = pet();
+    monkey.bag.set(0, Some(potions(3)));
+    let withdraw = |inventory_slot| Operation::WithdrawPetItem { pet: 1, pet_slot: 0, inventory_slot };
+
+    // While active, a full matching stack swaps with the pet's stack.
+    let (swapped, active) = plan(&bag, monkey.clone(), withdraw(17)).unwrap();
+    assert_eq!(swapped.get_item_at(bag_slot(&swapped, 17)).unwrap().stack_size(), 3);
+    assert_eq!(active.bag.get(0).unwrap().stack_size(), 50);
+
+    monkey.expires_at = unix_now() - 1;
+    assert!(matches!(plan(&bag, monkey.clone(), withdraw(17)), Err(Error::Unusable)));
+    let (merged, remaining) = plan(&bag, monkey, withdraw(18)).unwrap();
+    assert_eq!(merged.get_item_at(bag_slot(&merged, 18)).unwrap().stack_size(), 50);
+    assert_eq!(remaining.bag.get(0).unwrap().stack_size(), 1);
+    let (emptied, done) = plan(&merged, remaining, withdraw(19)).unwrap();
+    assert_eq!(emptied.get_item_at(bag_slot(&emptied, 19)).unwrap().stack_size(), 1);
+    assert!(done.bag.get(0).is_none());
+}
+
+#[test]
 fn picked_up_stacks_fit_completely_or_not_at_all() {
     let mut bag = PetBag::new(2);
     bag.set(1, Some(potions(40)));
