@@ -56,6 +56,8 @@ Five more titles come from an item. Column 119 of the item names the code of the
 | 41341 Crest of Charge | 17 | 28 days | the same |
 | 44137 | 284 | 10 days | Recipe 165 of scroll 44116 |
 
+The inventory loader treats the survival arena crests (`3/3/12/9`) and the crafted crest (`3/3/12/10`) as consumables. To check login, carry item 44137 in a bag slot and enter the world twice. Both times the bag should contain the same unused crest. Before the subtype was mapped, character selection failed with 61045.
+
 The client sends the ordinary item use `704C` with slot and type and nothing after it, as for every item without a branch of its own in the writer. For the remaining titles no achievement, item, quest or other table of the client names a source.
 
 ## Rules

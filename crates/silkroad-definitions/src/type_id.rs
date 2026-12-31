@@ -595,6 +595,7 @@ pub enum ObjectConsumableEvent {
     ForgottenWorld,
     ChargeGold,
     Survival,
+    MasteryCrest = 10,
 }
 
 #[derive(IntoPrimitive, TryFromPrimitive, Copy, Clone, Eq, PartialOrd, PartialEq)]
