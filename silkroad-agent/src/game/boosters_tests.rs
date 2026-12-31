@@ -50,8 +50,15 @@ fn berserk_look_scroll_spends_one_and_never_grants_a_combat_bonus() {
         running.start(boosts);
         assert_eq!(running.longer_berserk(NOW).as_secs(), 0);
         assert_eq!(running.raise(Kind::Experience, 100, NOW), 100);
-        assert_eq!(plan(&mut bag, &request, 20, BerserkLevel(0), false, &running, NOW), Err(codes::ALREADY_IN_USE));
-        assert_eq!(left(&bag), 1);
+        let later = NOW + 120_000;
+        let Reply::Boost { boosts, .. } = plan(&mut bag, &request, 20, BerserkLevel(0), false, &running, later).unwrap()
+        else { panic!("expected a replacement") };
+        assert_eq!(left(&bag), 0);
+        assert_eq!(running.running[0].until, NOW + seconds as i64 * 1000, "unchanged before commit");
+        assert!(bag.progress == Some(Progress::Boost(boosts.clone())));
+        running.start(boosts);
+        assert_eq!(running.running.len(), 1);
+        assert_eq!(running.running[0].until, later + seconds as i64 * 1000);
     }
     for (id, params) in [(9259, [1, 60, 300, -1]), (41201, [6, 0, -1, -1]), (41201, [5, 3600, -1, -1])] {
         assert!(look::effect(made(id, TypeId(3, 3, 13, 13), params, 0, 0).reference, NOW).is_none());
@@ -354,10 +361,18 @@ async fn the_database_keeps_a_running_scroll() -> Result<(), sqlx::Error> {
     assert!(!write_refill(&mut tx, 1, NOW).await?, "taken");
     let appearance = boost(Kind::BerserkLook, 41201, NOW + 3600000);
     assert!(appearance.write(&mut tx, 1, NOW).await?);
-    assert!(!look::remove(&mut tx, 1, Boost { until: NOW, ..appearance }).await?);
-    assert!(!look::remove(&mut tx, 2, appearance).await?);
-    assert!(look::remove(&mut tx, 1, appearance).await?);
+    let renewed = Boost { until: appearance.until + 60_000, ..appearance };
+    assert!(renewed.write(&mut tx, 1, NOW + 60_000).await?);
     assert!(!look::remove(&mut tx, 1, appearance).await?);
+    let replacement = Boost { item: 41202, until: renewed.until + 1000, ..renewed };
+    assert!(replacement.write(&mut tx, 1, NOW + 61_000).await?);
+    assert!(!look::remove(&mut tx, 1, renewed).await?);
+    let look_query = query.replace("kind = 1", "kind = 7");
+    let saved = sqlx::query_as(&look_query).fetch_one(&mut *tx).await?;
+    assert_eq!(Boost::stored(saved), Some(replacement));
+    assert!(!look::remove(&mut tx, 2, replacement).await?);
+    assert!(look::remove(&mut tx, 1, replacement).await?);
+    assert!(!look::remove(&mut tx, 1, replacement).await?);
     tx.rollback().await
 }
 

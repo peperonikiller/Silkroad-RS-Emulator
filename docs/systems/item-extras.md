@@ -82,11 +82,13 @@ The 1.696 client spells these item codes `WHAN_LOOK_CHANGE`. The item type is 3/
 | 7,200 seconds | 41420–41422 | 41426–41428 |
 | 10,800 seconds | 41423–41425 | 41429–41431 |
 
-Use the item from the bag with `704C` outside Berserk mode (UI text 5551). The effect changes only the appearance during Berserk (5553). It grants no gauge, time or damage. The item debit and timed effect share one transaction. The server allows one appearance at a time and uses the existing real-time expiry clock across reconnects. These last two rules follow the server’s scroll policy. Apply migration `20270101000200_berserk_look.sql` before using the feature.
+Use the item from the bag with `704C` outside Berserk mode (UI text 5551). The effect changes only the appearance during Berserk (5553). It grants no gauge, time or damage. The item debit and timed effect share one transaction. The official client asks for confirmation before replacing an active look. After confirmation a successful checkout consumes one scroll and replaces the appearance with the new scroll’s full duration. Using the same look again restarts its timer. Unused time is discarded. The new expiry survives reconnects. The owner and observers receive the old `30BF` end before the new `30BF` start. Apply migration `20270101000200_berserk_look.sql` before using the feature.
 
 The owner and nearby observers receive `30BF` with the character ID, state `14` hex, on byte 1, item ID and remaining seconds (`00DDA3E0`). Clicking the icon of kind `15` hex sends `7619` with bytes `14 00` and the item ID. Cancellation removes only the sender’s matching appearance and checks the stored expiration to protect a newer use. Expiry or committed cancellation sends `30BF` with the same state, byte 0 and the item ID.
 
-For verification with official 1.696, use 41201 outside Berserk, check one scroll was spent and try another while the first runs. Enter Berserk and compare the appearance with a nearby observer. Rejoin within the hour and check the remaining time. Click the icon, repeat the request and reconnect. Check the appearance stays off and the gauge and other boosts are unchanged. Check expiry separately.
+Claude confirmed in official 1.696 that 41201 spent one scroll and showed a timed icon that survived reconnect. During Berserk both players saw the penguin. Cancelling the icon ended the look, while the running Berserk kept its figure until it ended. The earlier server refused a second scroll despite the replacement prompt.
+
+For retest, use 41201 outside Berserk. Decline a second use, then confirm it after the timer drops. Expect exactly one more scroll spent and a fresh hour. Repeat with a different appearance, check the observer and reconnect. Test expiry separately.
 
 ## Not built
 

@@ -82,6 +82,13 @@ pub(crate) enum Kind {
     BerserkLook = 7,
 }
 
+impl Kind {
+    // The official client asks for confirmation before discarding the current look.
+    fn replaceable(self) -> bool {
+        self == Kind::BerserkLook
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Boost {
     budget: tickets::Budget,
@@ -181,8 +188,7 @@ impl Boosters {
         self.running.extend(boosts);
     }
 
-    /// One of each kind at a time. The client itself refuses the same scroll a second time
-    /// (00887C4C), and the item data leaves out that a scroll adds to a booster.
+    /// Ordinary boosts cannot be replaced. WHAN restarts with the new scroll's duration.
     fn blocks(&self, boosts: &[Boost], now: i64) -> bool {
         self.running.iter().any(|old| old.until > now && boosts.iter().any(|new| tickets::incompatible(old,new)))
     }
@@ -517,7 +523,7 @@ impl Boost {
         Some(Self { budget:tickets::Budget{day,spent,carry,hit},kind, item: item as u32, percent: percent as u32, refills: refills as u8, until })
     }
 
-    /// False when the stored one still runs, so that no transaction shortens it.
+    /// Only a confirmed appearance change may replace a still-running row.
     pub(in crate::game) async fn write(
         &self,
         connection: &mut sqlx::PgConnection,
@@ -528,7 +534,9 @@ impl Boost {
             "INSERT INTO character_boosters AS stored(character_id, kind, item_ref_id, percent, expires_at_ms, refills)
              VALUES ($1, $2, $3, $4, $5, $7)
              ON CONFLICT(character_id, kind) DO UPDATE SET item_ref_id = EXCLUDED.item_ref_id,
-             percent = EXCLUDED.percent, expires_at_ms = EXCLUDED.expires_at_ms, refills = EXCLUDED.refills, ticket_day=0,ticket_spent=0,ticket_carry=0,ticket_hit=0 WHERE stored.expires_at_ms <= $6",
+             percent = EXCLUDED.percent, expires_at_ms = EXCLUDED.expires_at_ms, refills = EXCLUDED.refills,
+             ticket_day=0,ticket_spent=0,ticket_carry=0,ticket_hit=0
+             WHERE stored.expires_at_ms <= $6 OR $8",
         )
         .bind(character)
         .bind(self.kind as i16)
@@ -537,6 +545,7 @@ impl Boost {
         .bind(self.until)
         .bind(now)
         .bind(i16::from(self.refills))
+        .bind(self.kind.replaceable())
         .execute(connection)
         .await?;
         Ok(written.rows_affected() == 1)

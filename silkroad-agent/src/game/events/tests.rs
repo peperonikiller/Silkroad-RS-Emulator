@@ -74,7 +74,7 @@ fn full(first: Item) -> PlayerInventory {
 
 #[test]
 fn socks_spend_one_item_and_only_commit_a_complete_exchange() {
-    use silkroad_protocol::christmas::{SockReply, NPC_MENU_BIT_SOCKS};
+    use silkroad_protocol::christmas::SockReply;
     let gift = Reward::item("POTION", 1, 1.0);
     let sock = |n| ticket(3657, christmas::SOCK, n);
     let live = full(sock(1));
@@ -92,8 +92,10 @@ fn socks_spend_one_item_and_only_commit_a_complete_exchange() {
     assert_eq!(held(&draft)[0], (17, 3657, 1));
     assert_eq!(draft.gold.amount(), 30);
     let mask = christmas::menu(5, true);
-    assert_eq!(mask, 5 | (1 << NPC_MENU_BIT_SOCKS));
+    // The fortress manager bit (0x15) is independent of the socks entry (0x15).
+    assert_eq!(mask, 5 | (1 << 0x11));
     assert_eq!(christmas::menu(mask, false), 5);
+    assert_eq!(christmas::menu(mask | (1 << 0x15), false), 5 | (1 << 0x15));
     assert!(!Doors::at(&GameConfig::default(), at("2026-12-25 12:00")).socks);
 }
 

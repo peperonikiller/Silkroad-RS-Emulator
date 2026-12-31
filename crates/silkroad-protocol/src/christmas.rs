@@ -2,8 +2,8 @@
 use skrillax_packet::Packet;
 use skrillax_serde::{ByteSize, Deserialize, Serialize};
 
-/// B045 menu entry (00D1F5B0).
-pub const NPC_MENU_BIT_SOCKS: u8 = 0x15;
+/// 00D19AD8 tests bit 0x11 to add entry 0x15. Entry 21 dispatches 70ED at 00D2CEBD.
+pub const NPC_MENU_BIT_SOCKS: u8 = 0x11;
 
 /// 00D47DA0. The selected NPC and the item are implicit.
 #[derive(Clone, Copy, Debug, Packet, Serialize, Deserialize, ByteSize, PartialEq, Eq)]

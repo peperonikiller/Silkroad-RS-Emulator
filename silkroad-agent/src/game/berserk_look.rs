@@ -183,11 +183,27 @@ fn berserk_look_reaches_the_owner_and_new_observers_then_ends_once() {
     app.update();
     assert!(a.sent().is_none());
     assert!(matches!(next(&b), UpdatedState::BerserkLook(BerserkLookState::Active { item: 41201, .. })));
+    // Both the same look with a new expiry and a different look replace the old icon.
+    for item in [41201, 41202] {
+        app.world_mut().get_mut::<Boosters>(owner).unwrap().start(vec![Boost {
+            kind: Kind::BerserkLook, item, until: current_unix_ms() + 3_600_000,
+            percent: 1, refills: 0, budget: Default::default(),
+        }]);
+        app.update();
+        app.update();
+        for peer in [&a, &b] {
+            assert!(matches!(next(peer), UpdatedState::BerserkLook(BerserkLookState::Ended { item: 41201 })));
+            assert!(matches!(next(peer), UpdatedState::BerserkLook(BerserkLookState::Active {
+                item: shown, seconds: 3595..=3600
+            }) if shown == item));
+            assert!(peer.sent().is_none());
+        }
+    }
     app.world_mut().get_mut::<Boosters>(owner).unwrap().running[0].until = 0;
     app.update();
     app.update();
     for peer in [&a, &b] {
-        assert!(matches!(next(peer), UpdatedState::BerserkLook(BerserkLookState::Ended { item: 41201 })));
+        assert!(matches!(next(peer), UpdatedState::BerserkLook(BerserkLookState::Ended { item: 41202 })));
         assert!(peer.sent().is_none());
     }
 }
