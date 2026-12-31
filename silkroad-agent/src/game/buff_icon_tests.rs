@@ -163,6 +163,90 @@ fn a_loading_viewer_gets_one_current_monster_route_and_no_stale_motion() {
 }
 
 #[test]
+fn entering_view_during_a_directional_run_shows_the_active_leg_across_the_region_edge() {
+    use silkroad_game_base::Heading;
+    use silkroad_protocol::movement::{MovementDestination, PlayerMovementResponse};
+
+    let mut app = field();
+    let (runner, own) = join(&mut app, BEARER, 1830.);
+    let (viewer, peer) = join(&mut app, 5002, 2350.);
+    let mut run = Moving::new(MovementTarget::Direction(Heading(0.)));
+    // The runner has already covered 70 units of a 400-unit leg.
+    run.direction_waypoint = Some(place(2160.).position());
+    app.world_mut().entity_mut(runner).insert(run);
+    app.update();
+    assert!(peer.sent().is_none());
+
+    app.world_mut().entity_mut(viewer).insert(place(2290.));
+    app.update();
+    let mut seen = Vec::new();
+    let mut ended = false;
+    let mut routes = Vec::new();
+    while let Some(packet) = peer.sent() {
+        if packet.as_packet::<GroupEntitySpawnEnd>().is_some() {
+            ended = true;
+        }
+        if let Some(route) = packet.as_packet::<PlayerMovementResponse>() {
+            assert!(ended, "route arrived before the runner was announced");
+            routes.push(*route);
+        }
+        if let Some(group) = packet.as_packet::<GroupEntitySpawnData>() {
+            for entry in &group.content {
+                if let GroupSpawnDataContent::Spawn {
+                    data: EntityTypeSpawnData::Character { unique_id: BEARER, movement, .. },
+                } = entry {
+                    seen.push(*movement);
+                }
+            }
+        }
+    }
+    assert!(matches!(seen.as_slice(), [EntityMovementState::Moving {
+        movement_type: MovementType::Running, region: 1, x: 240, y: 0, z: 1000,
+    }]), "new observer saw {seen:?}");
+    assert_eq!(routes.len(), 1);
+    let route = &routes[0];
+    assert_eq!(route.player_id, BEARER);
+    let start = route.source_position.unwrap();
+    assert_eq!((start.region, start.x, start.z), (0, 18300, 10000));
+    assert!(matches!(route.destination, MovementDestination::Location { region: 1, x: 240, z: 1000, .. }));
+    app.update();
+    assert!(peer.sent().is_none(), "route repeated on the next tick");
+    assert!(!std::iter::from_fn(|| own.sent()).any(|p| p.as_packet::<PlayerMovementResponse>().is_some()));
+}
+
+#[test]
+fn a_new_observer_gets_no_extra_route_while_loading_or_during_a_refresh() {
+    use silkroad_game_base::Heading;
+    use silkroad_protocol::movement::PlayerMovementResponse;
+
+    for case in ["loading", "refresh", "dead", "no waypoint"] {
+        let mut app = field();
+        let (runner, _own) = join(&mut app, BEARER, 1830.);
+        let (viewer, peer) = join(&mut app, 5002, 2350.);
+        let mut run = Moving::new(MovementTarget::Direction(Heading(0.)));
+        if case != "no waypoint" {
+            run.direction_waypoint = Some(place(2160.).position());
+        }
+        app.world_mut().entity_mut(runner).insert(run);
+        app.update();
+        match case {
+            "loading" => app.world_mut().get_mut::<Player>(viewer).unwrap().character.state = SpawningState::Loading,
+            "refresh" => app.world_mut().get_mut::<Moving>(runner).unwrap().set_changed(),
+            "dead" => { app.world_mut().entity_mut(runner).insert(Dead); }
+            _ => {}
+        }
+        app.world_mut().entity_mut(viewer).insert(place(2290.));
+        app.update();
+        let mut announced = false;
+        while let Some(packet) = peer.sent() {
+            announced |= packet.as_packet::<GroupEntitySpawnEnd>().is_some();
+            assert!(packet.as_packet::<PlayerMovementResponse>().is_none(), "{case}");
+        }
+        assert!(announced, "{case}");
+    }
+}
+
+#[test]
 fn observers_see_normal_attack_timing_on_a_speed_buffed_player() {
     check_observer_speed(None, 88.5);
     check_observer_speed(Some(Duration::from_secs(30)), 177.0);
