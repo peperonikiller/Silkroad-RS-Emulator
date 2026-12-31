@@ -15,6 +15,27 @@ Still, the `Media.pk2` file from an install provides the specifically available 
 - Every definition must validate against the Media catalogue: item codes must exist, monsters in assignments must be
   known, and gold/equipment generators must be able to produce output for every applicable monster level.
 
+## Monster level gap
+
+Under `[game.loot]`, `monster-drop-level-gap = 6` permits ordinary loot when the credited
+character is at most six levels above the monster. A level 8 player can loot a level 2 monster.
+At level 9 the same kill yields no ordinary items or gold. A stronger monster remains eligible.
+The comparison uses the current level before the kill's XP, even after a player has lost a level.
+For shared loot the winning party's credited killer determines eligibility before distribution.
+
+This check precedes the ordinary, fixed and extra loot rolls, including level tokens.
+It also applies to sealed runes, Dimension Holes, Forgotten World talismans and hunting specialty
+boxes. Character-only draws keep their original odds for the five `ITEM_EVENT_` rewards above
+the cutoff. A blocked rune gives no replacement draw. The check does not
+change the existing quest objective, event, XP, battlefield completion or player drop rules.
+A quest or event can still have its own eligibility limits.
+
+The July 2025 shard backup contains `_SharedContentConfig` row 4100,
+`MONSTER_DROP_LEVEL_GAP`, with value 6. Vanguard separately specifies 9 and enables
+`BYPASS_GAP_UNIQUES_DROPS`. The owner selected the shard limit for every rank, including
+Giants, Uniques, Unique2 and party variants. The backups establish the settings. The inclusive
+comparison and exceptions are local policy pending retail confirmation.
+
 ## Ruby and Jade Tablets
 
 The 12 recipe pools in `tablets.ron` remain a fixture for guaranteed pickup tests. The live

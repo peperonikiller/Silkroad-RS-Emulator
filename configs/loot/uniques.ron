@@ -1,5 +1,5 @@
 // LOCAL: owner-set loot for Uniques. Official iSRO rates are unknown.
-// Runs for every Unique kill, except Uniques that another monster summoned.
+// Runs for eligible Unique kills, except Uniques that another monster summoned.
 // These rolls replace the named pools of the level profile. Counts ignore the world rate,
 // party and rarity multipliers. Gold amounts and plus levels keep the Unique bonus.
 (

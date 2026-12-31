@@ -448,6 +448,8 @@ pub(crate) struct LootConfig {
     pub(crate) directory: String,
     /// Global multiplier on expected successful pool selections.
     pub(crate) rate: f64,
+    /// Maximum levels the credited killer may exceed the monster for ordinary loot.
+    pub(crate) monster_drop_level_gap: u8,
     /// Roll white stats and blue options on monster equipment, with local odds.
     pub(crate) local_drop_stats: bool,
 }
@@ -457,6 +459,7 @@ impl Default for LootConfig {
         Self {
             directory: String::from("configs/loot"),
             rate: 1.0,
+            monster_drop_level_gap: 6,
             local_drop_stats: true,
         }
     }

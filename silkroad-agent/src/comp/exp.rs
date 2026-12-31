@@ -140,6 +140,12 @@ impl Leveled {
         self.level
     }
 
+    /// Use the same level for death rewards in Update and PostUpdate. The signed
+    /// level change includes XP granted this tick and is reset in Last.
+    pub(crate) fn level_before_rewards(&self) -> u8 {
+        (i16::from(self.level) - self.leveled_up) as u8
+    }
+
     pub(crate) fn max_level_reached(&self) -> u8 {
         self.max_level
     }

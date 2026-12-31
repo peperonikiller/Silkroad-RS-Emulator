@@ -63,7 +63,7 @@ talisman-rate = 1.0
 - **Time.** The data has the warnings, but not the time. 1 to 180 minutes are possible.
 - **Unused gate.** It goes after 10 minutes.
 - **Empty copy.** It closes after 5 minutes, as in the other dungeons, and its gate goes too.
-- **Where the holes come from.** The quest texts tell of Dimension Pillars, of Envy inside them and of the holes that Envy keeps. The data has these monsters, but no places and no chances. An ordinary monster of level 35 to 110 outdoors leaves a pillar with the chance above. The pillar leaves Envy, and Envy always leaves one hole of its level band with random stars. At most 50 stand at once, each for 10 minutes. `pillar-chance = 0` turns this off.
+- **Where the holes come from.** The quest texts tell of Dimension Pillars, of Envy inside them and of the holes that Envy keeps. The data has these monsters, but no places and no chances. An ordinary monster of level 35 to 110 outdoors leaves a pillar with the chance above. The pillar leaves Envy, and Envy leaves one hole of its level band with random stars if the killer passes the [loot level check](../loot-tables.md#monster-level-gap). At most 50 stand at once, each for 10 minutes. `pillar-chance = 0` turns this off.
 - **Arrival.** The point halfway between the exit and the pillar beside it.
 - **Once.** That the ordinary monsters do not come back is a choice too. The number at each nest is `spawner.amount`.
 - **Entries.** The data names no limit a day. The list of the pillar has a field for it and shows 1.
