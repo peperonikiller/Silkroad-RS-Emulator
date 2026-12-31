@@ -16,8 +16,8 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 # Sent on a timer or once per mouse move. How often says nothing about the scene.
 PACED = {"2002", "7021", "7023", "7024", "3091"}
-# Starts with the ID of an object, which is different in every session.
-OBJECT_FIRST = {"7045", "7046", "704B"}
+# Starts with the ID of an object, a player or a party entry, which is different in every session.
+OBJECT_FIRST = {"703C", "7045", "7046", "704B", "7060", "706A", "706B", "7081", "7168"}
 # As long as the account or character name in it.
 NAMED = {"6103", "610A", "7001"}
 # A character enters the world with 7001. The sign-in belongs to the scene login only.
