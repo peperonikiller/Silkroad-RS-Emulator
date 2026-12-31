@@ -575,6 +575,9 @@ pub(crate) fn collect_movement_update(
             continue;
         };
 
+        // An idle turn must address the same vehicle as the preceding ride.
+        #[cfg(feature = "riding-horses")]
+        let game_entity = &rides.as_deref().map_or(*game_entity, |r| r.actor(entity, *game_entity));
         let packet = create_movement_packet(game_entity, update);
         collector.send_update(Update::update_all(entity, packet));
     }

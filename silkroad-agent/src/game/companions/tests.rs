@@ -1002,6 +1002,38 @@ fn a_pet_is_shown_once_and_leaves_with_its_window() {
 }
 
 #[test]
+fn pet_charm_only_animates_the_callers_pet_for_known_viewers() {
+    use silkroad_protocol::mounts::{COMPANION_CHARM, CompanionResponse};
+    use silkroad_protocol::world::Emote;
+    let mut game = Game::new();
+    game.app.add_systems(Update, super::charm::requests);
+    let (owner, peer) = game.join(1, &[(17, scroll())]);
+    let (viewer, other) = game.join(2, &[]);
+    let (_, distant) = game.join(3, &[]);
+    let object = *game.app.world().get::<GameEntity>(owner).unwrap();
+    game.app.world_mut().get_mut::<Visibility>(viewer).unwrap()
+        .entities_in_radius.insert(EntityReference(owner, object));
+    game.use_scroll(owner);
+    let uid = game.shown(owner).unwrap();
+    for p in [&peer, &other, &distant] { sent(p); }
+    let charm = |payload| CompanionRequest { vehicle: uid, operation: COMPANION_CHARM, payload };
+    let animations = |p: &DetachedPeer| {
+        std::iter::from_fn(|| p.sent()).filter_map(|p| p.into_packet::<Emote>().ok())
+            .map(|e| (e.uid, e.action)).collect::<Vec<_>>()
+    };
+    game.send(owner, charm(vec![]));
+    assert!(matches!(peer.sent().unwrap().into_packet::<CompanionResponse>(), Ok(CompanionResponse::Success { .. })));
+    assert_eq!(animations(&peer), [(uid, 1)]);
+    assert_eq!(animations(&other), [(uid, 1)]);
+    assert!(animations(&distant).is_empty());
+    for (player, client, payload) in [(viewer, &other, vec![]), (owner, &peer, vec![1])] {
+        game.send(player, charm(payload));
+        assert!(matches!(client.sent().unwrap().into_packet::<CompanionResponse>(), Ok(CompanionResponse::Failure { .. })));
+        assert!(animations(&peer).is_empty() && animations(&other).is_empty());
+    }
+}
+
+#[test]
 fn others_see_the_pet_and_a_loading_owner_gets_it_back_with_a_new_number() {
     let mut game = Game::new();
     let (owner, peer) = game.join(1, &[(17, scroll())]);
