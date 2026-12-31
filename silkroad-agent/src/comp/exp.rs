@@ -10,7 +10,9 @@ pub(crate) struct ExperienceGained {
     /// Negative after a death.
     pub(crate) exp: i64,
     pub(crate) sp_exp: u64,
-    pub(crate) trigged_level_up: bool,
+    /// The last level crossed by this gain, before later gains or a death.
+    pub(crate) new_level: Option<u8>,
+    pub(crate) stat_points: Option<u16>,
     pub(crate) from: Option<EntityReference>,
 }
 
@@ -43,7 +45,8 @@ impl Experienced {
             exp: exp as i64,
             sp_exp,
             from,
-            trigged_level_up: false,
+            new_level: None,
+            stat_points: None,
         });
     }
 
@@ -55,7 +58,8 @@ impl Experienced {
             exp: -(exp as i64),
             sp_exp: 0,
             from,
-            trigged_level_up: false,
+            new_level: None,
+            stat_points: None,
         });
     }
 
@@ -81,14 +85,34 @@ impl Experienced {
         true
     }
 
-    pub(crate) fn try_level_up(&mut self, required: u64) -> bool {
-        if self.consume_bar(required) {
-            if let Some(last) = self.experience_received.last_mut() {
-                last.trigged_level_up = true;
+    pub(crate) fn try_level_up(&mut self, required: u64, level: &mut Leveled) -> bool {
+        if !self.consume_bar(required) {
+            return false;
+        }
+        level.level_up();
+        if let Some(last) = self.experience_received.last_mut() {
+            last.new_level = Some(level.current_level());
+        }
+        true
+    }
+
+    /// Only first-time levels award points. Earlier gains that recovered lost
+    /// levels keep the balance before this award. A multi-level gain waits for
+    /// its last level before recording the balance for its single 0x3056.
+    pub(crate) fn record_level_points(&mut self, level: u8, before: u16, after: u16) {
+        for gain in &mut self.experience_received {
+            let Some(reached) = gain.new_level else { continue };
+            if gain.stat_points.is_some() {
+                continue;
             }
-            true
-        } else {
-            false
+            if reached < level {
+                gain.stat_points = Some(before);
+                continue;
+            }
+            if reached == level {
+                gain.stat_points = Some(after);
+            }
+            break;
         }
     }
 

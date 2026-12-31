@@ -371,11 +371,10 @@ pub(crate) fn apply_gain(
         let Some(required) = WorldData::level_exp(level.current_level()) else {
             break;
         };
-        if !experienced.try_level_up(required) {
+        let highest = level.max_level_reached();
+        if !experienced.try_level_up(required, level) {
             break;
         }
-        let highest = level.max_level_reached();
-        level.level_up();
         // The original STR, INT and free points survive a death, including on quest reload.
         if level.current_level() > highest {
             on_level(level.current_level());
@@ -385,17 +384,21 @@ pub(crate) fn apply_gain(
 
 pub(crate) fn reset_health_mana_on_level(
     mut level_up_events: MessageReader<LevelUpEvent>,
-    mut query: Query<(&mut StatPoints, &mut Health, &mut Mana, Option<&ActiveStatusEffects>, Option<&mut Player>)>,
+    mut query: Query<(&mut StatPoints, &mut Health, &mut Mana, Option<&ActiveStatusEffects>, Option<&mut Player>, Option<&mut Experienced>)>,
 ) {
     for event in level_up_events.read() {
-        let Ok((mut stats, mut health, mut mana, status, player)) = query.get_mut(event.target.0) else {
+        let Ok((mut stats, mut health, mut mana, status, player, experience)) = query.get_mut(event.target.0) else {
             continue;
         };
         if let Some(mut player) = player {
             let character = &mut player.character;
             character.beginner_mark = Player::beginner_mark(character.beginner_mark, event.level, character.max_level);
         }
+        let before = stats.remaining_points();
         stats.apply_level_up();
+        if let Some(mut experience) = experience {
+            experience.record_level_points(event.level, before, stats.remaining_points());
+        }
         let blue = status.map(|s| s.equipment).unwrap_or_default();
         let (h, m) = vital_limits(event.level, &stats, blue, status);
         if health.is_dead() {
@@ -467,7 +470,7 @@ pub(crate) mod tests {
 
             apply_gain(&mut level, &mut xp, &mut sp, cap, 45, 2, Some(mob), |l| levels.push(l));
             let gain = xp.experience_gains().last().unwrap();
-            assert_eq!((gain.exp, gain.sp_exp, gain.trigged_level_up), (0, 2, false));
+            assert_eq!((gain.exp, gain.sp_exp, gain.new_level), (0, 2, None));
             assert_eq!((xp.experience(), xp.sp_experience()), (full, 3));
 
             xp.lose(7, Some(mob));
@@ -477,6 +480,19 @@ pub(crate) mod tests {
             assert_eq!((level.current_level(), level.max_level_reached()), (cap, cap));
             assert_eq!(levels, [cap]);
         }
+    }
+
+    #[test]
+    fn one_gain_crossing_two_levels_reports_only_the_final_balance() {
+        let mut level = Leveled::new(138, 138);
+        let mut xp = Experienced::default();
+        xp.receive(200, 0, None);
+        assert!(xp.try_level_up(100, &mut level));
+        assert!(xp.try_level_up(100, &mut level));
+        xp.record_level_points(139, 5, 8);
+        xp.record_level_points(140, 8, 11);
+        let [gain] = xp.experience_gains() else { panic!("expected a single gain") };
+        assert_eq!((gain.new_level, gain.stat_points), (Some(140), Some(11)));
     }
 
     #[test]

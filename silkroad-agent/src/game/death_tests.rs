@@ -43,7 +43,7 @@ fn a_refund_can_restore_the_old_level_without_a_second_award() {
         assert_eq!((level.current_level(), xp.experience()), expected);
         assert_eq!((level.max_level_reached(), xp.sp_experience()), (140, 9));
         assert_eq!(xp.experience_gains().len(), 1);
-        assert!(!xp.experience_gains()[0].trigged_level_up);
+        assert_eq!(xp.experience_gains()[0].new_level, None);
     }
 }
 
@@ -67,7 +67,7 @@ fn earning_the_lost_level_again_grants_no_extra_stats() {
     crate::game::exp::apply_gain(&mut level, &mut xp, &mut sp, 140, 45, 2, None, |_| panic!("repeat stat award"));
     assert_eq!((level.current_level(), level.max_level_reached(), xp.experience()), (140, 140, 44));
     assert_eq!((sp.current(), xp.sp_experience()), (14, 1));
-    assert!(xp.experience_gains().last().unwrap().trigged_level_up);
+    assert_eq!(xp.experience_gains().last().unwrap().new_level, Some(140));
 }
 
 #[test]
