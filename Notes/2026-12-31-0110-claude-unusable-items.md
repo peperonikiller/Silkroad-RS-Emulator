@@ -26,11 +26,12 @@ Left out: 40379 (Faded Bead) has no source in the data and its amount is unknown
 
 ## Verification
 
-- Unit and packed data tests: every scroll, levels outside its range, nothing to take back, wrong targets, a commit that fails, and the other gender of every enabled piece of armor through degree 9. The full check result is in the pull request.
+- Unit and packed data tests: every scroll, levels outside its range, nothing to take back, wrong targets, a commit that fails, and the other gender of every enabled piece of armor through degree 9. Full check on the combined branch: 2,462 tests and all twelve recovery scenarios pass. Not run here: two winter boss tests (newer Media.pk2), one GM slot test, the portal files.
 - Official 1.696 client on the local server: 5942 and 6101 showed their two icons, 5921 filled the gauge from 2 to 5, 9229 asked for confirmation and turned a male helmet +3 into the female one, 40555 (levels 1 to 100) was refused at level 111 with the client's text and stayed, 40318 set both stats to 130 with 5,745 free points in the character window and in the database.
-- That try also showed that the changed armor was not saved. It is fixed and has a test for the saved change.
+- That try also showed that the changed armor was not saved. It is fixed and has a test for the saved change. Tried again on the fixed build: the female helmet is in the database.
+- The recovery scenario `-MonsterSync` still refused gold from a level 1 monster. The drop tables on main give it at 70%, so the scenario now ignores gold.
 - Not tried in the client: 9236 in the withdrawal window, 6098, 6099, 5915, and 24637 at level 41 to 50.
 
 ## Next
 
-Merge after `feature/job-equipment`. No migration.
+Merged together with `feature/job-equipment` in one pull request. No migration.
