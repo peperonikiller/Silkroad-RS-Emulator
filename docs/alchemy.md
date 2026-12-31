@@ -4,7 +4,9 @@ Roadmap priority 4. The agent handles the six request families below. Local veri
 
 ## Official Disjoint and Dismantle
 
-The 1.701 Y window sends the selected targets only. For example, processing two Straw in a single stack sent 7155 method 1 with one slot. Confirming a Copper Sword sent 7157 with just the sword slot. The server charges Void Rondos for the material quantity or Destroyer Rondos for the equipment degree, scanning bag slots in ascending order. It checks the costs and space for all rewards before committing. Explicit Rondo requests still use the selected stack. Advanced dismantling still needs an explicit advanced Rondo.
+The 1.701 Y window sends the selected targets only. For example, processing two Straw in a single stack sent 7155 method 1 with one slot. Confirming a Copper Sword sent 7157 with just the sword slot. The server scans bag slots in ascending order for Void Rondos (materials) or Destroyer Rondos (equipment). It checks the costs and space for all rewards before committing. Explicit Rondo requests still use the selected stack. Advanced dismantling still needs an explicit advanced Rondo.
+
+Classic Dismantle charges `1 + floor(base item price / 20,000)` Destroyer Rondos (ItemData column 26, zero-based). Degree controls the element yields. The official 1.711 window quoted 1 and 2 for degree-three swords priced at 15,250 and 38,750, 26 for the 500,000 Lord’s Sword and 458 for the 9,142,000 Reaper Ghost Sword.
 
 ## Feather Pen of Fortune
 
@@ -58,7 +60,7 @@ The standard powder has words 1009262098, 303174162 and 303174162. The restricte
 * Sabakun's Jewel remains separate. Supported spirits cap at +10 and reset to +0 on failure.
 * D12+ uses the enhancer and proof stone families. The baseline is 30% for ordinary and 20% for great enhancers from the selected RefItemUpgradeNReinforceRatio groups. Protected failure spends proof and loses a grade. Unprotected failure can destroy the item. Awakening and rank upgrades use explicit links, preserve current options, sockets and variance, and spend only the stone on a miss. Successful rank rolls have a local 1% chance to skip one eligible tier. Relic steps use the 15 packed costs and currently always succeed.
 * Stone assignment uses MagicOption, MagicOptionAssign, trade assignments and the two RefRnd tables. Ordinary option rolls sample the packed values. Assimilation can affect another eligible white or blue value. APE can absorb it. The game grants socket skills only from worn, unbroken gear. Socket ranks currently have equal weight.
-* A Void Rondo is charged for each by-product. Classic dismantling charges one Destroyer Rondo per degree and returns that many of each element plus a 10% chance of a matching stone. Advanced dismantling uses the degree and tier costs and awards a tier piece and ruin elements. These yields are local defaults. The Media resolve table names groups but omits the server's full reward lists.
+* Classic dismantling returns one of each element per degree plus a 10% chance of a matching stone. Advanced dismantling uses the degree and tier costs and awards a tier piece and ruin elements. These yields are local defaults. The Media resolve table names groups but omits the server's full reward lists.
 
 ## Saving and deployment
 
