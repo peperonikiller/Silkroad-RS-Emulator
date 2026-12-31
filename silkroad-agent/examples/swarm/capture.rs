@@ -12,11 +12,18 @@ pub enum Action {
     Wait,
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Objective {
+    Key(u32),
+    Flag,
+    Pole,
+}
+
 #[derive(Default)]
 pub struct Route {
     last: Option<(Action, Instant)>,
     leg: usize,
-    goal: Option<u32>,
+    goal: Option<Objective>,
     team: Option<u8>,
     departure: Option<Instant>,
 }
@@ -71,7 +78,7 @@ impl Route {
             Action::Walk(x, 200)
         } else if !v.open {
             if let Some(&(_, id, a, b)) = room.iter().find(|o| o.0 == 24135) {
-                self.seek(id, &[(a, b)])
+                self.seek(Objective::Key(id), id, &[(a, b)])
             } else if let Some(&(_, id, _, _)) = room.iter().find(|o| matches!(o.0, 24344..=24349)) {
                 Action::Guard(id)
             } else {
@@ -82,12 +89,18 @@ impl Route {
                 return Action::Wait;
             }
             let pole = if red { 24138 } else { 24136 };
-            self.seek(find(pole).map_or(0, |p| p.0), &[(x, -340), (x, 180)])
+            // The pole can enter view during the return run. Keep the current
+            // leg when that happens, and cross the doorway before selecting.
+            self.seek(
+                Objective::Pole,
+                find(pole).map_or(0, |p| p.0),
+                &[(x, -340), (x, -150), (x, 40)],
+            )
         } else if v.planted.is_some() {
             Action::Wait
         } else {
             let (id, a, b) = find(24142).or_else(|| find(24141)).unwrap_or((0, 960, -340));
-            self.seek(id, &[(x, 0), (x, -340), (a, b)])
+            self.seek(Objective::Flag, id, &[(x, 0), (x, -340), (a, b)])
         };
         // A poll between waypoints must not erase the last walk and restart the leg.
         if action == Action::Wait {
@@ -102,9 +115,9 @@ impl Route {
         action
     }
     // Walk through the narrow doorway before turning into the central hall.
-    fn seek(&mut self, id: u32, path: &[(i32, i32)]) -> Action {
-        if self.goal != Some(id) {
-            self.goal = Some(id);
+    fn seek(&mut self, objective: Objective, id: u32, path: &[(i32, i32)]) -> Action {
+        if self.goal != Some(objective) {
+            self.goal = Some(objective);
             self.leg = 0;
             self.last = None;
         }
@@ -169,7 +182,7 @@ mod tests {
             open: true,
             ..Default::default()
         };
-        v.objects.insert(40, (24136, 620, 200));
+
         v.objects.insert(41, (24138, 1300, 200));
         let mut r = Route {
             team: Some(1),
@@ -182,7 +195,11 @@ mod tests {
         assert_eq!(r.next(&v, "other", true), Action::Wait);
         assert_eq!(r.next(&v, "bot", true), Action::Walk(620, -340));
         r.last.as_mut().unwrap().1 -= Duration::from_secs(13);
-        assert_eq!(r.next(&v, "bot", true), Action::Walk(620, 180));
+        assert_eq!(r.next(&v, "bot", true), Action::Walk(620, -150));
+        v.objects.insert(40, (24136, 620, 200));
+        assert_eq!(r.next(&v, "bot", true), Action::Wait);
+        r.last.as_mut().unwrap().1 -= Duration::from_secs(13);
+        assert_eq!(r.next(&v, "bot", true), Action::Walk(620, 40));
         r.last.as_mut().unwrap().1 -= Duration::from_secs(13);
         assert_eq!(r.next(&v, "bot", true), Action::Select(40));
         v.notice(&[255, 16, 1, 0, 0]);
