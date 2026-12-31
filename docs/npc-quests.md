@@ -19,6 +19,8 @@ The regional table uses the extracted Media data. Run `python tools/regional_que
 | Weekend gifts of Event So-Ok | 4 |
 | **Total rules** | **1,243** |
 
+Owned quest items show the owner's public name on the ground. The agent saves the name when the item falls, including a job alias if active. The character ID controls pickup even after reconnect. Trade goods retain their trader's name.
+
 The original regional records span CH, WC, EU, CA and KT. Of these, 108 records require at least one predecessor. A character must return to the specified NPC and complete the earlier quest to unlock the next step. The existing normal, non-party monster credit rule is retained. Media lists collection sources without disclosing server drop odds. The local policy is 100% for eligible kills, except for the existing 50% Movoi/Elemental Roots quest (1245). Earth Ghosts (1179) uses the monster named in the objective since its field marker includes three other enemy types.
 
 Of the 304 regional and inventory rules, 286 have complete routes through non-dungeon NpcPos records. Four hunts and seven collections have their targets only in the Donwhang cave, and seven subsequent deliveries depend on them. A target in a dungeon counts if the dungeon loads and an open gate leads there, see [caves and dungeons](systems/caves.md). The map marker of such a hunt points at the entrance of the cave. With `caves = false` these quests are not offered. The live count also depends on the host's active navigation regions and level cap. The agent checks loaded quest codes, objective count, item references and NPC/monster availability before offering a quest.

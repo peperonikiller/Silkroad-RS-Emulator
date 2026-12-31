@@ -16,6 +16,11 @@ use silkroad_protocol::inventory::GroundItemUnlocked;
 #[derive(Component)]
 pub(crate) struct MonsterGold;
 
+/// Keep the public name even if the owner leaves sight or reconnects.
+/// This is a label only. Quest ownership still uses the character ID.
+#[derive(Component)]
+pub(crate) struct QuestOwnerName(pub String);
+
 /// A drop that belonged to somebody at first and is free for everybody now.
 /// Announcements still have to know that no player laid it down.
 #[derive(Component)]
@@ -80,7 +85,7 @@ pub(crate) fn create_drops(
     mut reader: MessageReader<SpawnDrop>,
     navmesh: Res<Navmesh>,
     mut id_gen: ResMut<EntityIdPool>,
-    players: Query<&Player>,
+    players: Query<(&Player, super::jobs::Dress)>,
     mut cmd: Commands,
 ) {
     for spawn in reader.read() {
@@ -98,10 +103,11 @@ pub(crate) fn create_drops(
         let drop_id = id_gen.request_id().expect("Should be able to generate an id");
         let rotation = rand::rng().random_range(0..360) as f32;
 
+        let owner = spawn.owner.and_then(|owner| players.get(owner.0).ok());
         let mut dropped = cmd.spawn(DropBundle {
             drop: Drop {
                 owner: spawn.owner,
-                owner_character: spawn.owner.and_then(|owner| players.get(owner.0).ok()).map(|p| p.character.id),
+                owner_character: owner.as_ref().map(|(player, _)| player.character.id),
                 shared_party: spawn.shared_party,
                 item: spawn.item,
                 quest_id: spawn.quest_id,
@@ -115,6 +121,9 @@ pub(crate) fn create_drops(
             },
             despawn: spawn.item.reference.common.despawn_time.into(),
         });
+        if let (Some(_), Some((player, dress))) = (spawn.quest_id, owner) {
+            dropped.insert(QuestOwnerName(dress.public_name(&player.character.name)));
+        }
         if spawn.owner.is_some() && matches!(spawn.item.type_data, silkroad_game_base::ItemTypeData::Gold { .. }) {
             dropped.insert(MonsterGold);
         }
@@ -160,6 +169,25 @@ fn a_drop_remembers_the_character_who_owns_it() {
     app.update();
     let drop = app.world_mut().query::<&Drop>().single(app.world()).unwrap();
     assert!(drop.owner == Some(killer) && drop.owner_character == Some(70));
+
+    let mut reference = crate::game::loot::fake_gold_item(40197);
+    reference.common.type_id = silkroad_definitions::TypeId(3, 3, 9, 0);
+    reference.can_store = false;
+    let claw = Item {
+        reference: Box::leak(Box::new(reference)),
+        type_data: silkroad_game_base::ItemTypeData::Consumable { amount: 1 },
+        ..item
+    };
+    for owner in [Some(killer), None] {
+        let at = Position::new(GlobalPosition(cgmath::Vector3::new(10_000., 0., 10_000.)), Heading(0.));
+        app.world_mut().write_message(SpawnDrop { quest_id: Some(1247), ..SpawnDrop::new(claw, &at, owner) });
+    }
+    app.update();
+    app.world_mut().despawn(killer.0);
+    let (drop, name) = app.world_mut().query::<(&Drop, &QuestOwnerName)>().single(app.world()).unwrap();
+    assert_eq!(drop.owner_character, Some(70));
+    assert_eq!(name.0, "killer");
+    assert!(drop.trader.is_none());
 }
 
 #[test]

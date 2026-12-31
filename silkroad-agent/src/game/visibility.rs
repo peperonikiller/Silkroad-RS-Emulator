@@ -126,7 +126,7 @@ pub(crate) fn player_visibility_update(
             Option<&Agent>,
             Option<&Player>,
             Option<&Monster>,
-            Option<&Drop>,
+            Option<(&Drop, Option<&super::drop::QuestOwnerName>)>,
             Option<&NPC>,
             (Has<ReturnGate>, Option<&super::instance::HoleGate>),
             Has<Dead>,
@@ -248,9 +248,10 @@ pub(crate) fn player_visibility_update(
                         monster.rarity,
                         0,
                     )));
-                } else if let Some(drop) = item_opt {
+                } else if let Some((drop, label)) = item_opt {
                     spawns.push(GroupSpawnDataContent::spawn(spawndata_from_item(
                         entity, pos, drop, drop_owner(drop, viewer, player, account, &parties),
+                        label.map(|name| name.0.as_str()).or(drop.trader.as_deref()).unwrap_or_default(),
                     )));
                 } else if let Some(ground) = ground {
                     spawns.push(GroupSpawnDataContent::spawn(EntityTypeSpawnData::skill_object(
@@ -441,6 +442,7 @@ fn spawndata_from_item(
     pos: &Position,
     drop: &Drop,
     owner: Option<u32>,
+    owner_name: &str,
 ) -> EntityTypeSpawnData {
     match drop.item.type_data {
         ItemTypeData::Equipment { upgrade_level, .. } => EntityTypeSpawnData::equipable_item(
@@ -458,7 +460,7 @@ fn spawndata_from_item(
             owner,
             0,
         )
-        .with_owner_name(drop.trader.as_deref().unwrap_or_default()),
+        .with_owner_name(owner_name),
         ItemTypeData::Gold { amount } => EntityTypeSpawnData::gold(
             entity.ref_id,
             amount,
