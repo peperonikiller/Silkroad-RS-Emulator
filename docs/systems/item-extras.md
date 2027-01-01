@@ -98,11 +98,15 @@ For retest, use 41201 outside Berserk. Decline a second use, then confirm it aft
 
 | ID | What the client shows | What is missing |
 | --- | --- | --- |
-| `7160` | u32 and u32. When the player confirms a message before opening a stall, the client sends one for each effect in a list, then opens the stall (`00B84580`, `00866070`). So it ends effects that do not go with a stall. `315C` adds to the list (three u32, the first and third are kept), `315E` removes (two u32). `B160` is `1` and two u32, or `2` and u8, and changes nothing on the screen (`00DF94A0`) | Which effects these are and what the numbers name. This server never sends `315C`, so the client never sends `7160` |
+| `7160` | After confirmation (`0086632D`), `00B84580` sends one pair of u32 values for each entry before opening a stall. See below. | No known grant identifies an eligible effect. Keep refusing the request without changing inventory or buffs. |
 | Item lock: `7580`, `7581`, `7583`, `3585` | A lock on an item of the bag | Nothing. The owner does not want an item lock. The layouts are below |
 | `7680` | See [boxes](item-boxes.md) | Works there for the boxes that are open |
 | Chat kind 18 | A party line that starts with `^`, see [party_extras.md](party_extras.md) | Who receives it. The writer gets a failure |
 | `758A`, `758B`, `7591` | See [item-exchange](item-exchange.md) | `758B` and `7591` work there. For `758A` the amounts are unknown |
+
+The client reads three u32 values A, B and C in `315C` and stores A and C keyed by C (`00DF9A90`, `00B8027D`). The stall loop sends `7160(A,C)` for every entry without checking an item or skill (`00B84631`, `00D3D526`). `315E(X,Y)` removes the entry keyed by Y (`00DF9B74`, `00B7DD5C`). `B160` reads success 1 and two u32 values or failure 2 and a u8. The reply alone does not remove the entry (`00DF94A0`).
+
+The server never sends `315C`. A recording of a known effect grant followed by stall confirmation and removal is needed to identify A, B and C before producing these packets.
 
 The item lock, for the record:
 
