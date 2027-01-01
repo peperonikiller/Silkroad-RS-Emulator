@@ -757,6 +757,38 @@ mod tests {
     }
 
     #[test]
+    fn economy_mutations_require_a_living_player_outside_recovery() {
+        use silkroad_protocol::{
+            consignment::{ConsignmentBuy, ConsignmentCancel, ConsignmentRegister, ConsignmentSettle},
+            exchange::ExchangeApprove, item_box::OpenBoxRequest, mail::ClaimMail, stall::StallBuy,
+        };
+
+        let now = Duration::ZERO;
+        let recovery = Recovery::for_test();
+        let alive = Health::new(100);
+        let mut dead = Health::new(100);
+        dead.current_health = 0;
+        for opcode in [
+            // Shared by personal storage, guild storage and pet inventory.
+            InventoryOperation::ID,
+            ExchangeApprove::ID,
+            StallBuy::ID,
+            ClaimMail::ID,
+            ConsignmentBuy::ID,
+            ConsignmentCancel::ID,
+            ConsignmentRegister::ID,
+            ConsignmentSettle::ID,
+            SelectQuestReward::ID,
+            OpenBoxRequest::ID,
+            ItemChestClaimRequest::ID,
+        ] {
+            assert!(accepts_player_packet(opcode, Some(&alive), None, now), "{opcode:#06x}");
+            assert!(!accepts_player_packet(opcode, Some(&dead), None, now), "{opcode:#06x}");
+            assert!(!accepts_player_packet(opcode, Some(&alive), Some(&recovery), now), "{opcode:#06x}");
+        }
+    }
+
+    #[test]
     fn requests_that_follow_world_entry_pass_while_dead_or_loading() {
         let (now, recovery) = (Duration::ZERO, Recovery::for_test());
         let mut dead = Health::new(100);
