@@ -1158,7 +1158,7 @@ pub(super) mod tests {
 
     #[test]
     #[ignore = "set SILKROAD_MEDIA_PK2 to a local 1.696 Media.pk2"]
-    fn a_bought_honor_weapon_can_be_repaired_twice() {
+    fn a_bought_honor_weapon_can_be_repaired_five_times() {
         crate::game::alchemy::stones::load_test_catalog();
         let data = crate::world::packed_test_items();
         let inventory = Inventory::new(20);
@@ -1166,9 +1166,9 @@ pub(super) mod tests {
         let plan = Purchase::plan(&inventory, 2_700_000, &honor, data.find_id(19617).unwrap(), 1).unwrap();
         assert_eq!(plan.price, 2_700_000);
         let mut weapon = plan.product;
-        assert_eq!(weapon.magic_options()[0] >> 32, 3);
+        assert_eq!(weapon.magic_options()[0] >> 32, 6);
         let repairs = std::iter::repeat_with(|| crate::game::alchemy::stones::spend_honor_repair(&mut weapon));
-        assert_eq!(repairs.take_while(|&repaired| repaired).count(), 2);
+        assert_eq!(repairs.take_while(|&repaired| repaired).count(), 5);
         // The second tab sells no weapons.
         for id in [19641, 19642] {
             let goods = ShopOffer { item_id: id, gold: 1, tokens: vec![], units: 1, honor_points: 10, ..offer() };

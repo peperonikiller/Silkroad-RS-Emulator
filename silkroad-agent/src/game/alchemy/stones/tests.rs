@@ -12,6 +12,7 @@ fn catalog() -> Catalog {
         (59, LUCKY, "weapon"),
         (65, "MATTR_NOT_REPARABLE", "weapon"),
         (80, "MATTR_DUR", "weapon"),
+        (234, "MATTR_REPAIR", "weapon"),
         (140, "MATTR_HP", "helm"),
         (212, ASTRAL, "weapon"),
         (377, APE, "weapon"),
@@ -177,6 +178,14 @@ fn valid_failed_roll_preserves_gear_and_success_replaces_existing_blue() {
         }
     }
     assert!((1..64).contains(&successes));
+}
+
+#[test]
+fn a_new_honor_weapon_has_the_five_repairs_of_the_shop() {
+    let option = new_repair_option(&catalog(), 1).unwrap();
+    assert_eq!(option as u32, 234);
+    // The client shows one less than the stored value.
+    assert_eq!((option >> 32) - 1, 5);
 }
 
 #[test]

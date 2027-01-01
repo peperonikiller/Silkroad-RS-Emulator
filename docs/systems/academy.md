@@ -103,7 +103,8 @@ Local choices:
 Nine storage keepers sell honor goods. Every package has two prices, gold and honor points. The tooltip of the client lists every price (00C661D0), so the server takes both, like guild goods. The points are checked again in the transaction that stores the item and the gold. Without enough points the answer is 18D4, "insufficient amount of honor points" (00CDF3ED).
 
 - Only members of an academy can buy. A former member keeps the points and can use them in the next academy. Local choice.
-- Inferred: a new weapon has the option `MATTR_REPAIR` with the value 3, which is two repairs. The packages carry the parameter `3 << 16`, and nothing else in the client explains it.
+- A new weapon has five repairs, so the option `MATTR_REPAIR` starts at 6. Observed in 1.696: the shop shows "Available Number of Repair (5Time/times)", and so does the weapon in the bag after the purchase, before the server has sent any option. Two weapons of level 66 were checked. All honor packages carry the same parameter `3 << 16`, whose meaning is still open.
+- Observed in 1.696: the menu entry "Purchase/ Sell Honor Items" of a storage keeper appears for the guardian. An apprentice with 500 points does not get it (00D17FA5 asks 0070F740 with the name of the player). An assistant was not tried. The server still accepts every member.
 
 ## Buffs
 
@@ -148,4 +149,4 @@ The guide gives the day, the hour, the shares, the 10 points and the 10%. Local 
 11. Buy honor goods at the storage keeper, once with enough points and once without. Check the points, the gold and the repairs of a new weapon, then log in again.
 12. Hunt with an apprentice for an hour, then click the icon of the cumulated buff. Both windows must show the accumulated buff, and monsters must give 10% more experience. Repeat it while the guardian is offline.
 
-None of the steps from 9 on has been done with the official client yet.
+Steps 9 and 11 were done with the official client on 1 January 2027, step 11 with enough points. The other steps from 10 on are open.
