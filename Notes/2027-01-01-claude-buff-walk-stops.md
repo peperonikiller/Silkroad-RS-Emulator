@@ -1,6 +1,6 @@
 # Stop after walking up to a party member for a buff
 
-Claude · In progress · Roadmap priority 1 · [Claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8284944583)
+Claude · Done · Roadmap priority 1 · [Claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8284944583)
 
 **Branch:** `fix/buff-walk-stops`
 
@@ -18,4 +18,6 @@ No migration. The agent needs a restart.
 
 ## Checks
 
-See the pull request.
+- Official client, local server with this branch, party of two: a cleric casts Force Blessing (10380) from about 37 m. The server walks them closer, stops them with `B021`, and only then sends the cast and the buff. No walk follows.
+- The failing test passes again. The new test `packed_instant_party_buff_keeps_the_walk_of_the_player` passes too. A cast during the player's own walk was tested by the suite only.
+- Full server check on c30351d6: 2,096 standard and 408 asset or database tests passed, all scenarios passed. `tools/smc/pouch.test.mjs` fails on main too.
