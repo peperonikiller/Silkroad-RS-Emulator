@@ -269,8 +269,7 @@ header a:hover{color:var(--gold)}
 #navigation a{display:flex;align-items:center;gap:11px;padding:8px 11px;border-radius:6px;text-decoration:none;font-size:14px;color:#d9d4c9;font-weight:500}
 #navigation a[aria-current]{background:linear-gradient(90deg,#382b15,#211d14);box-shadow:inset 3px 0 var(--gold);color:var(--gold)}
 #navigation a:hover,#navigation a:focus-visible{background-color:#25231c;color:#ffe6a5}
-#communityTools a{justify-content:space-between;padding-block:6px}
-#communityTools a::after{content:"↗";color:#92866d}
+#communityTools a{padding-block:7px}
 #noTools{padding:12px}
 .lineIcon{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round;flex:none}
 #pages,#pages>*{min-width:0}

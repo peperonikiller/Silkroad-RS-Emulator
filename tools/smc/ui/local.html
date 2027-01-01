@@ -13,7 +13,7 @@
 <body>
 <header><div class="wrap row">
 <a class="brand" href="/#home" aria-label="RustyRoad home"><img src="/community/wordmark.png" width="124" height="41" alt="RustyRoad"><span>Administration</span></a>
-<div class="row"><a href="/#home" class="secondary">← Home</a><a id="mailSettings" hidden href="/#sender">Email delivery</a><a id="communityBack" hidden href="/#account">My account</a><div id="role">Local access</div><button id="logout" class="secondary" hidden>Sign out</button></div>
+<div class="row"><a href="/#home" class="secondary">← Home</a><a id="mailSettings" hidden href="#sender">Email delivery</a><a id="communityBack" hidden href="/#account">My account</a><div id="role">Local access</div><button id="logout" class="secondary" hidden>Sign out</button></div>
 </div></header>
 <section class="wrap card signin" id="loginPanel" aria-labelledby="loginTitle">
 <small>LOCAL SERVER</small>
@@ -50,12 +50,12 @@
 <nav id="communityTools" aria-label="Community management" hidden>
 <h2>Community</h2>
 <div class="adminActions">
-<a href="/#history">History</a>
-<a id="silkAdmin" hidden href="/#silk">Silk &amp; AFK</a>
-<a href="/#supporters">Supporters</a>
-<a id="launcherNotices" hidden href="/#notices">Launcher notices</a>
-<a id="publishNews" hidden href="/#new/news">Publish news</a>
-<a id="staffForum" hidden href="/#forum/staff">Staff forum</a>
+<a href="#history"><svg aria-hidden="true" class="lineIcon" viewBox="0 0 24 24"><path d="M4 11a8 8 0 1 1 2 7M4 5v6h6M12 7v5l3 2"/></svg>History</a>
+<a id="silkAdmin" hidden href="#silk"><svg aria-hidden="true" class="lineIcon" viewBox="0 0 24 24"><path d="M3 7a7 4 0 1 0 14 0 7 4 0 1 0-14 0M3 7v5c0 5 14 5 14 0V7M7 16c0 6 14 6 14 0v-5l-4-3"/></svg>Silk &amp; AFK</a>
+<a href="#supporters"><svg aria-hidden="true" class="lineIcon" viewBox="0 0 24 24"><path d="M12 20 4 12C-1 5 7 1 12 7c5-6 13-2 8 5Z"/></svg>Supporters</a>
+<a id="launcherNotices" hidden href="#notices"><svg aria-hidden="true" class="lineIcon" viewBox="0 0 24 24"><path d="M4 9h5l10-5v16l-10-5H4zM6 15l2 5h3l-2-5M9 9v6"/></svg>Launcher notices</a>
+<a id="publishNews" hidden href="#new/news"><svg aria-hidden="true" class="lineIcon" viewBox="0 0 24 24"><path d="M5 15 16 4l4 4L9 19l-5 1zM13 7l4 4M14 20h7"/></svg>Publish news</a>
+<a id="staffForum" hidden href="#forum/staff"><svg aria-hidden="true" class="lineIcon" viewBox="0 0 24 24"><path d="M4 4h16v13H10l-6 4zM8 9h8M8 12h5"/></svg>Staff forum</a>
 </div>
 </nav>
 <nav class="opsLinks" aria-label="Development">
@@ -67,6 +67,7 @@
 </div>
 </aside>
 <div id="pages">
+<div id="communityPage" hidden></div>
 <div id="overviewPage">
 <section class="hero">
 <div><small>RUSTYROAD &nbsp; / &nbsp; iSRO 1.696</small>

@@ -1,7 +1,15 @@
 "use strict";
-const {t:translate,apply:localize,locale}=roadLanguage;
+// Imported as a module by /admin. Keep website forms, IDs, styles and event
+// delegation isolated from the server controls in the surrounding document.
+const shell=document.getElementById("communityPage");
+const root=shell?shell.attachShadow({mode:"open"}):document;
+if(shell){
+    root.innerHTML='<link rel="stylesheet" href="/community/site.css"><link rel="stylesheet" href="/community/world.css">'+
+        '<div id="main"></div><div id="toast" role="status" hidden></div>';
+}
+const {t:translate,apply:localize,locale}=shell?{t:s=>s,apply:()=>{},locale:"en-US"}:roadLanguage;
 const message=(key,...args)=>translate(key).replace(/\{(\d)\}/g,(_,i)=>args[i]);
-const $=id=>document.getElementById(id),main=$("main");
+const $=id=>root.getElementById(id),main=$("main");
 const e=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const num=v=>v==null?"—":/^-?\d+$/.test(v)?BigInt(v).toLocaleString(locale):e(v);
 const when=v=>new Date(v).toLocaleString(locale,{month:"short",day:"numeric",year:"numeric",hour:"numeric",minute:"2-digit"});
@@ -13,7 +21,7 @@ function clearAccountView(){
     ++sequence;
     user=null;
     main.replaceChildren();
-    $("access").replaceChildren();
+    if(!shell)$("access").replaceChildren();
 }
 if(sessionEvents)sessionEvents.onmessage=()=>{clearAccountView();render()};
 function toast(text){
@@ -33,7 +41,8 @@ async function api(path,body){
     return data;
 }
 const btn=(title,target,primary=false)=>`<a class="btn ${primary?"":"outline"}" href="${e(target)}">${e(title)}</a>`;
-const link=(title,target)=>`<a class="link" href="${e(target)}">${e(title)}</a>`;
+const destination=target=>shell&&/^#(player|guild|security)\b/.test(target)?"/"+target:target;
+const link=(title,target)=>`<a class="link" href="${e(destination(target))}">${e(title)}</a>`;
 const heading=(name,sub,right="")=>`<section class="page"><div class="eyebrow">${e(sub)}</div><div class="spread"><h1>${e(name)}</h1>${right}</div></section>`;
 const form=(action,fields,title,extra="")=>`<form method="post" data-action="${action}">${fields}<div class="error" role="alert"></div><button>${e(title)}</button>${extra}</form>`;
 const hidden=(name,value)=>`<input type="hidden" name="${name}" value="${e(value)}">`;
@@ -41,7 +50,7 @@ const input=(label,name,type="text",attrs="",hint="")=>`<label>${e(label)}<input
 const pass=(name="password",current=false)=>input(current?"Current password":"Password",name,"password",current?'autocomplete="current-password" maxlength="72"':'autocomplete="new-password" minlength="8" maxlength="32" pattern="[!-~]{8,32}"',current?"":"8–32 visible letters, numbers or symbols. No spaces.");
 const emailBox=input("Email address","email","email",'autocomplete="email" maxlength="254"');
 const postBox=`<label>Message<textarea name="body" maxlength="4000" required rows="7"></textarea><small>Markdown supported · **bold**, *italics*, ## headings and - lists</small></label>`;
-$("navToggle").onclick=()=>{const toggle=$("navToggle");toggle.setAttribute("aria-expanded",toggle.getAttribute("aria-expanded")!=="true")};
+if(!shell)$("navToggle").onclick=()=>{const toggle=$("navToggle");toggle.setAttribute("aria-expanded",toggle.getAttribute("aria-expanded")!=="true")};
 function access(page){
     $("navToggle").setAttribute("aria-expanded","false");
     $("access").innerHTML=user?`${user.admin?btn("Admin portal","/admin"):""}${btn("Account","#account")}<button class="quiet" data-op="logout">Sign out</button>`:
@@ -114,7 +123,7 @@ function discussions(rows,search=""){
 }
 const excerpt=s=>e(s.replace(/^#{1,6} +|^> +/gm,"").replace(/\*\*|\x60/g,"").replace(/\[([^\]]+)\]\([^)]+\)/g,"$1"));
 function newsFeed(news){
-    return `<section class="card news"><div class="spread"><h2>News</h2>${user?.publisher?btn("Publish news","#new/news"):""}${link("Archive ↗","#forum/news")}</div>
+    return `<section class="card news"><div class="spread"><h2>News</h2>${user?.publisher?btn("Publish news",user.admin?"/admin#new/news":"#new/news"):""}${link("Archive ↗","#forum/news")}</div>
     ${news.map(t=>`<article><div class="date"><b>${new Date(t.created).getDate()}</b>${new Date(t.created).toLocaleString(locale,{month:"short"})}</div>
         <div class="grow"><h3>${link(t.title,"#topic/"+t.id)}</h3><p class="post">${excerpt(t.excerpt)}${t.excerpt.length===400?"…":""}</p>
         <small>${player(t)} · ${link(translate("Read more")+" · "+num(t.replies)+" "+translate("comments"),"#topic/"+t.id)}</small></div></article>`).join("")||'<p>Server updates will appear here.</p>'}</section>`;
@@ -163,6 +172,112 @@ async function rankings(kind="level"){
         `<section class="card">${ranked(await api("ranks?kind="+kind),kind)}</section>`;
 }
 const pager=(path,p,next)=>`<div class="spread panelgap">${p?btn("← Previous",path+"/"+(p-1)):""}${next?btn("Next →",path+"/"+(p+1)):""}</div>`;
+// Preferences and topic IDs stay on this browser. Every read still goes through board access checks.
+function readPref(key,fallback){
+    try{return JSON.parse(localStorage.getItem("rr:"+user.username+":"+key))??fallback}catch{return fallback}
+}
+function savePref(key,value){
+    try{localStorage.setItem("rr:"+user.username+":"+key,JSON.stringify(value));return true}
+    catch{toast("Browser storage is unavailable.");return false}
+}
+function appearance(){
+    for(const k of ["compactRows","noMotion","largeText"])
+        document.documentElement.classList.toggle(k,!!user&&readPref(k,false)===true);
+}
+function preferences(){
+    return `<details class="card settings"><summary>Display preferences</summary><p>Saved for this account on this browser.</p>
+    <div class="buttons">${[["compactRows","Compact discussions"],["noMotion","Reduce motion"],["largeText","Larger text"]].map(([key,name])=>
+      `<label><input type="checkbox" data-pref="${key}" ${readPref(key,false)?"checked":""}>${name}</label>`).join("")}</div></details>`;
+}
+function savedTopics(){
+    const value=readPref("topics",[]);
+    return Array.isArray(value)?value.filter(Number.isSafeInteger).slice(0,80):[];
+}
+function forumFilter(query,board){
+    const options=(name,list)=>list.map(([key,label])=>
+        `<option value="${key}" ${query.get(name)===key?"selected":""}>${label}</option>`).join("");
+    const bugs=board==="bugs";
+    return `<form role="search" class="board-tools" id="forumFilter">
+      <div class="forum-query">
+        <label for="forumSearch"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/></svg>Search forums</label>
+        <input id="forumSearch" name="search" placeholder="Search titles, posts, replies or authors" maxlength="80" type="search" value="${e(query.get("search"))}">
+        <button>Search</button>
+      </div>
+      <div class="forum-options">
+        <select name="scope" aria-label="${e(translate("Search in"))}">${options("scope",[["all","All fields"],["title","Titles only"],["posts","Posts and replies"],["author","Author"]])}</select>
+        ${bugs?`<select name="status" aria-label="${e(translate("Report status"))}">${options("status",[["","All statuses"],...Array.from(bugStates.keys(),v=>[v,v])])}</select>`:""}
+        <select name="sort" aria-label="Sort discussions">${options("sort",[["active","Last activity"],["new","Newest first"],["popular","Most replies"],["unanswered","Unanswered"]])}</select>
+        ${user?`<label><input type="checkbox" name="saved" value="1" ${query.has("saved")?"checked":""}>Saved only</label>`:""}
+        <button type="button" class="quiet" id="clearFilter">Reset</button>
+      </div></form>`;
+}
+function searchExcerpt(t,search){
+    if(!search)return "";
+    let value="";
+    if(t.match_text){
+        const raw=t.match_text,at=raw.toLowerCase().indexOf(search.toLowerCase());
+        value=at<0?e(raw):e(raw.slice(0,at))+"<mark>"+e(raw.slice(at,at+search.length))+"</mark>"+e(raw.slice(at+search.length));
+    }
+    const reply=t.match_reply?`<a class="link" href="#topic/${t.id}/${t.match_page}/reply-${t.match_reply}">${e(translate("Matching reply ↗"))}</a>${t.match_author?` · <bdi>${e(t.match_author)}</bdi>`:""}`:"";
+    return reply||value?`<div class="search-hit">${reply}<div translate="no">${value}</div></div>`:"";
+}
+function forumSubmit(f){
+    const selected=location.hash.split("/")[1],board=Object.hasOwn(boards,selected)?selected:"all";
+    const params=f?new URLSearchParams(new FormData(f)).toString():"";
+    go("#forum/"+board+"/0"+(params?"/"+params:""));
+}
+function byAuthor(v,kind,reply){
+    return `<div class="entry"><aside>${signature(v)}
+        ${v.race?`<small>${e(v.race)}</small>`:""}
+        ${v.motto?`<p translate="no">${e(v.motto)}</p>`:""}
+        ${user&&v.character?link("View profile","#player/"+v.character):""}</aside>
+        <div class="entry-body"><div class="spread"><small>${when(v.created)}${v.edited_at?" · "+e(message("Edited by staff {0}",when(v.edited_at))):""}</small>
+        ${reply?'<button type="button" class="quiet quote">Quote</button>':""}</div>
+        <div class="prose">${v.html}</div></div></div>`;
+}
+function mountCommunity(){
+    // Reuse the translated column headers when tables stack on narrow screens.
+    for(const table of main.querySelectorAll(".auditTable")){
+        const headers=table.tHead.rows[0].cells;
+        for(const row of table.tBodies[0].rows){
+            for(const cell of row.cells)if(cell.colSpan===1)cell.dataset.label=headers[cell.cellIndex].textContent;
+        }
+    }
+    for(const field of main.querySelectorAll("#forumFilter select,#forumFilter [type=checkbox]"))
+        field.onchange=()=>forumSubmit(field.form);
+    $("forumFilter")?.addEventListener("submit",event=>{
+        event.preventDefault();event.stopPropagation();forumSubmit(event.currentTarget);
+    });
+    $("clearFilter")?.addEventListener("click",()=>forumSubmit(null));
+    if(!shell){
+        filterBosses();
+        $("findBoss")?.addEventListener("input",filterBosses);
+        $("bossState")?.addEventListener("change",filterBosses);
+        $("world")?.querySelector(".refresh").addEventListener("click",refreshWorld);
+    }
+    for(const field of main.querySelectorAll("[data-pref]"))field.onchange=()=>{
+        if(savePref(field.dataset.pref,field.checked))appearance();
+    };
+    for(const b of main.querySelectorAll(".quote"))b.onclick=()=>{
+        const area=main.querySelector("form[data-action=reply] textarea");
+        if(!area)return;
+        const quote=b.closest(".entry").querySelector(".prose").innerText.trim().slice(0,900);
+        const text=quote.split("\n").map(line=>"> "+line).join("\n")+"\n\n";
+        if(text.length+area.value.length>area.maxLength)return toast("Not enough room for a quote.");
+        area.value+=area.value?"\n"+text:text;
+        area.focus();area.setSelectionRange(area.value.length,area.value.length);
+    };
+    const save=$("saveTopic");
+    if(save)save.onclick=()=>{
+        const id=Number(save.dataset.id),list=savedTopics(),exists=list.includes(id);
+        if(!exists&&list.length>=80)return toast("Remove a saved topic first.");
+        if(savePref("topics",exists?list.filter(n=>n!==id):[id,...list])){
+            save.textContent=translate(exists?"Save topic":"Unsave topic");
+            save.setAttribute("aria-pressed",String(!exists));
+        }
+    };
+}
+
 async function forum(board="all",page=0,filters=""){
     if(!Object.hasOwn(boards,board)||(!user?.admin&&board==="staff"))board="all";page=Number(page)||0;
     const params=new URLSearchParams(filters);
@@ -179,7 +294,7 @@ async function forum(board="all",page=0,filters=""){
         btn(label,"#forum/"+key+(next.size?"/0/"+next.toString():""),key===board)).join("")}</div>`;
     const filtering=search||query.has("status")||query.has("saved")||params.get("sort")==="unanswered";
     const summary=search?`<p role="status" class="match-summary"><strong>Search results</strong> · <bdi>${e(search)}</bdi> · <span>${categories[board]}</span></p>`:"";
-    return heading(board==="bugs"?"Bug reports":"Community forum","RustyRoad",(!user?.publisher&&board==="news"?"":btn(user?(board==="bugs"?"Report a bug":"New topic"):"Sign in to post",user||board==="bugs"?"#new/"+(board==="all"?"general":board):"#login",true)))+
+    return heading(board==="staff"&&shell?"Staff forum":board==="bugs"?"Bug reports":"Community forum",shell?"Community":"RustyRoad",(!user?.publisher&&board==="news"?"":btn(user?(board==="bugs"?"Report a bug":"New topic"):"Sign in to post",user||board==="bugs"?"#new/"+(board==="all"?"general":board):"#login",true)))+
         moderationBar()+forumFilter(params,board)+switcher+(board==="bugs"?reportGuide():"")+summary+
         `<div class="card">${filtering&&!rows.length?'<p class="empty">No matching discussions. Try another search or reset the filters.</p>':discussions(rows.slice(0,20),search)}</div>
         <div class="spread panelgap">${page?btn("← Previous",url(page-1)):""}${rows.length>20?btn("Next →",url(page+1)):""}</div>`;
@@ -194,7 +309,7 @@ function moderationBar(active=""){
     return `<div class="mod-bar" role="group" aria-label="${e(translate("Moderation"))}"><strong>Moderation</strong>
         ${btn("Archive","#moderation/archive",active==="archive")}
         ${btn("Trash","#moderation/trash",active==="trash")}
-        ${btn("History","#history")}</div>`;
+        ${btn("History",shell?"#history":"/admin#history")}</div>`;
 }
 function modButton(post,kind,action,label){
     return `<button type="button" class="outline" data-op="moderate" data-action="${action}" data-kind="${kind}"
@@ -294,7 +409,7 @@ function loginCode(){
         '<div data-new-code>'+digits("New code","code")+digits("Confirm new code","confirm")+'</div>',
         user.hasPasscode?"Change code":"Enable code");
 }
-document.addEventListener("change",ev=>{
+root.addEventListener("change",ev=>{
     if(!ev.target.matches('form[data-action="passcode"] select'))return;
     const f=ev.target.form,off=ev.target.value==="disable";
     f.querySelector("[data-new-code]").hidden=off;
@@ -331,34 +446,46 @@ async function sender(){
 async function render(){
     const n=++sequence;
     let [page,a,b,filters]=(location.hash.slice(1)||"home").split("/");
+    if(shell){
+        main.replaceChildren();
+        if(shell.hidden)return;
+        main.innerHTML='<p role="status">Loading…</p>';
+    }
     try{
         const identity=await api("me");
         if(n!==sequence)return;
         ({user,mail,local,discord}=identity);
+        if(shell){
+            if(!user?.admin)throw Error("Administrator sign-in required.");
+            document.getElementById("publishNews").hidden=!user.publisher;
+            if(page==="new"&&a==="news"&&!user.publisher)throw Error("News publishing permission required.");
+        }
         if(!user&&["moderation","review","history","account","botting","security","new","silk","supporters","mall","notices","sender","verify","player","guild"].includes(page))page="login";
         if(user&&["login","signup","link"].includes(page))page="account";
-        appearance();access(page);localize($("access"));
-        const handlers={botting:id=>roadBot.view(Number(id),{api,e,num,btn,translate}),moderation,review:(id,page)=>topic(id,page,true),history:activity,mall,silk,supporters,notices,downloads,player:profilePage,guild:guildPage,home,stats,events,uniques,rankings,forum,new:editor,topic:(id,page)=>topic(id,page),account,security,sender};
+        if(!shell){appearance();access(page);localize($("access"))}
+        const tools={moderation,review:(id,page)=>topic(id,page,true),history:activity,silk,supporters,notices,forum,new:editor,topic:(id,page)=>topic(id,page),sender};
+        if(shell&&!Object.hasOwn(tools,page))return;
+        const handlers=shell?tools:{...tools,botting:id=>roadBot.view(Number(id),{api,e,num,btn,translate}),mall,downloads,player:profilePage,guild:guildPage,home,stats,events,uniques,rankings,account,security};
         const view=Object.hasOwn(handlers,page)?await handlers[page](a,b,filters):["login","signup","link","forgot","reset","verify"].includes(page)?auth(page,a):await home();
         if(n!==sequence)return;
         main.innerHTML=view;if(page==="botting")roadBot.mount(main);if(page==="player")main.querySelector("h1")?.setAttribute("translate","no");localize(main);badges();mountCommunity();
         const hit=page==="topic"&&/^reply-[0-9]+$/.test(filters)?$(filters):null;
         if(hit){hit.classList.add("matched-reply");hit.scrollIntoView({block:"center"})}
         else window.scrollTo(0,0);
-        document.title=(main.querySelector("h1")?.textContent||"RustyRoad")+" · Rusty";
+        if(!shell)document.title=(main.querySelector("h1")?.textContent||"RustyRoad")+" · Rusty";
     }catch(err){
         if(n!==sequence)return;
-        main.innerHTML=`<section class="card"><h2>Couldn’t open this page</h2><p>${e(err.message)}</p>${link("Return home","#home")}</section>`;localize(main);
+        main.innerHTML=`<section class="card"><h2>Couldn’t open this page</h2><p>${e(err.message)}</p>${shell?link("Back to dashboard","#overview"):link("Return home","#home")}</section>`;localize(main);
     }
 }
 function go(hash){if(location.hash===hash)render();else location.hash=hash}
-document.addEventListener("click",async ev=>{
+root.addEventListener("click",async ev=>{
     if(ev.target.id!=="discord-login")return;
     ev.target.disabled=true;
     try{location.assign((await api("discord/start",{intent:"login"})).url)}
     catch(err){toast(err.message);ev.target.disabled=false}
 });
-document.addEventListener("submit",async ev=>{
+root.addEventListener("submit",async ev=>{
     ev.preventDefault();
     const f=ev.target,action=f.dataset.action,b=Object.fromEntries(new FormData(f)),button=f.querySelector("button"),error=f.querySelector(".error");
     if(button.disabled)return;
@@ -418,7 +545,7 @@ document.addEventListener("submit",async ev=>{
     }catch(err){error.textContent=translate(err.message)}
     finally{button.disabled=false;for(const node of f.querySelectorAll('input[type="password"]'))node.value=""}
 });
-document.addEventListener("click",async ev=>{
+root.addEventListener("click",async ev=>{
     const a=ev.target.closest("a");
     if(a?.hash && a.hash===location.hash){ev.preventDefault();render();return}
     const b=ev.target.closest("button[data-op]");if(!b)return;
@@ -451,16 +578,17 @@ document.addEventListener("click",async ev=>{
         }
     }catch(err){toast(err.message)}finally{b.disabled=false}
 });
-setInterval(async()=>{
+if(!shell)setInterval(async()=>{
     const current=$("metrics");if(document.hidden||$("world")||!current)return;
     const data=await api("stats").catch(()=>({online:false}));
     if(!current.isConnected)return;
     current.outerHTML=metrics(data);
     localize($("metrics"));
 },30000);
-addEventListener("hashchange",render);
+if(shell)shell.addEventListener("community-route",render);
+else addEventListener("hashchange",render);
 addEventListener("pageshow",ev=>{if(ev.persisted){clearAccountView();render()}});
-render();
+if(!shell)render();
 
 async function convertIcon(file){
     if(!file||!file.size||file.size>65536||!/^image\/(bmp|png|x-ms-bmp)$/.test(file.type))throw Error("Select a 16 × 16 BMP or PNG up to 64 KB.");
@@ -481,7 +609,7 @@ async function convertIcon(file){
         return index;
     });
 }
-document.addEventListener("change",async ev=>{
+root.addEventListener("change",async ev=>{
     const f=ev.target;
     if(f.name!=="image")return;
     const preview=f.form.querySelector("canvas.preview");
@@ -502,11 +630,16 @@ async function downloads(){
         "Rusty-Multi-client":["Rusty Multi-client","Extract the launcher beside sro_client.exe in your game folder. See START-HERE.txt for setup."],
         RustyRoad:["RustyRoad","Extract the archive before starting the launcher."]
     };
-    return heading("Downloads","RustyRoad · Windows")+files.filter(f=>f.product!=="RustyRoadBot-Source").map(f=>{
+    function size(bytes){
+        const scale=Math.min(3,Math.floor(Math.log2(Math.max(1,bytes))/10));
+        return (bytes/1024**scale).toLocaleString(locale,{maximumFractionDigits:1})+" "+["B","KiB","MiB","GiB"][scale];
+    }
+    function release(f){
+        const full=f.product==="RustyRoad-Global";
         const patcher=f.product==="RustyRoad-Launcher-Patcher";
         const version=/^(?:RustyRoad-Launcher(?:-Patcher)?|Rusty-Development-Bridge|RustyRoadBot)-(\d+\.\d+\.\d+)\.zip$/i.exec(f.name)?.[1];
-        return `<article class="card release"><div class="spread">
-        <div><h2>${e(products[f.product][0])}${version?" "+e(version):""}</h2><small>${e(f.name)} · ${num(f.size)} bytes</small></div>
+        return `<article class="card release${full?" fullClient":""}"><div class="spread">
+        <div>${full?'<div class="eyebrow">Full client</div>':""}<h2>${e(products[f.product][0])}${version?" "+e(version):""}</h2><small><bdi>${e(f.name)}</bdi> · <bdi>${size(f.size)}</bdi></small></div>
         <a class="btn" href="/community/download?file=${encodeURIComponent(f.name)}" download>${patcher?"Download patcher":"Download ZIP"} ↓</a></div>
         <p>${e(products[f.product][1])}</p>
         ${f.product==="RustyRoadBot"?`<p><span>RustyRoadBot is a fork of</span> <a class="link" href="https://github.com/Silkroad-Developer-Community/OasisBot" target="_blank" rel="noopener noreferrer">OasisBot ↗</a>. <span>Originally developed by Niklas Gödde (ngoedde) and Mahmut YILDIRIM (SDClowen).</span> <span>The Silkroad Developer Community maintains OasisBot.</span></p>
@@ -524,9 +657,16 @@ async function downloads(){
         ${patcher&&version==="1.2.1"?`<p><strong>Upgrading from 1.2.0?</strong> This release fixes the “Please Execute the Silkroad.exe” error when you press Start. Replace the old patcher and apply once. You can skip Restore and keep your server address.</p>`:""}
         ${patcher?`<p>Close the game and launcher. Extract the ZIP beside <strong>Silkroad.exe</strong>, run the patcher and select <strong>Apply patch</strong>. For RustyRoad, keep the default settings. Open <strong>Silkroad.exe</strong> to update and play.</p>
         <p><small>${["1.3.0","1.4.0"].includes(version)?"Keep the backups for Restore. The patcher is unsigned. Applying it invalidates the publisher signatures on Silkroad.exe and sro_client.exe.":"Keep the backups for Restore. The patcher and patched launcher are unsigned."}</small></p>`:""}
-        <small>SHA-256</small><code>${e(f.hash)}</code></article>`;
-    }).join("")+
-        (files.some(f=>f.product==="RustyRoad")?"":'<article class="card"><h2>RustyRoad client</h2><p>Coming soon</p></article>');
+        <details><summary>SHA-256</summary><small>${num(f.size)} bytes</small><code dir="ltr">${e(f.hash)}</code></details></article>`;
+    }
+    const group=(label,items)=>items.length?`<section class="releases"><h2>${e(label)}</h2><div>${items.map(release).join("")}</div></section>`:"";
+    const launchers=["RustyRoad-Launcher","RustyRoad-Launcher-Patcher"];
+    const visible=files.filter(f=>Object.hasOwn(products,f.product));
+    return heading("Downloads","RustyRoad · Windows")+
+        visible.filter(f=>f.product==="RustyRoad-Global").map(release).join("")+
+        group("Existing installations",visible.filter(f=>launchers.includes(f.product)))+
+        group("Tools and artwork",visible.filter(f=>!launchers.includes(f.product)&&f.product!=="RustyRoad-Global"&&f.product!=="RustyRoad"))+
+        (visible.some(f=>f.product==="RustyRoad")?visible.filter(f=>f.product==="RustyRoad").map(release).join(""):'<div class="spread upcoming"><h2>RustyRoad client</h2><span class="badge">Coming soon</span></div>');
 }
 
 function loadCrop(canvas,image){
@@ -558,7 +698,7 @@ function cropPixels(canvas){
 async function notices(id){
     const cover=await api("cover");
     const list=await api("notices"),a=list.find(v=>v.id===Number(id))||{id:0,visible:true};
-    return heading("Launcher notices","Administration",btn("Admin portal","/admin"))+`
+    return heading("Launcher notices","Administration",shell?"":btn("Admin portal","/admin"))+`
       <article class="card"><div class="spread"><h2>Launcher image</h2>${link("Preview panel","/community/launcher")}</div>
       <p>Publish an image without posting a notice. This image takes priority over notice artwork until you remove it.</p>
       <div class="columns"><div>${form("cover",'<label>PNG or JPEG · minimum 400 × 300<input name="cover" type="file" required accept="image/png,image/jpeg"></label><small>Drag or use the arrow keys to crop.</small><canvas hidden class="crop" width="400" height="300" tabindex="0" aria-label="Crop launcher image"></canvas>',"Save launcher image")}</div>
@@ -579,7 +719,7 @@ async function notices(id){
       <button class="outline" data-op="removeNotice" data-id="${n.id}">Delete</button></div>`).join("")}
       <p class="panelgap">${link("Preview image panel","/community/launcher")}</p></article></div>`;
 }
-document.addEventListener("change",async ev=>{
+root.addEventListener("change",async ev=>{
     const f=ev.target;
     if(f.name!=="cover")return;
     const canvas=f.form.querySelector("canvas"),file=f.files[0],save=f.form.querySelector("button");
@@ -614,10 +754,10 @@ async function supporters(){
         const result=m.credited_at?(m.current_account?num(m.units)+" Premium Silk · "+when(m.credited_at):"Already credited before relinking"):
             !m.subscriptions.includes(w.listing)?"No reward for this tier":!w.units?"Paused":!m.username?"Link required":"Awaiting credit";
         return `<tr><td><bdi translate="no">@${e(m.name)}</bdi><br><small>${e(m.id)}</small></td>
-            <td>${m.subscriptions.map(id=>e(tier(id).name)).join(", ")}</td>
+            <td>${m.subscriptions.map(id=>e(tier(id)?.name??id)).join(", ")}</td>
             <td><bdi translate="no">${e(m.username||"Unlinked")}</bdi></td><td>${result}</td></tr>`;
     };
-    return heading("Supporters","Administration",btn("Admin portal","/admin"))+`
+    return heading("Supporters","Administration",shell?btn("View history","#history"):btn("Admin portal","/admin"))+`
         <div class="columns"><article class="card"><h2>Monthly reward</h2>${settings}</article>
         <article class="card"><h2>Discord membership</h2><p><strong>${status}</strong></p>
         <p>Only Discord subscription roles count. Choose the paid Supporter tier. Discord handles billing.</p>
@@ -636,15 +776,16 @@ function silkCurrency(premium){
 async function silk(){
     const w=await api("silk");
     const amt=(label,min,init="")=>input(label,"units","number",'min="'+min+'" max="1000000" step="1" value="'+init+'"');
-    return heading("Silk management","Administration",btn("Admin portal","/admin"))+`<div class="columns">
+    return heading("Silk management","Administration",shell?btn("View history","#history"):btn("Admin portal","/admin"))+`<div class="columns">
     <article class="card"><h2>Grant Silk</h2><p>The balance belongs to every character on this account.</p>
     ${form("silk",hidden("op","grant")+hidden("request",crypto.randomUUID())+
     input("Exact character name","target","text",'maxlength="40" autocomplete="off"')+
     silkCurrency(false)+
     amt("Amount",1),"Review grant")}</article>
-    <article class="card"><h2>Online rewards</h2><p>Accounts earn Silk every 60 active minutes. Set the hourly rate to zero to pause all rewards. Inactivity pauses progress without disconnecting players or closing stalls. A timeout of zero disables AFK detection.</p>
+    <article class="card"><h2>Online rewards</h2><p>Accounts earn Silk every 60 active minutes.</p>
     ${form("silk",hidden("op","rate")+hidden("request",crypto.randomUUID())+silkCurrency(w.hourly_premium)+amt("Silk per hour",0,w.hourly)+
     input("AFK timeout (minutes)","afk_minutes","number",'required min="0" max="1440" step="1" value="'+w.afk_minutes+'"'),"Save hourly rate")}
+    <p><small>Set the hourly rate to zero to pause hourly rewards. Inactivity pauses progress without disconnecting players or closing stalls. A timeout of zero disables AFK detection.</small></p>
     <p>${link("Manage monthly Supporter rewards","#supporters")}</p></article></div>`;
 }
 async function mall(currency="normal",category="all"){
@@ -655,7 +796,7 @@ async function mall(currency="normal",category="all"){
     const label=key=>offers.find(o=>o.tab===key)?.category||key;
     const href="#mall/"+(premium?"premium":"normal")+"/";
     const tab=categories.includes(category)?category:"all";
-    return heading("Item Mall","Account shop",user.admin?btn("Manage Silk","#silk"):"")+`
+    return heading("Item Mall","Account shop",user.admin?btn("Manage Silk","/admin#silk"):"")+`
     <section class="card"><div class="spread"><div class="buttons">
     ${btn(num(w.normal)+" "+translate("Normal Silk"),"#mall/normal",!premium)}${btn(num(w.premium)+" "+translate("Premium Silk"),"#mall/premium",premium)}</div>
     <small>${w.hourly?num(w.hourly)+" "+translate(w.hourly_premium?"Premium Silk / hour":"Normal Silk / hour")+" · "+Math.floor(w.seconds/60)+" "+translate("of 60 minutes")+(w.afk_minutes?" · AFK after "+w.afk_minutes+" min":""):"Hourly rewards paused"}</small></div>
@@ -671,8 +812,8 @@ async function mall(currency="normal",category="all"){
     ${form("mall",hidden("op","purchase")+hidden("request",crypto.randomUUID())+hidden("id",o.id)+hidden("ref",o.ref)+
       hidden("currency",premium?"premium":"normal")+hidden("units",o.price),num(o.price)+" "+translate(kind+" Silk"))}</article>`).join("")||'<p>No active offers.</p>'}</div>`;
 }
-document.addEventListener("change",ev=>{if(ev.target.id==="shopTab")go(ev.target.value)});
-document.addEventListener("input",ev=>{
+root.addEventListener("change",ev=>{if(ev.target.id==="shopTab")go(ev.target.value)});
+root.addEventListener("input",ev=>{
     if(ev.target.matches("input[data-digits]"))ev.target.value=ev.target.value.replace(/[^0-9]/g,"");
     if(ev.target.id!=="shopFilter")return;
     const term=ev.target.value.trim().toLowerCase();
@@ -699,12 +840,12 @@ async function activity(filter="all",number="1"){
           <td><strong>${e(r.kind)}</strong><div>${changes.join("<br>")}</div></td></tr>`;
     };
     const go=n=>"#history/"+(large?"large":gm?"gm":"all")+"/"+n;
-    return heading("Admin history","Administration",btn("Admin portal","/admin"))+
+    return heading("Admin history","Administration",shell?"":btn("Admin portal","/admin"))+
       tabs({all:"All activity",gm:"GM commands",large:"Flagged changes"},large?"large":gm?"gm":"all","history")+
-      `<article class="card"><p>Review changes of 10 million gold, 10,000 SP, 10 levels, 100 items or 1,000 Silk and above. Every hourly or monthly rate change is flagged.</p>
+      `<article class="card"><details class="auditGuide"><summary>What gets flagged?</summary><p>Review changes of 10 million gold, 10,000 SP, 10 levels, 100 items or 1,000 Silk and above. Every hourly or monthly rate change is flagged.</p>
       <p>GM commands show the account and character. Queued means the game accepted the request. Delivery is not confirmed. Rejected grants, spawns of 10 or more monsters, equipment at +10 or above and grants of 100 or more stat points are also flagged.</p>
-      <small>Older character receipts may have no recorded operator. Times are local.</small>
+      </details><small>Older character receipts may have no recorded operator. Times are local.</small>
       <div class="auditScroll"><table class="auditTable"><thead><tr><th>Time</th><th>Operator</th><th>Target or details</th><th>Action and result</th></tr></thead>
       <tbody>${entries.map(row).join("")||'<tr><td colspan="4">No activity yet.</td></tr>'}</tbody></table></div>
-      <div class="buttons">${page>1?btn("Previous",go(page-1)):""}${more?btn("Next",go(page+1)):""}</div></article>`;
+      <div class="buttons"><small><span>Page</span> ${num(page)}</small>${page>1?btn("Previous",go(page-1)):""}${more?btn("Next",go(page+1)):""}</div></article>`;
 }

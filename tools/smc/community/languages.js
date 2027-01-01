@@ -157,6 +157,10 @@ Use Start another client for extra windows. Localhost applies to the next window
 Unsigned Windows launcher. It updates the files in this folder. Keep a separate original if you play elsewhere.|İmzasız Windows başlatıcısı bu klasördeki dosyaları günceller. Başka yerde de oynuyorsanız orijinali ayrı tutun.|Der unsignierte Windows-Launcher aktualisiert diese Installation. Bewahre das Original getrennt auf, wenn du auch woanders spielst.|El lanzador de Windows sin firma actualiza esta carpeta. Conserva el original aparte si juegas en otros servidores.|مشغّل Windows غير موقّع يحدّث ملفات هذا المجلد. احتفظ بنسخة أصلية منفصلة إذا كنت تلعب في مكان آخر.
 Full Windows client with Silkroad.exe and the RustyRoad icon. Extract into a new folder, open Silkroad.exe, let it update and press Start. No separate launcher download needed.|Silkroad.exe ve RustyRoad simgesiyle tam Windows istemcisi. Yeni bir klasöre çıkarın, Silkroad.exe dosyasını açın, güncellemeyi bekleyin ve Start düğmesine basın. Ayrı bir başlatıcı gerekmez.|Vollständiger Windows-Client mit Silkroad.exe und RustyRoad-Symbol. In einen neuen Ordner entpacken, Silkroad.exe öffnen, das Update abwarten und auf Start klicken. Der Launcher ist enthalten.|Cliente completo para Windows con Silkroad.exe y el icono de RustyRoad. Extrae en una carpeta nueva, abre Silkroad.exe, espera a que se actualice y pulsa Start. El lanzador está incluido.|عميل Windows الكامل مع Silkroad.exe وأيقونة RustyRoad. استخرج الملفات في مجلد جديد وشغّل Silkroad.exe وانتظر التحديث ثم اضغط Start. لا حاجة إلى تنزيل المشغّل منفصلًا.
 Downloads|İndirmeler|Downloads|Descargas|التنزيلات
+Full client|Tam istemci|Vollständiger Client|Cliente completo|العميل الكامل
+Existing installations|Mevcut kurulumlar|Bestehende Installationen|Instalaciones existentes|التثبيتات الحالية
+Tools and artwork|Araçlar ve görseller|Werkzeuge und Grafiken|Herramientas e ilustraciones|الأدوات والرسومات
+What gets flagged?|Neler işaretlenir?|Was wird markiert?|¿Qué se marca para revisión?|ما الذي يتم وضع علامة عليه؟
 Language|Dil|Sprache|Idioma|اللغة
 Account|Hesap|Konto|Cuenta|الحساب
 Sign in|Giriş yap|Anmelden|Iniciar sesión|تسجيل الدخول
