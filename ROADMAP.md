@@ -4,6 +4,20 @@ Our goal is to match how international Silkroad Online plays. **Verified Level 1
 
 [Scenario inventory](docs/parity-audit.md) · [Admin parity tracker](https://pepmedia.duckdns.org/admin#parity) · [Contributor board](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54) · [Progress and history](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/1) · [Agent rules](AGENTS.md)
 
+## January 1, 2027 · v0.1.3 checkpoint
+
+[Server #326](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/326) · [Local evidence and reproduction steps](docs/systems/progression-lab.md) · [Host setup](docs/hosting.md)
+
+| Area | Current evidence | Next check |
+| --- | --- | --- |
+| Core play | Two instrumented clients entered Jangan at levels 1 and 140. | Repeat login, crossing, combat, death and reconnect on 1.696 with a second observer. |
+| Economy | The audit scanned 8,393 monster records per archive. The editor and roll simulator ran against an isolated agent. | Collect comparable boss and quest samples. Resolve the fortress Mujigi exception separately. Keep community probabilities opt-in. |
+| World and progression | 1,245 quest routes, plus three informational records. Swarm reached Jupiter, Baghdad, Kerim and Sky Temple. | Walk both origins through 139 → 140. Record XP, SP, mastery, gear access, rewards and reset behavior. |
+| Jobs and competition | Protected-town cargo reconnect and arena result history have local coverage. | Test theft and recovery with two players, then a populated siege with tower access, occupation, settlement and rewards. |
+| Custom systems | Operations tools, recruitment, alerts and sale subscriptions are available. | Exercise the optional role, notification and event settings on a test guild. Track separately from iSRO parity. |
+
+The owner-assigned [Rust rendering pass](https://github.com/peperonikiller/Silkroad-Rust-Client/pull/215) has separate client checks. It does not change the server verification order. Leave F10 to the owner.
+
 ## Development order
 
 | Phase | Focus | Evidence to collect |
