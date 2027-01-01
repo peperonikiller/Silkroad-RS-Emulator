@@ -93,7 +93,7 @@ Create `%LOCALAPPDATA%\SilkyRoad\SMC\community.json` with the public hostname an
 {"publicHost":"game.example.org","server":1}
 ```
 
-Start the local console again. Configure DNS and TLS for that exact hostname. A minimal Caddy example follows. Keep local diagnostics, inventory, radar, restart controls and operator sign-in off the public proxy. Review the [full portal route list](../tools/smc/community/README.md) before adding any administrative routes.
+Start the local console again. Configure DNS and TLS for that exact hostname. A minimal Caddy example follows. Keep diagnostics and operator sign-in private. For remote administration restrict access to trusted admins and use the expanded routes below. Review the [full portal route list](../tools/smc/community/README.md) before adding any administrative routes.
 
 ```caddyfile
 game.example.org {
@@ -110,7 +110,7 @@ game.example.org {
 }
 ```
 
-Keep forwarding headers under the proxy’s control. Use the [bundled Caddy rules](../tools/smc/community/portal-routes.caddy) for the expanded site, including request limits for artwork. Check HTTPS sign-in using the linked email and game password. Confirm that an ordinary player cannot open admin tools. For admin access from a trusted network, add the dashboard paths in the [console guide](../tools/smc/README.md) behind an access restriction. Include the script and API paths for the sections you expose. The minimal example deliberately leaves `/admin` local.
+Keep forwarding headers under the proxy’s control. Use the [bundled Caddy rules](../tools/smc/community/portal-routes.caddy) for the expanded site, including request limits for artwork. Check HTTPS sign-in using the linked email and game password. Confirm that an ordinary player cannot open admin tools. For admin access from a trusted network, add the dashboard paths in the [console guide](../tools/smc/README.md) behind an access restriction. Include the script and API paths for the sections you expose. The minimal example deliberately leaves `/admin` local. When upgrading the full dashboard, update the proxy routes and reload Caddy. The Players page uses `/api/radar`, `/api/map-tile` and `/api/holdings`. Anonymous requests with the correct Origin should return 403. An empty 404 means the request missed the dashboard.
 
 ## 4. Send verification and recovery mail
 
