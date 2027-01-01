@@ -282,3 +282,14 @@ bridge-caravan canvas{display:block;width:100%;height:auto}
     .characterSheet .details strong{font-size:16px}
     .playerContent .shopGrid{grid-template-columns:minmax(0,1fr)}
 }
+
+:host .dcGuide{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(380px,100%),1fr));gap:16px}
+:host .dcGuide .card{margin:0}
+:host :is(.dcGuide,[data-action="discord-settings"]) code{display:block;background:#080807;border-left:2px solid var(--gold);padding:10px;overflow-wrap:anywhere;user-select:all;font-size:13px}
+:host :is(.dcStatus,#dcResult){color:var(--gold)}
+:host #dcRoles{min-width:0;border:1px solid var(--line);border-radius:8px;padding:16px}
+:host #dcRoles legend{padding:0 8px;color:var(--gold)}
+.silkExchange{border-block:1px solid var(--line);padding:13px 0;margin:14px 0}
+.silkExchange summary{cursor:pointer;color:var(--gold);font-weight:600}
+.silkExchange input{display:block;max-width:260px;margin:9px 0 14px}
+.silkExchange output{display:block;color:var(--gold);margin:0 0 10px}

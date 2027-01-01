@@ -590,7 +590,7 @@ $("itemSearch").oninput = () => {
     }, 330);
 };
 if (location.pathname === "/admin") {
-    $("communityTools").hidden = $("communityBack").hidden = $("staffForum").hidden = $("launcherNotices").hidden = $("silkAdmin").hidden = false;
+    $("discordAdmin").hidden = $("communityTools").hidden = $("communityBack").hidden = $("staffForum").hidden = $("launcherNotices").hidden = $("silkAdmin").hidden = false;
     fetch("/community/me").then(r=>r.json()).then(v=>$("publishNews").hidden=!v.user?.publisher).catch(()=>{});
     $("mailSettings").hidden = location.protocol !== "http:";
     $("loginPanel").hidden = true;

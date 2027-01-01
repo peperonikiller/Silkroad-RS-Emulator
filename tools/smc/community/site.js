@@ -453,7 +453,7 @@ function security(){
     ${user.admin?(local?btn("Email delivery","#sender"):'<p>Manage email delivery on the server computer.</p>'):""}
     </section>${preferences()}
     <div class="accountSettings"><div>
-    ${discord?`<section class="card"><h2>Discord</h2><p>${discord.linked?"Linked to Discord ID ending in "+e(discord.suffix)+". Use /stats in #rusty-bot for a private report.":"Link one Discord account for website sign-in and private game stats. Your game login stays the same."} <a href="/community/discord-terms">Terms of Service</a> · <a href="/community/discord-privacy">Discord privacy policy</a></p>
+    ${discord?`<section class="card"><h2>Discord</h2><p>${discord.linked?"Linked to Discord ID ending in "+e(discord.suffix)+". Use /stats in the configured Discord stats channel for a private report.":"Link one Discord account for website sign-in and private game stats. Your game login stays the same."} <a href="/community/discord-terms">Terms of Service</a> · <a href="/community/discord-privacy">Discord privacy policy</a></p>
     ${form(discord.linked?"discord/unlink":"discord/start",hidden("intent","link")+pass("current",true),discord.linked?"Unlink Discord":"Link Discord")}</section>`:""}
     <section class="card"><h2>Change password</h2><p>This changes both logins and signs you out of other browser sessions.</p>
     ${form("password",pass("current",true)+pass(),"Change password")}</section></div>
@@ -497,11 +497,13 @@ async function render(){
         if(user&&["login","signup","link"].includes(page))page="account";
         if(!shell){appearance();access(page);localize($("access"))}
         const tools={moderation,review:(id,page)=>topic(id,page,true),history:activity,silk,supporters,notices,forum,new:editor,topic:(id,page)=>topic(id,page),sender};
+        if(shell)tools.discord=discordIntegration;
         if(shell&&!Object.hasOwn(tools,page))return;
         const handlers=shell?tools:{...tools,botting,mall,downloads,player:profilePage,guild:guildPage,home,stats,events,uniques,rankings,account,security};
         const view=Object.hasOwn(handlers,page)?await handlers[page](a,b,filters):["login","signup","link","forgot","reset","verify"].includes(page)?auth(page,a):await home();
         if(n!==sequence)return;
         main.innerHTML=playerPage(page,view);
+        if(shell&&page==="discord")discordAdmin.mount(root);
         if(page==="botting"&&a)roadBot.mount(main);
         if(page==="player")main.querySelector("h1")?.setAttribute("translate","no");
         localize(main);badges();mountCommunity();
@@ -529,9 +531,20 @@ root.addEventListener("submit",async ev=>{
     if(button.disabled)return;
     button.disabled=true;error.textContent="";
     try{
+        if(shell&&action==="discord-settings"){
+            await discordAdmin.submit(ev.submitter?.value||"check",b,f,{api,toast,render});
+            return;
+        }
         if(action==="moderate"){
             await api(action,{...b,id:Number(b.id),revision:Number(b.revision)});
             toast("Changes saved.");await render();return;
+        }
+        if(action==="convert"){
+            const units=Number(b.units);
+            if(!confirm("Convert "+num(units)+" Premium Silk to "+num(units)+" Normal Silk? This cannot be reversed."))return;
+            await api("mall",{op:"convert",request:b.request,units,premium:true});
+            toast("Converted "+num(units)+" Premium Silk into Normal Silk.");
+            await render();return;
         }
         if(action==="silk"||action==="mall"){
             const premium=b.currency==="premium",amount=Number(b.units),cost=num(amount)+" "+translate(premium?"Premium Silk":"Normal Silk");
@@ -582,7 +595,11 @@ root.addEventListener("submit",async ev=>{
         else if(action==="verify"){toast("Email confirmed.");location.replace("#account")}
         else{if(action!=="login")toast("Changes saved.");go("#account")}
     }catch(err){error.textContent=translate(err.message)}
-    finally{button.disabled=false;for(const node of f.querySelectorAll('input[type="password"]'))node.value=""}
+    finally{
+        button.disabled=false;
+        for(const node of f.querySelectorAll('input[type="password"]'))
+            if(action!=="discord-settings"||node.name==="current")node.value="";
+    }
 });
 root.addEventListener("click",async ev=>{
     const a=ev.target.closest("a");
@@ -774,7 +791,13 @@ root.addEventListener("change",async ev=>{
     }catch(err){f.value="";toast(err.message)}finally{save.disabled=false}
 });
 
-async function supporters(){
+let discordAdmin;
+async function discordIntegration(tab){
+    discordAdmin??=await import("/community/discord-admin.js");
+    return discordAdmin.page(tab,{api,heading,btn,e,hidden,pass,rewards:()=>membership(true)});
+}
+function supporters(){return membership(false)}
+async function membership(edit){
     const w=await api("supporters");
     const tier=id=>w.tiers.find(t=>t.id===id);
     const selected=tier(w.listing);
@@ -783,12 +806,12 @@ async function supporters(){
         w.listing&&!selected?"The saved tier is unavailable. Rewards are paused.":
         selected&&w.units?"Active · "+num(w.units)+" Premium Silk per month for "+e(selected.name):"Rewards paused";
     const choice=(id,label)=>`<option value="${e(id)}"${id===w.listing?" selected":""}>${e(label)}</option>`;
-    const settings=form("silk",hidden("op","supporter_rate")+hidden("request",crypto.randomUUID())+hidden("currency","premium")+
+    const settings=edit?form("silk",hidden("op","supporter_rate")+hidden("request",crypto.randomUUID())+hidden("currency","premium")+
         '<label>Discord subscription tier<select name="listing">'+choice("","None · Pause rewards")+
         (w.listing&&!selected?choice(w.listing,"Unavailable · "+w.listing):"")+
         w.tiers.map(t=>choice(t.id,t.name+" · "+t.id)).join("")+'</select></label>'+
         input("Premium Silk per month","units","number",'min="0" max="1000000" step="1" value="'+w.units+'"'),
-        "Save monthly reward");
+        "Save monthly reward"):"";
     const row=m=>{
         const result=m.credited_at?(m.current_account?num(m.units)+" Premium Silk · "+when(m.credited_at):"Already credited before relinking"):
             !m.subscriptions.includes(w.listing)?"No reward for this tier":!w.units?"Paused":!m.username?"Link required":"Awaiting credit";
@@ -796,13 +819,16 @@ async function supporters(){
             <td>${m.subscriptions.map(id=>e(tier(id)?.name??id)).join(", ")}</td>
             <td><bdi translate="no">${e(m.username||"Unlinked")}</bdi></td><td>${result}</td></tr>`;
     };
-    return heading("Supporters","Administration",shell?btn("View history","#history"):btn("Admin portal","/admin"))+`
+    if(edit)return `
         <div class="columns"><article class="card"><h2>Monthly reward</h2>${settings}</article>
         <article class="card"><h2>Discord membership</h2><p><strong>${status}</strong></p>
         <p>Only Discord subscription roles count. Choose the paid Supporter tier. Discord handles billing.</p>
         <p>Linked accounts receive one credit per UTC calendar month on the next successful sync. Changing the amount leaves existing credits alone. Set zero to pause.</p>
-        ${btn("Hourly rewards","#silk")}
-        ${!w.tiers.length?link("Discord setup guide","https://creator-support.discord.com/hc/en-us/articles/10423011974551-Server-Shop-For-Server-Owners-and-Admins"):""}</article></div>
+        ${btn("Setup guide","#discord/guide")}
+        </article></div>`;
+    return heading("Supporters","Administration",shell?btn("View history","#history"):btn("Admin portal","/admin"))+`
+        <article class="card"><div class="spread"><strong>${status}</strong>
+        ${btn("Manage monthly reward",shell?"#discord/rewards":"/admin#discord/rewards")}</div></article>
         <article class="card panelgap"><div class="spread"><h2>Current subscribers${w.observed?" · "+num(w.members.length):""}</h2>${btn("Refresh","#supporters")}</div>
         <p>${w.observed?"Discord checked "+when(w.observed)+" · Syncs every minute.":"Waiting for Discord."}</p>
         <div class="auditScroll"><table class="auditTable"><thead><tr><th>Discord</th><th>Tier</th><th>Game account</th><th>This month</th></tr></thead>
@@ -825,7 +851,19 @@ async function silk(){
     ${form("silk",hidden("op","rate")+hidden("request",crypto.randomUUID())+silkCurrency(w.hourly_premium)+amt("Silk per hour",0,w.hourly)+
     input("AFK timeout (minutes)","afk_minutes","number",'required min="0" max="1440" step="1" value="'+w.afk_minutes+'"'),"Save hourly rate")}
     <p><small>Set the hourly rate to zero to pause hourly rewards. Inactivity pauses progress without disconnecting players or closing stalls. A timeout of zero disables AFK detection.</small></p>
-    <p>${link("Manage monthly Supporter rewards","#supporters")}</p></article></div>`;
+    <p>${link("Manage monthly Supporter rewards",shell?"#discord/rewards":"/admin#discord/rewards")}</p></article></div>`;
+}
+function silkExchange(w){
+    const max=Math.min(w.premium,2147483647-w.normal);
+    return `<details class="silkExchange"><summary>Convert Premium Silk → Normal Silk</summary>
+        <p>1 Premium Silk gives you 1 Normal Silk on this account. This exchange is permanent.</p>
+        ${max>0?form("convert",hidden("request",crypto.randomUUID())+
+            input("Premium Silk to convert","units","number",`id="convertUnits" min="1" max="${max}" step="1" value="1" data-normal="${w.normal}" data-premium="${w.premium}"`)+
+            `<output id="convertPreview" for="convertUnits">${exchangePreview(w,1)}</output>`,"Review exchange"):
+            `<p>${w.premium?"Normal Silk balance limit reached.":"You have no Premium Silk to convert."}</p>`}</details>`;
+}
+function exchangePreview(w,units){
+    return "After exchange · "+num(Number(w.premium)-units)+" Premium Silk · "+num(Number(w.normal)+units)+" Normal Silk";
 }
 async function mall(currency="normal",category="all"){
     const w=await api("mall");
@@ -840,6 +878,7 @@ async function mall(currency="normal",category="all"){
     ${btn(num(w.normal)+" "+translate("Normal Silk"),"#mall/normal",!premium)}${btn(num(w.premium)+" "+translate("Premium Silk"),"#mall/premium",premium)}</div>
     <small>${w.hourly?num(w.hourly)+" "+translate(w.hourly_premium?"Premium Silk / hour":"Normal Silk / hour")+" · "+Math.floor(w.seconds/60)+" "+translate("of 60 minutes")+(w.afk_minutes?" · AFK after "+w.afk_minutes+" min":""):"Hourly rewards paused"}</small></div>
     <div class="buttons">${btn("Magic Lamp · Buy a Cleaner for 10 Premium Silk","/genie")}<small>Each wish costs one Cleaner.</small></div>
+    ${silkExchange(w)}
     <details><summary>How to collect purchases</summary>
     <p>Purchases go to your account’s Item Chest in game. Reopen the chest to collect them.</p>
     <p>F10 signs you in with your current game character. No website code is needed.</p></details>
@@ -856,6 +895,9 @@ async function mall(currency="normal",category="all"){
 root.addEventListener("change",ev=>{if(ev.target.id==="shopTab")go(ev.target.value)});
 root.addEventListener("input",ev=>{
     if(ev.target.matches("input[data-digits]"))ev.target.value=ev.target.value.replace(/[^0-9]/g,"");
+    if(ev.target.id==="convertUnits"){
+        $("convertPreview").textContent=ev.target.validity.valid?exchangePreview(ev.target.dataset,ev.target.valueAsNumber):"Enter a whole amount from 1 to "+num(ev.target.max)+".";
+    }
     if(ev.target.id!=="shopFilter")return;
     const term=ev.target.value.trim().toLowerCase();
     const cards=main.querySelectorAll("[data-product]");

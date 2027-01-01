@@ -22,11 +22,14 @@ export function store(pool,server,subscriptions=()=>null){
 
     async function apply(u,b,admin,handle=null,db=pool){
         requireThat(u,"Sign in first.",401);
-        requireThat(admin?u.admin&&["rate","grant","supporter_rate"].includes(b.op):b.op==="purchase","Access denied.",403);
+        requireThat(admin?u.admin&&["rate","grant","supporter_rate"].includes(b.op):["purchase","convert"].includes(b.op),"Access denied.",403);
         requireThat(typeof b.request==="string"&&/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(b.request));
         requireThat(typeof b.premium==="boolean" && (positive(b.units)||["rate","supporter_rate"].includes(b.op)&&b.units===0));
         if(admin)requireThat(b.units<=1000000);
-        else requireThat(positive(b.id)&&positive(b.ref));
+        else if(b.op==="convert"){
+            requireThat(b.premium===true&&Object.keys(b).every(k=>["op","request","units","premium"].includes(k)),
+                "Only Premium to Normal Silk conversion is available.");
+        }else requireThat(positive(b.id)&&positive(b.ref));
         let name=b.op==="grant"?field(b.target,1,40):null;
         if(b.op==="rate"&&b.afk_minutes!==undefined){
             requireThat(Number.isInteger(b.afk_minutes)&&b.afk_minutes>=0&&b.afk_minutes<=1440,
@@ -49,7 +52,7 @@ export function store(pool,server,subscriptions=()=>null){
                 SELECT $2,$1,username,'silk',$5,$4 FROM changed,users
                 WHERE users.id=$1 AND changed.result='ok' AND $3 IN ('rate','grant','supporter_rate')
             ) SELECT result FROM changed`,
-              [u.id,server,handle?"f10":b.op,b.request,handle??name,b.premium,b.units,admin?null:b.id,admin?null:b.ref]);
+              [u.id,server,handle?(b.op==="convert"?"f10_convert":"f10"):b.op,b.request,handle??name,b.premium,b.units,b.op==="purchase"?b.id:null,b.op==="purchase"?b.ref:null]);
             status=rows[0].result;
         }catch(e){
             requireThat(e.code!=="P1001","Collect items from your Item Chest first.",409);
@@ -57,7 +60,7 @@ export function store(pool,server,subscriptions=()=>null){
             throw e;
         }
         const messages={expired:"Reopen F10 to keep shopping.",changed:"Offer changed. Refresh the shop.",missing:"Check the exact character name.",
-            duplicate:"Already processed. Refresh to see your balance.",funds:"Insufficient Silk."};
+            duplicate:"Already processed. Refresh to see your balance.",funds:b.op==="convert"?"Insufficient Premium Silk.":"Insufficient Silk."};
         requireThat(status==="ok",messages[status]||"Change declined.",409);
         return {ok:true};
     }

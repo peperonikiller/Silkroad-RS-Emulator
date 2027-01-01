@@ -16,6 +16,7 @@ import {readFile as readTile} from "node:fs/promises";
 import { botting, outdoorTile, mapOwner, characterRequest, liveMap, dungeonTile, checkChat } from "./botting.mjs";
 import { world } from "./world.mjs";
 import {discordAuth} from "./discord-auth.mjs";
+import {discordSettings} from "./discord-settings.mjs";
 import {discordService} from "./discord-bot.mjs";
 import { brevo, protect } from "./mail.mjs";
 
@@ -36,6 +37,7 @@ export async function site({agent,settings,root,dir,observe,reply,jsonBody,mailA
     const history=adminHistory(pool,settings.server);
     const users=accounts(pool,mail,history);
     const bot=discordService({pool,server:settings.server,observe,dir,host});
+    const integration=discordSettings({dir,host,state:bot.connected});
     const discord=discordAuth({pool,host,users,settings:bot.settings});
     const mall=store(pool,settings.server,bot.subscriptions);
     const lamp=magicLamp(pool,settings.server);
@@ -112,6 +114,22 @@ export async function site({agent,settings,root,dir,observe,reply,jsonBody,mailA
             requireThat(/^[0-9a-f]{32}$/.test(windowId),"Reopen the Lamp in game.",403);
         }
         const u=inGame ? await lamp.current(mall,req,windowId) : await users.current(req,secure);
+        if(path==="discord-settings"){
+            res.setHeader("Cache-Control","private, no-store");
+            requireThat(u?.admin,"Administrator required.",403);
+            if(!posted){
+                limit("discord-view:"+u.id,30);
+                return integration.view();
+            }
+            limit("discord-settings:"+u.id,8);
+            requireThat(req.headers["content-type"]==="application/json");
+            const body=await jsonBody(req,6000);
+            requireThat(body&&typeof body==="object"&&!Array.isArray(body));
+            await users.confirmPassword(u,body.current);
+            const result=await integration.update(body);
+            if(body.action!=="check")await history.record(u,body.action==="pause"?"Discord integration paused":"Discord settings saved");
+            return result;
+        }
         if(!posted){
             if(path==="lamp"){
                 limit("lamp-view:"+ip,90);
@@ -276,6 +294,7 @@ export async function site({agent,settings,root,dir,observe,reply,jsonBody,mailA
         return users.handle(path,b,u,req,res,secure);
     }
     const assets=new Map([["/","index.html"],["/community/banner.png","banner.png"],["/community/wordmark.png","wordmark.png"],["/community/crest.png","crest.png"],["/community/site.css","site.css"],["/community/languages.js","languages.js"],["/community/site.js","site.js"],["/community/world-ui.js","world-ui.js"],["/community/world.css","world.css"],["/community/botting.js","botting.js"],["/community/botting.css","botting.css"],["/community/caravan.js","caravan.js"],["/community/valley.svg","valley.svg"]]);
+    assets.set("/community/discord-admin.js","discord-admin.js");
     assets.set("/community/discord-callback.js","discord-callback.js");
     assets.set("/community/guide.css","guide.css");
     assets.set("/community/magic-lamp","lamp.html");

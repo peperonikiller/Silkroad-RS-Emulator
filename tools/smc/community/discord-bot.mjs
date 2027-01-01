@@ -2,6 +2,7 @@ import {readFileSync,statSync,writeFileSync,renameSync} from "node:fs";
 import {join} from "node:path";
 import {subscriptionSync} from "./supporters.mjs";
 import {startRoleSync} from "./discord-roles.mjs";
+import {roleMapping} from "./discord-settings.mjs";
 import {protect} from "./mail.mjs";
 
 const noPing={parse:[],repliedUser:false};
@@ -120,19 +121,18 @@ async function connect({pool,server,observe,dir,host},config){
             }catch{fault();check=0}finally{working=false}
         }
         if(!closed){timer=setInterval(tick,3000);timer.unref();await tick()}
-        if(!closed)subscriptions=subscriptionSync({pool,client,Routes,guild:config.guild,report:fault});
-        const rolesFile=join(dir,"discord-roles-"+config.guild+".json");
-        if(!closed&&statSync(rolesFile,{throwIfNoEntry:false})){
+        if(!closed&&config.subscriptions!==false)subscriptions=subscriptionSync({pool,client,Routes,guild:config.guild,report:fault});
+        if(!closed){
             const report=()=>console.error("Discord role sync unavailable. Check role IDs, hierarchy, Manage Roles and Server Members Intent.");
             try{
-                const ids=JSON.parse(readFileSync(rolesFile,"utf8"));
-                stopRoles=startRoleSync({ids,client,Routes,guild:config.guild,pool,report});
+                const ids=roleMapping(dir,config);
+                if(ids)stopRoles=startRoleSync({ids,client,Routes,guild:config.guild,pool,report});
             }catch{report()}
         }
     }
     client.once(Events.ClientReady,()=>start().catch(()=>{fault();close()}));
     client.login(config.token).catch(()=>{fault();close()});
-    return {close,failed:()=>closed,subscriptions:()=>subscriptions?.read()};
+    return {close,ready:()=>!!timer&&!closed&&client.isReady(),failed:()=>closed,subscriptions:()=>subscriptions?.read()};
 }
 
 export function discordService(options){
@@ -142,18 +142,20 @@ export function discordService(options){
         if(busy||closed)return;
         busy=true;
         try{
-            const current=statSync(file,{throwIfNoEntry:false})?.mtimeMs;
+            const current=statSync(file,{throwIfNoEntry:false,bigint:true})?.mtimeNs.toString();
             if(!current){bot?.close();config=bot=stamp=undefined;return}
             if(current===stamp&&(!bot?.failed()||Date.now()<retry))return;
             const next=JSON.parse(await protect(readFileSync(file,"utf8").trim(),true));
             if(!["app","guild","stats","globals","status"].every(k=>/^[1-9]\d{16,19}$/.test(next[k]))||!next.secret||!next.token)throw Error();
             if(closed)return;
-            bot?.close();config=next;stamp=current;retry=Date.now()+60000;
+            bot?.close();bot=undefined;stamp=current;
+            if(next.paused){config=undefined;return}
+            config=next;retry=Date.now()+60000;
             bot=await connect(options,next);
             if(closed)bot.close();
         }catch{stamp=undefined;console.error("Discord setup unavailable. Check the protected configuration.")}
         finally{busy=false}
     }
     const watcher=setInterval(refresh,15000);watcher.unref();refresh();
-    return {settings:()=>config,subscriptions:()=>bot?.subscriptions(),close(){closed=true;clearInterval(watcher);bot?.close()}};
+    return {connected:revision=>stamp===revision&&!!bot?.ready(),settings:()=>config,subscriptions:()=>bot?.subscriptions(),close(){closed=true;clearInterval(watcher);bot?.close()}};
 }

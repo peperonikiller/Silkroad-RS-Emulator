@@ -21,6 +21,7 @@ test("admin navigation shows one page and only requests metrics on the relevant 
         Object.assign(id?nodes[id]:element(),{hash}));
     assert.deepEqual(tools.map(a=>a.hash),["#history","#silk","#supporters","#notices","#new/news","#forum/staff"]);
     nodes.communityTools.querySelectorAll=()=>tools;
+    nodes.discordAdmin.hash="#discord";
     nodes.mailSettings.hash="#sender";
     nodes.communityPage.shadowRoot={};
     const changes=[];
@@ -42,6 +43,7 @@ test("admin navigation shows one page and only requests metrics on the relevant 
         assert.deepEqual(pages.filter(id=>!nodes[id].hidden),[shown+"Page"]);
     }
     for(const [path,key,expected] of [
+        ["/operator","discord","overview"],["/admin","discord","community"],["/admin","discord/rewards","community"],
         ["/operator","silk","overview"],["/admin","silk","community"],["/admin","supporters","community"],
         ["/admin","history/gm/2","community"],["/admin","notices/4","community"],["/admin","new/news","community"],
         ["/admin","forum/staff","community"],["/admin","topic/14","community"],["/admin","moderation/archive","community"],

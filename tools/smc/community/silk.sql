@@ -7,19 +7,31 @@ CREATE OR REPLACE FUNCTION road_silk(
 DECLARE recipient integer; offer silk_catalog%ROWTYPE; delivery bigint; change integer;
 BEGIN
     IF who IS NULL OR shard IS NULL OR request IS NULL OR units IS NULL OR is_premium IS NULL
-        OR (op<>'f10' AND NOT EXISTS(SELECT FROM road_accounts WHERE user_id=who))
+        OR (op NOT IN ('f10','f10_convert') AND NOT EXISTS(SELECT FROM road_accounts WHERE user_id=who))
         THEN RETURN 'invalid'; END IF;
     PERFORM pg_advisory_xact_lock(7716,who);
     IF EXISTS(SELECT FROM silk_journal WHERE actor=who AND request_id=request) THEN RETURN 'duplicate'; END IF;
     -- Require a live, redeemed agent ticket even for game-only accounts.
     -- Lock it through delivery so a concurrent revoke cannot split a purchase.
-    IF op='f10' THEN
+    IF op IN ('f10','f10_convert') THEN
         PERFORM 1 FROM user_item_mall WHERE user_id=who AND server_id=shard
             AND key='live:'||target AND expiry>clock_timestamp() FOR UPDATE;
         IF NOT FOUND THEN RETURN 'expired'; END IF;
-        op:='purchase';
+        op:=CASE WHEN op='f10_convert' THEN 'convert' ELSE 'purchase' END;
+        target:=NULL;
     END IF;
-    IF op='purchase' THEN
+    IF op='convert' THEN
+        -- Only the authenticated wallet, only Premium to Normal, always 1:1.
+        IF NOT is_premium OR units<=0 OR target IS NOT NULL OR listing IS NOT NULL OR expected_ref IS NOT NULL
+            THEN RETURN 'invalid'; END IF;
+        UPDATE silk_wallet SET premium=premium-units,normal=normal+units
+            WHERE user_id=who AND premium>=units;
+        IF NOT FOUND THEN RETURN 'funds'; END IF;
+        -- The debit owns the unique (actor, request_id) for both sides.
+        INSERT INTO silk_journal(actor,account,reason,premium,delta,request_id)
+            VALUES(who,who,op,true,-units,request),(who,who,op,false,units,NULL);
+        RETURN 'ok';
+    ELSIF op='purchase' THEN
         SELECT * INTO offer FROM silk_catalog WHERE server_id=shard AND package_id=listing FOR SHARE;
         IF NOT FOUND OR offer.price<>units OR offer.premium<>is_premium OR offer.ref_id IS DISTINCT FROM expected_ref
             THEN RETURN 'changed'; END IF;
