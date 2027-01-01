@@ -15,7 +15,7 @@ function portal(){
         mall:{offers:[],normal:10,premium:20}};
     const events={};
     runInNewContext(site,{
-        location,document,AbortSignal,window:{scrollTo(){}},setInterval(){},filterBosses(){},
+        location,document,crypto,AbortSignal,window:{scrollTo(){}},setInterval(){},filterBosses(){},
         addEventListener(type,fn){events[type]=fn},
         roadLanguage:{locale:"en",t:s=>s,apply(){}},
         roadBot:{view:async id=>"<h1>Botting "+id+"</h1>",mount:el=>mounted.push(el.innerHTML)},
@@ -65,4 +65,18 @@ test("empty rosters and signed-out deep links never select or start a bot",async
     }
     assert.ok(requests.every(p=>p==="/community/me"));
     assert.equal(mounted.length,0);
+});
+
+test("both mall tabs offer only Premium to Normal conversion within the wallet limit",async()=>{
+    const {open,data}=portal();
+    for(const key of ["mall/normal","mall/premium"]){
+        const view=await open(key);
+        assert.match(view,/Convert Premium Silk → Normal Silk/);
+        assert.match(view,/id="convertUnits" min="1" max="20"/);
+        assert.match(view,/19 Premium Silk · 11 Normal Silk/);
+    }
+    data.mall.normal=2147483645;
+    assert.match(await open("mall"),/id="convertUnits" min="1" max="2"/);
+    data.mall.premium=0;
+    assert.doesNotMatch(await open("mall"),/data-action="convert"/);
 });

@@ -1,7 +1,7 @@
 // Opt in per guild. Only the three configured, unprivileged labels may be changed.
 // Discord's member list requires Server Members Intent, even for REST access.
 const labels={members:"Members",player:"Player",gm:"[GM]",staff:"Staff"};
-export async function syncRoles({ids,roles,list,linked,set,stopped=()=>false}){
+export function validateRoles(ids,roles){
     const configured=Object.keys(labels).map(key=>ids[key]);
     if(new Set(configured).size!==4)throw Error("Duplicate Discord role");
     for(const [key,name] of Object.entries(labels)){
@@ -9,6 +9,9 @@ export async function syncRoles({ids,roles,list,linked,set,stopped=()=>false}){
         if(!role||role.name!==name||role.managed||(key!=="staff"&&role.permissions!=="0"))
             throw Error("Check configured Discord roles");
     }
+}
+export async function syncRoles({ids,roles,list,linked,set,stopped=()=>false}){
+    validateRoles(ids,roles);
     let after="0";
     while(!stopped()){
         const page=await list(after);

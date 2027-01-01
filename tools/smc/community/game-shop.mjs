@@ -133,6 +133,12 @@ export function gameShop(host,limit){
                 requireThat(active()&&order&&order.csrf===data.get("csrf"),"Review the item again.",403);
                 delete s.pending;
                 limit("silk:"+s.id,30);
+                if(order.op==="convert"){
+                    const {op,request,units,premium}=order;
+                    await mall.apply({id:s.id},{op,request,units,premium},false,s.handle);
+                    return page(res,`<div class="box"><strong>Exchange complete</strong>
+                        <p>Converted ${units} Premium Silk to ${units} Normal Silk.</p></div>${link("Continue shopping")}`);
+                }
                 await mall.apply({id:s.id},order,false,s.handle);
                 return page(res,`<div class="head"><div class="brand">RustyRoad Item Mall</div></div>
                     <div class="box"><strong>Purchase complete</strong><p>Collect ${esc(order.title)} from your Item Chest.</p></div>${link("Continue shopping",{kind:order.premium?"premium":"normal"})}`);
@@ -156,7 +162,26 @@ export function gameShop(host,limit){
             const header=`<div class="head"><div class="brand">RustyRoad Item Mall<small>${esc(s.player)} &middot; Delivered to your Item Chest</small></div>
                 <div class="wallet"><span class="bal">Normal <b>${w.normal}</b></span><span class="bal prem">Premium <b>${w.premium}</b></span></div></div>`;
             const basket=link("Cart ("+s.cart.size+")",{...params,basket:1},q.has("basket"));
-            const nav=`<div class="bar"><div class="tabs">${link("Normal Silk",{kind:"normal",sort},!premium)}${link("Premium Silk",{kind:"premium",sort},premium)}</div><div class="basket">${basket}</div></div>`;
+            const nav=`<div class="bar"><div class="tabs">${link("Normal Silk",{kind:"normal",sort},!premium)}${link("Premium Silk",{kind:"premium",sort},premium)}${link("Convert Silk",{convert:1})}</div><div class="basket">${basket}</div></div>`;
+            if(q.has("convert")){
+                delete s.pending;
+                const max=Math.min(w.premium,2147483647-w.normal);
+                const info=header+`<div class="box"><strong>Premium Silk &rarr; Normal Silk</strong>
+                    <p>1 Premium Silk gives you 1 Normal Silk. This exchange is permanent.</p>`;
+                if(!max)return page(res,info+"<p>No Premium Silk available or Normal Silk balance full.</p></div>"+link("Back to shop"));
+                if(!q.has("units"))return page(res,info+`<form method="get" action="${path}">
+                    <input type="hidden" name="convert" value="1"><label>Amount (1 to ${max})
+                    <input type="text" name="units" maxlength="10" value="1"></label>
+                    <input class="btn primary" type="submit" value="Review exchange"></form></div>${link("Cancel")}`);
+                const raw=q.get("units"),units=Number(raw);
+                requireThat(/^[1-9][0-9]{0,9}$/.test(raw)&&units<=max,"Enter a whole amount from 1 to "+max+".");
+                const csrf=secret();
+                s.pending={op:"convert",request:randomUUID(),premium:true,units,csrf};
+                return page(res,info+`<p>Convert <b>${units} Premium Silk</b> to <b>${units} Normal Silk</b>?</p>
+                    <p>After exchange: ${w.premium-units} Premium Silk &middot; ${w.normal+units} Normal Silk</p>
+                    <form method="post" action="${path}"><input type="hidden" name="csrf" value="${csrf}">
+                    <input class="btn primary" type="submit" value="Confirm exchange"></form></div>${link("Cancel")}`);
+            }
             if(!q.has("basket"))s.browse=params;
             if(q.has("basket")){
                 return page(res,header+`<div class="bar"><div class="tabs">${link("Continue shopping",params)}</div><div class="basket">${basket}</div></div>`+

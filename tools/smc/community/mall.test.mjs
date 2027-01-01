@@ -17,6 +17,11 @@ test("Silk endpoints require an account and refuse unauthorized grants",async()=
             {op:"rate",request:randomUUID(),units:1,premium:false,afk_minutes},true),{status:400});
     }
     await assert.rejects(mall.apply({id:1},{op:"purchase",request:randomUUID(),units:-2,premium:false},false),{status:400});
+    const convert={op:"convert",request:randomUUID(),premium:true,units:2};
+    await assert.rejects(mall.apply(null,convert,false),{status:401});
+    await assert.rejects(mall.apply({id:1,admin:true},convert,true),{status:403});
+    for(const bad of [{units:0},{units:-1},{units:0.5},{units:2147483648},{premium:false},{target:"other"},{currency:"normal"}])
+        await assert.rejects(mall.apply({id:1},{...convert,...bad},false),{status:400});
     await assert.rejects(mall.gate(new URLSearchParams("jid=1&key=invalid"),{}),{status:400});
 });
 const url=process.env.SILKROAD_MALL_TEST_DATABASE;
@@ -117,6 +122,30 @@ test("disposable world, real listings, rate, grants, repeat orders, chest rollba
         const w=await shop.view(user,false);
         assert.equal(w.normal,10000);assert.equal(w.premium,13);assert.equal(w.seconds,0);
         assert.ok(w.offers.length>0);
+        await run("SAVEPOINT exchange");
+        const convert=act("convert",true,7);
+        await assert.rejects(shop.apply(user,convert,false,"expired"),/Reopen F10/);
+        await shop.apply(user,convert,false);
+        await assert.rejects(shop.apply(user,convert,false),/Already processed/);
+        await assert.rejects(shop.apply(user,{...convert,request:randomUUID()},false),/Insufficient Premium/);
+        await shop.apply(user,act("convert",true,6),false,gate.handle);
+        const converted=await shop.view(user,false);
+        assert.deepEqual([converted.premium,converted.normal,converted.seconds],[0,10013,w.seconds]);
+        for(const [premium,units] of [[false,1],[true,-1],[true,0]]){
+            const row=await first("SELECT road_silk($1,$2,'convert',$3,NULL,$4,$5,NULL,NULL) result",
+                [id,server,randomUUID(),premium,units]);
+            assert.equal(row.result,"invalid");
+        }
+        await run("RESET ROLE");
+        const journal=await first(`SELECT count(*)::int n,sum(delta)::int net,count(request_id)::int keys
+            FROM silk_journal WHERE actor=$1 AND reason='convert' AND at_time>=transaction_timestamp()`,[id]);
+        assert.deepEqual(journal,{n:4,net:0,keys:2});
+        await run("UPDATE silk_wallet SET normal=2147483647,premium=1 WHERE user_id=$1",[id]);
+        await run("SAVEPOINT full_wallet");
+        await assert.rejects(shop.apply(user,act("convert",true,1),false),/Balance limit/);
+        await run("ROLLBACK TO full_wallet");
+        assert.equal((await shop.view(user,false)).premium,1);
+        await run("ROLLBACK TO exchange");
         const buy=o=>act("purchase",o.premium,o.price,{id:o.id,ref:o.ref});
         const normal=w.offers.find(o=>!o.premium),premium=w.offers.find(o=>o.premium&&o.price>13);
         await assert.rejects(shop.apply(user,buy(premium),false),/Insufficient/);
@@ -193,14 +222,15 @@ test("F10 signs in only the ticket owner and isolates windows even with shared c
     const a=open(3),b=open(4);
     const jar=a.cookie+"; "+b.cookie;
     const mall={live:async(id,h)=>valid&&h==="handle"+id,
-        view:async u=>({normal:u.id,premium:0,offers:[{id:2,ref:3,tab:"MALL_PET",title:"<script>Fox",code:"FOX",amount:1,premium:false,price:4}]}),
+        view:async u=>({normal:u.id,premium:10,offers:[{id:2,ref:3,tab:"MALL_PET",title:"<script>Fox",code:"FOX",amount:1,premium:false,price:4}]}),
         async apply(u,o,admin,handle){
             assert.equal(u.id,3);assert.equal(handle,"handle3");assert.equal(admin,false);assert.equal(o.units,4);orders++;
         }};
+    let query="review=2";
     const visit=async(win,csrf,cookie=jar,origin="https://example.org")=>{
         const req={headers:{cookie,...(origin?{origin}:{}),"content-type":"application/x-www-form-urlencoded"},method:csrf?"POST":"GET",
             async *[Symbol.asyncIterator](){yield "csrf="+csrf+"&id=4&units=0"}};
-        await native.handle(req,{writeHead(n){status=n},end(html){body=html}},new URLSearchParams("review=2"),mall,win.slot);
+        await native.handle(req,{writeHead(n){status=n},end(html){body=html}},new URLSearchParams(query),mall,win.slot);
         return status;
     };
     assert.equal(await visit(a,null,b.cookie),403);
@@ -218,6 +248,27 @@ test("F10 signs in only the ticket owner and isolates windows even with shared c
     assert.equal(await visit(a,csrf,jar,null),200);
     assert.equal(await visit(a,csrf),403);
     assert.equal(orders,1);
+    query="convert=1";
+    assert.equal(await visit(a),200);
+    assert.match(body,/Review exchange/);
+    for(const raw of ["-1","0","1.5","11","1e1"]){
+        query="convert=1&units="+raw;
+        assert.equal(await visit(a),400);
+    }
+    query="convert=1&units=4";
+    assert.equal(await visit(a),200);
+    assert.match(body,/6 Premium Silk .* 7 Normal Silk/);
+    const token=body.match(/name="csrf" value="([a-f0-9]+)"/)[1];
+    assert.equal(await visit(b,token),403);
+    mall.apply=async(u,order,admin,handle)=>{
+        assert.equal(handle,"handle3");
+        assert.deepEqual(order,{op:"convert",request:order.request,units:4,premium:true});
+        orders++;
+    };
+    assert.equal(await visit(a,token),200);
+    assert.match(body,/Exchange complete/);
+    assert.equal(await visit(a,token),403);
+    assert.equal(orders,2);
     open(3);assert.equal(await visit(a),403);
     assert.equal(await visit(b),200);
     valid=false;assert.equal(await visit(b),403);

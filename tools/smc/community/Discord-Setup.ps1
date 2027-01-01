@@ -38,8 +38,8 @@ $secret=New-SetupElement TextBox '' 18 172 537 28
 $token=New-SetupElement TextBox '' 18 234 537 28
 $secret.UseSystemPasswordChar=$true
 $token.UseSystemPasswordChar=$true
-[void](New-SetupElement Label 'Install only on RustyRoad. Allow View Channels and Send Messages. Leave privileged intents off. Windows encrypts your credentials for this account.' 18 274 538 54)
-$install=New-SetupElement Button '1. Invite bot to RustyRoad' 18 336 260 40
+[void](New-SetupElement Label 'Grant View Channel and Send Messages. Optional role and subscriber sync need Server Members Intent. Manage sync in the website admin dashboard.' 18 274 538 54)
+$install=New-SetupElement Button '1. Invite bot to server' 18 336 260 40
 $save=New-SetupElement Button '2. Check connection and save' 294 336 260 40
 $info=New-SetupElement Label 'Keep tokens out of chat. The website picks up saved settings automatically.' 18 392 538 85
 $install.Add_Click({
@@ -63,7 +63,7 @@ $save.Add_Click({
         $headers=@{Authorization='Bot '+($token.Text.Trim() -replace '^Bot\s+','');'User-Agent'="DiscordBot (https://$hostname, 1.0)"}
         $app=Invoke-RestMethod 'https://discord.com/api/v10/users/@me' -Headers $headers -TimeoutSec 10 -MaximumRedirection 0
         if(!$app.bot -or $app.id -ne $id){$info.Text="The bot ID is $($app.id). Check that the Application ID above matches.";return}
-        $step='RustyRoad membership'
+        $step='Server membership'
         $guild=Invoke-RestMethod "https://discord.com/api/v10/guilds/$GuildId" -Headers $headers -TimeoutSec 8 -MaximumRedirection 0
         $channels=@{$StatsId='#rusty-bot';$StatusId='#server-status';$GlobalsId='#globals'}
         foreach($channel in $channels.Keys){
@@ -72,13 +72,23 @@ $save.Add_Click({
             if($checkChannel.guild_id -ne $GuildId){throw 'Wrong guild'}
         }
         $step='Windows credential storage'
-        $data=@{app=$id;secret=$secret.Text.Trim();token=($token.Text.Trim() -replace '^Bot\s+','');guild=$GuildId;stats=$StatsId;status=$StatusId;globals=$GlobalsId} | ConvertTo-Json -Compress
+        $data=@{app=$id;secret=$secret.Text.Trim();token=($token.Text.Trim() -replace '^Bot\s+','');guild=$GuildId;stats=$StatsId;status=$StatusId;globals=$GlobalsId;subscriptions=$false}
+        if([IO.File]::Exists($file)){
+            $bytes=[Convert]::FromBase64String([IO.File]::ReadAllText($file))
+            $prior=[Text.Encoding]::UTF8.GetString([Security.Cryptography.ProtectedData]::Unprotect($bytes,$null,'CurrentUser')) | ConvertFrom-Json
+            $data.paused=$prior.paused -eq $true
+            if($prior.guild -eq $GuildId){
+                $data.subscriptions=$prior.subscriptions -ne $false
+                if($prior.PSObject.Properties['roles']){$data.roles=$prior.roles}
+            }
+        }
+        $data=$data | ConvertTo-Json -Compress
         $protected=[Security.Cryptography.ProtectedData]::Protect([Text.Encoding]::UTF8.GetBytes($data),$null,'CurrentUser')
         $tmp=Join-Path $dir ([IO.Path]::GetRandomFileName())
         [IO.File]::WriteAllText($tmp,[Convert]::ToBase64String($protected))
         if([IO.File]::Exists($file)){[IO.File]::Replace($tmp,$file,($file+'.previous'))}else{[IO.File]::Move($tmp,$file)}
         $secret.Clear();$token.Clear()
-        $info.Text='Saved. You can close this window. Test /stats in #rusty-bot after the website is updated.'
+        $info.Text='Saved. You can close this window. Check Discord Integration in the admin dashboard.'
         [IO.File]::WriteAllText($resultFile,'Verified bot and three channels')
     }catch{
         $code=[int]$_.Exception.Response.StatusCode

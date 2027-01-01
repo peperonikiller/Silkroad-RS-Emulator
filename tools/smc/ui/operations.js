@@ -234,8 +234,8 @@
             if(p!==page)refreshOps();
         }
     }
-    const links=[...document.querySelectorAll(".opsLinks a:not(#tradeLink)")];
-    const tools=[...$("communityTools").querySelectorAll("a"),$("mailSettings")];
+    const links=[...document.querySelectorAll(".opsLinks a:not(#tradeLink):not(#discordAdmin)")];
+    const tools=[...$("communityTools").querySelectorAll("a"),$("mailSettings"),$("discordAdmin")];
     const community=$("communityPage");
     // Only the website admin shell has a community session. Keep operator mode separate.
     function communityTool(){
@@ -271,6 +271,7 @@
         "#settings":"rates xp exp sp loot level slots spawns unique",
         "#consignment":"caravans boxes",
         "#seasons":"balloon carnival winter snowflake lucky boxes event letters",
+        "#discord":"bot oauth roles channels subscriptions supporter rewards setup guide",
         "#health":"scheduled restart cpu memory",
         "#supporters":"discord subscribers monthly rewards",
         "#silk":"grant online hourly rewards timeout",
