@@ -84,6 +84,11 @@ Public profile|Herkese açık profil|Öffentliches Profil|Perfil público|الم
 Reset|Sıfırla|Zurücksetzen|Restablecer|إعادة ضبط
 Saved for this account on this browser.|Bu hesap için bu tarayıcıda kaydedilir.|Für dieses Konto in diesem Browser gespeichert.|Se guarda para esta cuenta en este navegador.|يتم الحفظ لهذا الحساب في هذا المتصفح.
 Botting|Bot yönetimi|Botsteuerung|Automatización|الصيد التلقائي
+Switch character|Karakter değiştir|Charakter wechseln|Cambiar personaje|تبديل الشخصية
+Each wish costs one Cleaner.|Her dilek bir Temizleyici harcar.|Jeder Wunsch kostet einen Reiniger.|Cada deseo cuesta un limpiador.|تحتاج كل أمنية إلى منظف واحد.
+How to collect purchases|Satın aldıklarını nasıl alırsın?|Käufe abholen|Cómo recoger tus compras|كيفية استلام المشتريات
+Choose a character|Bir karakter seç|Charakter auswählen|Elige un personaje|اختر شخصية
+No matching items.|Eşleşen eşya yok.|Keine passenden Gegenstände.|No hay objetos que coincidan.|لا توجد عناصر مطابقة.
 CHARACTER CONTROLS|KARAKTER KONTROLLERİ|CHARAKTERSTEUERUNG|CONTROLES DEL PERSONAJE|التحكم بالشخصية
 ▷ Start hunt|▷ Avı başlat|▷ Jagd starten|▷ Iniciar caza|▷ بدء الصيد
 Hunt offline|Çevrimdışı avlan|Offline jagen|Cazar sin conexión|الصيد دون اتصال

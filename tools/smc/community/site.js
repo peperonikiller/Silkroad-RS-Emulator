@@ -379,25 +379,54 @@ function slots(c,ids){
 main.addEventListener("error",ev=>{
     if(ev.target.matches(".still")){ev.target.hidden=true;ev.target.nextElementSibling.hidden=false}
 },true);
+const playerSections=[
+    ["account","Characters","M9 4a3.5 3.5 0 1 0 0 7 3.5 3.5 0 1 0 0-7M2 20v-1a6 5 0 0 1 6-5h2a6 5 0 0 1 6 5v1M16 5a3 3 0 0 1 0 6M18 14q4 1 4 6"],
+    ["security","Account settings","M12 2 4 5v6q0 7 8 11 8-4 8-11V5zM9 12l2 2 4-5"],
+    ["botting","Botting","M12 2v5m0 10v5M2 12h5m10 0h5M4 12a8 8 0 1 0 16 0 8 8 0 1 0-16 0M11 12h2"],
+    ["mall","Item Mall","M5 8h14l2 13H3zM9 10V6a3 3 0 0 1 6 0v4"]
+];
+function playerPage(page,content){
+    if(shell||!user||!playerSections.some(([key])=>key===page))return content;
+    const links=playerSections.map(([key,label,path])=>
+        `<a href="#${key}"${key===page?' aria-current="page"':""}>
+        <svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><path d="${path}"/></svg><span>${label}</span></a>`).join("");
+    return `<div class="playerWorkspace">
+        <aside class="playerSide"><div class="playerIdentity"><small>Account</small><bdi translate="no">${e(user.username)}</bdi></div>
+        <div class="playerLinks" role="navigation" aria-label="${e(translate("Account"))}">${links}</div></aside>
+        <div class="playerContent">${content}</div></div>`;
+}
+function characterLinks(chars,route,selected){
+    return `<div class="characterLinks">${chars.map(c=>`<a href="#${route}/${Number(c.id)}"${c===selected?' aria-current="true"':""}>
+        ${face(c)}<div><bdi translate="no">${e(c.name)}</bdi><small>Lv. ${num(c.level)} · ${e(c.race)}</small></div></a>`).join("")}</div>`;
+}
+function firstCharacter(){
+    return `<div class="card"><h2>Your first character</h2><p>Sign in to Rusty with <strong translate="no">${e(user.username)}</strong> and create a character. Come back here after saving to manage its profile.</p>${btn("Refresh characters",location.hash||"#account")}</div>`;
+}
 function character(c){
-    return `<article class="card character"><div class="spread"><h2>${e(c.name)}</h2><div class="buttons"><span class="badge">Lv. ${num(c.level)}</span>${btn("Botting","#botting/"+c.id,true)}</div></div>
+    return `<article class="card character"><div class="spread characterHeading">
+    <div><h2 translate="no">${e(c.name)}</h2><span class="badge">Lv. ${num(c.level)}</span></div>${btn("Botting","#botting/"+c.id,true)}</div>
     <p>${e(c.race)} · ${guild(c)||"No guild"}${c.job_level?" · Job Lv. "+num(c.job_level):""}</p>
-    <div class="stage"><div class="equipment">${slots(c,[0,2,1,3,4,5])}</div>
+    <div class="characterSheet"><div class="stage"><div class="equipment">${slots(c,[0,2,1,3,4,5])}</div>
       <div class="figure"><img loading="lazy" class="still" alt="Equipped character" src="/community/look?id=${c.id}"><img class="backup" hidden alt="Portrait" src="/community/portrait?id=${c.model}"></div>
       <div class="equipment">${slots(c,[6,7,9,10,11,12])}</div></div>
     ${details([["Gold",num(c.gold)],["Skill points",num(c.sp)],["HP",num(c.current_hp)],["MP",num(c.current_mp)],["Strength",num(c.strength)],["Intelligence",num(c.intelligence)],["Stat points",num(c.stat_points)],["Experience",num(c.exp)],["Bag slots used",num(c.slots)],["Pets",num(c.pets)]])}
-    <details><summary>Equipped gear (${c.gear?.length||0})</summary>${(c.gear||[]).map(v=>`<div class="line"><img width="32" height="32" loading="lazy" src="/community/item?id=${v.id}" alt="">${e(v.name)} ${v.plus?"+"+num(v.plus):""}</div>`).join("")||"Nothing equipped."}</details>
-    <details class="panelgap"><summary>Public profile</summary>${form("profile",hidden("id",c.id)+`<label>Leaderboard motto<input name="motto" value="${e(c.motto)}" maxlength="100" placeholder="Optional public message"></label>
+    </div><details><summary>Equipped gear (${c.gear?.length||0})</summary>${(c.gear||[]).map(v=>`<div class="line"><img width="32" height="32" loading="lazy" src="/community/item?id=${v.id}" alt="">${e(v.name)} ${v.plus?"+"+num(v.plus):""}</div>`).join("")||"Nothing equipped."}</details>
+    <details><summary>Public profile</summary><p>Your highest-level listed character represents you on the forum. Select a guild name to view its members or manage its icons.</p>${form("profile",hidden("id",c.id)+`<label>Leaderboard motto<input name="motto" value="${e(c.motto)}" maxlength="100" placeholder="Optional public message"></label>
     <label><input name="listed" type="checkbox" ${c.listed?"checked":""}>Show on leaderboards</label>
 `,"Save profile")}</details></article>`;
 }
-async function account(){
+async function account(id){
     const chars=await api("characters");
-    return heading("My characters","Account · "+user.username,`<div class="buttons">${btn("Saved topics","#forum/all/0/saved=1")}${btn("Manage account","#security")}</div>`)+preferences()+
-        (discord&&!discord.linked?btn("Link Discord","#security"):"")+
+    const selected=chars.find(c=>Number(c.id)===Number(id))||chars[0];
+    return heading("My characters","RustyRoad",btn("Saved topics","#forum/all/0/saved=1"))+
         (mail&&!user.verified?`<div class="card spread"><span>Confirm your email to enable recovery.</span><button data-op="resend">Send confirmation</button></div>`:"")+
-        (chars.length?`<p>Your highest-level listed character represents you on the forum. Select a guild name to view its members or manage its icons.</p><div class="roster">${chars.map(character).join("")}</div>`:
-        `<div class="card"><h2>Your first character</h2><p>Sign in to Rusty with <strong>${e(user.username)}</strong> and create a character. Come back here after saving to manage its profile.</p>${btn("Refresh characters","#account")}</div>`);
+        (selected?(chars.length>1?characterLinks(chars,"account",selected):"")+character(selected):firstCharacter());
+}
+async function botting(id){
+    if(id)return roadBot.view(Number(id),{api,e,num,btn,translate});
+    const chars=await api("characters");
+    return heading("Botting","RustyRoad")+(chars.length?
+        '<p>Choose a character</p>'+characterLinks(chars,"botting"):firstCharacter());
 }
 function loginCode(){
     const digits=(label,name,min=6)=>input(label,name,"password",
@@ -418,17 +447,19 @@ root.addEventListener("change",ev=>{
     f.querySelector(".error").textContent="";
 });
 function security(){
-    return `<div class="compact">${heading("Account settings","RustyRoad",link("My characters","#account"))}<section class="card">
+    return heading("Account settings","RustyRoad")+`<section class="card accountInfo">
     ${details([["Email",e(user.email)],["Game login",e(user.username)],["Email status",user.verified?"Confirmed":mail?"Unconfirmed":"Delivery off"]])}
     ${mail&&!user.verified?'<button data-op="resend">Send confirmation</button>':""}
     ${user.admin?(local?btn("Email delivery","#sender"):'<p>Manage email delivery on the server computer.</p>'):""}
-    ${discord?`<h2 class="panelgap">Discord</h2><p>${discord.linked?"Linked to Discord ID ending in "+e(discord.suffix)+". Use /stats in #rusty-bot for a private report.":"Link one Discord account for website sign-in and private game stats. Your game login stays the same."} <a href="/community/discord-terms">Terms of Service</a> · <a href="/community/discord-privacy">Discord privacy policy</a></p>
-    ${form(discord.linked?"discord/unlink":"discord/start",hidden("intent","link")+pass("current",true),discord.linked?"Unlink Discord":"Link Discord")}`:""}
-    <h2 class="panelgap">Secondary login code</h2>
+    </section>${preferences()}
+    <div class="accountSettings"><div>
+    ${discord?`<section class="card"><h2>Discord</h2><p>${discord.linked?"Linked to Discord ID ending in "+e(discord.suffix)+". Use /stats in #rusty-bot for a private report.":"Link one Discord account for website sign-in and private game stats. Your game login stays the same."} <a href="/community/discord-terms">Terms of Service</a> · <a href="/community/discord-privacy">Discord privacy policy</a></p>
+    ${form(discord.linked?"discord/unlink":"discord/start",hidden("intent","link")+pass("current",true),discord.linked?"Unlink Discord":"Link Discord")}</section>`:""}
+    <section class="card"><h2>Change password</h2><p>This changes both logins and signs you out of other browser sessions.</p>
+    ${form("password",pass("current",true)+pass(),"Change password")}</section></div>
+    <section class="card"><h2>Secondary login code</h2>
     <p><strong>${user.hasPasscode?"Enabled":"Disabled"}</strong> · The official game client asks for this code after your password. Use 6–8 digits. Keep it safe. You need it to change or disable the code.</p>
-    ${loginCode()}
-    <h2 class="panelgap">Change password</h2><p>This changes both logins and signs you out of other browser sessions.</p>
-    ${form("password",pass("current",true)+pass(),"Change password")}</section></div>`;
+    ${loginCode()}</section></div>`;
 }
 async function sender(){
     const s=await api("sender");
@@ -445,6 +476,7 @@ async function sender(){
 }
 async function render(){
     const n=++sequence;
+    let identified=false;
     let [page,a,b,filters]=(location.hash.slice(1)||"home").split("/");
     if(shell){
         main.replaceChildren();
@@ -455,6 +487,7 @@ async function render(){
         const identity=await api("me");
         if(n!==sequence)return;
         ({user,mail,local,discord}=identity);
+        identified=true;
         if(shell){
             if(!user?.admin)throw Error("Administrator sign-in required.");
             document.getElementById("publishNews").hidden=!user.publisher;
@@ -465,17 +498,22 @@ async function render(){
         if(!shell){appearance();access(page);localize($("access"))}
         const tools={moderation,review:(id,page)=>topic(id,page,true),history:activity,silk,supporters,notices,forum,new:editor,topic:(id,page)=>topic(id,page),sender};
         if(shell&&!Object.hasOwn(tools,page))return;
-        const handlers=shell?tools:{...tools,botting:id=>roadBot.view(Number(id),{api,e,num,btn,translate}),mall,downloads,player:profilePage,guild:guildPage,home,stats,events,uniques,rankings,account,security};
+        const handlers=shell?tools:{...tools,botting,mall,downloads,player:profilePage,guild:guildPage,home,stats,events,uniques,rankings,account,security};
         const view=Object.hasOwn(handlers,page)?await handlers[page](a,b,filters):["login","signup","link","forgot","reset","verify"].includes(page)?auth(page,a):await home();
         if(n!==sequence)return;
-        main.innerHTML=view;if(page==="botting")roadBot.mount(main);if(page==="player")main.querySelector("h1")?.setAttribute("translate","no");localize(main);badges();mountCommunity();
+        main.innerHTML=playerPage(page,view);
+        if(page==="botting"&&a)roadBot.mount(main);
+        if(page==="player")main.querySelector("h1")?.setAttribute("translate","no");
+        localize(main);badges();mountCommunity();
         const hit=page==="topic"&&/^reply-[0-9]+$/.test(filters)?$(filters):null;
         if(hit){hit.classList.add("matched-reply");hit.scrollIntoView({block:"center"})}
         else window.scrollTo(0,0);
         if(!shell)document.title=(main.querySelector("h1")?.textContent||"RustyRoad")+" · Rusty";
     }catch(err){
         if(n!==sequence)return;
-        main.innerHTML=`<section class="card"><h2>Couldn’t open this page</h2><p>${e(err.message)}</p>${shell?link("Back to dashboard","#overview"):link("Return home","#home")}</section>`;localize(main);
+        const back=shell?link("Back to dashboard","#overview"):page==="botting"&&a?link("Choose a character","#botting"):link("Return home","#home");
+        main.innerHTML=playerPage(identified?page:null,`<section class="card"><h2>Couldn’t open this page</h2><p>${e(err.message)}</p>${back}</section>`);
+        localize(main);
     }
 }
 function go(hash){if(location.hash===hash)render();else location.hash=hash}
@@ -535,7 +573,8 @@ root.addEventListener("submit",async ev=>{
         if(action==="discord/start"){location.assign(data.url);return}
         if(action==="discord/unlink"){toast("Discord unlinked.");await render();return}
         if(action==="passcode"){toast("Login code settings saved.");await render();return}
-        if(action==="login" && (location.hash.startsWith("#mall") || location.hash==="#new/bugs" || location.hash==="#silk" || location.hash==="#supporters" || location.hash==="#sender" || location.hash.startsWith("#verify/")))render();
+        if(action==="profile"){toast("Changes saved.");await render();return}
+        if(action==="login" && (playerSections.some(([key])=>location.hash.split("/")[0]==="#"+key) || location.hash==="#new/bugs" || location.hash==="#silk" || location.hash==="#supporters" || location.hash==="#sender" || location.hash.startsWith("#verify/")))render();
         else if(action==="thread")go("#topic/"+data.id);
         else if(action==="reply"){toast("Reply posted.");render()}
         else if(action==="forgot"){toast("If this email is confirmed, a reset link will arrive shortly.");go("#login")}
@@ -797,12 +836,13 @@ async function mall(currency="normal",category="all"){
     const href="#mall/"+(premium?"premium":"normal")+"/";
     const tab=categories.includes(category)?category:"all";
     return heading("Item Mall","Account shop",user.admin?btn("Manage Silk","/admin#silk"):"")+`
-    <section class="card"><div class="spread"><div class="buttons">
+    <section class="card mallSummary"><div class="spread"><div class="buttons">
     ${btn(num(w.normal)+" "+translate("Normal Silk"),"#mall/normal",!premium)}${btn(num(w.premium)+" "+translate("Premium Silk"),"#mall/premium",premium)}</div>
     <small>${w.hourly?num(w.hourly)+" "+translate(w.hourly_premium?"Premium Silk / hour":"Normal Silk / hour")+" · "+Math.floor(w.seconds/60)+" "+translate("of 60 minutes")+(w.afk_minutes?" · AFK after "+w.afk_minutes+" min":""):"Hourly rewards paused"}</small></div>
-    <p>${btn("Magic Lamp · Buy a Cleaner for 10 Premium Silk","/genie")} · Each wish costs one Cleaner.</p>
-    <p>F10 signs you in with your current game character. No website code is needed.</p>
+    <div class="buttons">${btn("Magic Lamp · Buy a Cleaner for 10 Premium Silk","/genie")}<small>Each wish costs one Cleaner.</small></div>
+    <details><summary>How to collect purchases</summary>
     <p>Purchases go to your account’s Item Chest in game. Reopen the chest to collect them.</p>
+    <p>F10 signs you in with your current game character. No website code is needed.</p></details>
     <div class="spread"><label class="grow">Browse ${kind} Silk<select id="shopTab"><option value="${href}all">All categories</option>
     ${categories.map(t=>'<option value="'+e(href+t)+'" '+(tab===t?'selected':'')+'>'+e(label(t))+'</option>').join("")}</select></label>
     <label class="grow">Search within category<input id="shopFilter" type="search" placeholder="Item name or code"></label></div></section>
@@ -810,14 +850,17 @@ async function mall(currency="normal",category="all"){
     <small>${e(o.category)}</small><h2>${o.icon?'<img loading="lazy" alt="" width="32" height="32" src="/community/mall-icon?id='+o.id+'"> ':""}${e(o.title)}${o.amount>1?" × "+num(o.amount):""}</h2>
     <small>${e(o.tooltip)}</small>
     ${form("mall",hidden("op","purchase")+hidden("request",crypto.randomUUID())+hidden("id",o.id)+hidden("ref",o.ref)+
-      hidden("currency",premium?"premium":"normal")+hidden("units",o.price),num(o.price)+" "+translate(kind+" Silk"))}</article>`).join("")||'<p>No active offers.</p>'}</div>`;
+      hidden("currency",premium?"premium":"normal")+hidden("units",o.price),num(o.price)+" "+translate(kind+" Silk"))}</article>`).join("")||'<p>No active offers.</p>'}</div>
+    <p id="shopEmpty" role="status" hidden>No matching items.</p>`;
 }
 root.addEventListener("change",ev=>{if(ev.target.id==="shopTab")go(ev.target.value)});
 root.addEventListener("input",ev=>{
     if(ev.target.matches("input[data-digits]"))ev.target.value=ev.target.value.replace(/[^0-9]/g,"");
     if(ev.target.id!=="shopFilter")return;
     const term=ev.target.value.trim().toLowerCase();
-    for(const card of document.querySelectorAll("[data-product]"))card.hidden=!card.dataset.product.toLowerCase().includes(term);
+    const cards=main.querySelectorAll("[data-product]");
+    for(const card of cards)card.hidden=!card.dataset.product.toLowerCase().includes(term);
+    $("shopEmpty").hidden=!cards.length||!!main.querySelector("[data-product]:not([hidden])");
 });
 
 async function activity(filter="all",number="1"){
