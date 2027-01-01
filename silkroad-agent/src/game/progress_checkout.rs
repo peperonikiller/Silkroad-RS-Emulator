@@ -17,6 +17,8 @@ pub(in crate::game) enum Progress {
     Berserk { from: u8, lent: bool },
     Skill { group: u32, from: u8, to: u8, refund: u32, sp: u32 },
     Mastery { mastery: u32, to: u8, refund: u32, sp: u32 },
+    /// All learned skills with their ranks, and all masteries. See `withdrawal::recall`.
+    Reset { skills: Vec<(u32, u8)>, masteries: Vec<u32>, refund: u32, sp: u32 },
     Recipe { recipe: u32 },
     /// The recipe rests until this time in Unix seconds.
     RecipeUsed { recipe: u32, ready_at: i64 },
@@ -43,7 +45,7 @@ pub(super) type ProgressParts = (
 
 impl Progress {
     pub(super) fn moves_points(&self) -> bool {
-        matches!(self, Self::Skill { .. } | Self::Mastery { .. })
+        matches!(self, Self::Skill { .. } | Self::Mastery { .. } | Self::Reset { .. })
     }
 
     /// False when the stored state is not the one that the change was planned for.
@@ -63,6 +65,28 @@ impl Progress {
                 }
             }
             return Ok(true);
+        }
+        if let Self::Reset { skills, masteries, sp, .. } = self {
+            let (groups, ranks): (Vec<i32>, Vec<i16>) =
+                skills.iter().map(|&(group, rank)| (group as i32, i16::from(rank))).unzip();
+            let gone = sqlx::query(
+                "DELETE FROM character_skills WHERE character_id = $1
+                 AND (skill_group_id, level) IN (SELECT * FROM UNNEST($2::int[], $3::smallint[]))",
+            )
+            .bind(character).bind(&groups).bind(&ranks).execute(&mut **tx).await?;
+            if gone.rows_affected() != skills.len() as u64 {
+                return Ok(false);
+            }
+            // Mastery levels are saved now and then, so the rows can be older.
+            let ids: Vec<i32> = masteries.iter().map(|&id| id as i32).collect();
+            sqlx::query(
+                "INSERT INTO character_masteries(character_id, mastery_id, level) SELECT $1, id, 0 FROM UNNEST($2::int[]) AS id
+                 ON CONFLICT(character_id, mastery_id) DO UPDATE SET level = 0",
+            )
+            .bind(character).bind(&ids).execute(&mut **tx).await?;
+            let paid = sqlx::query("UPDATE characters SET sp = $2 WHERE id = $1")
+                .bind(character).bind(*sp as i32).execute(&mut **tx).await?;
+            return Ok(paid.rows_affected() == 1);
         }
         let changed = match *self {
             Self::Styria(gain) => {
@@ -168,7 +192,7 @@ impl Progress {
                 .execute(&mut **tx)
                 .await?
             },
-            Self::Event(_) | Self::Boost(_) => return Ok(false),
+            Self::Event(_) | Self::Boost(_) | Self::Reset { .. } => return Ok(false),
         };
         if changed.rows_affected() != 1 {
             return Ok(false);
@@ -213,6 +237,19 @@ impl Progress {
             Self::Mastery { mastery, to, refund, .. } => {
                 if let Some(masteries) = masteries {
                     masteries.set_stored_level(mastery, to);
+                }
+                refund
+            },
+            Self::Reset { skills: gone, masteries: lowered, refund, .. } => {
+                if let Some(skills) = skills {
+                    for (group, _) in gone {
+                        skills.set_stored_rank(group, 0);
+                    }
+                }
+                if let Some(masteries) = masteries {
+                    for mastery in lowered {
+                        masteries.set_stored_level(mastery, 0);
+                    }
                 }
                 refund
             },

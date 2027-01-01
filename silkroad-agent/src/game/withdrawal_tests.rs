@@ -92,8 +92,69 @@ pub(in crate::game) fn put(bag: &mut Inventory, raw: u8, reference: &'static Ref
 }
 
 #[test]
-fn full_recall_checks_the_slot_level_and_state_without_spending_the_scroll() {
+fn a_full_reset_gives_back_every_rank_and_level_at_once() {
+    let mut data = skills();
+    // Not learned from a mastery: it stays.
+    let mut gift = skill(301, 30, 1, 50, 1);
+    gift.mastery = None;
+    data.push(gift);
+    let price = |level: u8| (level > 0).then_some(u32::from(level) * 10);
+    let ask = |book: &[(u32, u8)], known: &[(u32, u8)], sp, running: &[u32]| {
+        plan_reset(&SkillBook::new(book), &MasteryKnowledge::new(known), sp, running, |id| id == 104, price, data.iter())
+    };
+    let all = [(10, 3), (20, 1), (30, 1)];
+    assert_eq!(
+        ask(&all, &[(258, 0), (257, 3)], 5, &[]),
+        Ok(Progress::Reset { skills: vec![(10, 3), (20, 1)], masteries: vec![257], refund: 321 + 7 + 30, sp: 363 }),
+    );
+    assert_eq!(
+        ask(&[], &[(257, 1)], 5, &[]),
+        Ok(Progress::Reset { skills: vec![], masteries: vec![257], refund: 0, sp: 5 }),
+        "the first level is free",
+    );
+    assert_eq!(ask(&[(30, 1)], &[(257, 0)], 5, &[]), Err(recall_codes::NOTHING_TO_RESET));
+    assert_eq!(ask(&all, &[], 5, &[103]), Err(recall_codes::UNAVAILABLE), "its effect is running");
+    assert_eq!(ask(&all, &[], i32::MAX as u32, &[]), Err(recall_codes::UNAVAILABLE));
+    data.remove(1);
+    assert_eq!(
+        plan_reset(&SkillBook::new(&all), &MasteryKnowledge::new(&[]), 5, &[], |id| id == 104, price, data.iter()),
+        Err(recall_codes::UNAVAILABLE),
+        "a rank without a price",
+    );
+}
+
+#[test]
+fn a_reset_loads_the_character_again_in_place_without_its_skill_shortcuts() {
+    use crate::game::companions::tests::place;
+    use silkroad_protocol::world::WorldReset;
     let mut app = App::new();
+    app.init_resource::<Time<Real>>().init_resource::<GameConfig>().add_systems(Update, load_again);
+    let (connection, peer) = skrillax_server::Connection::detached();
+    let mut player = Player::for_test("Reset");
+    player.character.state = SpawningState::Finished;
+    let here = place(900.);
+    let entity = app.world_mut().spawn((
+        Client(connection), player, Health::new(0), here, Visibility::with_radius(500.),
+        GoalTracker::default(), AgentStateQueue::default(), SkillsReset,
+        Hotbar::from_list(&[(0, b'I', 101), (1, 0x46, 22), (9, b'I', 201)]),
+    )).id();
+    app.update();
+    assert!(peer.sent().is_none() && app.world().entity(entity).contains::<SkillsReset>(), "not while dead");
+    app.world_mut().entity_mut(entity).insert(Health::new(50));
+    app.update();
+    let resets = std::iter::from_fn(|| peer.sent())
+        .filter_map(|packet| packet.as_packet::<WorldReset>().map(|reset| reset.region)).collect::<Vec<_>>();
+    assert_eq!(resets, [here.position().region().id()]);
+    let player = app.world().entity(entity);
+    assert!(player.contains::<Recovery>() && !player.contains::<SkillsReset>());
+    assert_eq!(player.get::<Hotbar>().unwrap().as_list(), [(1, 0x46, 22)]);
+    app.update();
+    assert!(peer.sent().is_none(), "once");
+}
+
+#[test]
+fn full_recall_checks_the_slot_level_and_state_without_spending_the_scroll() {
+    let mut app = crate::game::companions::tests::Game::bare().app;
     app.add_message::<PlayerInputEvent<RecallRequest>>().add_systems(Update, recall);
     let (connection, peer) = skrillax_server::Connection::detached();
     let mut player = Player::for_test("Recall");
@@ -107,7 +168,7 @@ fn full_recall_checks_the_slot_level_and_state_without_spending_the_scroll() {
     put(&mut bag, 18, potion(9253, 13), 1);
     let entity = app.world_mut().spawn((
         Client(connection), player, bag, Health::new(100), Leveled::new(100, 100),
-        MasteryKnowledge::new(&[(257, 0)]), SkillBook::new(&[]),
+        MasteryKnowledge::new(&[(257, 0)]), SkillBook::new(&[]), GoldPouch::new(0), SP::new(0),
     )).id();
     let ask = |app: &mut App, slot, error| {
         app.world_mut().write_message(PlayerInputEvent::new(entity, RecallRequest { slot }));
@@ -122,8 +183,6 @@ fn full_recall_checks_the_slot_level_and_state_without_spending_the_scroll() {
     app.world_mut().entity_mut(entity).insert(Leveled::new(101, 101));
     ask(&mut app, 17, recall_codes::UNAVAILABLE);
     app.world_mut().entity_mut(entity).insert((Leveled::new(100, 100), SkillBook::new(&[(10, 3)])));
-    ask(&mut app, 17, recall_codes::UNAVAILABLE);
-    ask(&mut app, 17, recall_codes::UNAVAILABLE);
     app.world_mut().get_mut::<PlayerInventory>(entity).unwrap().exchange_held = true;
     ask(&mut app, 17, recall_codes::BUSY);
     assert!(app.world().get::<SkillBook>(entity).unwrap().knows_rank(10, 3));
@@ -298,4 +357,7 @@ fn packed_player_skills_can_be_taken_back_completely() {
         .map(|top| (top.ref_id, top.id.as_str(), top.level))
         .collect();
     assert_eq!(refused, [], "{} of {}", refused.len(), highest.len());
+    let book = SkillBook::new(&highest.values().map(|top| (top.group, top.level)).collect::<Vec<_>>());
+    let all = plan_reset(&book, &MasteryKnowledge::new(&[]), 0, &[], |id| later.contains(&id), |_| None, data.iter());
+    assert!(matches!(all, Ok(Progress::Reset { skills, .. }) if skills.len() == highest.len()));
 }

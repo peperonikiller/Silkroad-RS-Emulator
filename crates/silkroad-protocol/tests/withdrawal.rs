@@ -21,6 +21,7 @@ fn recall_names_one_absolute_slot_and_refuses_with_a_word() {
         assert_eq!(wire(&reply), [2, low, 0x18]);
         assert_eq!(RecallReply::read_from(&mut &[2, low, 0x18][..], &ctx).unwrap(), reply);
     }
+    assert_eq!(wire(&RecallReply::Success), [1]);
 }
 
 #[test]

@@ -221,7 +221,7 @@ The original Ghidra pass covered 113 IDs at 173 send sites, with 147 candidate w
 | 74DF | 1 | 00D47CD0 | 00E05240 | List of temple points | B4DF standings for members or refusal. See [Egypt temple](systems/egypt-temple.md) |
 | 74E0 | 1 | 00D47C30 | 00E051B0 | Refreshes temple points | B4E0 totals for members. No civilian update. |
 | 74F6 | 1 | 00D3E950 | 00DFABC0 | Event entry · `UIIT_MSG_ENTER_FOR_EVENT_SUCCESS` | Built, closed until the owner sets dates and offers. See [prize draw](systems/prize-draw.md) |
-| 74F8 | 1 | 00885220 | 00DE4DE0 | Scroll of Skill Restore, absolute bag slot | [Validation and refusals](systems/skill-recall.md). Full reset pending |
+| 74F8 | 1 | 00885220 | 00DE4DE0 | Scroll of Skill Restore, absolute bag slot | [Full reset](systems/skill-recall.md) |
 | 7501 | 1 | 00D40340 | 00DBC6D0 | History of spent guild points | Built, on by default. See [guild extras](systems/guild-extras.md) |
 | 7504 | 2 | 00A728C0, 00CFCC50 | 00DBDE10 | Announces the links in a chat line | Built, on by default. See [item links](systems/item-links.md) |
 | 7505 | 1 | 00C893D0 | 00DBDFA0 | Makes a link to a bag item | Built, on by default. See [item links](systems/item-links.md) |

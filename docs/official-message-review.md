@@ -10,7 +10,7 @@ The layouts come from the handler at the given address in the client named in [s
 | --- | --- | --- |
 | `B259` | Guild soldier ability refusals | [Mercenaries](systems/mercenaries.md) |
 | `B25A` | Guild troop dismissal | [Companions](systems/companions.md) |
-| `B4F8` | Full skill recall refusals | [Skill recall](systems/skill-recall.md) |
+| `B4F8` | Full skill recall | [Skill recall](systems/skill-recall.md) |
 | `3592` | Waves, victory and defeat | [Battlefield of Infinity](systems/battlefield-of-infinity.md) |
 | `320D`, `320E` | Skill bar of a transformation, and its end | [Transformations](systems/transformations.md) |
 | `366D`, `3120`, `3124`, `3611`, `305C`, `330F`, `3426` | News, effects and returned skill points | [News of the server](systems/announcements.md) |

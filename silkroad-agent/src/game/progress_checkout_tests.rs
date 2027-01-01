@@ -74,9 +74,12 @@ fn progress_changes_only_after_the_commit_and_keeps_later_gains() {
     assert_eq!(state(&app, player), (400, 1350, vec![], Some(9), false));
     let mut book = app.world_mut().get_mut::<SkillBook>(player).unwrap();
     assert!(silkroad_game_base::ChangeTracked::changes(&mut *book).is_empty(), "it is stored already");
+    let reset = Progress::Reset { skills: vec![(10, 3)], masteries: vec![257], refund: 400, sp: 1400 };
+    let (app, player) = run(reset.clone(), Outcome::Saved);
+    assert_eq!(state(&app, player), (400, 1430, vec![], Some(0), false));
     let (app, player) = run(mastery.clone(), Outcome::Saved);
     assert_eq!(state(&app, player), (400, 1080, vec![(10, 3)], Some(4), false));
-    for progress in [skill(1), mastery] {
+    for progress in [skill(1), mastery, reset] {
         let (app, player) = run(progress.clone(), Outcome::RolledBack);
         assert_eq!(state(&app, player), (500, 1030, vec![(10, 3)], Some(9), false));
         // Unknown result: nothing moves, and the final save must leave it out.
@@ -127,7 +130,7 @@ fn progress_and_gold_are_stored_together_or_not_at_all() -> Result<(), sqlx::Err
              CREATE TEMP TABLE character_masteries (character_id int, mastery_id int, level smallint,
                 PRIMARY KEY (character_id, mastery_id));
              INSERT INTO characters VALUES (11, 1, NULL, 2000, 5);
-             INSERT INTO character_skills VALUES (11, 10, 3)",
+             INSERT INTO character_skills VALUES (11, 10, 3), (11, 20, 1), (11, 30, 2), (11, 40, 1)",
         )
         .execute(&pool)
         .await?;
@@ -159,6 +162,9 @@ fn progress_and_gold_are_stored_together_or_not_at_all() -> Result<(), sqlx::Err
             (Progress::Skill { group: 10, from: 1, to: 0, refund: 1, sp: 7 }, true),
             (Progress::Mastery { mastery: 257, to: 4, refund: 1, sp: 8 }, true),
             (Progress::Mastery { mastery: 257, to: 0, refund: 1, sp: 9 }, true),
+            (Progress::Reset { skills: vec![(10, 1), (30, 2)], masteries: vec![257, 258], refund: 1, sp: 99 }, false),
+            (Progress::Reset { skills: vec![(20, 1), (30, 2)], masteries: vec![257, 258], refund: 1, sp: 10 }, true),
+            (Progress::Reset { skills: vec![], masteries: vec![257], refund: 0, sp: 10 }, true),
         ] {
             let mut draft = Draft::new(&bag, GoldPouch::new(gold));
             draft.gold.spend(100);
@@ -171,8 +177,11 @@ fn progress_and_gold_are_stored_together_or_not_at_all() -> Result<(), sqlx::Err
         }
         let sp: i32 = sqlx::query_scalar("SELECT sp FROM characters").fetch_one(&pool).await?;
         let skills: i64 = sqlx::query_scalar("SELECT count(*) FROM character_skills").fetch_one(&pool).await?;
-        let mastery: i16 = sqlx::query_scalar("SELECT level FROM character_masteries").fetch_one(&pool).await?;
-        assert_eq!((sp, skills, mastery), (9, 0, 0));
+        let masteries: Vec<(i32, i16)> =
+            sqlx::query_as("SELECT mastery_id, level FROM character_masteries ORDER BY mastery_id").fetch_all(&pool).await?;
+        // Group 40 was not named by any change.
+        assert_eq!((sp, skills), (10, 1));
+        assert_eq!(masteries, [(257, 0), (258, 0)]);
         let decorations: Vec<i32> =
             sqlx::query_scalar("SELECT item_ref_id FROM character_stall_decorations").fetch_all(&pool).await?;
         assert_eq!(decorations, [3848]);

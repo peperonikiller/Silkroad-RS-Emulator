@@ -2,8 +2,19 @@
 
 The 1.696 item action checks type 3/3/13 (`006E2E80`), fourth type 13 (`0088620B`) and parameter 1 equal to 5. The writer (`00887190`) sends `74F8` with one absolute bag slot, starting at 17. All 27 distinct enabled matches in the item tables are skill restore scrolls. Item 40557 has no level restriction. Item 42275 is for levels 1 through 100. The tooltip rows 5405 and 5414 in `textdata_object_5600.txt` describe full skill and mastery restoration. The [potion requests](item-extras.md) operate on individual skills or masteries.
 
-With `item-extras` enabled the server checks the sender's bag, item type, parameter, level and player state. It sends only `B4F8` failure (`00DE4DE0`), byte 2 and a little-endian u16. Busy actions receive `181E`, an empty skill book with no raised masteries receives `184C` for a valid scroll, and other requests receive `183E`. No scroll, skill, mastery or balance changes. Full reset needs verified client synchronization and an atomic refund before enabling success.
+The client has no message for a successful reset. The reader of `B4F8` (`00DE4DE0`) handles only byte 2 with a u16 error, and ignores every other first byte. Sending `74F8` sets a flag (`019DDE28`, set at `00887140`). While it is set, the reader of the hotbar in the character data (`00DD9EC0`) drops every entry of kind `I`, a skill, and the next save of the hotbar (`009F9BB0`) goes out without them and clears the flag. A refusal clears the flag too. So the client expects to load the character again after a reset.
+
+## Server
+
+With `item-extras` enabled the server checks the sender's bag, item type, parameter, level and player state. Then one transaction takes one scroll, removes every skill that was learned from a mastery, sets all masteries to 0 and pays back all their skill points. Skills without a mastery stay. After the commit the server answers `B4F8 01`, clears the skills of the saved hotbar and spawns the character again at the same place, as it does for a job outfit. A player who died meanwhile spawns again after the revival.
+
+Refusals are `B4F8 02` and a little-endian u16: `181E` for a busy player, `184C` if nothing was learned, `183E` for everything else. A buff of the player's own skills that still runs is refused with `183E`, as for the [potion](item-extras.md), because it would outlive its skill.
+
+Not verified against a live official server: the first byte `01`, the place of the new spawn, and what happens to running buffs.
 
 ## Official check
 
-On an isolated 1.696 character with no learned skills or raised masteries, use 40557 in the first bag slot. Check whether the client sends `74F8 11` and receives `B4F8 02 4C 18`. Repeat with one learned skill and compare skills, mastery levels, points and the scroll after reconnect. Check the level boundary for 42275 separately. Record client-side refusals separately from server replies.
+1. Character with skills, masteries and skill shortcuts, scroll 40557 in the bag. Use it and confirm. The world loads again, the skill window is empty, the points are back and the hotbar holds no skill.
+2. Sign out and in. Everything stays as it was, and the scroll is gone.
+3. Use a second scroll without any skill or mastery. The client shows a refusal and the scroll stays.
+4. Scroll 42275 above level 100 is refused.
