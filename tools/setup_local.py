@@ -41,8 +41,11 @@ def create(db_port, data_dir=None, project=None):
             'data-location = "./Silkroad"',
             "data-location = " + json.dumps(data_dir.as_posix(), ensure_ascii=False),
         )
-    if len(outputs) != 6:
-        raise SystemExit("Expected five configuration templates")
+    required = {"agent_server.toml", "gateway_server.toml", "battlefields.toml",
+                "cluster/shard.toml", "cluster/gameserver_1.toml", "cluster/gameserver_2.toml"}
+    for name in sorted(required):
+        if ROOT / "configs" / name not in outputs:
+            raise SystemExit(f"Missing configuration template: {name}")
     for path in outputs:
         if path.exists():
             raise SystemExit(f"Keeping existing {path.name}. Setup is only needed on a fresh clone.")

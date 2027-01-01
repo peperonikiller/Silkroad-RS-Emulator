@@ -1,5 +1,6 @@
 # Generated settings contain local database and service credentials.
 /configs/agent_server.toml
+/configs/battlefields.toml
 /configs/gateway_server.toml
 /configs/cluster/shard.toml
 /configs/cluster/gameserver_*.toml
