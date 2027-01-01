@@ -1,6 +1,6 @@
 # Hosting RustyRoad on Windows
 
-Start with [one working local world](../README.md#start-a-local-windows-server). This guide uses the **v0.1.3 source tree** for a persistent community host. Run PowerShell from the repository root as the Windows account that will own the services. Keep the same account for setup and restarts. The portal protects credentials for that Windows user.
+Start with [one working local world](../README.md#start-a-local-windows-server). This guide uses the **v0.1.4 source tree** for a persistent community host. Run PowerShell from the repository root as the Windows account that will own the services. Keep the same account for setup and restarts. The portal protects credentials for that Windows user.
 
 ## Choose the installation
 
