@@ -655,6 +655,30 @@ fn packed_party_buff_walks_only_for_a_nearby_member_and_pays_once() {
     }
 }
 
+#[test]
+#[ignore = "requires local Media.pk2"]
+fn packed_instant_party_buff_keeps_the_walk_of_the_player() {
+    use crate::agent::state::MovementTarget;
+    load_packed();
+    let runtime = Arc::new(tokio::runtime::Runtime::new().unwrap());
+    let skill = WorldData::skills().find_id(10380).unwrap();
+    assert!(mobile_buff(skill));
+    let mut app = world(&runtime);
+    let ([caster, ally, _], _peers) = rogues(&mut app, &[skill]);
+    app.insert_resource(crate::game::party::Parties::for_test(&[caster, ally], 0));
+    app.world_mut().entity_mut(caster).insert(at(0.));
+    app.world_mut().entity_mut(ally).insert(at(50.));
+    let goal = at(400.).position();
+    app.world_mut().get_mut::<GoalTracker>(caster).unwrap().switch_goal(AgentGoal::moving_to(goal));
+    step(&mut app);
+    step(&mut app);
+    let heading = |app: &App| app.world().get::<Moving>(caster).map(|walk| walk.parameter);
+    assert!(matches!(heading(&app), Some(MovementTarget::Location(_))));
+    ask_for(&mut app, caster, skill, ActionTarget::Entity(2));
+    assert!(heading(&app).is_some());
+    assert_eq!(5_000 - app.world().get::<Mana>(caster).unwrap().current_mana, skill.consumed_mp);
+}
+
 fn ask_for(app: &mut App, who: Entity, skill: &RefSkillData, target: ActionTarget) {
     let request = PerformAction::Do(DoActionType::UseSkill { ref_id: skill.ref_id, target });
     app.world_mut().write_message(PlayerInputEvent::new(who, request));
