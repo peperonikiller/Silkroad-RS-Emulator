@@ -17,11 +17,11 @@ The section-zero save starts with `01 00 03 00`, then the one-byte option, then 
 | --- | --- | --- | --- | --- | --- |
 | 0 | Character HP | Item ID | Percent | Checked | 6 and 7 reserved |
 | 1 | Character MP | Item ID | Percent | Checked | 6 and 7 reserved |
-| 2 | Abnormal status | Item ID | Zero | Checked | 6 and 7 reserved |
+| 2 | Abnormal status | Item ID | Checked | Reserved | 6 and 7 reserved |
 | 3 | Moving speed | Item ID | Checked | Reserved | 6 and 7 reserved |
 | 4 to 8 | Pet settings | Preserve all eight bytes of each row unchanged | | | |
 
-The checkbox is one byte, 0 or 1. The January recording set rows 0 to 3 to items 4, 11, 55 and 7100. The first two thresholds were 2 percent. All four rows were checked and restored on login. For example, the status and speed rows with zero padding are `37 00 00 00 00 01 00 00` and `BC 1B 00 00 01 00 00 00`. The reserved bytes varied between saves. Write zeros for these bytes when editing character rows. Neither tab has a delay setting.
+The checkbox is one byte, 0 or 1. The January recording set rows 0 to 3 to items 4, 11, 55 and 7100. The first two thresholds were 2 percent. All four rows were checked and restored on login. For example, the status and speed rows with zero padding are `37 00 00 00 01 00 00 00` and `BC 1B 00 00 01 00 00 00`. The reserved bytes varied between saves. Write zeros for these bytes when editing character rows. Neither tab has a delay setting.
 
 Pet HP, hunger, cure, resurrection and summon trigger are the apparent order of rows 4 through 8 from the window. Those assignments have not been verified with individual items. Keep their bytes intact, including block offset 68.
 

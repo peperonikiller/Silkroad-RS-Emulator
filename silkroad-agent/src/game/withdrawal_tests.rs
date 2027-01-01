@@ -155,7 +155,7 @@ fn a_reset_loads_the_character_again_in_place_without_its_skill_shortcuts() {
 #[test]
 fn full_recall_checks_the_slot_level_and_state_without_spending_the_scroll() {
     let mut app = crate::game::companions::tests::Game::bare().app;
-    app.add_message::<PlayerInputEvent<RecallRequest>>().add_systems(Update, recall);
+    app.init_resource::<checkout::Pending>().add_message::<PlayerInputEvent<RecallRequest>>().add_systems(Update, recall);
     let (connection, peer) = skrillax_server::Connection::detached();
     let mut player = Player::for_test("Recall");
     player.character.state = SpawningState::Finished;

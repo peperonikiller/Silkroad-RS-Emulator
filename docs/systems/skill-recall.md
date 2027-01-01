@@ -2,7 +2,7 @@
 
 The 1.696 item action checks type 3/3/13 (`006E2E80`), fourth type 13 (`0088620B`) and parameter 1 equal to 5. The writer (`00887190`) sends `74F8` with one absolute bag slot, starting at 17. All 27 distinct enabled matches in the item tables are skill restore scrolls. Item 40557 has no level restriction. Item 42275 is for levels 1 through 100. The tooltip rows 5405 and 5414 in `textdata_object_5600.txt` describe full skill and mastery restoration. The [potion requests](item-extras.md) operate on individual skills or masteries.
 
-The client has no message for a successful reset. The reader of `B4F8` (`00DE4DE0`) handles only byte 2 with a u16 error, and ignores every other first byte. Sending `74F8` sets a flag (`019DDE28`, set at `00887140`). While it is set, the reader of the hotbar in the character data (`00DD9EC0`) drops every entry of kind `I`, a skill, and the next save of the hotbar (`009F9BB0`) goes out without them and clears the flag. A refusal clears the flag too. So the client expects to load the character again after a reset.
+The client has no message for a successful reset. The reader of `B4F8` (`00DE4DE0`) handles only byte 2 with a u16 error, and ignores every other first byte. Sending `74F8` sets a flag (`019DDE28`, set at `00887140`). While it is set, the reader of the hotbar in the character data (`00DD9EC0`) drops every entry of kind `I`, a skill, and the next save of the hotbar (`009F9BB0`) goes out without them and clears the flag. A refusal clears the flag too. So the client expects to load the character again after a reset. In the trial the client saved its old hotbar once more when it left the world. The server ignores it while the character loads and has cleared the skills itself.
 
 ## Server
 
