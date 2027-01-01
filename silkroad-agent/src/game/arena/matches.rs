@@ -163,6 +163,7 @@ pub(super) struct Match {
     fight: Duration,
     round: u8,
     wins: [u8; 2],
+    pub(super) summary: Option<super::scheduler::Summary>,
     field: Option<Field>,
     pub(super) clash: Option<super::styria::Clash>,
 }
@@ -204,6 +205,7 @@ impl Match {
             fight,
             round: 1,
             wins: [0; 2],
+            summary: None,
             field,
         }
     }
@@ -753,11 +755,13 @@ impl Match {
     fn finish(&mut self, now: Duration, acts: &mut Vec<Act>) {
         let pause = if self.game == Game::Capture { FAREWELL } else { RESULT };
         (self.stage, self.until) = (Stage::Result, now + pause);
+        let mut totals = [0usize; 3];
         if self.game == Game::Capture {
             self.tell_capture(FlagEvent::Ended, acts);
         }
         for member in &self.members {
             let outcome = self.outcome(member);
+            totals[match outcome { Outcome::Win => 0, Outcome::Draw => 1, Outcome::Loss => 2 }] += 1;
             match self.game {
                 // The amounts are known once the reward is stored.
                 Game::Battle(..) => {},
@@ -775,6 +779,7 @@ impl Match {
             let place = if member.alive { 1 } else { 0 };
             acts.push(Act::Finished { member: member.clone(), outcome, rounds: self.wins, place, quit: false });
         }
+        self.summary = Some(super::scheduler::Summary::new(self.game, self.level, totals));
     }
 }
 

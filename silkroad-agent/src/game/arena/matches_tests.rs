@@ -118,6 +118,9 @@ fn a_battle_runs_from_the_call_to_the_way_home() {
     assert_eq!(count(&play.wait(Duration::ZERO).1, |act| matches!(act, Act::Restart { .. })), 0);
     let (running, acts) = play.wait(FIGHT);
     assert!(running && !play.game.is_fighting());
+    let summary = serde_json::to_value(play.game.summary.take().unwrap()).unwrap();
+    assert_eq!(summary["mode"], "random");
+    assert_eq!(summary["totals"], serde_json::json!([1, 0, 1]));
     assert_eq!(play.results(&acts).iter().map(|r| r.1).collect::<Vec<_>>(), [Outcome::Win, Outcome::Loss]);
     let (running, acts) = play.wait(RESULT);
     assert_eq!((running, count(&acts, |act| matches!(act, Act::Home(_)))), (false, 2));

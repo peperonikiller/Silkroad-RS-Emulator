@@ -37,6 +37,15 @@ pub(super) fn dismiss(
         }
         let Ok(owner) = owners.get_mut(entity) else { continue };
         cart.ending = true;
+        // In a protected town the carrier cannot be attacked. The normal
+        // ordered trade and pet saves already own the authoritative bag.
+        // Never overwrite a pending sale from the in-memory snapshot.
+        if cart.position.copy_number() == 0 && owner.position.copy_number() == 0
+            && crate::world::monster_data::is_town(cart.position.location().region())
+            && crate::world::monster_data::is_town(owner.position.location().region())
+        {
+            continue;
+        }
         let character = owner.player.character.id;
         let pet = cart.pet;
         let pool = (**pool).clone();

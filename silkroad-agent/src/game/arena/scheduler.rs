@@ -149,8 +149,25 @@ impl Plan {
     }
 }
 
+/// Aggregate resolved outcomes only. Early departures are not completed results.
+#[derive(serde::Serialize, Deserialize)]
+pub(super) struct Summary {
+    at: i64,
+    mode: String,
+    level: u32,
+    totals: [usize; 3],
+}
+
+impl Summary {
+    pub(super) fn new(game: Game, level: u32, totals: [usize; 3]) -> Self {
+        Self { at: chrono::Utc::now().timestamp_millis(), mode: IDS[index(game)].to_owned(), level, totals }
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Control {
+    recent: std::collections::VecDeque<Summary>,
+    restored: bool,
     plan: Plan,
     pub live: [Profile; 8],
     pub survival_custom: bool,
@@ -158,6 +175,26 @@ pub(super) struct Control {
     invalid: bool,
 }
 impl Control {
+    pub(super) fn record(&mut self, summary: Summary) {
+        self.recent.push_front(summary);
+        self.recent.truncate(100);
+    }
+
+    fn restore(&mut self, status: &std::path::Path) {
+        if self.restored {
+            return;
+        }
+        self.restored = true;
+        #[derive(Deserialize)]
+        struct Previous {
+            recent: Vec<Summary>,
+        }
+        if let Some(previous) = fs::read(status).ok().and_then(|bytes| serde_json::from_slice::<Previous>(&bytes).ok()) {
+            self.recent.extend(previous.recent.into_iter().filter(|m| IDS.contains(&m.mode.as_str())));
+            self.recent.truncate(100);
+        }
+    }
+
     pub fn get(&self, game: Game) -> Option<Profile> {
         self.live[index(game)].custom()
     }
@@ -198,6 +235,7 @@ pub(super) fn poll(
         return;
     };
     let Some(dir) = file.parent() else { return };
+    arena.control.restore(&dir.join("pvp-status.json"));
     let path = dir.join("pvp.json");
     match fs::read_to_string(path) {
         Ok(raw) if last.as_ref() != Some(&raw) => {
@@ -245,7 +283,7 @@ pub(super) fn poll(
         };
         json!({"id":IDS[i],"waiting":waiting,"active":active,"closes":closes.map(fmt),"enabled":enabled,"server":server})
     }).collect();
-    let report = json!({"at":chrono::Utc::now().timestamp_millis(),"revision":arena.control.plan.revision,"invalid":arena.control.invalid,"rows":rows,
+    let report = json!({"at":chrono::Utc::now().timestamp_millis(),"revision":arena.control.plan.revision,"invalid":arena.control.invalid,"rows":rows,"recent":arena.control.recent,
         "fortress":if switches.fortress_war{span(&settings.fortress.schedule)}else{None}});
     let temp = dir.join("pvp-status.tmp");
     if fs::write(&temp, report.to_string()).is_ok() {
@@ -346,4 +384,23 @@ impl Control {
     pub(super) fn override_test(&mut self, i: usize, row: serde_json::Value) {
         self.plan.events[i] = serde_json::from_value(row).unwrap();
     }
+}
+
+#[test]
+fn history_restores_once_with_latest_results_first() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("status.json");
+    let mut before = Control::default();
+    for n in 1..=110 {
+        before.record(Summary::new(Game::Capture, n, [2, 0, 2]));
+    }
+    fs::write(&path, json!({"recent": before.recent}).to_string()).unwrap();
+    let mut after = Control::default();
+    after.record(Summary::new(Game::Solo(0), 140, [1, 0, 5]));
+    after.restore(&path);
+    after.restore(&path);
+    assert_eq!(after.recent.len(), 100);
+    assert_eq!(after.recent[0].mode, "solo");
+    assert_eq!(after.recent[1].level, 110);
+    assert_eq!(after.recent[99].level, 12);
 }
