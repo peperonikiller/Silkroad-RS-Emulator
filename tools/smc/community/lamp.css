@@ -22,4 +22,14 @@ td{padding:5px 0;border-bottom:1px solid #493b25}
 td+td{text-align:right}
 small,footer{color:#c5bbab;font-size:13px}
 footer{padding-top:8px}
+#wish{position:relative;text-align:center;margin:10px 0;padding:0 8px 12px;background:#100e0b;
+    background:radial-gradient(ellipse at center,#271b0e,#0d0c0a 76%);color:#cdc2ac;
+    border-top:1px solid #976c2d;border-bottom:1px solid #654820;font-size:13px}
+#wish canvas{display:block;width:360px;max-width:100%;height:auto;margin:auto}
+#wish .wish-caption{visibility:hidden;text-transform:uppercase;letter-spacing:3px;color:#ffca58;font-size:11px}
+#wish.granted .wish-caption{visibility:visible}
+#wish + #log{visibility:hidden}
+#wish.granted + #log{visibility:visible}
+#wish strong{display:block;margin:3px 0;color:#ffeaac;font:normal 22px Georgia,serif;word-wrap:break-word}
+#wish button{position:absolute;top:4px;right:4px;padding:3px 9px}
 @media(max-width:550px){.room{width:49%}header img{width:84px}body{font-size:14px}input{width:100%}}
