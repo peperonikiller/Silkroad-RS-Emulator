@@ -315,6 +315,7 @@
         "#health":"scheduled restart cpu memory",
         "#drops":"monster loot simulator items equipment gold probability",
         "#supporters":"discord subscribers monthly rewards",
+        "#downloads":"downloads launcher releases client zip patcher versions bot press kit",
         "#silk":"grant online hourly rewards timeout",
         "#history":"audit flagged changes gm commands",
         "#forum/staff":"moderation archive trash",

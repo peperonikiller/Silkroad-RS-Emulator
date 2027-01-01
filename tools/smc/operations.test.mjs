@@ -19,7 +19,7 @@ test("admin navigation shows one page and only requests metrics on the relevant 
     const links=[...html.replace(nav,"").matchAll(/<a href="(#[a-z]+)"><svg/g)].map(m=>({...element(),hash:m[1]}));
     const tools=[...nav.matchAll(/<a (?:id="(\w+)" hidden )?href="(#[^"]+)">/g)].map(([,id,hash])=>
         Object.assign(id?nodes[id]:element(),{hash}));
-    assert.deepEqual(tools.map(a=>a.hash),["#history","#silk","#drops","#supporters","#notices","#new/news","#forum/staff"]);
+    assert.deepEqual(tools.map(a=>a.hash),["#history","#silk","#drops","#supporters","#downloads","#notices","#new/news","#forum/staff"]);
     nodes.communityTools.querySelectorAll=()=>tools;
     nodes.discordAdmin.hash="#discord";
     nodes.mailSettings.hash="#sender";
@@ -45,6 +45,7 @@ test("admin navigation shows one page and only requests metrics on the relevant 
     for(const [path,key,expected] of [
         ["/operator","discord","overview"],["/admin","discord","community"],["/admin","discord/rewards","community"],
         ["/operator","silk","overview"],["/admin","silk","community"],["/admin","supporters","community"],
+        ["/operator","downloads","overview"],["/admin","downloads","community"],
         ["/admin","history/gm/2","community"],["/admin","notices/4","community"],["/admin","new/news","community"],
         ["/admin","forum/staff","community"],["/admin","topic/14","community"],["/admin","moderation/archive","community"],
         ["/admin","sender","overview"],["/admin","mall","overview"],["/admin","players","players"]

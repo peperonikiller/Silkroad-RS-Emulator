@@ -25,7 +25,17 @@ Only accounts with a non-deleted GM character on this server can publish News. T
 
 For static character portraits build the optional offline renderer with `tools/smc/build-wardrobe.ps1 -Client CLIENT_CHECKOUT -Server SERVER_CHECKOUT -Build FRESH_DIRECTORY` under PowerShell 7. Use the matching Rust client source (tested with 53a4ed8) and set CARGO_TARGET_DIR explicitly. Install the resulting debug/silkroad-rust-client.exe as wardrobe.exe in the protected SMC profile. This separate build renders one pose with equipment from server-side packs into a 240 × 310 PNG. The website can also extract a still frame from an older 16-frame strip. It never opens the game. A portrait is the fallback. Omit the renderer from public downloads.
 
-Install reviewed ZIPs named RustyRoad-Global-VERSION.zip for the full Windows installation, RustyRoad-Launcher-VERSION.zip for the launcher alone or RustyRoad-VERSION.zip for the Rust client under downloads in the protected SMC profile. Restart the site after adding a release. The site selects the newest version per product and computes SHA-256 from the served file. Full Windows downloads accept single byte ranges with the file hash as a strong ETag. Launcher notices use the existing gateway news table. The newest visible cropped artwork appears on /community/launcher. Save the schema and grants before upgrading and reinstall locked Node dependencies.
+### Manage downloads
+
+Open **Admin → Community → Downloads** (`/admin#downloads`) as a website administrator. Each product shows its saved visibility and selected file. Blank titles and descriptions use the original copy. The Development Bridge always requires administrator access.
+
+1. If a release needs review first, hide the product or pin its current version before staging files. The default publishes the newest available version automatically.
+2. Prepare a reviewed ZIP outside the protected SMC profile’s `downloads` directory, then move the complete file into that directory. Use the product prefix shown in the editor and a numeric version such as `RustyRoad-Global-1.696.zip`, `RustyRoad-Launcher-3.1.0.zip` or `RustyRoad-1.0.zip`. Stage the matching `RustyRoadBot-Source-VERSION.zip` with each bot release. The editor preserves attribution and pairs the exact source version. A standalone launcher ZIP supersedes the older patcher and multi-client tools.
+3. Refresh Downloads, select a file or automatic updates, edit the listing and save. Check **View public page**. To roll back, select a prior ZIP and save. A missing pinned file keeps the listing unavailable. Hiding blocks new direct downloads and keeps files on disk.
+
+One portal process owns `download-settings.json` in the protected profile. Back it up with the ZIPs. Saves take effect without a restart and appear in History. Reload if another administrator saved first. The site computes SHA-256 from each served file. Full Windows downloads accept single byte ranges with the file hash as a strong ETag.
+
+Launcher notices use the existing gateway news table. The newest visible cropped artwork appears on /community/launcher. Save the schema and grants before upgrading and reinstall locked Node dependencies.
 
 ## Admin history and community languages
 
@@ -116,7 +126,9 @@ The last three commands resolve the invoking Discord ID on each request. They ac
 
 For /stats, the highest level and guild reflect the highest active character. The current shard's active characters contribute to totals. Kills and gameplay gold changes start at the migration date. Transfers, storage, dropped gold and real money are excluded. Counters are asynchronous and not an accounting ledger.
 
-The status channel has a single editable status post with an online count, transition notices and restart warnings from the shard. The bot polls for health and updates the count at most once per minute. The Globals channel carries only accepted public Global chat scrolls. It suppresses mentions and uses yellow ANSI formatting on clients that support it. Item links become [item]. During downtime the relay lease expires after 30 seconds. On reconnect the bot discards lines more than 90 seconds old. Joining Discord does not automatically link an account.
+Give the bot Read Message History in the status channel. It checks the latest message on health polls (roughly every 10–12 seconds) and after relaying alerts. When another message appears below the status, it silently posts a replacement and saves its ID before retiring the previous status. Other messages stay in place. An online count change alone edits the same message at most once per minute. Link to the channel because individual status links change.
+
+The Globals channel carries only accepted public Global chat scrolls. It suppresses mentions and uses yellow ANSI formatting on clients that support it. Item links become [item]. During downtime the relay lease expires after 30 seconds. On reconnect the bot discards lines more than 90 seconds old. Joining Discord does not automatically link an account.
 
 ### Optional membership roles
 
