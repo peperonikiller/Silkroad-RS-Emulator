@@ -23,6 +23,113 @@
     function show(message){
         el("message").textContent=message;
     }
+    // A small ES5 canvas with no external art or animation API requirements.
+    // The separate receipt stays readable even if the account refresh fails.
+    var receipt, timer;
+    function clearWish(){
+        if(timer)window.clearTimeout(timer);
+        timer=null;
+        if(receipt && receipt.parentNode)receipt.parentNode.removeChild(receipt);
+        receipt=null;
+    }
+    function paintWish(c,t){
+        var i,x,y,a,r,g,k,flare=Math.sin(Math.PI*t),burst=Math.max(0,(t-0.42)/0.58);
+        c.clearRect(0,0,360,124);
+        function star(x,y,r){
+            c.beginPath();
+            c.moveTo(x-r,y);c.lineTo(x-r*0.17,y-r*0.2);c.lineTo(x,y-r*1.4);
+            c.lineTo(x+r*0.17,y-r*0.2);c.lineTo(x+r,y);c.lineTo(x+r*0.17,y+r*0.2);
+            c.lineTo(x,y+r*1.4);c.lineTo(x-r*0.17,y+r*0.2);c.fill();
+        }
+        function glow(x,y,r,rgb){
+            g=c.createRadialGradient(x,y,0,x,y,r);
+            g.addColorStop(0,"rgba("+rgb+",0.70)");
+            g.addColorStop(1,"rgba("+rgb+",0)");
+            c.fillStyle=g;c.fillRect(x-r,y-r,2*r,2*r);
+        }
+        glow(182,86,84,"139,74,8");
+        c.fillStyle="#aa782e";c.fillRect(66,111,228,1);
+        c.fillStyle="#ffe6a6";star(65,111,3);star(295,111,3);
+        // The spout stays fixed as the bowl rocks and the smoke curls upward.
+        c.save();c.translate(106,54);c.rotate(0.045*Math.sin(4*Math.PI*t)*flare);
+        g=c.createLinearGradient(0,-5,0,55);
+        g.addColorStop(0,"#fff1b4");g.addColorStop(0.28,"#faaf31");
+        g.addColorStop(0.51,"#8a4614");g.addColorStop(0.76,"#ffcb5a");g.addColorStop(1,"#99551b");
+        c.fillStyle=g;c.lineWidth=2;c.strokeStyle="#ffdf89";
+        c.beginPath();c.moveTo(103,20);c.bezierCurveTo(147,-20,151,33,105,33);
+        c.stroke();c.beginPath();c.moveTo(0,0);c.lineTo(13,1);
+        c.bezierCurveTo(30,15,47,14,55,12);c.lineTo(109,12);
+        c.bezierCurveTo(121,26,108,35,89,41);c.lineTo(90,46);
+        c.lineTo(105,53);c.lineTo(58,53);c.lineTo(74,46);c.lineTo(74,41);
+        c.bezierCurveTo(48,36,42,24,31,22);c.quadraticCurveTo(14,18,0,0);
+        c.closePath();c.fill();c.stroke();
+        c.beginPath();c.moveTo(53,8);c.quadraticCurveTo(81,-9,110,8);
+        c.closePath();c.fill();c.stroke();c.fillStyle="#ffdb77";star(81,-3,5);
+        c.fillStyle="#60330c";c.fillRect(70,49,24,2);
+        c.fillStyle="#351d11";c.beginPath();c.moveTo(50,17);
+        c.quadraticCurveTo(82,24,110,17);c.quadraticCurveTo(87,47,50,17);c.fill();
+        c.fillStyle="#fff4c5";star(81,26,5);star(66,23,2);star(96,23,2);c.restore();
+        k=Math.min(1,t*2.4);
+        for(i=0;i<3;i++){
+            y=8*Math.sin(8*t+i);
+            c.beginPath();c.moveTo(106,54);
+            c.bezierCurveTo(48+i*9,27+y,124,10+y,129,26);
+            c.bezierCurveTo(131,42-i*3,84,33,119,18+y);
+            c.bezierCurveTo(135,11+y,157,46-32*k+i*8,186,26);
+            c.strokeStyle=i===1?"#fff5cf":"#83e2dd";c.lineWidth=i===1?1:2;
+            c.globalAlpha=0.16+0.56*flare;c.stroke();
+        }
+        c.globalAlpha=1;
+        glow(106,54,14+10*flare,"253,178,55");
+        glow(186,26,15+16*flare,"65,184,193");
+        c.fillStyle="#ffefbb";star(106,54,3);star(186,26,5+9*flare);
+        for(i=0;i<24;i++){
+            a=i*2.4;r=1-Math.pow(1-burst,3);
+            x=186+Math.cos(a)*(38+i%5*26)*(0.25+0.86*r);
+            y=26+Math.sin(a)*(14+i%3*11)*r+burst*burst*14;
+            c.globalAlpha=(0.55+0.45*Math.sin(13*t+i))*k;
+            c.fillStyle=i%3?"#ffcd66":"#a6f5ef";star(x,y,1+i%4*0.55);
+        }
+        c.globalAlpha=1;
+    }
+    function revealWish(prize,delivered){
+        var panel=document.createElement("div"),canvas,c,skip,title,start;
+        receipt=panel;
+        panel.id="wish";
+        panel.innerHTML='<canvas width="360" height="124" aria-hidden="true"></canvas>'+
+            '<div class="wish-caption">Wish granted</div><strong></strong>'+
+            '<div>Delivered to your Item Chest</div><button type="button">Skip</button>';
+        el("log").parentNode.insertBefore(panel,el("log"));
+        canvas=panel.getElementsByTagName("canvas")[0];
+        title=panel.getElementsByTagName("strong")[0];
+        skip=panel.getElementsByTagName("button")[0];
+        function finish(){
+            if(timer)window.clearTimeout(timer);
+            timer=null;
+            title.textContent=prize;
+            skip.style.display="none";
+            panel.className="granted";
+            if(data)show(delivered);
+            if(el("draw"))el("draw").disabled=pending || !data || !data.cleaners;
+        }
+        function frame(skipped){
+            if(receipt!==panel)return;
+            var t=skipped===true?1:Math.max(0,Math.min(1,(new Date().getTime()-start)/1350));
+            try{paintWish(c,t);}catch(error){canvas.style.display="none";finish();return;}
+            if(t>=1)finish();
+            else timer=window.setTimeout(frame,40);
+        }
+        title.textContent="Calling the Genie…";
+        skip.onclick=function(){frame(true);};
+        try{
+            c=canvas.getContext && canvas.getContext("2d");
+            if(!c){canvas.style.display="none";finish();}
+            else if(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches){
+                paintWish(c,1);finish();
+            }else{start=new Date().getTime();frame();}
+        }catch(error){canvas.style.display="none";finish();}
+        if(panel.getBoundingClientRect && panel.getBoundingClientRect().bottom>document.documentElement.clientHeight)panel.scrollIntoView(false);
+    }
     function prize(p){
         return "<tr><td>"+safe(p.title)+"</td><td><b>"+p.chance+"%</b></td></tr>";
     }
@@ -35,12 +142,13 @@
         html+='</p><h2>Degree 12 · '+safe(room.room)+'</h2><table>'+prize(room);
         for(i=0;i<data.common.length;i++)html+=prize(data.common[i]);
         html+='</table><b>2 &nbsp; Delivery server</b> &nbsp; Rusty · '+data.server+
-            '<p>'+button("draw","Call Genie · 1 Cleaner",!data.cleaners)+' One reward per wish</p>';
+            '<p>'+button("draw","Call Genie · 1 Cleaner",!data.cleaners || !!timer)+' One reward per wish</p>';
         el("hall").innerHTML=html;
         for(i=0;i<data.rooms.length;i++)el("room"+i).onclick=function(){
-            if(!pending){selected=Number(this.id.slice(4));hall();}
+            if(!pending){clearWish();selected=Number(this.id.slice(4));hall();}
         };
         el("draw").onclick=function(){
+            if(pending || timer || !data.cleaners)return;
             if(window.confirm("Spend 1 Lamp Cleaner for a random "+room.room+" room reward on "+data.username+"?")){
                 send({op:"draw",room:room.room});
             }
@@ -82,6 +190,7 @@
     }
     function send(body,message,opening){
         if(pending)return;
+        if(body)clearWish();
         pending=true;
         var xhr=new XMLHttpRequest();
         xhr.open(body?"POST":"GET","/community/lamp",true);
@@ -98,7 +207,8 @@
             data=null;
             el("account").innerHTML=nativeLink?"Reopen the Lamp from the game.":'<a href="/genie">Refresh Magic Lamp</a>';
             el("hall").innerHTML=el("log").innerHTML="";
-            show("Connection interrupted. Check recent activity before trying again.");
+            show(receipt?"Reward delivered. Reopen the Lamp to refresh your balance.":
+                "Connection interrupted. Check recent activity before trying again.");
         }
         xhr.onerror=xhr.ontimeout=failed;
         xhr.onload=function(){
@@ -119,9 +229,14 @@
                 if(!result.rooms){failed();show(result.error||"Lamp rooms unavailable.");return;}
                 data=result;
                 render();
-                show(message||"Choose a room to see the prizes and odds.");
+                if(!timer)show(message||"Choose a room to see the prizes and odds.");
+            }else if(body.op==="draw" && xhr.status===200 && result && !result.error && result.prize){
+                var delivered="Sent to your Item Chest · "+result.prize;
+                show("Wish granted! Opening your reward…");
+                try{revealWish(result.prize,delivered);}catch(error){clearWish();show(delivered);}
+                send(null,delivered);
             }else{
-                send(null,result.error||(result.prize?"Sent to your Item Chest · "+result.prize:
+                send(null,result.error||(body.op==="draw"?"Check recent activity to confirm the result.":
                     body.op==="buy"?"1 Lamp Cleaner purchased.":body.op==="login"?"Signed in.":"Signed out."));
             }
         };

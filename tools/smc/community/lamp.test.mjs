@@ -50,6 +50,91 @@ test("the embedded page clears the native link before loading game funds",()=>{
     }
 });
 
+// Use the public page flow with fake receipts. No game session or purchases.
+function wishPage({canvas=true,reduced=false,broken=false}={}){
+    const script=readFileSync(new URL("lamp.js",import.meta.url),"utf8");
+    const requests=[],frames=new Map(),elements={},children={};
+    let now=100,painted=0,card=null;
+    class Xhr{
+        open(method,url){assert.equal(url,"/community/lamp");this.method=method}
+        setRequestHeader(){}
+        send(body){this.order=body && JSON.parse(body);requests.push(this)}
+        reply(result,status=200){this.status=status;this.responseText=JSON.stringify(result);this.onload()}
+    }
+    const context=new Proxy({clearRect(){painted++},createRadialGradient(){
+        if(broken)throw Error("Canvas disabled");
+        return {addColorStop(){}};
+    },createLinearGradient(){return {addColorStop(){}}}},{get:(obj,key)=>obj[key]||(()=>{})});
+    const parentNode={insertBefore(node){card=node},removeChild(){card=null}};
+    const document={
+        getElementById(id){return elements[id]??={parentNode}},
+        createElement(){return {parentNode,getElementsByTagName(tag){
+            return [children[tag]??={style:{},getContext:()=>canvas?context:null}];
+        }}}
+    };
+    const window={confirm:()=>true,matchMedia:()=>({matches:reduced}),
+        setTimeout(fn){frames.set(1,fn);return 1},clearTimeout(id){frames.delete(id)}};
+    runInNewContext(script,{window,document,location:{pathname:"/genie",hash:"",search:""},
+        XMLHttpRequest:Xhr,Date:class extends Date{constructor(){super(now)}}});
+    const state={rooms:[{room:"Weapon",title:"Coupon",chance:1}],common:[],server:1,
+        history:[],username:"Test",cleaners:2,premium:10,request:"test"};
+    requests[0].reply(state);
+    return {requests,elements,children,frames,state,card:()=>card,painted:()=>painted,
+        tick(ms){now+=ms;frames.get(1)()}};
+}
+
+test("one confirmed draw, one reveal, no extra spend on refresh, double click or skip",()=>{
+    for(const skip of [false,true]){
+        const p=wishPage();
+        p.elements.draw.onclick();
+        p.elements.draw.onclick();
+        assert.equal(p.card(),null);
+        assert.equal(p.requests.length,2);
+        assert.equal(p.requests[1].order.op,"draw");
+        p.requests[1].reply({prize:"Coupon <rare>"});
+        p.requests[2].reply({...p.state,cleaners:1});
+        p.elements.draw.onclick();
+        assert.equal(p.requests.length,3);
+        p.tick(600);
+        assert.equal(p.painted(),2);
+        assert.equal(p.children.strong.textContent,"Calling the Genie…");
+        assert.doesNotMatch(p.elements.message.textContent,/Coupon/);
+        if(skip)p.children.button.onclick();
+        else p.tick(800);
+        assert.equal(p.children.strong.textContent,"Coupon <rare>");
+        assert.match(p.elements.message.textContent,/Coupon <rare>/);
+        assert.equal(p.frames.size,0);
+        assert.equal(p.requests.filter(r=>r.method==="POST").length,1);
+        p.elements.room0.onclick.call({id:"room0"});
+        assert.equal(p.card(),null);
+    }
+});
+
+test("reduced motion, unavailable or failing canvas show the receipt immediately even if refresh fails",()=>{
+    for(const options of [{reduced:true},{canvas:false},{broken:true}]){
+        const p=wishPage(options);
+        p.elements.draw.onclick();
+        p.requests[1].reply({prize:"HP potion"});
+        p.requests[2].onerror();
+        assert.equal(p.frames.size,0);
+        assert.equal(p.children.strong.textContent,"HP potion");
+        assert.match(p.elements.message.textContent,/Reward delivered/);
+        assert.equal(p.requests.length,3);
+    }
+});
+
+test("declines, connection errors and Cleaner purchases never show a winning animation",()=>{
+    for(const op of ["decline","disconnect","buy"]){
+        const p=wishPage();
+        p.elements[op==="buy"?"buy":"draw"].onclick();
+        if(op==="disconnect")p.requests[1].ontimeout();
+        else if(op==="decline")p.requests[1].reply({error:"Chest full"},409);
+        else p.requests[1].reply({prize:null});
+        assert.equal(p.card(),null);
+        assert.equal(p.frames.size,0);
+    }
+});
+
 const url=process.env.LAMP_TEST_OWNER;
 test("native Lamp spends only against the live character ticket",{skip:!url},async t=>{
     assert.equal(new URL(url).hostname,"127.0.0.1");
