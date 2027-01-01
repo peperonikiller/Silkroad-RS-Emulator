@@ -152,6 +152,11 @@ fn attribute_changes_only_selected_bits_and_ape_blocks_assimilation() {
             .unwrap();
         assert!(result.success);
         assert_eq!(result.magic, [pack(377, 1)]);
+        let detail = result.changed.unwrap();
+        let quality = |v: u64| (((v >> 20) & 31) * 100 + 15) / 31;
+        assert_eq!(detail.option_code, "NATTR_PA");
+        assert_eq!(u64::from(detail.before), quality(original));
+        assert_eq!(u64::from(detail.after), quality(result.variance));
         assert_eq!((original ^ result.variance) & !(31u64 << 20), 0);
         changed |= original != result.variance;
     }
@@ -172,8 +177,12 @@ fn valid_failed_roll_preserves_gear_and_success_replaces_existing_blue() {
             successes += 1;
             assert_eq!(result.magic.len(), 2);
             assert!((1..=6).contains(&table.value(&result.magic, "MATTR_STR")));
+            let detail = result.changed.unwrap();
+            assert_eq!(detail.option_code, "MATTR_STR");
+            assert_eq!((detail.before, detail.after), (2, table.value(&result.magic, "MATTR_STR")));
             assert_eq!(result.magic[1], magic[1]);
         } else {
+            assert!(result.changed.is_none());
             assert_eq!(result.magic, magic);
         }
     }
