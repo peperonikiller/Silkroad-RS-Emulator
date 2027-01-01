@@ -16,4 +16,7 @@ The Rust client builds the option of a new honor weapon itself and needs the sam
 
 ## Checks
 
-See the pull request.
+- Official client, local server with this branch: the weapon bought before the change shows two repairs after the next login, the one bought with it shows five (stored 3 and 6).
+- New test `a_new_honor_weapon_has_the_five_repairs_of_the_shop`.
+- Full server check: see the pull request.
+- Open: spending all five repairs was not played. The charges themselves were checked in server PR 83.
