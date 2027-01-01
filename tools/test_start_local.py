@@ -25,6 +25,12 @@ class LocalSetup(unittest.TestCase):
         for name in (*server.PACKS, "Music.pk2"):
             (self.data / name).write_bytes(b"fixture")
 
+    def test_battlefields_required_before_writing_settings(self):
+        (self.root / "config-templates/battlefields.toml").unlink()
+        with self.assertRaisesRegex(SystemExit, "battlefields"):
+            setup_local.create(55467)
+        self.assertFalse((self.root / ".env").exists())
+
     def test_repeat_preserves_database_and_folder(self):
         first = server.setup(self.data, 55467)
         self.assertEqual(first[-1], self.data)

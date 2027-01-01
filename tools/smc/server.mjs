@@ -292,7 +292,7 @@ const server = createServer(async (request, response) => {
             return reply(response, 200, { current, admin: true, agent: agent.state, schedule: schedule.view() });
         }
         if (health && route === "/api/server-health" && request.method === "GET") {
-            return reply(response,200,await health());
+            return reply(response,200,{...await health(),economy:community?.economy?.()});
         }
         if (swarm && route === "/api/swarm") {
             if(request.method==="GET")return reply(response,200,swarm.view());
@@ -346,10 +346,11 @@ const server = createServer(async (request, response) => {
                 result.enabled ? result.time+" · Sun=0 · "+result.days.join(",") : "Disabled");
             return reply(response, code, result);
         }
-        if (agent && request.method === "POST" && ["/api/players", "/api/items", "/api/change", "/api/restart"].includes(route)) {
+        if (agent && request.method === "POST" && ["/api/players", "/api/holdings", "/api/radar", "/api/map-tile", "/api/items", "/api/change", "/api/restart"].includes(route)) {
             const body = await jsonBody(request, AGENT_BODY_LIMIT);
             if (route === "/api/change") await community?.history?.prepare(operator,body);
             const [code, result] = await agent.call(route.slice(5), body, settings.revision);
+            if (code===200 && route==="/api/holdings") await community?.history?.record(operator,"Inventory and storage inspection","#"+body.id);
             if (code===200 && route==="/api/players") await community?.history?.record(operator,"Player lookup");
             if (code < 300 && route === "/api/restart") await community?.history?.record(operator,"Agent restart requested");
             return reply(response, code, result);

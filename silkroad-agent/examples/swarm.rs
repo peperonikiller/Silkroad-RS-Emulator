@@ -24,6 +24,7 @@ enum Mode {
     Crowd,
     Hunt,
     Population,
+    Entrances,
     Score,
     Flag,
     Capture,
@@ -37,6 +38,16 @@ impl Mode {
 }
 // Count ordinary sessions, offline hunts and pending reservations toward this ceiling.
 const POPULATION_LIMIT: usize = 1000 - 25;
+// Western approach, Jupiter Temple, Baghdad, Kerim and the Sky Temple approach and exits.
+const ENTRANCES: [u16; 8] = [207, 209, 239, 249, 348, 349, 350, 351];
+const DESTINATIONS: [u32; 8] = [208, 220, 240, 246, 349, 348, 348, 353];
+const SURVEY_START: usize = 2000;
+const KERIM: usize = 3;
+
+fn survey_index(i: usize) -> usize {
+    let offset = i - SURVEY_START;
+    if offset == ENTRANCES.len() { KERIM } else { offset }
+}
 
 #[derive(Clone, Copy)]
 struct Plan {
@@ -54,6 +65,7 @@ fn parse(args: &[String]) -> Result<Plan, Failure> {
         "crowd" => Mode::Crowd,
         "mangyang" => Mode::Hunt,
         "population" => Mode::Population,
+        "entrances" => Mode::Entrances,
         "score" => Mode::Score,
         "flag" => Mode::Flag,
         "capture" => Mode::Capture,
@@ -73,6 +85,7 @@ fn parse(args: &[String]) -> Result<Plan, Failure> {
         || !(1..=8).contains(&rate)
         || !(1000..=10000).contains(&interval)
         || count as u64 > (duration - 5) * rate
+        || (mode == Mode::Entrances && !matches!(count, 8 | 9))
         || (mode.fortress() && (count < 2 || count % 2 != 0))
     {
         return Err("limits".into());
@@ -186,6 +199,20 @@ fn locations(media: std::path::PathBuf, mode: Mode) -> Result<(Spot, Option<Spot
             })
             .ok_or("missing desk")
     };
+    if mode == Mode::Entrances {
+        let mut survey = Vec::new();
+        for id in ENTRANCES {
+            let gate = gates.values().find(|g| g.active && g.ref_id == id).ok_or("missing entrance")?;
+            let reference = u32::from(gate.npc_id.ok_or("missing reference")?.get());
+            let site = if let Some(b) = buildings.find_id(reference) {
+                Spot { reference, region: b.region.id(), x: b.x as f32 + 5., y: b.y as f32, z: b.z as f32 + 5. }
+            } else {
+                npc(&[reference])?
+            };
+            survey.push(site);
+        }
+        return Ok((survey[0], None, survey));
+    }
     if mode.fortress() {
         let desk = npc(&[44021])?;
         let gate = gates.values().find(|g| g.active && g.ref_id == 142).ok_or("gate")?;
@@ -264,6 +291,7 @@ async fn prepare(plan: Plan) -> Result<(World, PgConnection), Failure> {
     // Roster 0..63 is the crowd, 64..127 Arena, 464..527 equipped CTF (legacy 128..191 untouched). Guild masters are 192/193.
     let first = match plan.mode {
         Mode::Crowd => 0,
+        Mode::Entrances => SURVEY_START,
         Mode::Hunt | Mode::Population => 1000,
         Mode::Capture => 464,
         Mode::Apply | Mode::Siege => 192,
@@ -277,7 +305,9 @@ async fn prepare(plan: Plan) -> Result<(World, PgConnection), Failure> {
     };
     for i in first..first + roster {
         let master = gate.is_some() && i < 194;
-        let spot = if plan.mode == Mode::Population {
+        let spot = if plan.mode == Mode::Entrances {
+            sites[survey_index(i)]
+        } else if plan.mode == Mode::Population {
             sites[i % sites.len()]
         } else if master {
             desk
@@ -312,6 +342,10 @@ async fn prepare(plan: Plan) -> Result<(World, PgConnection), Failure> {
             let cid=sqlx::query_scalar::<_,i32>("INSERT INTO characters(user_id,server_id,charname,race,character_type,scale,level,max_level,current_hp,current_mp,sp,gold,x,y,z,region,last_logout)
  VALUES ($1,1,$2,'chinese'::race,1907,68,80,80,300,200,0,$3,$4,$5,$6,$7,now()) RETURNING id")
  .bind(id).bind(&name).bind(if master{2500000i64}else{0}).bind(spot.x).bind(spot.y).bind(spot.z).bind(i32::from(spot.region)).fetch_one(&mut *tx).await?;
+            if plan.mode == Mode::Entrances {
+                sqlx::query("UPDATE characters SET level=140,max_level=140 WHERE id=$1")
+                    .bind(cid).execute(&mut *tx).await?;
+            }
             // Level 80 all-STR build, ninth-degree glaive. Only on creation of a
             // dedicated non-login CTF fixture. Never change existing equipment.
             // The ninth-degree rare chest requires 81, so use the level 77 chest.
@@ -409,6 +443,9 @@ struct Stats {
     total_slots: Option<u64>,
     reservations: u64,
     latency: Vec<u64>,
+    entrances: std::collections::BTreeSet<u16>,
+    arrivals: std::collections::BTreeSet<u16>,
+    refusals: std::collections::BTreeMap<u16, u16>,
     frames: u64,
     hold_for_capacity: bool,
     online: std::collections::HashMap<usize, u32>,
@@ -444,7 +481,7 @@ fn report(stats: &Shared, stage: &str) {
     println!(
         "{}",
         json!({"stage":stage,"peak":s.peak,"p95":p95,"paused":s.paused,"capacityHold":s.hold_for_capacity,
-        "left":s.left,"sessions":s.sessions,"reservations":s.reservations,"frames":s.frames,"online":s.online.len(),"joined":s.joined,"failed":s.failed,"actions":s.actions,
+        "entrances":s.entrances,"arrivals":s.arrivals,"refusals":s.refusals,"left":s.left,"sessions":s.sessions,"reservations":s.reservations,"frames":s.frames,"online":s.online.len(),"joined":s.joined,"failed":s.failed,"actions":s.actions,
  "accepted":s.accepted,"rejected":s.rejected,"transfers":s.transfers,"moves":s.moves,
  "loginMs":s.login_ms/s.joined.max(1),"attempts":s.attempts,"captureProgress":progress,
  "field":s.hunting.values().filter(|v| v.0>0).count(),
@@ -513,7 +550,7 @@ async fn play(w: Arc<World>, i: usize, s: Shared) -> Result<(), Failure> {
     let mode = w.plan.mode;
     let mut resets = p.count(peer::RESET);
     let mut moves = 0;
-    if !matches!(mode, Mode::Crowd | Mode::Population | Mode::Hunt) {
+    if !matches!(mode, Mode::Crowd | Mode::Population | Mode::Hunt | Mode::Entrances) {
         sleep(Duration::from_millis(700)).await;
         if register(&mut p, &w).await? {
             s.lock().unwrap().accepted += 1
@@ -525,6 +562,29 @@ async fn play(w: Arc<World>, i: usize, s: Shared) -> Result<(), Failure> {
             return Ok(());
         }
     }
+    // The optional ninth observer turns the solo Kerim refusal into a party crossing.
+    if mode == Mode::Entrances && w.plan.count > ENTRANCES.len() && survey_index(i) == KERIM {
+        if i == SURVEY_START + KERIM {
+            let partner = SURVEY_START + ENTRANCES.len();
+            let uid = timeout(Duration::from_secs(15), async {
+                loop {
+                    if let Some(uid) = s.lock().unwrap().online.get(&partner).copied() {
+                        break uid;
+                    }
+                    sleep(Duration::from_millis(100)).await;
+                }
+            }).await?;
+            p.wait(10, "partner", |v| v.players.contains(&uid)).await?;
+            let mut invite = uid.to_le_bytes().to_vec();
+            invite.push(3);
+            p.send(0x7060, &invite).await?;
+        } else {
+            p.answer(0x3080, 0, 15).await?;
+            p.send(0x3080, &[1, 1]).await?;
+        }
+        p.answer(0x3065, 0, 10).await?;
+    }
+    let mut tried_gate = false;
     let mut step = i;
     let mut frames = 0u64;
     let site = if mode == Mode::Population {
@@ -578,6 +638,43 @@ async fn play(w: Arc<World>, i: usize, s: Shared) -> Result<(), Failure> {
         if order == Order::Leave {
             s.lock().unwrap().left += 1;
             return Ok(());
+        }
+        if mode == Mode::Entrances {
+            let offset = survey_index(i);
+            let reference = w.sites[offset].reference;
+            let gate = ENTRANCES[offset];
+            let target = {
+                let view = p.view.lock().unwrap();
+                view.gates.get(&reference).or_else(|| view.npcs.get(&reference)).copied()
+            };
+            if entered {
+                s.lock().unwrap().arrivals.insert(gate);
+            } else if i == SURVEY_START + ENTRANCES.len() && !s.lock().unwrap().arrivals.contains(&gate) {
+                // Kerim rejects followers until the party master has chosen the instance.
+                sleep(Duration::from_millis(200)).await;
+                continue;
+            } else if let Some(uid) = target.filter(|_| !tried_gate && order != Order::Hold) {
+                tried_gate = true;
+                s.lock().unwrap().entrances.insert(gate);
+                p.send(0x7045, &uid.to_le_bytes()).await?;
+                let mut request = uid.to_le_bytes().to_vec();
+                request.push(2);
+                request.extend(DESTINATIONS[offset].to_le_bytes());
+                p.send(0x705a, &request).await?;
+                p.answer(0xb05a, 0, 10).await?;
+                let answer = p.last(0xb05a);
+                let mut state = s.lock().unwrap();
+                match answer.as_slice() {
+                    [1, ..] => state.accepted += 1,
+                    [2, low, high, ..] => {
+                        state.rejected += 1;
+                        state.refusals.insert(gate, u16::from_le_bytes([*low, *high]));
+                    }
+                    _ => return Err("unrecognized gate response".into()),
+                }
+            }
+            sleep(Duration::from_millis(500)).await;
+            continue;
         }
         if order == Order::Hold || (mode == Mode::Population && order != Order::Patrol) {
             sleep(Duration::from_millis(500)).await;
@@ -839,6 +936,19 @@ mod tests {
         state.deaths.extend([31, 32]);
         state.deaths.extend([32, 33]);
         assert_eq!(state.deaths.len(), 3);
+    }
+
+    #[test]
+    fn entrance_roster_is_exactly_eight_solo_or_nine_with_kerim_party() {
+        let args = |n: &str| ["entrances", n, "45", "2", "1000"].map(String::from);
+        for n in ["7", "10"] {
+            assert!(parse(&args(n)).is_err());
+        }
+        for n in ["8", "9"] {
+            assert!(parse(&args(n)).is_ok());
+        }
+        assert_eq!(ENTRANCES[survey_index(SURVEY_START + 8)], 249);
+        assert_eq!(DESTINATIONS[KERIM], 246);
     }
 
     #[test]

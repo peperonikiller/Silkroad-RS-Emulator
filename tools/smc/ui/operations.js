@@ -36,7 +36,36 @@
         box.append(node("span",label),node("strong",value),node("span",detail),svg);
         return box;
     }
+    function currency(data){
+        const graph=$("currencyTrend");
+        if(!graph)return;
+        const ctx=graph.getContext("2d");
+        ctx.clearRect(0,0,960,112);
+        const rows=data?.series, last=rows?.at(-1);
+        if(!last){
+            text("currencyValue","Awaiting community portal samples");
+            text("currencyStatus",data?.failed?"Could not read the local gold history.":"");
+            return;
+        }
+        const values=rows.map(p=>Number(p.total)), low=Math.min(...values), high=Math.max(...values);
+        const span=Math.max(1,last.at-rows[0].at);
+        ctx.lineWidth=3;
+        ctx.strokeStyle="#ffca58";
+        ctx.beginPath();
+        rows.forEach((p,i)=>{
+            const x=3+954*(p.at-rows[0].at)/span;
+            const y=high===low?56:106-100*(values[i]-low)/(high-low);
+            if(!i||p.at-rows[i-1].at>1200000)ctx.moveTo(x,y);
+            else ctx.lineTo(x,y);
+        });
+        ctx.stroke();
+        text("currencyValue",BigInt(last.total).toLocaleString()+" gold · "+last.count+" characters · "+
+            (data.change==null?"Waiting for one hour of data":data.change+"% in the last hour"));
+        text("currencyStatus",(data.stale?"Sample overdue. ":data.review?"Review recommended. Gold rose at least 5% with no net change in character count. ":"")+
+            new Date(rows[0].at).toLocaleString()+" – "+new Date(last.at).toLocaleString());
+    }
     function health(data){
+        currency(data.economy);
         if(samples.at(-1)?.at!==data.at){
             if(data.at-samples.at(-1)?.at>20000)samples=[];
             samples.push({...data,memory:100*data.used/data.ram,storage:data.disk?100*(1-data.disk.free/data.disk.total):null});
@@ -92,6 +121,17 @@
         const pending=report?.revision!==plan.revision;
         text("arenaState",!report?"Agent report unavailable":report.invalid?"Schedule rejected by game agent":pending?"Waiting for agent":"Agent synced · "+new Date(report.at).toLocaleTimeString());
         text("fortressWindow",!report?"Awaiting server status":report.fortress||"No upcoming war reported");
+        const history=$("arenaHistory");
+        if(history){
+            const entries=(report?.recent||[]).filter(m=>m.mode===plan.modes[selected].id);
+            history.replaceChildren(...entries.map(({at,level,totals:[won,drew,lost]})=>{
+                const row=document.createElement("div");
+                const result=won+drew+lost===0?"Abandoned · no finishers":won+" won · "+drew+" drew · "+lost+" lost";
+                row.textContent=new Date(at).toLocaleString()+" · Avg. Lv "+level+" · "+result;
+                return row;
+            }));
+            if(!entries.length)history.textContent=report?"No recent results for this event.":"Awaiting server report.";
+        }
         const r=report?.rows[selected];
         text("queueReport",r?(r.enabled?format(r.waiting)+" queued · "+format(r.active)+" in matches"+(r.closes?" · Registration closes "+r.closes:""):"Unavailable · check server switches and maps"):"Live counts unavailable");
         plan.modes.forEach(({id},i)=>{
@@ -273,6 +313,7 @@
         "#seasons":"balloon carnival winter snowflake lucky boxes event letters",
         "#discord":"bot oauth roles channels subscriptions supporter rewards setup guide",
         "#health":"scheduled restart cpu memory",
+        "#drops":"monster loot simulator items equipment gold probability",
         "#supporters":"discord subscribers monthly rewards",
         "#silk":"grant online hourly rewards timeout",
         "#history":"audit flagged changes gm commands",

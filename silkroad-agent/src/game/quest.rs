@@ -511,7 +511,7 @@ impl StarterQuest {
     }
 
     fn terms(&self, row: Option<&StoredQuest>, safe_mode: bool, job: Option<QuestJobGain>) -> QuestTerms {
-        let paid = self.definition.exp > 0 || self.definition.sp > 0 || self.more.is_none_or(|more| more.sp_exp > 0)
+        let paid = self.definition.exp > 0 || self.skill_points() > 0 || self.more.is_none_or(|more| more.sp_exp > 0)
             || pages::pays_by_count(self.id());
         QuestTerms {
             settle_first: pages::pays_by_count(self.id()),
@@ -573,7 +573,18 @@ impl StarterQuest {
         self.objectives[..counted].iter().map(|objective| objective.needed).sum()
     }
 
+    fn skill_points(&self) -> u32 {
+        match (self.definition.id, self.data.revised_sky_reward) {
+            (1803, true) => 5_000,
+            (1805, true) => 15_400,
+            _ => self.definition.sp,
+        }
+    }
+
     fn gold_reward(&self) -> u64 {
+        if self.definition.id == 1805 && self.data.revised_sky_reward {
+            return 960_000;
+        }
         if let Some(more) = self.more {
             return more.gold;
         }
@@ -592,7 +603,7 @@ impl StarterQuest {
             && self.data.reward.as_ref().is_some_and(|shown| {
                 shown.visible && shown.has_basic_reward && !shown.has_item_reward && !shown.has_more && !shown.graded
                     && (shown.gold, shown.exp, shown.sp_exp, shown.sp)
-                        == (self.gold_reward(), self.definition.exp, sp_exp, self.definition.sp)
+                        == (self.gold_reward(), self.definition.exp, sp_exp, self.skill_points())
             })
     }
 
@@ -730,7 +741,7 @@ impl StarterQuest {
     fn grant_reward(&self, row: &StoredQuest, level: &mut Leveled, exp: &mut Experienced, sp: &mut SP, cap: u8, on_level: impl FnMut(u8)) {
         let sp_exp = self.more.map_or(0, |more| more.sp_exp);
         apply_gain(level, exp, sp, cap, self.definition.exp, sp_exp.into(), None, on_level);
-        sp.gain(self.definition.sp + pages::earned(row));
+        sp.gain(self.skill_points() + pages::earned(row));
     }
 }
 
@@ -2250,6 +2261,7 @@ fn next_in_turn(members: &[Entity], needy: &[Entity], last: Option<Entity>) -> O
 }
 
 pub(crate) fn credit_kills(
+    config: Option<Res<crate::config::GameConfig>>,
     mut deaths: MessageReader<EntityDeath>,
     monsters: Query<(&GameEntity, &Position, &Monster)>,
     mut players: Query<
@@ -2314,7 +2326,11 @@ pub(crate) fn credit_kills(
                         })
                     };
                     let needy: Vec<Entity> = hunters.iter().copied().filter(needs).collect();
-                    if needy.is_empty() || rand::rng().random_range(0..100) >= pages::chance(id, chance) {
+                    let chance = pages::collection_chance(
+                        config.as_ref().is_some_and(|cfg| cfg.loot.community_quest_rates),
+                        id, identity.ref_id, collection.items[index], chance,
+                    );
+                    if needy.is_empty() || rand::rng().random_range(0..100) >= chance {
                         continue;
                     }
                     let last = party.and_then(|party| turns.get(&(party, id, index)).copied());

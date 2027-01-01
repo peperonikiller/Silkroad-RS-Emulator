@@ -70,6 +70,7 @@ fn stand_in_quest(definition: &'static HuntDefinition) -> StarterQuest {
         category: QuestCategory::Normal,
         name_key: format!("SN_{}", definition.code),
         reward_key: String::new(),
+        revised_sky_reward: false,
         objective_keys: vec![],
         npc_codes: [None, None],
         reward: None,

@@ -25,7 +25,21 @@ impl LootTables {
         monsters: &'static DataMap<RefCharacterData>,
         gold: &'static GoldMap,
     ) -> Result<Self, LootStartupError> {
-        let definitions = load_definitions(directory)?;
+        let rows = crate::managed::read_drops(directory)?;
+        Self::compile_preview(directory, rate, items, monsters, gold, &rows)
+    }
+
+    /// Validate the exact candidate against all other pools without changing disk or live state.
+    pub fn compile_preview(
+        directory: &Path,
+        rate: f64,
+        items: &'static DataMap<RefItemData>,
+        monsters: &'static DataMap<RefCharacterData>,
+        gold: &'static GoldMap,
+        rows: &[crate::managed::ManagedDrop],
+    ) -> Result<Self, LootStartupError> {
+        let mut definitions = load_definitions(directory)?;
+        crate::managed::append(directory, &mut definitions, rows);
         LootCompiler::new(definitions, directory, rate, items, monsters, gold).compile()
     }
 }

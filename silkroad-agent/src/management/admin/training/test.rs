@@ -8,6 +8,7 @@ use std::{
 
 pub(crate) fn exercise(app: &mut bevy::prelude::App, runtime: &Arc<tokio::runtime::Runtime>, pool: sqlx::PgPool) {
     let admin = Admin {
+        loot: Default::default(),
         pool: pool.clone(),
         server: 1,
         cap: 110,

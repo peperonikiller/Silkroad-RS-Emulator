@@ -416,3 +416,47 @@ impl silkroad_loot::LootRandom for Natural<'_> {
         self.0.random_range(min..=max)
     }
 }
+
+/// One record per active Media monster, including those with no execution plan.
+/// Structural inspection avoids hiding rare table entries behind sampling error.
+#[test]
+#[ignore = "requires SILKROAD_MEDIA_PK2. Optional SILKROAD_DROP_REPORT is a local JSONL file"]
+fn all_monster_coverage() {
+    use std::io::Write;
+    let media = pk2_sync::sync::readonly::Pk2::open_readonly(
+        std::env::var_os("SILKROAD_MEDIA_PK2").unwrap(),
+        crate::world::BLOWFISH_KEY,
+    ).unwrap();
+    let monsters = Box::leak(Box::new(silkroad_data::characterdata::load_character_map(&media).unwrap()));
+    let gold = Box::leak(Box::new(silkroad_data::gold::load_gold_map(&media).unwrap()));
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../configs/loot");
+    let tables = LootTables::load_and_compile(&dir, 1.0, crate::world::packed_test_items(), monsters, gold).unwrap();
+    let mut file = std::env::var_os("SILKROAD_DROP_REPORT")
+        .map(|p| std::io::BufWriter::new(std::fs::File::create_new(p).unwrap()));
+    let mut total = 0;
+    let mut plans = 0;
+    let mut uniques = 0;
+    let mut covered = [0; 3];
+    for m in monsters.iter().filter(|m| m.common.service && m.common.id.starts_with("MOB_")) {
+        total += 1;
+        let unique = matches!(m.rarity.kind(), EntityRarityType::Unique | EntityRarityType::Unique2);
+        uniques += usize::from(unique);
+        let plan = tables.coverage(m.common.ref_id, unique);
+        if let Some(c) = &plan {
+            plans += 1;
+            covered[0] += i32::from(c.gold.is_some());
+            covered[1] += i32::from(c.equipment || !c.assigned_gear.is_empty());
+            covered[2] += i32::from(!c.consumables.is_empty());
+        }
+        if let Some(f) = &mut file {
+            writeln!(f, "{}", serde_json::json!({
+                "id":m.common.ref_id,"monster":m.common.id,"level":m.level,
+                "unique":unique,"plan":plan
+            })).unwrap();
+        }
+    }
+    if let Some(f) = &mut file { f.flush().unwrap(); }
+    println!("monsters={total} plans={plans} unique={uniques} gold={} equipment={} consumable={}", covered[0], covered[1], covered[2]);
+    assert!(total > 0 && plans > 0 && uniques > 0);
+    assert!(covered.iter().all(|n| *n > 0 && *n <= plans));
+}

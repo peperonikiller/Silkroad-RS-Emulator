@@ -1,5 +1,6 @@
 //! Read-only public world state. The schedule comes from the same timers as gameplay.
 use super::*;
+pub(crate) mod radar;
 use crate::{
     ext::DbPool,
     game::events::seasonal::Carnival,
@@ -110,9 +111,11 @@ fn next_in(alive: bool, delay: Option<Duration>) -> Option<u64> {
 }
 
 pub(crate) fn publish(
+    matching: Option<Res<crate::game::party::Parties>>,
     time: Res<Time>,
     mut last: Local<Option<Duration>>,
     seasons: Option<Res<crate::game::events::seasonal::Seasonal>>,
+    players: Query<(&Player, &Position)>,
     timers: Res<UniqueTimers>,
     config: Res<GameConfig>,
     monsters: Query<(&GameEntity, &Monster, &Position, &Health), Without<Dead>>,
@@ -121,6 +124,20 @@ pub(crate) fn publish(
         return;
     }
     *last = Some(time.elapsed());
+    if radar::requested() {
+        let mut scan = radar::Scan::default();
+        for (player, place) in &players {
+            if player.character.state == SpawningState::Finished {
+                scan.add(place, radar::Target::Player(player.character.name.to_string()));
+            }
+        }
+        for (entity, mob, place, hp) in &monsters {
+            if !hp.is_dead() {
+                scan.add(place, radar::Target::Monster(entity.ref_id, has_timer(mob.rarity.kind())));
+            }
+        }
+        scan.publish();
+    }
     let mut bosses = BTreeMap::new();
     if config.unique_spawns_enabled {
         for spawn in &timers.0 {
@@ -150,6 +167,8 @@ pub(crate) fn publish(
     let event = carnival(&config, clock, seasons.as_ref().and_then(|s| s.carnival()));
     let active = event["active"].as_bool().unwrap_or(false);
     let data = json!({"sampled":clock.timestamp_millis(),"clock":clock.naive_local().to_string(),
+        "parties":matching.as_deref().map(|p|p.open_listings().into_iter().map(|(id,min,max,size,limit)|
+            json!({"id":id,"min":min,"max":max,"size":size,"limit":limit})).collect::<Vec<_>>()),
         "uniques":rows,"seasonal":seasons.as_ref().map(|s|s.report(active)),"carnival":event});
     if let Ok(mut current) = REPORT.write() {
         *current = Some(data)

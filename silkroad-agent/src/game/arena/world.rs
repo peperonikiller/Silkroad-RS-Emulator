@@ -297,6 +297,7 @@ pub(super) fn run(
         }
     }
     let mut over = Vec::new();
+    let mut completed = Vec::new();
     perform(None, acts, &settings, &navmesh, &guests, &clients, &mut contestants, &mut results, &mut commands);
     for current in &mut arena.matches {
         let mut acts = Vec::new();
@@ -326,6 +327,9 @@ pub(super) fn run(
         perform(
             Some(current), acts, &settings, &navmesh, &guests, &clients, &mut contestants, &mut results, &mut commands,
         );
+        if let Some(summary) = current.summary.take() {
+            completed.push(summary);
+        }
         let fighting = CONTESTS_OPEN && current.is_fighting() && !over.contains(&current.id);
         for member in &current.members {
             let Ok(mut contests) = contests.get_mut(member.player) else { continue };
@@ -338,6 +342,7 @@ pub(super) fn run(
             }
         }
     }
+    for summary in completed { arena.control.record(summary); }
     arena.matches.retain(|current| !over.contains(&current.id));
 }
 
