@@ -58,7 +58,7 @@ function showStatus(status) {
 const minimumKey = "game.caravans.threshold";
 function settingsStatus(message) {
     text("saveStatus", message);
-    text("consignmentStatus", message);
+    document.querySelector('.opsLinks a[href="#settings"]').classList.toggle("edited",dirty);
 }
 async function loadSettings() {
     const { settings, fields } = await api("config");
@@ -66,7 +66,7 @@ async function loadSettings() {
     $("fields").replaceChildren();
     const tuning = $("fields");
     const trade = document.createElement("fieldset");
-    trade.style.cssText = "grid-column:1/-1;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:1rem;border:1px solid #72511d;padding:1rem";
+    trade.id = "tradeRates";
     const title = document.createElement("legend");
     title.textContent = "Legend VII · RustyRoad trade rates";
     trade.append(title);
@@ -224,7 +224,7 @@ async function connect() {
     controls();
     $("access").hidden = admin;
     $("tuning").hidden = !admin;
-    if (admin && location.hash === "#consignment") $("consignment").scrollIntoView();
+    if (!admin) text("playerAccess", $("access").textContent);
 }
 async function refresh() {
     if (!admin) await connect();
@@ -273,6 +273,7 @@ function showSchedule(plan) {
     text("scheduleBadge", plan.fault ? "Paused" : plan.enabled ? "Enabled" : "Off");
     $("scheduleBadge").className = plan.fault ? "error" : plan.enabled ? "live" : "";
     text("scheduleNext", plan.fault ? "Paused" : plan.next ? format(plan.next) : "No restart scheduled");
+    text("nextRestart", $("scheduleNext").textContent + (plan.next && !plan.fault ? " · " + plan.zone.replaceAll("_", " ") : ""));
     text("scheduleZone", plan.zone.replaceAll("_", " "));
     text("scheduleNotice", plan.warning ? plan.warning.minutes + " min warning " +
         (plan.warning.accepted ? "accepted" : plan.busy ? "pending" : "unconfirmed") : "The in-game countdown follows.");
@@ -330,6 +331,7 @@ function updateControls() {
         ? "Offline hunters will log out and save on restart" : "No active or pending logins"));
     $("tuning").querySelectorAll("input,select,button").forEach(el => el.disabled = busy || saving);
     $("players").hidden = !admin;
+    $("playerAccess").hidden = admin;
     $("players").querySelectorAll("input,button,select").forEach(el => {
         el.disabled = busy || changing || el.dataset.boundary === "true";
     });
@@ -601,7 +603,7 @@ if (location.pathname === "/admin") {
 // Seasonal controls use the existing authenticated admin session. Only a
 // deliberate reload replaces edits while the live progress line refreshes.
 {
-    const panel=$("seasons"),form=$("seasonForm");
+    const panel=$("seasonsPage"),form=$("seasonForm");
     const titles={carnival:"Balloon Carnival",winter:"Freezing Winter",lucky:"Lucky Boxes",letters:"Event Letters"};
     let goalPerCharacter=1_000;
     const info={
@@ -636,9 +638,29 @@ if (location.pathname === "/admin") {
         const r=data.report;
         const state=!r?"Agent report unavailable":r.error?"Agent rejected the schedule. Check the server log.":
             r.revision!==data.revision?"Waiting for the game agent":r.active.length?"Live · "+r.active.map(k=>titles[k]).join(", "):"No seasonal events running";
-        text("seasonState",state+(r?.active?.includes("winter")?" · "+r.flakes+" / "+r.goal+" flakes · "+r.clears+" clears · "+r.bosses+" bosses left"+(r.until>Date.now()?" · Boost ends "+new Date(r.until).toLocaleString(undefined,{timeZone:zone,timeZoneName:"short"}):""):"")+
+        text("seasonState",state+(r?.active?.includes("winter")?" · "+metric(r.flakes)+" / "+metric(r.goal)+" flakes · "+r.clears+" clears · "+r.bosses+" bosses left"+(r.until>Date.now()?" · Boost ends "+new Date(r.until).toLocaleString(undefined,{timeZone:zone,timeZoneName:"short"}):""):"")+
             (draft && data.revision!==draft.revision?" · Another admin saved changes. Reload before editing.":""));
     }
+    let chosen,edited=false;
+    function markEdits(value){
+        edited=value;
+        text("seasonEdits",value?"Unsaved changes":"");
+        document.querySelector('.opsLinks a[href="#seasons"]').classList.toggle("edited",value);
+    }
+    form.oninput=()=>markEdits(true);
+    function choose(key) {
+        chosen=key;
+        for(const card of $("seasonCards").children)card.hidden=card.dataset.event!==key;
+        for(const tab of $("seasonPicker").children)tab.setAttribute("aria-pressed",String(tab.dataset.event===key));
+    }
+    // All schedules save together. Expose the first invalid field before validation focuses it.
+    form.addEventListener("invalid",event=>{
+        if(event.target!==form.querySelector("input:invalid"))return;
+        const box=event.target.closest("[data-event]");
+        if(box)choose(box.dataset.event);
+        const details=event.target.closest("details");
+        if(details)details.open=true;
+    },true);
     function draw(data){
         const {names,report,...plan}=data;
         goalPerCharacter=report?.goalPerCharacter ?? goalPerCharacter;
@@ -646,13 +668,27 @@ if (location.pathname === "/admin") {
         draftNames=names;
         const cards=$("seasonCards");
         cards.replaceChildren();
+        $("seasonPicker").replaceChildren();
         for(const [key,title] of Object.entries(titles)){
             const carnival=key==="carnival";
             const row=carnival?(draft.carnival??{enabled:false,start:0,end:0}):draft.events[key];
             const box=document.createElement("fieldset");
-            box.innerHTML='<legend></legend><label class="seasonEnabled"><input type="checkbox"> Enable during schedule</label><p></p><div class="seasonFields"></div><details><summary>Prize weights &amp; odds</summary></details>';
+            box.innerHTML='<legend></legend><label class="seasonEnabled"><input type="checkbox"> Enable during schedule</label><p></p><div class="seasonFields"></div><details class="prizeWeights"><summary>Prize weights &amp; odds</summary></details>';
+            box.dataset.event=key;
+            const tab=document.createElement("button");
+            tab.type="button";
+            tab.textContent=title;
+            tab.dataset.event=key;
+            tab.onclick=()=>choose(key);
+            $("seasonPicker").append(tab);
             box.querySelector("legend").textContent=title;
-            box.querySelector("p").textContent=info[key];
+            const help=document.createElement("details");
+            const how=document.createElement("summary");
+            how.textContent="How this event works";
+            const description=box.querySelector("p");
+            description.textContent=info[key];
+            description.before(help);
+            help.append(how,description);
             const toggle=box.querySelector("input");
             toggle.checked=row.enabled;
             toggle.onchange=()=>{row.enabled=toggle.checked;for(const i of box.querySelectorAll("[type=datetime-local]"))i.required=toggle.checked};
@@ -676,7 +712,7 @@ if (location.pathname === "/admin") {
             }
             field("Starts",row,"start","date");field("Ends",row,"end","date");
             if(carnival){
-                box.querySelector("details").remove();
+                box.querySelector(".prizeWeights").remove();
                 if(!draft.carnival){
                     const hint=document.createElement("label"),manual=document.createElement("input");
                     manual.type="checkbox";
@@ -701,6 +737,9 @@ if (location.pathname === "/admin") {
                 field("Spawn interval in seconds",w,"interval",10,3600);
                 field("Snow Slave limit",w,"cap",1,500);
                 field("Snowflake goal · 0 for auto",w,"snowflakeGoal",0,2147483640,10);
+                const warning=document.createElement("p");
+                warning.textContent="Use multiples of 10. Lowering the goal can trigger rewards immediately.";
+                box.querySelector(".seasonFields").after(warning);
             }
             if(key==="letters")field("Word to collect",draft,"word","word");
             if(key==="lucky")field("Boxes per roll",draft,"boxes",1,10);
@@ -715,15 +754,16 @@ if (location.pathname === "/admin") {
                 el.textContent=names[id];
                 Object.assign(input,{type:"number",min:0,max:10000,required:true,value});
                 input.oninput=()=>{row.weights[id]=input.valueAsNumber;update()};
-                odds.push([id,out]);el.append(input,out);box.querySelector("details").append(el);
+                odds.push([id,out]);el.append(input,out);box.querySelector(".prizeWeights").append(el);
             }
             update();cards.append(box);
         }
-        text("seasonZone","Central Time · "+zone);
+        choose(chosen || report?.active?.find(key=>Object.hasOwn(titles,key)) || "carnival");
+        markEdits(false);
         progress(data);form.hidden=false;
     }
     async function load(reset){
-        if(loading || !panel.open || $("dashboard").hidden)return;
+        if(loading || panel.hidden || !admin || $("dashboard").hidden)return;
         loading=true;
         try{
             const data=await api("seasons");
@@ -731,8 +771,11 @@ if (location.pathname === "/admin") {
         }catch(error){text("seasonState",error.message)}
         finally{loading=false}
     }
-    panel.ontoggle=()=>load(false);
-    $("reloadSeasons").onclick=()=>load(true);
+    const observe=new MutationObserver(()=>load(false));
+    for(const el of [panel,$("tuning")])observe.observe(el,{attributes:true,attributeFilter:["hidden"]});
+    $("reloadSeasons").onclick=()=>{
+        if(!edited || confirm("Discard unsaved seasonal changes?"))load(true);
+    };
     setInterval(()=>load(false),15000);
     form.onsubmit=async event=>{
         event.preventDefault();
@@ -741,6 +784,7 @@ if (location.pathname === "/admin") {
         try{
             const saved=await api("seasons","PUT",draft);
             draft.revision=saved.revision;
+            markEdits(false);
             if(saved.carnival)draw({...saved,names:draftNames,report:null});
             text("seasonResult","Schedule saved. Check the agent status above for activation.");
             await load(false);

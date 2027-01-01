@@ -11,8 +11,6 @@ header .row{min-height:72px;height:auto;flex-wrap:wrap;padding-block:6px}header 
 span,p,footer,#role,label{color:var(--muted)}
 #role,small{font-weight:600;letter-spacing:1.6px;font-size:11px;text-transform:uppercase}
 .hero{background:linear-gradient(110deg,#192f40,#253d51);position:relative;padding:28px 32px;overflow:hidden;border:1px solid #344d62;border-radius:15px}
-.hero svg{position:absolute;bottom:0;right:0;height:100%;max-width:68%}
-.hero div{position:relative}
 h1,h2,p,ul{margin:0}
 h1{font:normal 38px/1.4 Georgia,serif;margin:4px 0}
 h2{font-size:19px;font-weight:600}
@@ -94,9 +92,6 @@ dialog p{margin:14px 0;white-space:pre-line;overflow-wrap:anywhere;font-size:15p
 @media(max-width:440px){.scheduleOptions{grid-template-columns:1fr}#scheduleDays{gap:3px}#scheduleDays span{font-size:12px}}
 
 :root{--gold:#f5be78}
-body{background:#0e151c;color:#f9efe1}
-header{background:#101821}
-.card{background:#151f29;border-color:#35424d}
 #communityBack{color:var(--gold);font-size:14px}
 #balance{color:#ffd598;font-variant-numeric:tabular-nums}
 #wallet,#itemSearch,#specialty{border-top:1px solid #394451;padding-top:18px;margin-top:20px}
@@ -121,15 +116,8 @@ header{background:#101821}
 
 body header,body .card,body article,body section.panel,body dialog{background-color:#11110f;border-color:var(--line)}
 body input,body textarea,body select{background:#090908;color:#f3e6ca;border-color:#50402a}
-body .hero{background:linear-gradient(90deg,#0b0a08 10%,#0b0a0888 62%,transparent),url(/community/banner.png) center 45%/cover}
-body .hero svg{display:none}
 
-.adminActions{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(205px,100%),1fr));gap:12px;margin-top:14px}
-.adminActions a{display:flex;align-items:center;justify-content:center;min-height:44px;background:#282011;border:1px solid #86672f;border-radius:7px;padding:9px;color:var(--gold);text-decoration:none;font-weight:600;text-align:center}
-.adminActions a:hover,.adminActions a:focus-visible{background:var(--gold);color:#181208}
 
-body .hero{background:linear-gradient(90deg,#000 20%,transparent 62%),#000 url(/community/banner.png) right center/58% auto no-repeat}
-@media(max-width:760px){body .hero{background-size:cover;background-position:center;background-blend-mode:normal; background-image:linear-gradient(90deg,#000e,#0007),url(/community/banner.png)}}
 
 #consignment{margin:18px 0;padding:16px;min-width:0;scroll-margin-top:18px;border:1px solid #86672f;border-radius:10px}
 #consignment legend{color:var(--gold);font-weight:600;padding:0 7px}
@@ -153,11 +141,7 @@ body .hero{background:linear-gradient(90deg,#000 20%,transparent 62%),#000 url(/
 .seasons [role=status]{color:#ffda87;overflow-wrap:anywhere}
 
 /* Operations */
-.opsLinks,.opsTitle{display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin-bottom:20px}
-.opsLinks{gap:clamp(12px,3vw,32px);border-bottom:1px solid var(--line)}
-.opsLinks a{position:relative;padding:10px 0;color:var(--muted);font-weight:600;text-decoration:none}
-.opsLinks a[aria-current],.opsLinks a:hover{color:var(--gold)}
-.opsLinks a[aria-current]:after{content:"";position:absolute;bottom:-1px;left:0;right:0;height:2px;background:var(--gold)}
+.opsTitle{display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin-bottom:20px}
 .opsTitle{justify-content:space-between;gap:6px;color:var(--muted)}
 .opsTitle h1,.opsTitle h2{color:#fff5e0}
 .opsTitle small,#arenaDesk{color:var(--gold);letter-spacing:.1em;text-transform:uppercase;font-size:11px}
@@ -202,10 +186,9 @@ body .hero{background:linear-gradient(90deg,#000 20%,transparent 62%),#000 url(/
   #arenaNav button{font-size:13px;padding:8px}
   .meterGrid{grid-template-columns:repeat(2,minmax(0,1fr))}
   .meterGrid>div:last-child{grid-column:1/-1}
-  .opsLinks{font-size:14px}
   .opsTable{font-size:13px}
 }
-@media(max-width:440px){.arenaFields{grid-template-columns:minmax(0,1fr)}.opsLinks{font-size:13px;justify-content:space-between}}
+@media(max-width:440px){.arenaFields{grid-template-columns:minmax(0,1fr)}}
 
 /* Development / parity */
 #swarmForm input[type=checkbox]{width:auto;accent-color:var(--gold)}
@@ -260,6 +243,140 @@ body .hero{background:linear-gradient(90deg,#000 20%,transparent 62%),#000 url(/
  #parityBreakdown{grid-template-columns:repeat(2,minmax(0,1fr))}
  #parityBreakdown button:last-child{grid-column:1/-1}
  .parityPair{grid-template-columns:1fr}
- .opsLinks{gap:6px 15px}
  #parityDialog,.parityRow{padding:14px}
+}
+
+/* Dashboard shell. Keep navigation outside the live forms so switching
+   destinations does not recreate controls or discard a draft. */
+:root{--gold:#ffca58;--line:#363127;--muted:#bdb7a9;--green:#85dfb5;--panel:#151512}
+body{background:#0b0b0a;color:#f6f2e9}
+.wrap{width:min(1420px,94%);margin:auto}
+body header{background:#0d0d0b;margin-bottom:24px}
+header .row{min-height:66px}
+header a,#communityBack{color:#d6cdbd;text-decoration:none;font-size:14px}
+header a:hover{color:var(--gold)}
+.brand span{border-color:var(--line);font-size:15px}
+#role{letter-spacing:.08em;color:#ebc978}
+.workspace{display:grid;grid-template-columns:218px minmax(0,1fr);gap:clamp(24px,3vw,52px);padding-bottom:42px}
+#side{position:sticky;top:16px;align-self:start;max-height:calc(100vh - 32px);overflow:auto;scrollbar-width:thin;scrollbar-color:#60533a transparent}
+#navigation{padding:3px}
+#menuToggle,.filtered{display:none!important}
+.finder{display:flex;position:relative;align-items:center}
+.finder input{font-size:14px;margin:0;padding:9px 32px 9px 12px;background:#121210}
+.finder input::-webkit-search-cancel-button{display:none}
+.finder kbd{position:absolute;right:10px;border:1px solid #494235;border-radius:4px;width:19px;text-align:center;pointer-events:none}
+#navigation h2{color:#a29b8c;font:600 11px/1.5 "Segoe UI",sans-serif;text-transform:uppercase;letter-spacing:.14em;padding:19px 11px 6px}
+#navigation a{display:flex;align-items:center;gap:11px;padding:8px 11px;border-radius:6px;text-decoration:none;font-size:14px;color:#d9d4c9;font-weight:500}
+#navigation a[aria-current]{background:linear-gradient(90deg,#382b15,#211d14);box-shadow:inset 3px 0 var(--gold);color:var(--gold)}
+#navigation a:hover,#navigation a:focus-visible{background-color:#25231c;color:#ffe6a5}
+#communityTools a{justify-content:space-between;padding-block:6px}
+#communityTools a::after{content:"↗";color:#92866d}
+#noTools{padding:12px}
+.lineIcon{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round;flex:none}
+#pages,#pages>*{min-width:0}
+body .hero{background:linear-gradient(90deg,#0a0907 18%,transparent 60%),#080807 url(/community/banner.png) right center/auto 120% no-repeat;border-color:var(--line);border-radius:12px;padding:25px 30px}
+#health{display:flex;gap:9px;align-items:center;font-weight:500}
+#health::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
+h1{font-size:clamp(30px,3vw,40px);line-height:1.25;margin:5px 0 9px}
+h2{font-weight:600}
+body .card,.metrics>div,body dialog{background-color:var(--panel);border-color:var(--line);border-radius:10px}
+.metrics,.grid{margin:16px 0}
+#overviewPage .metrics>div{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:5px;padding:16px 20px}
+.metrics .lineIcon{color:#efbd59;grid-column:2;grid-row:1;width:19px;height:19px}
+.metrics strong{grid-column:1/-1;line-height:1.15}
+#overviewPage .metrics strong{font-size:32px}
+#overviewPage .grid{grid-template-columns:minmax(0,1fr) minmax(0,1.14fr)}
+#overviewPage .card{display:flex;flex-direction:column}
+#composer{display:flex;flex-direction:column;flex:1}
+#message{flex:1}
+#list li{border-color:#35332d}
+.rates{padding-bottom:12px}
+#services .buttons,#composer .buttons{margin-top:auto;padding-top:14px;flex-wrap:wrap}
+#restartHint{flex:1 1 120px}
+#time{font-variant-numeric:tabular-nums}
+#count{white-space:nowrap}
+#seasonCards .seasonEnabled{gap:4px}
+.nextRestart{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:16px 20px;border:1px solid var(--line);border-radius:9px;text-decoration:none;color:var(--gold);font-size:14px}
+.nextRestart strong{font-weight:500;color:#f3ecdd}
+.nextRestart span:last-child{margin-left:auto;color:var(--gold)}
+.nextRestart:hover{border-color:#806638}
+body input,body select,body textarea{background:#0d0d0b;border-color:#4a4335}
+button.secondary,.matches button,#preview{background:#26251f;color:#f2ecdf}
+button.secondary{border:1px solid #464337}
+.matches button[aria-pressed=true]{background:#352a15}
+button{font-size:14px}
+button:disabled{opacity:.65}
+:focus-visible{outline-color:var(--gold)}
+#navigation a:focus-visible{outline-offset:-2px}
+.segments{display:flex;flex-wrap:wrap;gap:6px}
+.segments a,.segments button{border:1px solid var(--line);background:#0d0d0b;color:#dcd5c6;font-size:14px;padding:8px 14px;border-radius:6px;margin:0;font-weight:500;text-decoration:none}
+.segments [aria-current],.segments [aria-pressed=true]{background:#342913;color:var(--gold);border-color:#967134}
+.segments :is(a,button):hover{border-color:var(--gold)}
+#seasonState{margin:0 0 16px;max-width:none}
+.instructions{margin-top:10px}
+#seasonCards fieldset,#tradeRates,#consignment{border:1px solid var(--line);padding:16px 20px}
+#seasonCards legend,#tradeRates legend,#consignment legend{color:var(--gold);padding:0 6px}
+#seasonCards input[type=checkbox]{width:18px;height:18px;margin:0 6px 0 0;accent-color:var(--gold)}
+#seasonCards p{margin-top:10px;max-width:90ch}
+#seasonCards .seasonFields{grid-template-columns:repeat(auto-fit,minmax(min(215px,100%),1fr))}
+#seasonCards .seasonPrize{grid-template-columns:minmax(0,1fr) 4.8rem 4rem;overflow-wrap:anywhere}
+#tradeRates,#fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,212px),1fr));gap:18px;min-width:0}
+#tradeRates{grid-column:1/-1;border-radius:9px;margin:0}
+#settings:not(.trading) :is(#consignment,#tradeRates),#settings.trading #fields>label{display:none}
+#fields label{min-width:0}
+#fields label small{display:block;margin-top:6px;letter-spacing:normal;text-transform:none;font:12px/1.5 "Segoe UI",sans-serif;color:var(--muted)}
+#players,#seasons,#settings,#consignment,#health{scroll-margin-top:100vh}
+#navigation a.edited::after{content:"";background:var(--gold);width:6px;height:6px;border-radius:50%;margin-left:auto}
+#seasonEdits{color:var(--gold)}
+#pages .opsTitle{margin-bottom:12px}
+#pages .opsTitle small{color:var(--gold)}
+#saveStatus{color:var(--gold)}
+@media(max-width:1150px){
+ .workspace{grid-template-columns:192px minmax(0,1fr);gap:20px}
+ .meterGrid{grid-template-columns:repeat(3,minmax(0,1fr))}
+ .scheduleOptions,.scheduleInfo{gap:12px;grid-template-columns:1fr 1fr}
+ .scheduleOptions fieldset,.scheduleInfo>div:last-child{grid-column:1/-1}
+ #overviewPage .metrics>div{padding:14px}
+ #players .desk{grid-template-columns:1fr}
+ #players .desk>div+div{border:0;padding:0}
+ .arenaFields{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:940px){
+ .workspace{display:block}
+ #side{position:static;max-height:none;margin-bottom:18px}
+ #menuToggle{display:flex!important;justify-content:space-between;align-items:center;width:100%;background:#252118;color:var(--gold);border:1px solid #5c4927;margin:0;padding:12px 15px}
+ #menuToggle::after{content:"☰  Menu"}
+ #menuToggle[aria-expanded=true]::after{content:"×  Close"}
+ #menuToggle[aria-expanded=false]+#navigation{display:none}
+ #navigation{margin-top:10px}
+ #navigation a,#communityTools a{padding:11px}
+ header .row{min-height:48px}
+ #role{display:none}
+ body header{margin-bottom:16px}
+}
+@media(max-width:760px){
+ #overviewPage .grid{grid-template-columns:minmax(0,1fr)}
+ #overviewPage .metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #overviewPage .metrics strong{font-size:26px}
+ .meterGrid{grid-template-columns:repeat(2,minmax(0,1fr))}
+ body .hero{padding:18px;background-size:cover,auto 100%;background-position:center,right center;background-image:linear-gradient(90deg,#000e,#0008),url(/community/banner.png)}
+ .nextRestart{gap:6px 10px;padding:13px}
+ .nextRestart strong{order:3;flex-basis:100%}
+ .scheduleOptions,.scheduleInfo,.arenaFields{grid-template-columns:minmax(0,1fr)}
+ .segments>*{flex:auto;text-align:center}
+ #seasonCards fieldset,#tradeRates,#consignment{padding:10px 12px;margin-inline:0}
+ .buttons,.row{flex-wrap:wrap}
+ .buttons span:empty{display:none}
+ #players .desk{grid-template-columns:minmax(0,1fr)}
+ .search{flex-wrap:wrap}
+ .search input{flex:1 1 125px}
+ .search label{min-width:110px}
+ #stats label{flex:auto}
+ #scheduleDays{gap:3px}
+ #scheduleDays label{min-width:0}
+ #scheduleDays span{font-size:12px}
+ .brand img{width:105px;height:auto}
+ header .brand+.row{gap:10px}
+ header .secondary,#communityBack{font-size:13px}
+ #logout{padding:7px 10px}
 }

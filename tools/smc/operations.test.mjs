@@ -1,10 +1,39 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
-import {mkdtempSync,rmSync,writeFileSync} from "node:fs";
+import {mkdtempSync,rmSync,writeFileSync,readFileSync} from "node:fs";
+import {runInNewContext} from "node:vm";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {validate,defaults,pvpManager} from "./pvp.mjs";
 import {rates,loginReady} from "./health.mjs";
+
+test("admin navigation shows one page and only requests metrics on the relevant pages",async()=>{
+    const read=name=>readFileSync(new URL("./ui/"+name,import.meta.url),"utf8");
+    const html=read("local.html");
+    const ids=[...html.matchAll(/\bid="([^"]+)"/g)].map(m=>m[1]);
+    assert.equal(ids.length,new Set(ids).size);
+    const pages=ids.filter(id=>id.endsWith("Page"));
+    const element=()=>({classList:{toggle(){}},setAttribute(){},removeAttribute(){},addEventListener(){},querySelectorAll(){return []}});
+    const nodes=Object.fromEntries(ids.map(id=>[id,element()]));
+    const links=[...html.matchAll(/<a href="(#[a-z]+)"><svg/g)].map(m=>({...element(),hash:m[1]}));
+    const events={},location={hash:"#overview"},calls=[];
+    nodes.findTool.value="";
+    runInNewContext(read("operations.js"),{
+        admin:true,location,$:id=>nodes[id],setInterval(){},MutationObserver:class{observe(){}},
+        addEventListener(name,fn){events[name]=fn},
+        document:{addEventListener(){},querySelectorAll:s=>s.startsWith(".opsLinks a")?links:[]},
+        window:{scrollTo(){},loadSwarm(){calls.push("swarm")},loadParity(){calls.push("parity")}},
+        api:path=>{calls.push(path);return Promise.reject(Error("offline"))},text(){}
+    });
+    for(const key of ["seasons","players","consignment","settings","overview","other","parity","swarm","health","pvp"]){
+        location.hash="#"+key;
+        events.hashchange();
+        await new Promise(resolve=>setImmediate(resolve));
+        const shown=key==="consignment"?"settings":key==="other"?"overview":key;
+        assert.deepEqual(pages.filter(id=>!nodes[id].hidden),[shown+"Page"]);
+    }
+    assert.deepEqual(calls,["parity","swarm","server-health","pvp"]);
+});
 
 test("PvP defaults inherit all desks, reject invalid capacity and unsafe starts",()=>{
     const plan=defaults();

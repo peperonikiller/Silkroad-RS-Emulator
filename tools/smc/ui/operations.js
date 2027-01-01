@@ -208,7 +208,7 @@
 
     let page,loading=false;
     async function refreshOps(reset=false){
-        if(!admin||document.hidden||page==="overview")return;
+        if(!admin||document.hidden||!["health","swarm","parity","pvp"].includes(page))return;
         if(page==="swarm"){window.loadSwarm();return}
         if(page==="parity"){window.loadParity();return}
         if(loading)return;
@@ -234,17 +234,89 @@
             if(p!==page)refreshOps();
         }
     }
-    function route(){
-        page=["#pvp","#health","#parity","#swarm"].includes(location.hash)?location.hash.slice(1):"overview";
-        for(const link of document.querySelectorAll(".opsLinks a")){
-            const key=link.hash.slice(1);
-            $(key+"Page").hidden=key!==page;
-            if(key===page)link.setAttribute("aria-current","page");
+    const links=[...document.querySelectorAll(".opsLinks a:not(#tradeLink)")];
+    const search=$("findTool"),menu=$("menuToggle");
+    const keywords={
+        "#overview":"broadcast announcement notices services",
+        "#players":"character gold skill points inventory item pouch",
+        "#settings":"rates xp exp sp loot level slots spawns unique",
+        "#consignment":"caravans boxes",
+        "#seasons":"balloon carnival winter snowflake lucky boxes event letters",
+        "#health":"scheduled restart cpu memory",
+        "#supporters":"discord subscribers",
+        "#pvp":"fortress war arena"
+    };
+    function expand(open){
+        menu.setAttribute("aria-expanded",String(open));
+        if(open)search.focus();
+    }
+    function filter(){
+        const term=search.value.trim().toLowerCase();
+        $("tradeLink").hidden=!term;
+        let matches=0;
+        for(const group of document.querySelectorAll(".opsLinks>div,#communityTools")){
+            let found=false;
+            for(const a of group.querySelectorAll("a")){
+                const match=(a.textContent+" "+(keywords[a.hash]||"")).toLowerCase().includes(term);
+                // Keep the server-provided permissions independent of search.
+                a.classList.toggle("filtered",!match);
+                if(match && !a.hidden && !group.hidden){found=true;matches++}
+            }
+            group.classList.toggle("filtered",!!term&&!found);
+        }
+        $("noTools").hidden=matches>0;
+    }
+    menu.onclick=()=>expand(menu.getAttribute("aria-expanded")!=="true");
+    search.oninput=filter;
+    new MutationObserver(filter).observe($("publishNews"),{attributes:true,attributeFilter:["hidden"]});
+    search.onkeydown=e=>{
+        if(e.key==="Enter")document.querySelector("#navigation nav:not([hidden]) a:not(.filtered,[hidden])")?.click();
+    };
+    document.addEventListener("keydown",e=>{
+        if(e.key==="Escape" && $("side").contains(e.target)){
+            search.value="";filter();expand(false);
+            if(menu.offsetWidth)menu.focus();else search.blur();
+        }
+        if(e.key!=="/"||e.metaKey||e.ctrlKey||e.altKey||$("dashboard").hidden||
+            e.target.closest("input,select,textarea,dialog,[contenteditable]"))return;
+        e.preventDefault();expand(true);
+    });
+    function settingsGroup(trade){
+        $("settings").classList.toggle("trading",trade);
+        for(const link of $("settings").querySelectorAll(".segments a")){
+            if((link.hash==="#consignment")===trade)link.setAttribute("aria-current","page");
             else link.removeAttribute("aria-current");
         }
-        if(page!=="overview"||location.hash==="#overview")window.scrollTo(0,0);
+    }
+    $("tuning").addEventListener("invalid",e=>{
+        if(e.target!==$("tuning").querySelector("input:invalid,select:invalid"))return;
+        const trade=!!e.target.closest("#consignment,#tradeRates");
+        history.replaceState(null,"",trade?"#consignment":"#settings");
+        settingsGroup(trade);
+    },true);
+    function route(){
+        page=location.hash==="#consignment"?"settings":
+            links.some(a=>a.hash===location.hash)?location.hash.slice(1):"overview";
+        settingsGroup(location.hash==="#consignment");
+        for(const link of links){
+            const key=link.hash.slice(1);
+            $(key+"Page").hidden=key!==page;
+            if(key===page){
+                link.setAttribute("aria-current","page");
+                menu.textContent=link.textContent;
+                document.title=link.textContent+" · RustyRoad Admin";
+            }
+            else link.removeAttribute("aria-current");
+        }
+        expand(false);
+        search.value="";
+        filter();
+        window.scrollTo(0,0);
         refreshOps();
     }
+    for(const link of [...links,$("tradeLink")])link.onclick=e=>{
+        if(link.hash===location.hash){e.preventDefault();route();}
+    };
     $("arenaReload").onclick=()=>{
         if(!saving&&(!modified||confirm("Discard unsaved settings?")))refreshOps(true);
     };

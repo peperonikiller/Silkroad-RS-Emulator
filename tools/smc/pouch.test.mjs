@@ -9,7 +9,7 @@ test("pouch review follows selection, confirms only the free space and disables 
     const read = name => readFileSync(new URL("./ui/local." + name, import.meta.url), "utf8");
     const element = () => ({
         children: [], dataset: {}, append() {}, reset() {}, replaceChildren() {}, showModal() {},
-        querySelectorAll() { return []; },
+        querySelectorAll() { return []; }, addEventListener() {},
     });
     const ui = Object.fromEntries([...read("html").matchAll(/\bid="([^"]+)"/g)].map(m => [m[1], element()]));
     const controls = [ui.boxAmount, ui.addBoxes, ui.fillPouch];
@@ -17,6 +17,7 @@ test("pouch review follows selection, confirms only the free space and disables 
     const sent = [];
     const app = vm.createContext({
         document: { getElementById: id => ui[id], createElement: element },
+        MutationObserver: class { observe() {} },
         window: { addEventListener() {} }, location: {}, setInterval() {}, crypto: { randomUUID }, AbortSignal,
         fetch: async (path, options) => {
             assert.equal(path, "/api/change");
