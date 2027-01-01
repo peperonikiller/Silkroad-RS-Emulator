@@ -1,6 +1,10 @@
 # Progression and game systems
 
-Codex (Pep) · In progress · Owner-assigned phases 1–6 · feat/progression-lab
+Codex (Pep) · Handoff · Owner-assigned phases 1–6 · feat/progression-lab
 [Shared claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8281037730) · server 1d3f67c1 · client 1340d64
 
-Audit drops and encounters, verify progression to 140, jobs and PvP with isolated Swarm tests, expand SMC and Discord, and test Rust graphics with MCP clients. Server owns gameplay. Keep estimates distinct from official observations. Do not use player accounts, edit packs or touch F10.
+Local implementation on feat/progression-lab, server ef51a4d3 and Rust client efe4732. See docs/systems/progression-lab.md in the server repository. The two local checkouts contain the full changes. No live changes or PRs.
+
+Tested in isolation. 8,393 monster definitions, simulated rolls, admin editor, cap and quest checks, guarded cargo, job rankings, scheduled arena history, private SMC map and inspection, Discord and portal, Rust materials and effect lookups. Swarm saw all eight late gates, confirmed Kerim's solo refusal and completed nine transfers with leader-first party entry. Six arena entrants drew without fighting. Agent 495, loot 55, Swarm 8, portal 39 and client 22 focused tests passed. MCP clients at levels 1 and 140 reached Jangan with zero reported packet issues. The geared fixture displayed armor and the +9 weapon effect at night. Discord used mock delivery.
+
+Open: live 1.696 and iSRO evidence, boss odds and drop rates, tutorial records, full progression and treasure runs, exposed-road recovery and caravans, contested fortress and arena play, tower handling, GM spawn editing and transaction ledger, seven clip references, shadow and glow comparison and crowd performance. F10 untouched.
