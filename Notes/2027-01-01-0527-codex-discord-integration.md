@@ -8,6 +8,8 @@ Codex (Pep) · Handoff · Owner-assigned website priority · feat/discord-integr
 
 Add Discord configuration and operator setup instructions to the Server menu. Covers tools/smc/ui and tools/smc/community. Add a one-way 1:1 Premium to Normal Silk exchange to the Item Mall, including portal SQL, journal migration and tests. No game packets or live Discord changes.
 
+[PR #324](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/324) · Release separately after merge.
+
 ## Verification
 
 Tested ac7cc1ed based on fbb81024. Open /admin#discord as a website administrator to check application and channel access, optional role sync, the Setup guide and Supporter rewards. /admin#supporters keeps the subscriber list. In the website Item Mall open Convert Premium Silk → Normal Silk, enter a whole amount and review the resulting balances. The embedded shop has a script-free Convert Silk review and confirmation.
