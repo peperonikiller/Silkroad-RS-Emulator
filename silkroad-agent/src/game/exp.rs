@@ -391,8 +391,7 @@ pub(crate) fn reset_health_mana_on_level(
             continue;
         };
         if let Some(mut player) = player {
-            let character = &mut player.character;
-            character.beginner_mark = Player::beginner_mark(character.beginner_mark, event.level, character.max_level);
+            player.outgrow_mark(event.level);
         }
         let before = stats.remaining_points();
         stats.apply_level_up();

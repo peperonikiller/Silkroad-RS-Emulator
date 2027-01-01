@@ -19,6 +19,8 @@ pub(crate) struct Preferences {
     appearance: Option<u8>,
     /// The last choice of the Beginner's Mark that is not saved yet.
     unsaved_mark: Option<bool>,
+    /// A level ended the mark and the clients that show it do not know yet.
+    mark_ended: bool,
     accepts_trades: Option<bool>,
     last_emote: Option<Duration>,
 }
@@ -29,6 +31,7 @@ impl Preferences {
             guide_flags,
             appearance: None,
             unsaved_mark: None,
+            mark_ended: false,
             accepts_trades: None,
             last_emote: None,
         }
@@ -66,6 +69,13 @@ impl Player {
         Some(flags & !BEGINNER_MARK | if self.character.beginner_mark { BEGINNER_MARK } else { 0 })
     }
 
+    /// A level may end the mark. The saved choice stays as it is.
+    pub(crate) fn outgrow_mark(&mut self, level: u8) {
+        let shown = self.character.beginner_mark;
+        self.character.beginner_mark = Self::beginner_mark(shown, level, self.character.max_level);
+        self.preferences.mark_ended |= shown && !self.character.beginner_mark;
+    }
+
     /// Takes a 7402 and tells whether others see a change.
     fn choose_appearance(&mut self, flags: u8) -> bool {
         // A12AA0 consumes these three display bits. This is cosmetic only.
@@ -90,12 +100,24 @@ fn visible(observer: Entity, actors: &Visibility, source: EntityReference) -> bo
 pub(crate) fn relay(
     mut emotes: MessageReader<PlayerInputEvent<EmoteRequest>>,
     mut appearances: MessageReader<PlayerInputEvent<AppearanceRequest>>,
-    mut players: Query<(&mut Player, &GameEntity, &Health), Without<Recovery>>,
+    mut players: Query<(Entity, &mut Player, &GameEntity, &Health), Without<Recovery>>,
     watchers: Query<(Entity, &Client, &Visibility), Without<Recovery>>,
     time: Res<Time<Real>>,
 ) {
+    for (entity, mut player, object, _) in &mut players {
+        if !player.preferences.mark_ended {
+            continue;
+        }
+        player.preferences.mark_ended = false;
+        let update = AppearanceUpdate { uid: object.unique_id, flags: player.appearance().unwrap_or_default() };
+        for (watcher, client, visibility) in &watchers {
+            if visible(watcher, visibility, EntityReference(entity, *object)) {
+                client.send(update.clone());
+            }
+        }
+    }
     for request in appearances.read() {
-        let Ok((mut player, object, _)) = players.get_mut(request.player) else {
+        let Ok((_, mut player, object, _)) = players.get_mut(request.player) else {
             continue;
         };
         if player.character.state != SpawningState::Finished {
@@ -114,7 +136,7 @@ pub(crate) fn relay(
         }
     }
     for request in emotes.read() {
-        let Ok((mut player, object, health)) = players.get_mut(request.player) else {
+        let Ok((_, mut player, object, health)) = players.get_mut(request.player) else {
             continue;
         };
         let action = request.input.0;
@@ -318,6 +340,36 @@ fn the_beginner_mark_follows_the_option_up_to_level_20() {
     assert!(!player.choose_appearance(1));
     assert_eq!((player.appearance(), player.character.beginner_mark), (Some(0), false));
     assert_eq!(player.preferences.unsaved_mark, Some(true));
+}
+
+#[test]
+fn level_21_takes_the_beginner_mark_off_for_everybody_nearby_once() {
+
+    let mut app = App::new();
+    app.add_message::<PlayerInputEvent<EmoteRequest>>()
+        .add_message::<PlayerInputEvent<AppearanceRequest>>()
+        .init_resource::<Time<Real>>()
+        .add_systems(Update, relay);
+    let mut peers = vec![];
+    let ids: Vec<Entity> = [17, 18, 19].into_iter().map(|unique_id| {
+        let (connection, peer) = skrillax_server::Connection::detached();
+        peers.push(peer);
+        let mut player = Player::for_test("beginner");
+        (player.character.max_level, player.character.beginner_mark) = (19, true);
+        app.world_mut().spawn((Client(connection), player, GameEntity { unique_id, ref_id: 1907 }, Health::new(100), Visibility::with_radius(500.))).id()
+    }).collect();
+    let hero = EntityReference(ids[0], GameEntity { unique_id: 17, ref_id: 1907 });
+    app.world_mut().get_mut::<Visibility>(ids[1]).unwrap().entities_in_radius.insert(hero);
+    let told = |peers: &[skrillax_server::DetachedPeer]| -> Vec<usize> {
+        peers.iter().map(|peer| std::iter::from_fn(|| peer.sent()).filter(|packet| {
+            packet.as_packet::<AppearanceUpdate>().is_some_and(|update| (update.uid, update.flags) == (17, 0))
+        }).count()).collect()
+    };
+    for (level, expected) in [(20, [0, 0, 0]), (21, [1, 1, 0]), (22, [0, 0, 0])] {
+        app.world_mut().get_mut::<Player>(ids[0]).unwrap().outgrow_mark(level);
+        app.update();
+        assert_eq!(told(&peers), expected, "level {level}");
+    }
 }
 
 #[tokio::test]
