@@ -41,6 +41,8 @@ data-location = "./Silkroad"
 # Blue options and varied white stats on the equipment of monsters. The odds are
 # local, see docs/loot-tables.md.
 # local-drop-stats = true
+# Optional OpenSRO estimates for 14 collection quests. See docs/systems/progression-lab.md.
+# community-quest-rates = false
 # Starter gear definitions default to "configs/starter-gear"; see
 # docs/starter-gear.md.
 # [game.starter-gear]

@@ -109,6 +109,42 @@ pub(super) fn chance(quest: u32, usual: u8) -> u8 {
     CHANCES.iter().find(|chance| chance.0 == quest).map_or(usual, |chance| chance.1)
 }
 
+/// Percent per eligible kill. Opt-in estimates only where all three IDs match
+/// and the collection still uses a guaranteed roll. See docs/systems/progression-lab.md.
+pub(super) fn collection_chance(enabled: bool, quest: u32, mob: u32, item: u32, usual: u8) -> u8 {
+    let current = chance(quest, usual);
+    if !enabled || current != 100 {
+        return current;
+    }
+    match (quest, mob, item) {
+        (39, 3797 | 3799, 2214) | (222, 1995, 10134) | (223, 3874, 10135) => 10,
+        (40 | 41, 3800 | 3801, 3740)
+        | (42, 3802 | 3804, 3741)
+        | (43, 3802 | 3804, 3742)
+        | (127, 3869, 5919)
+        | (129, 3870, 5922)
+        | (221, 1966, 10133)
+        | (253, 14777, 10519) => 20,
+        (220, 1933, 10132) | (252, 5851, 10518) => 33,
+        (125, 3866, 5916) => 50,
+        _ => current,
+    }
+}
+
+#[test]
+fn community_estimates_require_opt_in_and_exact_collection() {
+    assert!(!crate::config::LootConfig::default().community_quest_rates);
+    assert_eq!(collection_chance(false, 39, 3797, 2214, 100), 100);
+    assert_eq!(collection_chance(true, 39, 3797, 2214, 100), 10);
+    assert_eq!(collection_chance(true, 39, 3797, 2214, 45), 45);
+    assert_eq!(collection_chance(true, 39, 3798, 2214, 100), 100);
+    assert_eq!(collection_chance(true, 42, 3802, 3742, 100), 100);
+    assert_eq!(collection_chance(true, 43, 3802, 3742, 100), 20);
+    assert_eq!(collection_chance(true, 220, 1933, 10132, 100), 33);
+    assert_eq!(collection_chance(true, 125, 3866, 5916, 100), 50);
+    assert_eq!(collection_chance(true, 29, 3797, 2214, 100), 20);
+}
+
 /// Ordinary items that somebody on the way gives.
 pub(super) fn handout(quest: u32) -> Option<(u32, u16)> {
     matches!(quest, 1117 | 1123).then_some(POTIONS)
