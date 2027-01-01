@@ -109,14 +109,59 @@ test("server commands use fresh public data, omit operational fields and bound l
     assert.match(events,/150 \/ 21,000 Snowflakes/);assert.match(events,/Balloon Carnival/);
     for(const name of ["events","uniques"])assert.match(await invoke(name,{readWorld:async()=>({report:null})}),/unavailable/);
 });
-test("status edits one post, ignores transient faults and announces one recovery",async()=>{
-    let sent=[],edits=[],saved;
-    const panel=statusPanel({send:async p=>{sent.push(p.content);return {id:"123"}},
-        edit:async(id,p)=>{assert.equal(id,"123");edits.push(p.content)},save:s=>saved=s});
+test("status stays last, ignores transient faults and announces one recovery",async()=>{
+    const sent=[],retired=[],edits=[],state={};
+    let tail;
+    const panel=statusPanel({state,latest:async()=>tail,send:async p=>{
+        sent.push(p.content);tail=String(sent.length);return {id:tail}},
+        retire:async id=>retired.push(id),edit:async(id,p)=>edits.push(p.content),save:()=>{}});
     const up={gateway:true,agent:true,database:true,rpc:{healthy:true,accepting:true,sessions:12},checked:100};
     for(const agent of [true,false,true,true,false,false,false,true,true])await panel({...up,agent},101);
-    assert.equal(saved.online,true);assert.equal(sent.length,3);assert.equal(edits.length,2);
-    assert.match(sent[0],/12 connected/);assert.match(sent[2],/back online/);
+    assert.equal(state.online,true);assert.equal(sent.length,5);assert.equal(edits.length,0);
+    assert.match(sent[0],/12 connected/);assert.match(sent[1],/stopped accepting/);
+    assert.match(sent[2],/Rusty is offline/);assert.match(sent[3],/back online/);assert.match(sent[4],/12 connected/);
+    assert.deepEqual(retired,["1","3"]);
+    tail="spider";
+    await panel(up,102);await panel(up,103);
+    assert.equal(state.id,"6");assert.equal(sent.length,6);assert.deepEqual(retired,["1","3","5"]);
+    await panel({...up,checked:70000,rpc:{...up.rpc,sessions:3}},70001);
+    assert.equal(edits.length,1);assert.match(edits[0],/3 connected/);
+});
+test("status rotation survives a failed send and retries only the old panel after restart",async()=>{
+    const state={id:"10",online:true};
+    const up={gateway:true,agent:true,database:true,rpc:{healthy:true,accepting:true},checked:100};
+    let stored,failSend=true,failRetire=true,tail="11",posts=0;
+    const deps={latest:async()=>tail,save:s=>stored={...s},edit:async()=>{},
+        retire:async id=>{assert.equal(id,"10");if(failRetire)throw Error("busy")},
+        send:async p=>{
+            if(failSend)throw Error("unavailable");
+            assert.equal(p.flags,4096);assert.deepEqual(p.allowedMentions.parse,[]);
+            posts++;tail="12";return {id:tail};
+        }};
+    const panel=statusPanel({...deps,state});
+    await assert.rejects(panel(up,101),/unavailable/);assert.equal(state.id,"10");
+    failSend=false;
+    await assert.rejects(panel(up,102),/busy/);
+    assert.equal(stored.id,"12");assert.equal(stored.retired,"10");
+    failRetire=false;
+    await statusPanel({...deps,state:stored})(up,103);
+    assert.equal(stored.retired,undefined);assert.equal(posts,1);
+});
+test("a missing history permission still lets the bot update the count",async()=>{
+    let edited;
+    const panel=statusPanel({state:{id:"10",online:true},
+        latest:async()=>{throw Object.assign(Error("forbidden"),{code:50013})},
+        edit:async(id,p)=>edited=p.content,save:()=>{}});
+    await panel({gateway:true,agent:true,database:true,rpc:{healthy:true,accepting:true,sessions:5},checked:100},101);
+    assert.match(edited,/5 connected/);
+});
+test("unknown status message is replaced without deleting another post",async()=>{
+    const state={id:"10",online:true};
+    const panel=statusPanel({state,latest:async()=>undefined,
+        edit:async()=>{throw Object.assign(Error("missing"),{code:10008})},
+        send:async()=>({id:"11"}),save:()=>{},retire:async()=>assert.fail("unexpected delete")});
+    await panel({gateway:true,agent:true,database:true,rpc:{healthy:true,accepting:true},checked:100},101);
+    assert.equal(state.id,"11");
 });
 const url=process.env.RUSTY_PORTAL_TEST_DATABASE;
 test("real portal sessions, private stats, duplicate links, binding, replay and unlink",{skip:!url},async t=>{

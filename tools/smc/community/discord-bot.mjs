@@ -219,23 +219,51 @@ export function health(snapshot,now=Date.now()){
         "🔴 **Rusty is offline** · Logins unavailable"};
 }
 
-export function statusPanel({send,edit,save,state={}}){
+export function statusPanel({send,edit,latest,retire,save,state={}}){
     let failures=0,previous=state.online,content="",last=0;
+    async function cleanup(){
+        if(!state.retired||state.retired===state.id)return;
+        try{await retire(state.retired)}catch(e){if(e.code!==10008)throw e}
+        delete state.retired;
+        save(state);
+    }
     return async (snapshot,now=Date.now())=>{
+        await cleanup();
         const next=health(snapshot,now);
         if(!next)return;
         if(next.online)failures=0;
         else if(++failures<2)return;
         const changed=previous!==next.online;
-        if(!changed&&content&&(content===next.content||now-last<60000))return;
-        const payload={content:next.content,allowedMentions:noPing};
+        // Edits don't move messages in Discord. Check the real channel tail
+        // even when the player count hasn't changed or the bot just restarted.
+        let tail;
         if(state.id){
+            try{tail=await latest()}catch(e){
+                // Installations without Read Message History can still edit
+                // the known status without guessing which message is last.
+                if(e.code!==50013)throw e;
+                tail=state.id;
+            }
+        }
+        const covered=tail&&tail!==state.id;
+        const announce=state.id&&changed&&previous!==undefined;
+        if(tail&&!covered&&!changed&&content&&(content===next.content||now-last<60000))return;
+        const payload={content:next.content,allowedMentions:noPing};
+        if(announce)await send({...payload,content:next.online?
+            "🟢 Rusty is back online. You can log in again.":"🔴 Rusty stopped accepting logins.",
+            nonce:"rr-c-"+state.id,enforceNonce:true});
+        if(state.id&&!covered&&!announce){
             try{await edit(state.id,payload)}catch(e){if(e.code!==10008)throw e;state.id=null}
         }
-        if(!state.id)state.id=(await send(payload)).id;
-        else if(changed&&previous!==undefined)await send({...payload,content:next.online?
-            "🟢 Rusty is back online. You can log in again.":"🔴 Rusty stopped accepting logins."});
+        if(!state.id||covered||announce){
+            const old=state.id;
+            const replacement=await send({...payload,flags:4096,
+                ...(old?{nonce:"rr-p-"+old,enforceNonce:true}:{})});
+            if(old&&old!==replacement.id)state.retired=old;
+            state.id=replacement.id;
+        }
         previous=next.online;last=now;content=next.content;state.online=previous;save(state);
+        await cleanup();
     };
 }
 
@@ -344,7 +372,13 @@ async function connect(services,config){
         try{state=JSON.parse(readFileSync(file,"utf8"))}catch{}
         state??={};
         const save=value=>{writeFileSync(file+".tmp",JSON.stringify(value));renameSync(file+".tmp",file)};
-        const panel=statusPanel({state,save,send:p=>status.send(p),edit:(id,p)=>status.messages.edit(id,p)});
+        const panel=statusPanel({state,save,send:p=>status.send(p),edit:(id,p)=>status.messages.edit(id,p),
+            latest:async()=> (await status.messages.fetch({limit:1,cache:false})).first()?.id,
+            retire:async id=>{
+                const old=await status.messages.fetch({message:id,force:true,cache:false});
+                if(old.author.id===client.user.id&&/^(🟢|🔴) \*\*Rusty is (online|offline)\*\* · /.test(old.content))
+                    await old.delete();
+            }});
         const alerts=config.worldAlerts===true&&worldAlerts({...services,state,save,send:p=>!closed&&status.send(p)});
         let working=false,check=0,notifying=false;
         async function direct(id,payload){
@@ -354,10 +388,11 @@ async function connect(services,config){
         async function tick(){
             if(working||closed||!client.isReady())return;
             working=true;
+            let refresh=false;
             try{
                 if(Date.now()>=check){
                     check=Date.now()+10000;
-                    await panel(await observe()).catch(fault);
+                    refresh=true;
                     if(alerts)await alerts().catch(fault);
                     if(!notifying){
                         notifying=true;
@@ -373,10 +408,15 @@ async function connect(services,config){
                     if(row.fresh){
                         const target=row.speaker===null?status:globals;
                         await target.send({...relayMessage(row),nonce:"rr-"+row.id,enforceNonce:true});
+                        if(target===status)refresh=true;
                     }
                     await pool.query("DELETE FROM community_outbox WHERE server_id=$1 AND id=$2",[server,row.id]);
                 }
-            }catch{fault();check=0}finally{working=false}
+            }catch{fault();check=0}finally{
+                try{
+                    if(refresh&&!closed&&client.isReady())await panel(await observe());
+                }catch{fault()}finally{working=false}
+            }
         }
         if(!closed){timer=setInterval(tick,3000);timer.unref();await tick()}
         if(!closed&&config.subscriptions!==false)subscriptions=subscriptionSync({pool,client,Routes,guild:config.guild,report:fault});

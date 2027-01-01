@@ -1,7 +1,8 @@
+import {downloadManager} from "./downloads.mjs";
 import {createHash} from "node:crypto";
 import {execFile} from "node:child_process";
 import {promisify} from "node:util";
-import {readFile, mkdtemp, rm, readdir,open} from "node:fs/promises";
+import {readFile, mkdtemp, rm,open} from "node:fs/promises";
 import {join} from "node:path";
 import {tmpdir} from "node:os";
 import {pipeline} from "node:stream/promises";
@@ -30,7 +31,11 @@ function picture(value){
 }
 export function extras({pool,server,dir,root,agent}){
     const results=new Map(),active=new Map();
-    let queue=Promise.resolve(),files;
+    let queue=Promise.resolve();
+    // Standalone news and launcher handlers don't need a download profile.
+    let manager;
+    const downloads=()=>manager??=downloadManager(dir);
+    const files=new Map();
     function cached(key,create){
         if(results.has(key))return results.get(key);
         if(active.has(key))return active.get(key);
@@ -81,18 +86,13 @@ export function extras({pool,server,dir,root,agent}){
     const hashes=new Map();
     const identity=st=>[st.dev,st.ino,st.size,st.mtimeNs,st.ctimeNs].join(":");
     async function catalog(user){
-        if(!files)files=(async()=>{
+        const {selected,revision}=await downloads().snapshot();
+        // Coalesce costly hashes only for the same publication state.
+        const batch=JSON.stringify([revision,selected.map(f=>f.name)]);
+        if(!files.has(batch))files.set(batch,(async()=>{
             const folder=join(dir,"downloads"),out=[];
-            const entries=await readdir(folder,{withFileTypes:true}).catch(e=>{if(e.code==="ENOENT")return [];throw e});
-            for(const product of ["RustyRoad-Global","RustyRoad-Launcher","RustyRoadBot","RustyRoadBot-Source","RustyRoad-Launcher-Patcher","Rusty-Multi-client","RustyRoad-Press-Kit","RustyRoad","Rusty-Development-Bridge"]){
-                if(out.some(f=>f.product==="RustyRoad-Launcher") && ["RustyRoad-Launcher-Patcher","Rusty-Multi-client"].includes(product))continue;
-                const versioned=new RegExp("^"+product+"-[0-9]+(?:[.][0-9]+)+[.]zip$");
-                // Only offer the source archive matching the currently published bot.
-                const source=product==="RustyRoadBot-Source";
-                const paired=source&&out.find(f=>f.product==="RustyRoadBot")?.name.replace("RustyRoadBot-", "RustyRoadBot-Source-");
-                const name=entries.filter(f=>f.isFile()&&versioned.test(f.name)&&(!source||f.name===paired))
-                    .map(f=>f.name).sort((a,b)=>b.localeCompare(a,"en",{numeric:true}))[0];
-                if(!name)continue;
+            for(const release of selected){
+                const {product,name}=release;
                 const handle=await open(join(folder,name),"r");
                 try{
                     const before=await handle.stat({bigint:true}),key=identity(before);
@@ -105,13 +105,13 @@ export function extras({pool,server,dir,root,agent}){
                         entry={product,name,size:Number(before.size),hash:hash.digest("hex"),key};
                         hashes.set(product,entry);
                     }
-                    out.push(entry);
+                    out.push({...entry,...release});
                 }finally{await handle.close()}
             }
             return out;
-        })().finally(()=>{files=null});
+        })().finally(()=>files.delete(batch)));
         // Share hashes across requests, never share an authorization decision.
-        return (await files).filter(f=>f.product!=="Rusty-Development-Bridge"||user?.admin===true);
+        return (await files.get(batch)).filter(f=>f.product!=="Rusty-Development-Bridge"||user?.admin===true);
     }
     async function releases(user){
         return (await catalog(user)).map(({key,...file})=>file);
@@ -188,5 +188,5 @@ export function extras({pool,server,dir,root,agent}){
             return row;
         });
     }
-    return {gear,releases,send,art,notices,cover};
+    return {gear,releases,send,art,notices,cover,manageDownloads:(user,body)=>downloads().manage(user,body)};
 }

@@ -504,6 +504,7 @@ async function render(){
         const tools={moderation,review:(id,page)=>topic(id,page,true),history:activity,silk,supporters,notices,forum,new:editor,topic:(id,page)=>topic(id,page),sender};
         if(shell){
             tools.discord=discordIntegration;
+            tools.downloads=downloadSettings;
             tools.drops=async()=>{
                 dropAdmin??=await import("/community/drops.js");
                 return dropAdmin.page(heading);
@@ -543,6 +544,17 @@ root.addEventListener("submit",async ev=>{
     if(button.disabled)return;
     button.disabled=true;error.textContent="";
     try{
+        if(shell&&action==="download-settings"){
+            const saved=await api(action,{...b,hidden:b.hidden==="true"});
+            toast("Download settings saved.");
+            if(f.isConnected){
+                await render();
+                const row=$("download-"+saved.product);
+                row?.querySelector("summary")?.focus({preventScroll:true});
+                row?.scrollIntoView({block:"nearest"});
+            }
+            return;
+        }
         if(shell&&action==="discord-settings"){
             await discordAdmin.submit(ev.submitter?.value||"check",b,f,{api,toast,render});
             return;
@@ -615,7 +627,7 @@ root.addEventListener("submit",async ev=>{
 });
 root.addEventListener("click",async ev=>{
     const a=ev.target.closest("a");
-    if(a?.hash && a.hash===location.hash){ev.preventDefault();render();return}
+    if(a?.hash && a.hash===location.hash && a.pathname===location.pathname){ev.preventDefault();render();return}
     const b=ev.target.closest("button[data-op]");if(!b)return;
     const action=b.dataset.op;b.disabled=true;
     try{
@@ -685,10 +697,7 @@ root.addEventListener("change",async ev=>{
     catch(err){preview.width=16;f.value="";toast(err.message)}
 });
 
-async function downloads(){
-    const files=await api("downloads");
-    const botSource=files.find(f=>f.product==="RustyRoadBot-Source");
-    const products={
+function downloadProducts(){return {
         RustyRoadBot:["RustyRoadBot","RustyRoad’s official bot for the iSRO client. Extract the ZIP into its own folder and run RustyRoadBot.exe."],
         "RustyRoad-Global":["RustyRoad Global 1.696","Full Windows client with Silkroad.exe and the RustyRoad icon. Extract into a new folder, open Silkroad.exe, let it update and press Start. No separate launcher download needed."],
         "RustyRoad-Launcher":["RustyRoad Launcher","Launcher only for an existing Global 1.696 installation. RustyRoad and localhost share all five game archives."],
@@ -697,7 +706,56 @@ async function downloads(){
         "RustyRoad-Launcher-Patcher":["RustyRoad Launcher Patcher","Give the official Global launcher RustyRoad artwork and icons. Connect to RustyRoad or your own server for updates, notices, website links, game login and the F10 Item Mall."],
         "Rusty-Multi-client":["Rusty Multi-client","Extract the launcher beside sro_client.exe in your game folder. See START-HERE.txt for setup."],
         RustyRoad:["RustyRoad","Extract the archive before starting the launcher."]
+    };}
+async function downloadSettings(){
+    const {revision,rows}=await api("download-settings");
+    const products=downloadProducts();
+    const count=rows.filter(r=>r.active&&r.product!=="Rusty-Development-Bridge").length;
+    const row=r=>{
+        const [title,description]=products[r.product];
+        const admin=r.product==="Rusty-Development-Bridge";
+        const version=r.pin||r.choices[0];
+        const missing=r.pin&&!r.choices.includes(r.pin);
+        const status=r.hidden?"Hidden":r.replaced?"Superseded":missing?"Version missing":!version?"No file":admin?"Admin only":"Published";
+        return `<details id="download-${e(r.product)}" class="downloadRow" name="release">
+            <summary><span><strong>${e(r.title||title)}</strong><small>${e(version||r.product+"-VERSION.zip")}</small></span>
+            <span class="badge ${r.active?"available":""}">${status}</span></summary>
+            <form data-action="download-settings">
+                <input type="hidden" name="product" value="${e(r.product)}">
+                <input type="hidden" name="revision" value="${e(revision)}">
+                ${r.replaced?"<p>The standalone launcher replaces this tool. This entry stays unavailable while a launcher ZIP exists.</p>":""}
+                ${admin?"<p>Only signed-in administrators can see or download this tool.</p>":""}
+                ${r.product==="RustyRoadBot"?`<p>Matching source for the saved selection · ${e(r.pairedSource||"No matching ZIP found")}. The source follows the bot version automatically.</p>`:""}
+                <div class="columns">
+                <label>Visibility<select name="hidden">
+                    <option value="false">${admin?"Administrators only":"Show when available"}</option>
+                    <option value="true" ${r.hidden?"selected":""}>Hidden · block direct downloads</option>
+                </select></label>
+                <label>Release<select name="pin">
+                    <option value="">Latest available automatically</option>
+                    ${missing?`<option selected value="${e(r.pin)}">Missing · ${e(r.pin)}</option>`:""}
+                    ${r.choices.map(name=>`<option ${r.pin===name?"selected":""} value="${e(name)}">${e(name)}</option>`).join("")}
+                </select></label></div>
+                <label>Display title<input name="title" maxlength="80" value="${e(r.title)}" placeholder="${e(title)}"></label>
+                <label>Description<textarea name="description" rows="3" maxlength="800" placeholder="${e(description)}">${e(r.description)}</textarea></label>
+                <small>Leave text blank to use the defaults. Installation notes, credits and checksums stay in place.</small>
+                <div class="spread"><button>Save changes</button><span class="error" role="alert"></span></div>
+            </form>
+        </details>`;
     };
+    const open='<a class="btn outline" target="_blank" rel="noopener" href="/#downloads">View public page ↗</a>';
+    return heading("Downloads","Community",open)+`<section class="card downloadManager">
+        <div class="spread"><h2>Release library</h2><span class="badge">${count} public</span></div>
+        <p>Choose a product to change its listing or roll back to an earlier ZIP. Saving updates the website immediately.</p>
+        <details class="auditGuide"><summary>How to stage a release</summary>
+        <p>Place the reviewed ZIP in the protected server profile’s downloads folder, then refresh this page. Use the product prefix and a numeric version, for example RustyRoad-Launcher-3.1.0.zip. To review before publication, hide the product or pin its current version first.</p>
+        <p>Keep the matching RustyRoadBot-Source ZIP alongside each bot release. Hiding a listing leaves the files on disk.</p></details>
+        ${rows.map(row).join("")}</section>`;
+}
+async function downloads(){
+    const files=await api("downloads");
+    const botSource=files.find(f=>f.product==="RustyRoadBot-Source");
+    const products=downloadProducts();
     function size(bytes){
         const scale=Math.min(3,Math.floor(Math.log2(Math.max(1,bytes))/10));
         return (bytes/1024**scale).toLocaleString(locale,{maximumFractionDigits:1})+" "+["B","KiB","MiB","GiB"][scale];
@@ -707,11 +765,11 @@ async function downloads(){
         const patcher=f.product==="RustyRoad-Launcher-Patcher";
         const version=/^(?:RustyRoad-Launcher(?:-Patcher)?|Rusty-Development-Bridge|RustyRoadBot)-(\d+\.\d+\.\d+)\.zip$/i.exec(f.name)?.[1];
         return `<article class="card release${full?" fullClient":""}"><div class="spread">
-        <div>${full?'<div class="eyebrow">Full client</div>':""}<h2>${e(products[f.product][0])}${version?" "+e(version):""}</h2><small><bdi>${e(f.name)}</bdi> · <bdi>${size(f.size)}</bdi></small></div>
+        <div>${full?'<div class="eyebrow">Full client</div>':""}<h2>${e(f.title||products[f.product][0])}${version?" "+e(version):""}</h2><small><bdi>${e(f.name)}</bdi> · <bdi>${size(f.size)}</bdi></small></div>
         <a class="btn" href="/community/download?file=${encodeURIComponent(f.name)}" download>${patcher?"Download patcher":"Download ZIP"} ↓</a></div>
-        <p>${e(products[f.product][1])}</p>
+        <p>${e(f.description||products[f.product][1])}</p>
         ${f.product==="RustyRoadBot"?`<p><span>RustyRoadBot is a fork of</span> <a class="link" href="https://github.com/Silkroad-Developer-Community/OasisBot" target="_blank" rel="noopener noreferrer">OasisBot ↗</a>. <span>Originally developed by Niklas Gödde (ngoedde) and Mahmut YILDIRIM (SDClowen).</span> <span>The Silkroad Developer Community maintains OasisBot.</span></p>
-        <p><small>AGPL-3.0 · ${botSource?`<a class="link" href="/community/download?file=${encodeURIComponent(botSource.name)}" download>Download RustyRoadBot source ↓</a>`:"<span>RustyRoadBot source pending</span>"}</small></p>`:""}
+        <p><small>AGPL-3.0 · <a class="link" href="https://github.com/Coldsac/RustyRoadBot" target="_blank" rel="noopener noreferrer">RustyRoadBot source on GitHub ↗</a>${botSource?` · <a class="link" href="/community/download?file=${encodeURIComponent(botSource.name)}" download>Download matching source ZIP ↓</a>`:""}</small></p>`:""}
         ${f.product==="RustyRoad-Launcher"&&Number(version?.split(".")[0])>=3?`<ol>
             <li>Start with a clean install of SilkroadOnlineGlobal_Official_v1_657.exe.</li>
             <li>Update to Global 1.696 with the original Silkroad.exe and close it. If unavailable, use the full client ZIP above.</li>
@@ -734,7 +792,8 @@ async function downloads(){
         visible.filter(f=>f.product==="RustyRoad-Global").map(release).join("")+
         group("Existing installations",visible.filter(f=>launchers.includes(f.product)))+
         group("Tools and artwork",visible.filter(f=>!launchers.includes(f.product)&&f.product!=="RustyRoad-Global"&&f.product!=="RustyRoad"))+
-        (visible.some(f=>f.product==="RustyRoad")?visible.filter(f=>f.product==="RustyRoad").map(release).join(""):'<div class="spread upcoming"><h2>RustyRoad client</h2><span class="badge">Coming soon</span></div>');
+        visible.filter(f=>f.product==="RustyRoad").map(release).join("")+
+        (visible.length?"":'<p class="card">No downloads are available right now. Please check back later.</p>');
 }
 
 function loadCrop(canvas,image){

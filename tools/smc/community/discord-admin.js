@@ -14,7 +14,7 @@ function guide(host){
     <p>Review your own <a class="link" href="/community/discord-terms" target="_blank" rel="noopener">terms</a> and <a class="link" href="/community/discord-privacy" target="_blank" rel="noopener">privacy policy</a> before using those URLs for the application. Linking requests the identify scope.</p>
     ${external("https://docs.discord.com/developers/topics/oauth2","OAuth2 reference")}</article>
     <article class="card"><div class="eyebrow">03 · Installation</div><h2>Choose the channels</h2>
-    <p>Enable Guild Install with <b>bot</b> and <b>applications.commands</b>. Grant View Channel and Send Messages for your stats, server status and public Global chat channels. Let players use application commands in the stats channel.</p>
+    <p>Enable Guild Install with <b>bot</b> and <b>applications.commands</b>. Grant View Channel and Send Messages for your stats, server status and public Global chat channels. Grant Read Message History in server status so the bot can keep its status below announcements. Let players use application commands in the stats channel.</p>
     <p>Apply the portal database upgrades before enabling the bot. Members can browse /parties and /guilds. Linked players can manage private sale DMs with /sales and /sales-stop. Guild masters can list their guild for seven days with /recruit or withdraw it with /recruit-stop.</p>
     <p>In Discord, turn on User Settings → Advanced → Developer Mode. Right-click the server and each channel to copy IDs. On Connection, enter the application and server IDs to generate your install link. Open it as a server manager.</p>
     ${external("https://docs.discord.com/developers/topics/permissions","Channel permissions")}</article>

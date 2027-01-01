@@ -157,6 +157,19 @@ bridge-caravan canvas{display:block;width:100%;height:auto}
 :host .compact{max-width:100%;margin-inline:0}
 :host .tabs .btn{min-height:36px;padding:6px 13px}
 :host .auditTable td{vertical-align:top}
+:host .downloadManager>p{margin:10px 0;color:var(--muted)}
+:host .downloadRow{border-top:1px solid var(--line)}
+:host .downloadRow>summary{display:flex;align-items:center;gap:14px;padding:16px 4px;cursor:pointer}
+:host .downloadRow>summary:before{content:"\25B8";color:var(--gold)}
+:host .downloadRow[open]>summary:before{content:"\25BE"}
+:host .downloadRow>summary>span:first-child{min-width:0;flex:1}
+:host .downloadRow small{display:block;margin-top:3px;overflow-wrap:anywhere}
+:host .downloadRow .available{color:var(--teal)}
+:host .downloadRow form{display:grid;gap:12px;padding:0 4px 22px 24px}
+:host .downloadRow label{min-width:0}
+:host .downloadRow :is(input,select,textarea){width:100%;min-width:0}
+:host .downloadRow textarea{resize:vertical}
+:host .downloadRow .error:empty{display:none}
 .auditGuide{margin-bottom:10px}
 .auditGuide summary,.release summary{cursor:pointer;color:var(--gold);font-weight:600}
 .auditGuide[open] summary{margin-bottom:12px}

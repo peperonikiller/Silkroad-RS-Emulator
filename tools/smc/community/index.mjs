@@ -138,6 +138,18 @@ export async function site({agent,settings,root,dir,observe,reply,jsonBody,mailA
                 `Drop #${request.monster} item #${request.item} changed from ${request.previous} to ${request.ppm} ppm`);
             return data;
         }
+        if(path==="download-settings"){
+            requireThat(u?.admin===true&&!inGame,"Administrator required.",403);
+            res.setHeader("Cache-Control","private, no-store");
+            if(!posted)return extra.manageDownloads(u);
+            requireThat(req.headers["content-type"]==="application/json");
+            limit("download-edit:"+u.id,30);
+            const body=await jsonBody(req,8192);
+            requireThat(body&&typeof body==="object"&&!Array.isArray(body));
+            const saved=await extra.manageDownloads(u,body);
+            await history.record(u,"Downloads updated",saved.product+" · "+(saved.hidden?"hidden":saved.pin||"latest"));
+            return saved;
+        }
         if(path==="discord-settings"){
             res.setHeader("Cache-Control","private, no-store");
             requireThat(u?.admin,"Administrator required.",403);
