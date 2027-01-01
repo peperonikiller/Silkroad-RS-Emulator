@@ -227,7 +227,7 @@ impl Plugin for GamePlugin {
             .add_systems(Startup, setup_unique_timers)
             .add_systems(PostUpdate, (unique::report::record, unique::report::publish))
             .add_systems(Update,hwan::update.after(handle_damage))
-            .add_systems(Update, social::preferences)
+            .add_systems(Update, (social::preferences, social::save_marks))
             .add_systems(
                 PreUpdate,
                 (
