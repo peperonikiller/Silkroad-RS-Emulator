@@ -8,6 +8,10 @@ import {extras} from "./extras.mjs";
 const admin={admin:true};
 const launcher="RustyRoad-Launcher";
 const older=launcher+"-3.2.zip",latest=launcher+"-3.10.zip";
+test("standalone launcher handlers do not require a downloads folder",async()=>{
+    const api=extras({pool:{query:async()=>({rows:[]})}});
+    await assert.rejects(api.notices({admin:false}),{status:403});
+});
 async function fixture(t,...names){
     const dir=await mkdtemp(join(tmpdir(),"road-releases-"));
     t.after(()=>rm(dir,{recursive:true,force:true}));

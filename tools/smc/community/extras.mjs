@@ -32,7 +32,10 @@ function picture(value){
 export function extras({pool,server,dir,root,agent}){
     const results=new Map(),active=new Map();
     let queue=Promise.resolve();
-    const manager=downloadManager(dir), files=new Map();
+    // Standalone news and launcher handlers don't need a download profile.
+    let manager;
+    const downloads=()=>manager??=downloadManager(dir);
+    const files=new Map();
     function cached(key,create){
         if(results.has(key))return results.get(key);
         if(active.has(key))return active.get(key);
@@ -83,7 +86,7 @@ export function extras({pool,server,dir,root,agent}){
     const hashes=new Map();
     const identity=st=>[st.dev,st.ino,st.size,st.mtimeNs,st.ctimeNs].join(":");
     async function catalog(user){
-        const {selected,revision}=await manager.snapshot();
+        const {selected,revision}=await downloads().snapshot();
         // Coalesce costly hashes only for the same publication state.
         const batch=JSON.stringify([revision,selected.map(f=>f.name)]);
         if(!files.has(batch))files.set(batch,(async()=>{
@@ -185,5 +188,5 @@ export function extras({pool,server,dir,root,agent}){
             return row;
         });
     }
-    return {gear,releases,send,art,notices,cover,manageDownloads:manager.manage};
+    return {gear,releases,send,art,notices,cover,manageDownloads:(user,body)=>downloads().manage(user,body)};
 }
