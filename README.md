@@ -1,12 +1,33 @@
-# Silkroad RS Emulator - RustyRoad Version
+# RustyRoad · Silkroad RS Emulator
 
-RustyRoad is a Silkroad Online server written in Rust. We test gameplay with the **official iSRO 1.696 client** first. The companion [Rust client](https://github.com/peperonikiller/Silkroad-Rust-Client) shares the server’s protocol and game data.
+A Rust game server for the **international Silkroad Online 1.696 client**, with a local Windows launcher, optional community website and a separate [Rust client](https://github.com/peperonikiller/Silkroad-Rust-Client). Start with a private world on one PC. Add the portal, mail and Discord independently.
 
-[Run it on Windows](#start-a-local-windows-server) · [Development roadmap](ROADMAP.md) · [Progress tracker](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/1) · [Contributor board](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54)
+**[Download v0.1.3 for Windows x64](https://github.com/peperonikiller/Silkroad-RS-Emulator/releases/download/v0.1.3/RustyRoad-Server-v0.1.3-Windows-x64.zip)** · [Source and checksums](https://github.com/peperonikiller/Silkroad-RS-Emulator/releases/tag/v0.1.3) · [Host a community server](docs/hosting.md) · [Roadmap](ROADMAP.md) · [Progress tracker](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/1) · [Contributor board](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54)
+
+## Start playing locally
+
+1. Download **RustyRoad-Server-v0.1.3-Windows-x64.zip** and its matching `.sha256`. Run `Get-FileHash .\RustyRoad-Server-v0.1.3-Windows-x64.zip -Algorithm SHA256` in PowerShell and compare the whole hash. Extract the entire archive into a short, writable directory.
+2. Run **Start-RustyRoad.cmd**. Choose your own 1.696 directory containing `Media.pk2`, `Data.pk2`, `Map.pk2` and `Particles.pk2`. Add `Music.pk2` for launcher downloads. The portable distribution includes its own Python and PostgreSQL. Game archives and player accounts are excluded.
+3. Wait for **RustyRoad is ready**. Check [local status](http://127.0.0.1:15337/status) for `healthy` and `accepting`. Use the compatible local launcher to register. Connect the local test client to `127.0.0.1:15779`.
+4. Press **Enter** in the console to save and stop. Keep the folder together. On an upgrade, read **START-HERE.txt** first and back up the entire stopped installation, including `world`, `.env` and `configs`.
+
+For the website and full operations stack, follow the [source installation](#start-a-local-windows-server) and [hosting guide](docs/hosting.md). The portable shortcut runs the game services. Install SMC separately from the matching source.
 
 ## Current status
 
-**December 28, 2026** · The server supports character creation, world entry, combat, questing and multiplayer play. The features below are in the code. Some require configuration or a scheduled event, and several still need in-game testing.
+**January 1, 2027 · v0.1.3** · The catalog covers both origins and includes level 140 content. Our next milestone is a verified journey from creation to the cap. [Local test evidence and gaps](docs/systems/progression-lab.md) distinguish working code, simulations and comparisons with iSRO.
+
+| Recent work | Evidence and remaining work |
+| --- | --- |
+| Loot | Scanned 8,393 enabled monster records per archive. 1,877 have general plans. Job, event and scripted actors need separate review. Search, edit and simulate up to 50,000 kills in the portal. Official boss probabilities remain open. |
+| Progression | Tested gate transfers around Jupiter, Baghdad, Arabia and Sky Temple. Kerim required a party with the leader entering first. Recheck treasure, resets and both origins at level 140. |
+| Jobs and competition | Protected-town disconnects retain qualifying loaded cargo. Road disconnects unload once. Job totals, recent match results and scheduling are available. Live siege and reward checks remain. |
+| Operations | Inspect saved inventory, storage and GM history. Review local world positions, performance and gold trends. An alert is a reason to investigate, never an automatic penalty. |
+| Community | Player accounts, hunt controls, Item Mall, Genie’s Magic Lamp, one-way Premium Silk conversion, monthly supporter grants, AFK rules, Discord commands and optional alerts. |
+
+![Admin dashboard showing service health, players and events with sample data](docs/previews/overview.png)
+
+### Gameplay features
 
 | Area | What you can do |
 | --- | --- |
@@ -30,9 +51,9 @@ The F10 Item Mall is deferred until the owner’s walkthrough.
 
 ## Start a local Windows server
 
-**Before you start**, install stable Rust for Windows x64 (MSVC), Visual Studio Build Tools with **Desktop development with C++** and a Windows SDK, Python 3.11 or newer, and Docker Desktop with Compose. Start Docker in Linux container mode. The first build needs internet access.
+**Building the source package** · First install stable Rust for Windows x64 (MSVC), Visual Studio Build Tools with **Desktop development with C++** and a Windows SDK, Python 3.11 or newer, and Docker Desktop with Compose. Start Docker in Linux container mode. The first build needs internet access.
 
-1. Extract the [latest server release](https://github.com/peperonikiller/Silkroad-RS-Emulator/releases/latest) or clone this repository into a writable folder such as `C:\Games\RustyRoad-Server`. Keep the hidden `.cargo` and `.sqlx` folders.
+1. Extract the **source** ZIP from the [release page](https://github.com/peperonikiller/Silkroad-RS-Emulator/releases/latest) or clone this repository into a writable folder such as `C:\Games\RustyRoad-Server`. Keep the hidden `.cargo` and `.sqlx` folders.
 2. Double-click **Start-RustyRoad.cmd**. Choose your own iSRO 1.696 folder containing `Media.pk2`, `Data.pk2`, `Map.pk2` and `Particles.pk2`. Rust client downloads also require `Music.pk2`. The release contains no game files.
 3. Wait for **RustyRoad is ready**. The script builds the server, sets up PostgreSQL 16, applies migrations and starts the local services. Leave the window open and check [agent status](http://127.0.0.1:15337/status).
 4. On the same PC, select **Rusty (Local)** in the Rust launcher to register or sign in. For an official test client, use one configured for the local gateway at `127.0.0.1:15779`.
