@@ -375,7 +375,7 @@ test("portal routes enforce session, role and character ownership before the gam
     assert.ok(!("passcode" in enabled.user));
     assert.equal((await call("passcode",{action:"disable",current,previous:code})).status,200);
     assert.equal((await (await call("me")).json()).user.hasPasscode,false);
-    for(const path of ["history","notices","silk","cover","sender","moderation"])
+    for(const path of ["history","notices","silk","supporters","cover","sender","moderation"])
         assert.equal((await call(path)).status,403,path);
     assert.equal((await call("botting?id=2147483647")).status,404);
     assert.equal((await call("bot-character",{op:"view",id:2147483647})).status,404);

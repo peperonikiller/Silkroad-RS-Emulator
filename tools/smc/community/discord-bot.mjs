@@ -1,5 +1,6 @@
 import {readFileSync,statSync,writeFileSync,renameSync} from "node:fs";
 import {join} from "node:path";
+import {subscriptionSync} from "./supporters.mjs";
 import {startRoleSync} from "./discord-roles.mjs";
 import {protect} from "./mail.mjs";
 
@@ -77,8 +78,8 @@ async function connect({pool,server,observe,dir,host},config){
     const client=new Client({intents:[GatewayIntentBits.Guilds],allowedMentions:noPing});
     const fault=()=>console.error("Discord operation failed. Check installation, channel access and service health.");
     client.on(Events.Error,fault);
-    let timer,stopRoles,closed=false;
-    function close(){closed=true;clearInterval(timer);stopRoles?.();client.destroy().catch(()=>{})}
+    let timer,stopRoles,subscriptions,closed=false;
+    function close(){closed=true;clearInterval(timer);stopRoles?.();subscriptions?.close();client.destroy().catch(()=>{})}
     client.on(Events.InteractionCreate,i=>command(i,config,id=>stats(pool,server,id,host)).catch(fault));
     async function start(){
         if(client.user.id!==config.app)throw Error("Application mismatch");
@@ -119,6 +120,7 @@ async function connect({pool,server,observe,dir,host},config){
             }catch{fault();check=0}finally{working=false}
         }
         if(!closed){timer=setInterval(tick,3000);timer.unref();await tick()}
+        if(!closed)subscriptions=subscriptionSync({pool,client,Routes,guild:config.guild,report:fault});
         const rolesFile=join(dir,"discord-roles-"+config.guild+".json");
         if(!closed&&statSync(rolesFile,{throwIfNoEntry:false})){
             const report=()=>console.error("Discord role sync unavailable. Check role IDs, hierarchy, Manage Roles and Server Members Intent.");
@@ -130,7 +132,7 @@ async function connect({pool,server,observe,dir,host},config){
     }
     client.once(Events.ClientReady,()=>start().catch(()=>{fault();close()}));
     client.login(config.token).catch(()=>{fault();close()});
-    return {close,failed:()=>closed};
+    return {close,failed:()=>closed,subscriptions:()=>subscriptions?.read()};
 }
 
 export function discordService(options){
@@ -153,5 +155,5 @@ export function discordService(options){
         finally{busy=false}
     }
     const watcher=setInterval(refresh,15000);watcher.unref();refresh();
-    return {settings:()=>config,close(){closed=true;clearInterval(watcher);bot?.close()}};
+    return {settings:()=>config,subscriptions:()=>bot?.subscriptions(),close(){closed=true;clearInterval(watcher);bot?.close()}};
 }

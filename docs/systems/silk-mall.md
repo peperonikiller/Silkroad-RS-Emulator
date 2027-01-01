@@ -12,7 +12,7 @@ To check both tabs in the official client, compare a pending delivery with an ea
 
 1. Back up the database and apply the server migrations including `20261231163000_silk_mall.sql`. New community site provisioning installs the wallet functions after that migration. On an existing site, run `tools/smc/community/silk.sql` in a single transaction as the schema owner. Keep the website on the restricted `rusty_website` role.
 2. Deploy the matching agent and community site. On startup check the catalog count for this server. The importer matches enabled normal and premium shop tabs to package contents and a single positive price in policy 2 or 2048. It excludes ambiguous prices and unsupported bundles. Review item usability before advertising a release.
-3. Use the Silk admin page to credit a test character's account. Set Premium Silk per hour to zero to pause accrual (default). Active time accumulates per account across sessions in the world. Login and character selection do not count. A long gap between samples earns nothing. The rate at completion determines the payout.
+3. Use the Silk admin page to credit a test character's account. Choose Normal or Premium Silk for the hourly reward. Set the rate to zero to pause accrual (default). Active time accumulates per account across sessions in the world. Login and character selection do not count. A long gap between samples earns nothing. The rate at completion determines the payout.
 4. Verify a web order on a test account. Check the journal, both balances, chest notification and collection. Duplicate submissions using the same request ID must debit once. Check that a full chest rolls back the debit.
 
 ## Native F10

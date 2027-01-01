@@ -23,13 +23,14 @@ WITH entries AS (
  LEFT JOIN smc_item_lookup i ON p.server_id=i.server_id AND p.item_id=i.item_id
  UNION ALL
  SELECT 's'||s.id,s.at_time,h.shard,coalesce(h.operator_name,u.username),
-    CASE WHEN s.reason='rate' THEN 'Hourly Silk rate' WHEN s.premium THEN 'Premium Silk' ELSE 'Normal Silk' END,
-    CASE WHEN s.reason='rate' THEN 'All accounts' ELSE coalesce(h.subject,'Account · '||a.username,'#'||s.account) END,
+    CASE WHEN s.reason='rate' THEN 'Hourly Silk rate' WHEN s.reason='supporter_rate' THEN 'Supporter Silk rate' WHEN s.premium THEN 'Premium Silk' ELSE 'Normal Silk' END,
+    CASE WHEN s.reason='rate' THEN CASE WHEN s.premium THEN 'All accounts · Premium Silk' ELSE 'All accounts · Normal Silk' END
+         WHEN s.reason='supporter_rate' THEN 'Premium Silk · '||coalesce(h.subject,'No tier') ELSE coalesce(h.subject,'Account · '||a.username,'#'||s.account) END,
     NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,s.delta,NULL
  FROM silk_journal s
  LEFT JOIN users u ON u.id=s.actor LEFT JOIN users a ON a.id=s.account
  LEFT JOIN road_admin_action h ON h.kind='silk' AND s.actor=h.actor AND h.request=s.request_id
- WHERE s.reason IN ('grant','rate')
+ WHERE s.reason IN ('grant','rate','supporter_rate')
  UNION ALL
  SELECT 'a'||id,logged,shard,operator_name,kind,subject,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,gm_review
  FROM road_admin_action WHERE kind NOT IN ('player','silk')
@@ -37,7 +38,7 @@ WITH entries AS (
 SELECT ref,at_time,shard,operator_name,kind,subject,old_gold,new_gold,old_level,new_level,
  old_sp,new_sp,item_id,item,quantity,silk,
  coalesce(gm_review OR abs(new_gold::numeric-old_gold)>=10000000 OR abs(new_level-old_level)>=10
- OR abs(new_sp::bigint-old_sp)>=10000 OR quantity>=100 OR abs(silk)>=1000 OR kind='Hourly Silk rate',false) AS flagged, gm_review IS NOT NULL AS in_game
+ OR abs(new_sp::bigint-old_sp)>=10000 OR quantity>=100 OR abs(silk)>=1000 OR kind IN ('Hourly Silk rate','Supporter Silk rate'),false) AS flagged, gm_review IS NOT NULL AS in_game
 FROM entries;
 REVOKE ALL ON road_admin_action,road_admin_history FROM PUBLIC,rusty_website;
 GRANT INSERT (shard,actor,operator_name,kind,subject,request) ON road_admin_action TO rusty_website;

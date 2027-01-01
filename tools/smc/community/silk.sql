@@ -34,14 +34,17 @@ BEGIN
         END IF;
         INSERT INTO account_item_chest(user_id,item_ref_id,item_code,amount,source_type)
             VALUES(who,offer.ref_id,offer.code,offer.amount,1) RETURNING id INTO delivery;
-    ELSIF op IN ('grant','rate') THEN
+    ELSIF op IN ('grant','rate','supporter_rate') THEN
         IF NOT EXISTS(SELECT FROM road_accounts WHERE user_id=who AND is_admin) THEN RETURN 'denied'; END IF;
         IF units NOT BETWEEN 0 AND 1000000 THEN RETURN 'invalid'; END IF;
         change:=units;
         IF op='rate' THEN
             recipient:=who;
-            is_premium:=true;
-            UPDATE silk_settings SET hourly=units WHERE singleton;
+            UPDATE silk_settings SET hourly=units,hourly_premium=is_premium WHERE singleton;
+        ELSIF op='supporter_rate' THEN
+            IF NOT is_premium OR (target IS NOT NULL AND target !~ '^[1-9][0-9]{16,19}$') THEN RETURN 'invalid'; END IF;
+            recipient:=who;
+            UPDATE silk_settings SET supporter_monthly=units,supporter_listing=target WHERE singleton;
         ELSE
             IF units=0 THEN RETURN 'invalid'; END IF;
             SELECT user_id INTO recipient FROM characters WHERE server_id=shard

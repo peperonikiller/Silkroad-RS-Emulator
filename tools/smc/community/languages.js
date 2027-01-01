@@ -367,6 +367,8 @@ Hide topic|Konuyu gizle|Thema verbergen|Ocultar tema|إخفاء الموضوع
 Hide reply|Yanıtı gizle|Antwort verbergen|Ocultar respuesta|إخفاء الرد
 reply|yanıt|Antwort|respuesta|رد
 replies|yanıt|Antworten|respuestas|ردود
+Normal Silk / hour|Normal Silk / saat|Normales Silk / Stunde|Silk normal / hora|سيلك عادي في الساعة
+Silk per hour|Saatlik Silk|Silk pro Stunde|Silk por hora|سيلك في الساعة
 Premium Silk / hour|Premium Silk / saat|Premium-Silk / Stunde|Silk prémium / hora|سيلك مميز في الساعة
 of 60 minutes|/ 60 dakika|von 60 Minuten|de 60 minutos|من ٦٠ دقيقة
 Spend {0} on {1} for {2}?|{2} için {1} ürününe {0} harcansın mı?|Für {2} den Artikel {1} für {0} kaufen?|¿Gastar {0} en {1} para {2}?|هل تريد إنفاق {0} على {1} لحساب {2}؟

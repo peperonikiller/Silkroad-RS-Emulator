@@ -335,10 +335,10 @@ async function render(){
         const identity=await api("me");
         if(n!==sequence)return;
         ({user,mail,local,discord}=identity);
-        if(!user&&["moderation","review","history","account","botting","security","new","silk","mall","notices","sender","verify","player","guild"].includes(page))page="login";
+        if(!user&&["moderation","review","history","account","botting","security","new","silk","supporters","mall","notices","sender","verify","player","guild"].includes(page))page="login";
         if(user&&["login","signup","link"].includes(page))page="account";
         appearance();access(page);localize($("access"));
-        const handlers={botting:id=>roadBot.view(Number(id),{api,e,num,btn,translate}),moderation,review:(id,page)=>topic(id,page,true),history:activity,mall,silk,notices,downloads,player:profilePage,guild:guildPage,home,stats,events,uniques,rankings,forum,new:editor,topic:(id,page)=>topic(id,page),account,security,sender};
+        const handlers={botting:id=>roadBot.view(Number(id),{api,e,num,btn,translate}),moderation,review:(id,page)=>topic(id,page,true),history:activity,mall,silk,supporters,notices,downloads,player:profilePage,guild:guildPage,home,stats,events,uniques,rankings,forum,new:editor,topic:(id,page)=>topic(id,page),account,security,sender};
         const view=Object.hasOwn(handlers,page)?await handlers[page](a,b,filters):["login","signup","link","forgot","reset","verify"].includes(page)?auth(page,a):await home();
         if(n!==sequence)return;
         main.innerHTML=view;if(page==="botting")roadBot.mount(main);if(page==="player")main.querySelector("h1")?.setAttribute("translate","no");localize(main);badges();mountCommunity();
@@ -369,8 +369,9 @@ document.addEventListener("submit",async ev=>{
             toast("Changes saved.");await render();return;
         }
         if(action==="silk"||action==="mall"){
-            const premium=b.currency==="premium"||b.op==="rate",amount=Number(b.units),cost=num(amount)+" "+translate(premium?"Premium Silk":"Normal Silk");
-            const prompt=b.op==="rate"?"Set the hourly reward to "+cost+"?":b.op==="grant"?"Give "+cost+" to the account of "+b.target+"?":
+            const premium=b.currency==="premium",amount=Number(b.units),cost=num(amount)+" "+translate(premium?"Premium Silk":"Normal Silk");
+            const prompt=b.op==="supporter_rate"?(b.listing&&amount?"Award "+cost+" per UTC month to linked members of "+f.elements.listing.selectedOptions[0].text+" starting with the next sync?":"Save "+cost+" per month with payouts paused?"):
+                b.op==="rate"?"Set the hourly reward to "+cost+"?":b.op==="grant"?"Give "+cost+" to the account of "+b.target+"?":
                 message("Spend {0} on {1} for {2}?",cost,f.closest("article").querySelector("h2").textContent,user.username);
             if(!confirm(prompt))return;
             await api(action,{...b,units:amount,premium,id:Number(b.id),ref:Number(b.ref)});
@@ -406,7 +407,7 @@ document.addEventListener("submit",async ev=>{
         if(action==="discord/start"){location.assign(data.url);return}
         if(action==="discord/unlink"){toast("Discord unlinked.");await render();return}
         if(action==="passcode"){toast("Login code settings saved.");await render();return}
-        if(action==="login" && (location.hash.startsWith("#mall") || location.hash==="#new/bugs" || location.hash==="#silk" || location.hash==="#sender" || location.hash.startsWith("#verify/")))render();
+        if(action==="login" && (location.hash.startsWith("#mall") || location.hash==="#new/bugs" || location.hash==="#silk" || location.hash==="#supporters" || location.hash==="#sender" || location.hash.startsWith("#verify/")))render();
         else if(action==="thread")go("#topic/"+data.id);
         else if(action==="reply"){toast("Reply posted.");render()}
         else if(action==="forgot"){toast("If this email is confirmed, a reset link will arrive shortly.");go("#login")}
@@ -593,6 +594,44 @@ document.addEventListener("change",async ev=>{
     }catch(err){f.value="";toast(err.message)}finally{save.disabled=false}
 });
 
+async function supporters(){
+    const w=await api("supporters");
+    const tier=id=>w.tiers.find(t=>t.id===id);
+    const selected=tier(w.listing);
+    const status=!w.observed?"Discord sync is unavailable. Rewards wait for a fresh member list.":
+        !w.tiers.length?"No Discord subscription tiers found. Once Discord approves a Supporter tier, refresh this page and select the tier here.":
+        w.listing&&!selected?"The saved tier is unavailable. Rewards are paused.":
+        selected&&w.units?"Active · "+num(w.units)+" Premium Silk per month for "+e(selected.name):"Rewards paused";
+    const choice=(id,label)=>`<option value="${e(id)}"${id===w.listing?" selected":""}>${e(label)}</option>`;
+    const settings=form("silk",hidden("op","supporter_rate")+hidden("request",crypto.randomUUID())+hidden("currency","premium")+
+        '<label>Discord subscription tier<select name="listing">'+choice("","None · Pause rewards")+
+        (w.listing&&!selected?choice(w.listing,"Unavailable · "+w.listing):"")+
+        w.tiers.map(t=>choice(t.id,t.name+" · "+t.id)).join("")+'</select></label>'+
+        input("Premium Silk per month","units","number",'min="0" max="1000000" step="1" value="'+w.units+'"'),
+        "Save monthly reward");
+    const row=m=>{
+        const result=m.credited_at?(m.current_account?num(m.units)+" Premium Silk · "+when(m.credited_at):"Already credited before relinking"):
+            !m.subscriptions.includes(w.listing)?"No reward for this tier":!w.units?"Paused":!m.username?"Link required":"Awaiting credit";
+        return `<tr><td><bdi translate="no">@${e(m.name)}</bdi><br><small>${e(m.id)}</small></td>
+            <td>${m.subscriptions.map(id=>e(tier(id).name)).join(", ")}</td>
+            <td><bdi translate="no">${e(m.username||"Unlinked")}</bdi></td><td>${result}</td></tr>`;
+    };
+    return heading("Supporters","Administration",btn("Admin portal","/admin"))+`
+        <div class="columns"><article class="card"><h2>Monthly reward</h2>${settings}</article>
+        <article class="card"><h2>Discord membership</h2><p><strong>${status}</strong></p>
+        <p>Only Discord subscription roles count. Choose the paid Supporter tier. Discord handles billing.</p>
+        <p>Linked accounts receive one credit per UTC calendar month on the next successful sync. Changing the amount leaves existing credits alone. Set zero to pause.</p>
+        ${btn("Hourly rewards","#silk")}
+        ${!w.tiers.length?link("Discord setup guide","https://creator-support.discord.com/hc/en-us/articles/10423011974551-Server-Shop-For-Server-Owners-and-Admins"):""}</article></div>
+        <article class="card panelgap"><div class="spread"><h2>Current subscribers${w.observed?" · "+num(w.members.length):""}</h2>${btn("Refresh","#supporters")}</div>
+        <p>${w.observed?"Discord checked "+when(w.observed)+" · Syncs every minute.":"Waiting for Discord."}</p>
+        <div class="auditScroll"><table class="auditTable"><thead><tr><th>Discord</th><th>Tier</th><th>Game account</th><th>This month</th></tr></thead>
+        <tbody>${w.members.map(row).join("")||'<tr><td colspan="4">'+(w.observed?"No current subscribers.":"Subscriber list unavailable.")+'</td></tr>'}</tbody></table></div></article>`;
+}
+function silkCurrency(premium){
+    return '<label>Currency<select name="currency"><option value="normal">Normal Silk</option><option value="premium"'+
+        (premium?" selected":"")+'>Premium Silk</option></select></label>';
+}
 async function silk(){
     const w=await api("silk");
     const amt=(label,min,init="")=>input(label,"units","number",'min="'+min+'" max="1000000" step="1" value="'+init+'"');
@@ -600,10 +639,11 @@ async function silk(){
     <article class="card"><h2>Grant Silk</h2><p>The balance belongs to every character on this account.</p>
     ${form("silk",hidden("op","grant")+hidden("request",crypto.randomUUID())+
     input("Exact character name","target","text",'maxlength="40" autocomplete="off"')+
-    '<label>Currency<select name="currency"><option value="normal">Normal Silk</option><option value="premium">Premium Silk</option></select></label>'+
+    silkCurrency(false)+
     amt("Amount",1),"Review grant")}</article>
-    <article class="card"><h2>Online rewards</h2><p>Accounts earn Premium Silk every 60 minutes in the world. Progress carries across logins. Set zero to pause.</p>
-    ${form("silk",hidden("op","rate")+hidden("request",crypto.randomUUID())+amt("Premium Silk per hour",0,w.hourly),"Save hourly rate")}</article></div>`;
+    <article class="card"><h2>Online rewards</h2><p>Accounts earn the selected currency every 60 minutes in the world. Progress carries across logins. Set zero to pause.</p>
+    ${form("silk",hidden("op","rate")+hidden("request",crypto.randomUUID())+silkCurrency(w.hourly_premium)+amt("Silk per hour",0,w.hourly),"Save hourly rate")}
+    <p>${link("Manage monthly Supporter rewards","#supporters")}</p></article></div>`;
 }
 async function mall(currency="normal",category="all"){
     const w=await api("mall");
@@ -616,7 +656,7 @@ async function mall(currency="normal",category="all"){
     return heading("Item Mall","Account shop",user.admin?btn("Manage Silk","#silk"):"")+`
     <section class="card"><div class="spread"><div class="buttons">
     ${btn(num(w.normal)+" "+translate("Normal Silk"),"#mall/normal",!premium)}${btn(num(w.premium)+" "+translate("Premium Silk"),"#mall/premium",premium)}</div>
-    <small>${w.hourly?num(w.hourly)+" "+translate("Premium Silk / hour")+" · "+Math.floor(w.seconds/60)+" "+translate("of 60 minutes"):"Hourly rewards paused"}</small></div>
+    <small>${w.hourly?num(w.hourly)+" "+translate(w.hourly_premium?"Premium Silk / hour":"Normal Silk / hour")+" · "+Math.floor(w.seconds/60)+" "+translate("of 60 minutes"):"Hourly rewards paused"}</small></div>
     <p>${btn("Magic Lamp · Buy a Cleaner for 10 Premium Silk","/genie")} · Each wish costs one Cleaner.</p>
     <p>F10 signs you in with your current game character. No website code is needed.</p>
     <p>Purchases go to your account’s Item Chest in game. Reopen the chest to collect them.</p>
@@ -651,7 +691,7 @@ async function activity(filter="all",number="1"){
         delta("Level",r.old_level,r.new_level);
         delta("Skill points",r.old_sp,r.new_sp);
         if(r.item_id!=null)changes.push("+"+num(r.quantity)+" × "+e(Number(r.item_id)===35024?"Specialty Goods Box · Trader pouch":r.item)+" (#"+num(r.item_id)+")");
-        if(r.silk!=null)changes.push((r.kind==="Hourly Silk rate"?"":"+")+num(r.silk));
+        if(r.silk!=null)changes.push((["Hourly Silk rate","Supporter Silk rate"].includes(r.kind)?"":"+")+num(r.silk));
         return `<tr${r.flagged?' class="review"':""}><td>${r.flagged?'<strong>Review</strong><br>':""}${when(r.at_time)}</td>
           <td><bdi>${e(r.operator_name||translate("Not recorded"))}</bdi></td><td><bdi>${e(r.subject||"—")}</bdi></td>
           <td><strong>${e(r.kind)}</strong><div>${changes.join("<br>")}</div></td></tr>`;
@@ -659,7 +699,7 @@ async function activity(filter="all",number="1"){
     const go=n=>"#history/"+(large?"large":gm?"gm":"all")+"/"+n;
     return heading("Admin history","Administration",btn("Admin portal","/admin"))+
       tabs({all:"All activity",gm:"GM commands",large:"Flagged changes"},large?"large":gm?"gm":"all","history")+
-      `<article class="card"><p>Review changes of 10 million gold, 10,000 SP, 10 levels, 100 items or 1,000 Silk and above. Every hourly rate change is flagged.</p>
+      `<article class="card"><p>Review changes of 10 million gold, 10,000 SP, 10 levels, 100 items or 1,000 Silk and above. Every hourly or monthly rate change is flagged.</p>
       <p>GM commands show the account and character. Queued means the game accepted the request. Delivery is not confirmed. Rejected grants, spawns of 10 or more monsters, equipment at +10 or above and grants of 100 or more stat points are also flagged.</p>
       <small>Older character receipts may have no recorded operator. Times are local.</small>
       <div class="auditScroll"><table class="auditTable"><thead><tr><th>Time</th><th>Operator</th><th>Target or details</th><th>Action and result</th></tr></thead>

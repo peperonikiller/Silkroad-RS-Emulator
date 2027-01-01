@@ -2,6 +2,7 @@ import {RequestError} from "../request.mjs";
 import {schedulePurge} from "./moderation.mjs";
 import {adminHistory} from "./history.mjs";
 import {gameShop} from "./game-shop.mjs";
+import {supporterView} from "./supporters.mjs";
 import {store} from "./mall.mjs";
 import {magicLamp} from "./lamp.mjs";
 import {extras,markdown,guideImages} from "./extras.mjs";
@@ -36,7 +37,7 @@ export async function site({agent,settings,root,dir,observe,reply,jsonBody,mailA
     const users=accounts(pool,mail,history);
     const bot=discordService({pool,server:settings.server,observe,dir,host});
     const discord=discordAuth({pool,host,users,settings:bot.settings});
-    const mall=store(pool,settings.server);
+    const mall=store(pool,settings.server,bot.subscriptions);
     const lamp=magicLamp(pool,settings.server);
     const extra=extras({pool,server:settings.server,dir,root,agent});
     const game=world(pool,settings.server,observe,agent);
@@ -102,6 +103,7 @@ export async function site({agent,settings,root,dir,observe,reply,jsonBody,mailA
             }
             if(path==="portrait")return portrait(query.get("id"));
             if(path==="me")return {discord:await discord.summary(u,secure),user:u?{...u,publisher:await game.read("publisher",u,query)}:null,mail:mail.enabled,local:!secure};
+            if(path==="supporters")return supporterView(pool,u,bot.subscriptions());
             if(path==="mall"||path==="silk")return mall.view(u,path==="silk");
             if(path==="bot-maps"){
                 requireThat(u,"Please sign in.",401);
