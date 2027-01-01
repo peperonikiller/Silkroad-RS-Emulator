@@ -16,7 +16,7 @@ test("pouch review follows selection, confirms only the free space and disables 
     ui.players.querySelectorAll = () => controls;
     const sent = [];
     const app = vm.createContext({
-        document: { getElementById: id => ui[id], createElement: element },
+        document: Object.assign(new EventTarget(), { getElementById: id => ui[id], createElement: element }),
         MutationObserver: class { observe() {} },
         window: { addEventListener() {} }, location: {}, setInterval() {}, crypto: { randomUUID }, AbortSignal,
         fetch: async (path, options) => {
