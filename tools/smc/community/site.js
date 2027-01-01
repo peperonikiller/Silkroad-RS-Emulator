@@ -544,6 +544,16 @@ root.addEventListener("submit",async ev=>{
     if(button.disabled)return;
     button.disabled=true;error.textContent="";
     try{
+        if(shell&&action==="download-upload"){
+            const saved=await sendRelease(b,button);
+            if(f.isConnected){
+                await render();
+                const row=$("download-"+saved.product);
+                if(row){row.open=true;row.scrollIntoView({block:"nearest"})}
+            }
+            toast(saved.uploaded+" uploaded.");
+            return;
+        }
         if(shell&&action==="download-settings"){
             const saved=await api(action,{...b,hidden:b.hidden==="true"});
             toast("Download settings saved.");
@@ -707,6 +717,29 @@ function downloadProducts(){return {
         "Rusty-Multi-client":["Rusty Multi-client","Extract the launcher beside sro_client.exe in your game folder. See START-HERE.txt for setup."],
         RustyRoad:["RustyRoad","Extract the archive before starting the launcher."]
     };}
+async function sendRelease({product,version,revision,archive},button){
+    const original=button.textContent;
+    const size=archive.size;
+    if(!size||size>128*1024*1024||!archive.name.toLowerCase().endsWith(".zip"))throw Error("Choose a ZIP up to 128 MiB.");
+    let token="",offset=0;
+    try{
+        while(offset<size){
+            const end=Math.min(size,offset+224*1024);
+            button.textContent="Uploading "+Math.floor(offset*100/size)+"%";
+            const params=new URLSearchParams({product,version,revision,token,offset,size});
+            const response=await fetch("/community/download-upload?"+params,{
+                method:"POST",mode:"same-origin",redirect:"error",referrerPolicy:"same-origin",
+                body:archive.slice(offset,end,"application/zip"),signal:AbortSignal.timeout(120000)
+            });
+            const result=await response.json().catch(()=>({}));
+            if(!response.ok)throw Error(result.error||"Upload interrupted. Refresh Downloads and try again.");
+            if(result.uploaded)return result;
+            if(result.next!==end||!result.token)throw Error("Unexpected response. Refresh Downloads.");
+            token=result.token;offset=end;
+        }
+        throw Error("Upload incomplete. Refresh Downloads.");
+    }finally{button.textContent=original}
+}
 async function downloadSettings(){
     const {revision,rows}=await api("download-settings");
     const products=downloadProducts();
@@ -720,6 +753,17 @@ async function downloadSettings(){
         return `<details id="download-${e(r.product)}" class="downloadRow" name="release">
             <summary><span><strong>${e(r.title||title)}</strong><small>${e(version||r.product+"-VERSION.zip")}</small></span>
             <span class="badge ${r.active?"available":""}">${status}</span></summary>
+            ${r.replaced?"":`<form data-action="download-upload">
+                <strong>Upload a new version</strong>
+                <input type="hidden" name="revision" value="${e(revision)}">
+                ${r.product==="RustyRoadBot"?`<label>Package<select name="product"><option>RustyRoadBot</option><option>RustyRoadBot-Source</option></select></label>`:
+                `<input type="hidden" name="product" value="${e(r.product)}">`}
+                <div class="columns"><label>New version<input name="version" required pattern="[0-9]{1,8}([.][0-9]{1,8}){1,3}" placeholder="1.0.2" maxlength="35"></label>
+                <label>ZIP archive<input type="file" name="archive" required accept=".zip,application/zip"></label></div>
+                <small>Use a new version number and a reviewed ZIP up to 128 MiB. The new release replaces the current selection immediately. Visibility stays the same. Earlier versions remain available for rollback.</small>
+                ${r.product==="RustyRoadBot"?"<small>Upload matching source first with the same version number. Source alone does not switch the bot release.</small>":""}
+                <div class="spread"><button>Upload ZIP and save</button><span class="error" role="alert"></span></div>
+            </form>`}
             <form data-action="download-settings">
                 <input type="hidden" name="product" value="${e(r.product)}">
                 <input type="hidden" name="revision" value="${e(revision)}">

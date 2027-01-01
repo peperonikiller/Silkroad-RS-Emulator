@@ -188,5 +188,6 @@ export function extras({pool,server,dir,root,agent}){
             return row;
         });
     }
-    return {gear,releases,send,art,notices,cover,manageDownloads:(user,body)=>downloads().manage(user,body)};
+    return {gear,releases,send,art,notices,cover,manageDownloads:(user,body)=>downloads().manage(user,body),
+        uploadDownload:(user,meta,body)=>downloads().upload(user,meta,body)};
 }

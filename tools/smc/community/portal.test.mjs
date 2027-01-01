@@ -427,6 +427,7 @@ test("portal routes enforce session, role and character ownership before the gam
     cookie=signup.headers.get("set-cookie").split(";")[0];
     const me=await (await call("me")).json();
     assert.equal(me.user.admin,false);
+    assert.equal((await call("download-upload",{})).status,403);
     assert.ok(!("password" in me.user));
     assert.equal(me.user.hasPasscode,false);
     const code="012345";

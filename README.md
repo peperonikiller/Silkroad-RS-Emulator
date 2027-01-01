@@ -27,6 +27,14 @@ For the website and full operations stack, follow the [source installation](#sta
 
 ![Admin dashboard showing service health, players and events with sample data](docs/previews/overview.png)
 
+### Publish a replacement download
+
+In **Admin → Downloads**, expand the product, enter a fresh numeric version such as `1.0.2`, choose your reviewed ZIP and select **Upload ZIP and save**. For RustyRoadBot, upload the matching **RustyRoadBot-Source** ZIP first, then the **RustyRoadBot** ZIP with the same version. The source follows the selected bot release.
+
+The portal checks the archive before switching the download link. It keeps the current visibility, title and description. To roll back, choose an earlier ZIP under **Release** and save. Existing files cannot be overwritten.
+
+Use Node.js 24 with the portal dependencies installed. Allow requests of at least 224 KiB through your proxy. Each archive can contain up to 15,000 entries, 128 MiB compressed and 512 MiB unpacked. Check the contents and provenance yourself before publishing. Archive validation does not scan for malware.
+
 ### Gameplay features
 
 | Area | What you can do |
