@@ -142,9 +142,17 @@ fn finish(
     slots: &[u8],
     rewards: Vec<(Item, u32)>,
 ) -> Result<Vec<u8>, ProcessError> {
+    // Disjoint keeps a reference to each selected bag slot until the result
+    // animation ends. Reusing it immediately shows the element quantity on
+    // the old material icon and counts it towards another Void Rondo charge.
+    let materials = slots
+        .iter()
+        .filter_map(|&raw| inventory.slot_from_raw(raw).ok())
+        .filter(|&slot| inventory.get_item_at(slot).is_some_and(|i| i.reference.common.type_id == TypeId(3, 3, 11, 4)))
+        .collect::<Vec<_>>();
     let mut outputs = Vec::new();
     for (item, quantity) in rewards {
-        deposit(&mut staged, item, quantity, &mut outputs)?;
+        deposit_avoiding(&mut staged, item, quantity, &mut outputs, &materials)?;
     }
     if outputs.is_empty() {
         return Err(Invalid);
@@ -366,7 +374,29 @@ fn dismantle(
     Ok(cost)
 }
 
-pub(in crate::game) fn deposit(staged: &mut Inventory, product: Item, mut amount: u32, slots: &mut Vec<u8>) -> Result<(), ProcessError> {
+pub(in crate::game) fn deposit(staged: &mut Inventory, product: Item, amount: u32, slots: &mut Vec<u8>) -> Result<(), ProcessError> {
+    deposit_avoiding(staged, product, amount, slots, &[])
+}
+
+fn output_slot(bag: &Inventory, materials: &[MainInventorySlot]) -> Option<MainInventorySlot> {
+    let first = bag.empty_slot()?;
+    if !materials.contains(&first) {
+        return Some(first);
+    }
+    // A tight bag can still use the cells freed by this recipe.
+    (first.as_raw() + 1..bag.size() as u8)
+        .filter_map(|raw| bag.slot_from_raw(raw).ok())
+        .find(|slot| !materials.contains(slot) && bag.get_item_at(*slot).is_none())
+        .or(Some(first))
+}
+
+fn deposit_avoiding(
+    staged: &mut Inventory,
+    product: Item,
+    mut amount: u32,
+    slots: &mut Vec<u8>,
+    materials: &[MainInventorySlot],
+) -> Result<(), ProcessError> {
     // A stack of by-products can yield more than a single max-sized stack.
     // Fill every matching bag stack before using an empty slot.
     let max = product.reference.max_stack_size;
@@ -385,7 +415,7 @@ pub(in crate::game) fn deposit(staged: &mut Inventory, product: Item, mut amount
     while amount > 0 {
         let (slot, count) = match partials.next() {
             Some(pair) => pair,
-            None => (staged.empty_slot().ok_or(Full)?, 0),
+            None => (output_slot(staged, materials).ok_or(Full)?, 0),
         };
         let added = amount.min(u32::from(max - count)) as u16;
         let item = Item {
