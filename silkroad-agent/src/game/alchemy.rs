@@ -88,7 +88,7 @@ impl Operation {
 
 pub(in crate::game) enum Reply {
     Reinforce(ReinforceResult),
-    Stone(StoneResult),
+    Stone(StoneResult, Option<String>),
     Process(ProcessResult),
     Dismantle,
     Socket(SocketResult),
@@ -99,7 +99,14 @@ impl Reply {
     pub(in crate::game) fn send(self, client: &Client) {
         match self {
             Self::Reinforce(r) => client.send(ReinforceResponse::Accepted(r)),
-            Self::Stone(r) => client.send(StoneResponse::Accepted(r)),
+            Self::Stone(r, notice) => {
+                use silkroad_protocol::chat::{ChatSource, ChatUpdate};
+                client.send(StoneResponse::Accepted(r));
+                // Only this character, and only after checkout commits.
+                if let Some(line) = notice {
+                    client.send(ChatUpdate::new(ChatSource::Notice, line));
+                }
+            },
             Self::Process(r) => client.send(ProcessResponse::Accepted(r)),
             Self::Dismantle => client.send(DismantleResponse::Success),
             Self::Socket(result) => client.send(SocketResponse::Accepted(result)),
@@ -110,7 +117,7 @@ impl Reply {
     pub(in crate::game) fn reject(&self, client: &Client) {
         match self {
             Self::Reinforce(_) => Operation::Reinforce,
-            Self::Stone(_) => Operation::Stone,
+            Self::Stone(..) => Operation::Stone,
             Self::Process(_) => Operation::Process,
             Self::Dismantle => Operation::Dismantle,
             Self::Upgrade(method, _) => Operation::Upgrade(*method),
@@ -319,6 +326,10 @@ fn prepare(draft: &mut checkout::Draft, op: Operation, method: u8, slots: &[u8],
                 )
             } else {
                 let (new, success, changed) = stone(target, method, &items[1..]).ok_or(INVALID)?;
+                let notice = changed.as_ref().filter(|_| success && matches!(method, 4 | 5)).map(stone_notice);
+                // B151 effect 02 expects a MagicOption key. White quality
+                // values live in the variance bitfield, not MagicOption.
+                let changed = changed.filter(|_| method != 5);
                 let effect = if changed.is_some() {
                     2
                 } else {
@@ -326,13 +337,16 @@ fn prepare(draft: &mut checkout::Draft, op: Operation, method: u8, slots: &[u8],
                 };
                 (
                     Some(new),
-                    Reply::Stone(StoneResult::Finished {
-                        success: success.into(),
-                        effect,
-                        changed,
-                        slot: slots[0],
-                        item: wire(&new)?,
-                    }),
+                    Reply::Stone(
+                        StoneResult::Finished {
+                            success: success.into(),
+                            effect,
+                            changed,
+                            slot: slots[0],
+                            item: wire(&new)?,
+                        },
+                        notice,
+                    ),
                 )
             };
             if let Some(item) = new {
@@ -488,6 +502,61 @@ fn upgrade(target: Item, method: u8, inputs: &[Input], bonus: u8) -> Option<rein
     }
 }
 
+fn stone_notice(change: &StoneChange) -> String {
+    let code = change.option_code.as_str();
+    let (stat, unit) = match code {
+        "MATTR_STR" => ("STR", ""),
+        "MATTR_INT" => ("INT", ""),
+        "MATTR_HP" => ("HP", ""),
+        "MATTR_MP" => ("MP", ""),
+        "MATTR_HR" => ("Attack rating", ""),
+        "MATTR_ER" => ("Parry ratio", ""),
+        "MATTR_DUR" => ("Durability", "%"),
+        "MATTR_CRITICAL" => ("Critical", ""),
+        "MATTR_BLOCKRATE" => ("Blocking ratio", ""),
+        "MATTR_EVADE_CRITICAL" => ("Critical parry", ""),
+        "MATTR_EVADE_BLOCK" => ("Blocking parry", ""),
+        "MATTR_REGENHPMP" => ("HP/MP recovery", "%"),
+        "MATTR_RESIST_FROSTBITE" => ("Freezing resistance", "%"),
+        "MATTR_RESIST_BURN" => ("Burn resistance", "%"),
+        "MATTR_RESIST_ESHOCK" => ("Shock resistance", "%"),
+        "MATTR_RESIST_POISON" => ("Poison resistance", "%"),
+        "MATTR_RESIST_ZOMBIE" => ("Zombie resistance", "%"),
+        "MATTR_RESIST_CSMP" => ("Combustion resistance", "%"),
+        "MATTR_RESIST_STUN" => ("Stun resistance", "%"),
+        "MATTR_RESIST_DISEASE" => ("Disease resistance", "%"),
+        "MATTR_RESIST_SLEEP" => ("Sleep resistance", "%"),
+        "MATTR_RESIST_FEAR" => ("Fear resistance", "%"),
+        "MATTR_APE" => ("Assimilation protection", ""),
+        "MATTR_ATHANASIA" => ("Immortal", ""),
+        "MATTR_SOLID" => ("Steady", ""),
+        "MATTR_LUCK" => ("Lucky", ""),
+        "MATTR_ASTRAL" => ("Astral", ""),
+        "NATTR_PA" => ("Physical attack", "%"),
+        "NATTR_MA" => ("Magical attack", "%"),
+        "NATTR_HR" => ("Attack rating", "%"),
+        "NATTR_ER" => ("Parry ratio", "%"),
+        "NATTR_CRITICAL" => ("Critical", "%"),
+        "NATTR_BR" => ("Blocking ratio", "%"),
+        "NATTR_PD" => ("Physical defense", "%"),
+        "NATTR_MD" => ("Magical defense", "%"),
+        "NATTR_PAR" => ("Physical absorption", "%"),
+        "NATTR_MAR" => ("Magical absorption", "%"),
+        "NATTR_PASTR" | "NATTR_PDSTR" => ("Physical reinforce", "%"),
+        "NATTR_MAINT" | "NATTR_MDINT" => ("Magical reinforce", "%"),
+        _ => (code.strip_prefix("MATTR_").unwrap_or(code), ""),
+    };
+    let (before, after) = (change.before, change.after);
+    let sign = if code.starts_with("NATTR_") { "" } else { "+" };
+    if before == 0 && sign == "+" {
+        format!("{stat} +{after}{unit} success!")
+    } else if before == after {
+        format!("{stat} success! Unchanged at {sign}{after}{unit}.")
+    } else {
+        format!("{stat} success! Changed from {stat} {sign}{before}{unit} to {stat} {sign}{after}{unit}.")
+    }
+}
+
 fn stone(mut target: Item, method: u8, inputs: &[Input]) -> Option<(Item, bool, Option<StoneChange>)> {
     let material = inputs.first()?.1;
     let TypeId(3, 3, 11, kind) = material.reference.common.type_id else {
@@ -517,6 +586,80 @@ fn stone(mut target: Item, method: u8, inputs: &[Input]) -> Option<(Item, bool, 
         }
     }
     Some((target, result.success, result.changed))
+}
+
+#[test]
+fn stone_notice_identifies_new_lower_higher_and_equal_values() {
+    let text = |code: &str, before, after| stone_notice(&StoneChange { option_code: code.into(), before, after });
+    assert_eq!(text("MATTR_INT", 0, 7), "INT +7 success!");
+    assert_eq!(text("MATTR_INT", 3, 1), "INT success! Changed from INT +3 to INT +1.");
+    assert_eq!(text("MATTR_STR", 1, 3), "STR success! Changed from STR +1 to STR +3.");
+    assert_eq!(text("MATTR_STR", 3, 3), "STR success! Unchanged at +3.");
+    assert_eq!(
+        text("NATTR_PA", 0, 100),
+        "Physical attack success! Changed from Physical attack 0% to Physical attack 100%."
+    );
+}
+
+#[tokio::test]
+#[ignore = "requires SILKROAD_TEST_DATABASE_URL and SILKROAD_MEDIA_PK2, temporary tables only"]
+async fn stone_feedback_matches_saved_int_and_str_on_plus_five_gear() -> Result<(), sqlx::Error> {
+    use silkroad_game_base::ChangeTracked;
+
+    let pool = checkout::merchant_test_pool().await?;
+    sqlx::query("INSERT INTO characters VALUES (1,5,NULL,0)").execute(&pool).await?;
+    stones::load_test_catalog();
+    let items = crate::world::packed_test_items();
+    for code in ["MATTR_INT", "MATTR_STR"] {
+        let stone = items.iter().find(|s| {
+            s.common.service && s.common.type_id == TypeId(3, 3, 11, 1)
+                && s.params[0] == 1 && s.stone_option.as_deref() == Some(code)
+        }).unwrap();
+        let mut weapon = Item {
+            reference: items.find_id(71).unwrap(),
+            type_data: ItemTypeData::Equipment { upgrade_level: 5, durability: Some(24) },
+            variance: Some(0),
+            magic: [0; 11],
+            advanced: 0,
+            sockets: [-1; 3],
+        };
+        for _ in 0..2 {
+            let before = (weapon.magic[0] >> 32) as u32;
+            let mut bag = PlayerInventory::for_test(45);
+            bag.put_item_at(MainInventorySlot::from_raw(17).unwrap(), weapon).unwrap();
+            for (slot, reference) in [(18, stone), (19, items.find_id(40968).unwrap())] {
+                let reagent = Item {
+                    reference,
+                    type_data: ItemTypeData::Consumable { amount: 2 },
+                    variance: None,
+                    magic: [0; 11],
+                    ..weapon
+                };
+                bag.put_item_at(MainInventorySlot::from_raw(slot).unwrap(), reagent).unwrap();
+            }
+            sqlx::query("DELETE FROM pg_temp.character_items").execute(&pool).await?;
+            crate::comp::inventory::save_inventory(&pool, 1, &bag.changes(), None).await?;
+            let mut draft = checkout::Draft::new(&bag, GoldPouch::new(0));
+            let Reply::Stone(
+                StoneResult::Finished { success: 1, slot: 17, effect: 2, changed: Some(change), item },
+                Some(line),
+            ) = prepare(&mut draft, Operation::Stone, 4, &[17, 18, 19], 0).unwrap()
+            else { panic!("expected a detailed stone result") };
+            let packed = item.equipment.magic[0].packed;
+            assert_eq!(change, StoneChange { option_code: code.into(), before, after: (packed >> 32) as u32 });
+            assert_eq!(line, stone_notice(&change));
+            assert!(!line.contains("+5"));
+            checkout::persist_test_draft(&pool, &bag, &mut draft).await?;
+            let saved: (i64, i16, i16, i16) = sqlx::query_as(
+                "SELECT w.magic[1], w.upgrade_level, s.amount, c.amount FROM pg_temp.character_items w
+                 JOIN pg_temp.character_items s USING (character_id) JOIN pg_temp.character_items c USING (character_id)
+                 WHERE w.slot=17 AND s.slot=18 AND c.slot=19",
+            ).fetch_one(&pool).await?;
+            assert_eq!(saved, (packed as i64, 5, 1, 1));
+            weapon.magic[0] = saved.0 as u64;
+        }
+    }
+    Ok(())
 }
 
 #[tokio::test]
@@ -555,7 +698,7 @@ async fn feather_pen_saved_option_matches_the_result_and_spends_one_pen() -> Res
         let mut draft = checkout::Draft::new(&bag, GoldPouch::new(0));
         assert!(prepare(&mut draft, Operation::Stone, 25, &[17, 18, 18], 0).is_err());
         assert!(draft.inventory.changes().is_empty());
-        let Reply::Stone(StoneResult::Finished { success: 1, slot: 17, effect, changed, item }) =
+        let Reply::Stone(StoneResult::Finished { success: 1, slot: 17, effect, changed, item }, None) =
             prepare(&mut draft, Operation::Stone, 25, &[17, 18], 0).unwrap()
         else { panic!("expected a completed pen roll") };
         assert_eq!(item.res_id, 42864);

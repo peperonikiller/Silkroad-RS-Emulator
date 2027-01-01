@@ -325,6 +325,15 @@ impl Catalog {
                 return Some(result);
             }
             result.variance = pack_variance_5bit(variance, attr, rng.random_range(0..32));
+            let quality = |bits| {
+                let roll = silkroad_data::itemdata::unpack_variance_5bit(bits, attr);
+                (u32::from(roll) * 100 + 15) / 31
+            };
+            result.changed = Some(super::StoneChange {
+                option_code: name.into(),
+                before: quality(variance),
+                after: quality(result.variance),
+            });
         } else {
             let option = self.option(name, degree)?;
             if !self.allowed(target, option) {
@@ -347,6 +356,16 @@ impl Catalog {
                 return Some(result);
             }
             let entry = pack(option.id, value);
+            // Capture the requested blue, even when its value stays the same.
+            // Assimilation may also reroll a different slot below.
+            if !option.code.is_ascii() || option.code.len() > 127 {
+                return None;
+            }
+            result.changed = Some(super::StoneChange {
+                option_code: option.code.clone(),
+                before: existing.map_or(0, |i| (magic[i] >> 32) as u32),
+                after: value,
+            });
             target_blue = Some(existing.unwrap_or(magic.len()));
             if let Some(index) = existing {
                 result.magic[index] = entry;

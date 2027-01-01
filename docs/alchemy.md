@@ -12,6 +12,12 @@ During Disjoint the official window tracks the selected bag cells. On 1.711, imm
 
 The server merges elements into existing stacks first. It then prefers empty cells outside the material selection, including any emptied Rondo cells. When space is tight it can still use the selected cells so the same recipes fit. The stale icons can still appear when those cells are the only ones available. Closing and reopening the window clears them. This affects placement only. To check, put two 7101, three 7102 and one 7103 in the first three bag cells, with Void Rondos split into stacks of three and five. Open Y, choose Disjoint and select all three materials. Expect 9 Earth, 6 Water, 9 Fire and 8 Wind, with two Rondos left. Check the selected cells, then log in again and compare the bag.
 
+## Stone feedback
+
+Ordinary magic and protection stones now use B151 effect 02 on success. The code and values come from the targeted MagicOption slot before secondary assimilation. A new option starts at zero. A repeat can raise, lower or preserve the value. The equipment enhancement level is independent of these rolls. White attribute stones keep the native variance reply and report the targeted five-bit quality as a rounded percentage.
+
+After checkout commits, the agent sends only the acting player a 3026 notice with the result. Examples include `INT +7 success!` and `STR success! Changed from STR +3 to STR +1.` Failures, cancellations and rejected checkouts receive no success notice. The official executable controls any additional built-in text in the Y window.
+
 ## Feather Pen of Fortune
 
 When a pen changes one blue option, B151 effect 02 carries a 16-bit byte length and the ASCII option code before the old and new 32-bit values. The 1.696 reader at 00D9B5A0 calls the string reader at 00D97DE0, which consumes at most 127 bytes of text. Omitting the string shifts the slot and equipment fields. The agent uses the selected MagicOption code, for example `MATTR_STR`. The precise option label displayed by the client remains unverified. An unchanged roll keeps effect 01 without these extra fields.
