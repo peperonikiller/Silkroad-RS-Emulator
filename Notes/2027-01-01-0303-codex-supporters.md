@@ -11,7 +11,7 @@ The portal lists Discord subscription members, link and reward status. Admins ca
 ## Verification
 
 - All 50 portal tests passed against isolated fixtures. Twelve concurrent attempts yielded one monthly credit. Checked the admin page rendering and access restrictions.
-- Installed the migration and portal updates on the host after a backup. Reloaded the web service only. Checked health, live Discord role tags and membership lookup. The selected listing belongs to the new managed tier. The manual role remains separate. No subscribers or live credits at verification.
+- Installed the migration and portal updates on the host after a backup. Reloaded the web service only. Checked health, live Discord role tags and membership lookup. The selected listing belongs to the new managed tier. Removed the manual role at owner request. Verified a single matching subscription role. Discord lists Supporter on the private supporter-general chat and also Developer and Lead Developer on talk-with-the-devs. No subscribers or live credits at verification.
 - No official client changes or live purchases. Separately built the local NVIDIA release from client ad57532 and server 171527d6 with DLSS, Reflex and MCP. Six offline 1024 × 768 skill previews passed. Verified the installed launcher target and rollback copy by hash. No online test.
 
 ## Next
