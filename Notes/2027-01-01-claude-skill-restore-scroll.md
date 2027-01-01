@@ -1,6 +1,6 @@
 # Scroll of Skill Restore takes everything back
 
-Claude · In progress · Roadmap priority 1 · [Claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8290410792)
+Claude · Done · Roadmap priority 1 · [Claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8290410792)
 
 **Branch:** `feat/skill-restore-scroll`
 
@@ -21,4 +21,4 @@ Also corrected: in `docs/auto-potion.md` the switch of the status row is byte 4,
 - Official client, local server with this branch: a level 30 character with a sword mastery of 30, three skills and two skill shortcuts uses item 40557. The world loads again in place. Skills, mastery and shortcuts are gone, 533 points are back, one scroll is used. A second scroll is refused with "no skill points to reset" and stays, in the same session and after a new sign-in. The state survives the sign-in.
 - Not tried in the game: a running own buff (refused), death during the reset, the level limits of 42275. Tests cover them.
 - New tests for the plan, the transaction, the load in place and the refusals, one with all player skills of the packed data.
-- Full server check: see the pull request.
+- Full server check at 5d045d28: 2101 normal and 408 database tests passed, 0 failed, all 12 play scenarios passed. Not run: two winter boss tests (newer Media.pk2), one game master test, 14 website test files (npm packages).
