@@ -2,6 +2,7 @@ import {randomUUID} from "node:crypto";
 import {readFile,readdir,writeFile,rename,unlink} from "node:fs/promises";
 import {join} from "node:path";
 import {requireThat} from "./accounts.mjs";
+import {uploads} from "./upload.mjs";
 
 const bot="RustyRoadBot", source=bot+"-Source", launcher="RustyRoad-Launcher";
 const legacy=[launcher+"-Patcher","Rusty-Multi-client"];
@@ -38,6 +39,7 @@ export function downloadManager(dir){
         return entries.filter(f=>f.isFile()).map(f=>f.name).sort((a,b)=>b.localeCompare(a,"en",{numeric:true}));
     }
     async function snapshot(){
+        await pending;
         const [{revision,items},files]=await Promise.all([read(),scan()]);
         const rows=[],selected=[];
         const hasLauncher=files.some(f=>matches(launcher,f));
@@ -74,15 +76,37 @@ export function downloadManager(dir){
         }finally{await unlink(temp).catch(()=>{})}
         return {product,hidden:value.hidden,pin:value.pin};
     }
+    function enqueue(task){
+        const run=pending.then(task);
+        pending=run.catch(()=>{});
+        return run;
+    }
+    const receive=uploads(dir,(session,install)=>enqueue(async()=>{
+        const current=await read();
+        const {product,revision}=session;
+        requireThat(current.revision===revision,"Another admin saved changes. Refresh before uploading.",409);
+        const key=product===source?bot:product;
+        const settings=current.items[key]??{hidden:false,pin:"",title:"",description:""};
+        return install(async name=>{
+            const result=await save({...settings,revision,product:key,pin:product===source?settings.pin:name});
+            return {...result,uploaded:name};
+        });
+    }));
+    async function upload(user,meta,body){
+        requireThat(user?.admin===true,"Administrator required.",403);
+        requireThat(products.includes(meta.product)||meta.product===source,"Unknown product.");
+        if(Number(meta.offset)===0){
+            requireThat((await read()).revision===meta.revision,"Refresh Downloads before uploading.",409);
+        }
+        return receive(user,meta,body);
+    }
     async function manage(user,body){
         requireThat(user?.admin===true,"Administrator required.",403);
         if(body===undefined){
             const {revision,rows}=await snapshot();
             return {revision,rows};
         }
-        const run=pending.then(()=>save(body));
-        pending=run.catch(()=>{});
-        return run;
+        return enqueue(()=>save(body));
     }
-    return {snapshot,manage};
+    return {snapshot,manage,upload};
 }

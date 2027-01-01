@@ -101,7 +101,9 @@ export async function site({agent,settings,root,dir,observe,reply,jsonBody,mailA
             limit("mall-icon:"+ip,1800);
             return mall.icon(Number(query.get("id")));
         }
-        limit("req:"+ip,600);
+        // A single 128 MiB ZIP can take 586 requests through the proxy.
+        if(path==="download-upload"&&posted)limit("upload:"+ip,1500);
+        else limit("req:"+ip,600);
         const windowId=req.headers["x-rusty-window"];
         const inGame=path==="lamp" && windowId!==undefined;
         if(inGame){
@@ -137,6 +139,16 @@ export async function site({agent,settings,root,dir,observe,reply,jsonBody,mailA
             if(request.action==="save")await history.record(u,
                 `Drop #${request.monster} item #${request.item} changed from ${request.previous} to ${request.ppm} ppm`);
             return data;
+        }
+        if(path==="download-upload"){
+            requireThat(u?.admin===true&&!inGame,"Administrator required.",403);
+            requireThat(posted&&req.headers["content-type"]==="application/zip","ZIP required.");
+            res.setHeader("Cache-Control","private, no-store");
+            const meta=Object.fromEntries(query);
+            if(Number(meta.offset)===0)limit("download-start:"+u.id,12);
+            const saved=await extra.uploadDownload(u,meta,req);
+            if(saved.uploaded)await history.record(u,"Download uploaded",saved.uploaded);
+            return saved;
         }
         if(path==="download-settings"){
             requireThat(u?.admin===true&&!inGame,"Administrator required.",403);

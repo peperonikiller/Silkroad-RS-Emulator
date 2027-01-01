@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {mkdtemp,mkdir,writeFile,unlink,rm} from "node:fs/promises";
+import {mkdtemp,mkdir,writeFile,unlink,rm,readdir} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {extras} from "./extras.mjs";
@@ -81,4 +81,65 @@ test("bot source follows the pinned binary, bridge remains private",async t=>{
     await api.manageDownloads(admin,await edit(bot,{hidden:true}));
     assert.deepEqual(await api.releases(),[]);
     await assert.rejects(api.send(bot+"-Source-1.0.zip",{}),{status:404});
+});
+
+// One small deflated readme, and a second archive containing ../oops.txt.
+const archive=Buffer.from("UEsDBBQAAAAIACWEIV7mUVrzCwAAAAkAAAAKAAAAcmVhZG1lLnR4dAsqLS6pDMpPTAEAUEsBAhQAFAAAAAgAJYQhXuZRWvMLAAAACQAAAAoAAAAAAAAAAAAAAIABAAAAAHJlYWRtZS50eHRQSwUGAAAAAAEAAQA4AAAAMwAAAAAA","base64");
+const unsafe=Buffer.from("UEsDBBQAAAAIACWEIV7mUVrzCwAAAAkAAAALAAAALi4vb29wcy50eHQLKi0uqQzKT0wBAFBLAQIUABQAAAAIACWEIV7mUVrzCwAAAAkAAAALAAAAAAAAAAAAAACAAQAAAAAuLi9vb3BzLnR4dFBLBQYAAAAAAQABADkAAAA0AAAAAAA=","base64");
+const actor={admin:true,id:123};
+function releaseMeta(changes={}){
+    return {product:"RustyRoadBot",revision:"initial",version:"1.0.2",offset:0,size:archive.length,...changes};
+}
+
+test("upload with source pins the exact version, keeps the old ZIP and supports rollback",async t=>{
+    const previous="RustyRoadBot-2.10.1.zip";
+    const {api,edit}=await fixture(t,previous);
+    const src=await api.uploadDownload(actor,releaseMeta({product:"RustyRoadBot-Source"}),[archive]);
+    assert.equal(src.uploaded,"RustyRoadBot-Source-1.0.2.zip");
+    assert.deepEqual((await api.releases()).map(x=>x.name),[previous]);
+    const meta=releaseMeta({revision:(await edit("RustyRoadBot")).revision});
+    await api.uploadDownload(actor,meta,[archive]);
+    const files=await api.releases();
+    assert.deepEqual(files.map(x=>x.name),["RustyRoadBot-1.0.2.zip",src.uploaded]);
+    assert.equal(files[0].size,archive.length);
+    await assert.rejects(api.uploadDownload(actor,meta,[archive]),{status:409});
+    await assert.rejects(api.uploadDownload(actor,{...meta,revision:(await edit("RustyRoadBot")).revision},[archive]),{status:409});
+    await api.manageDownloads(admin,await edit("RustyRoadBot",{pin:previous}));
+    assert.deepEqual((await api.releases()).map(x=>x.name),[previous]);
+});
+
+test("rejects non-admin writes, unsafe names, bad data, oversize and damaged ZIPs",async t=>{
+    const {api,folder}=await fixture(t);
+    for(const user of [null,{id:2,admin:false},{id:2,admin:"true"}])
+        await assert.rejects(api.uploadDownload(user,releaseMeta(),[archive]),{status:403});
+    for(const changes of [{product:"../outside"},{version:"../a"},{version:"01.2.zip"}])
+        await assert.rejects(api.uploadDownload(actor,releaseMeta(changes),[archive]),{status:400});
+    const corrupt=Buffer.from(archive);
+    corrupt[44]^=1;
+    for(const data of [archive.subarray(0,100),unsafe,corrupt,Buffer.from("PK")])
+        await assert.rejects(api.uploadDownload(actor,releaseMeta({size:data.length}),[data]),{status:400});
+    await assert.rejects(api.uploadDownload(actor,releaseMeta({size:129*1024*1024}),[]),{status:413});
+    await assert.rejects(api.uploadDownload(actor,releaseMeta(),[archive,archive]),{status:413});
+    assert.deepEqual(await readdir(folder),[]);
+});
+
+test("chunks are private to the uploading admin, ordered, and never unhide a listing",async t=>{
+    const {api,edit}=await fixture(t);
+    await api.manageDownloads(admin,await edit("RustyRoadBot",{hidden:true}));
+    const size=224*1024,part=Buffer.alloc(size);
+    const meta=releaseMeta({revision:(await edit("RustyRoadBot")).revision,size:size+archive.length});
+    // Prefix a ZIP and update the two absolute offsets.
+    const tail=Buffer.from(archive);
+    tail.writeUInt32LE(size,tail.indexOf("PK\x01\x02")+42);
+    tail.writeUInt32LE(size+51,tail.length-6);
+    const start=await api.uploadDownload(actor,meta,[part]);
+    assert.equal(start.next,size);
+    assert.deepEqual(await api.releases(),[]);
+    const finish={...meta,offset:size,token:start.token};
+    await assert.rejects(api.uploadDownload({...actor,id:2},finish,[tail]),{status:409});
+    await assert.rejects(api.uploadDownload(actor,{...finish,offset:1},[tail]),{status:409});
+    const done=await api.uploadDownload(actor,finish,[tail]);
+    assert.equal(done.hidden,true);
+    assert.deepEqual(await api.releases(),[]);
+    assert.equal((await edit("RustyRoadBot")).pin,done.uploaded);
 });
