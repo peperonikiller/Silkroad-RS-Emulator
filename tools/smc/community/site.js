@@ -335,10 +335,10 @@ async function render(){
         const identity=await api("me");
         if(n!==sequence)return;
         ({user,mail,local,discord}=identity);
-        if(!user&&["moderation","review","history","account","botting","security","new","silk","mall","notices","sender","verify","player","guild"].includes(page))page="login";
+        if(!user&&["moderation","review","history","account","botting","security","new","silk","supporters","mall","notices","sender","verify","player","guild"].includes(page))page="login";
         if(user&&["login","signup","link"].includes(page))page="account";
         appearance();access(page);localize($("access"));
-        const handlers={botting:id=>roadBot.view(Number(id),{api,e,num,btn,translate}),moderation,review:(id,page)=>topic(id,page,true),history:activity,mall,silk,notices,downloads,player:profilePage,guild:guildPage,home,stats,events,uniques,rankings,forum,new:editor,topic:(id,page)=>topic(id,page),account,security,sender};
+        const handlers={botting:id=>roadBot.view(Number(id),{api,e,num,btn,translate}),moderation,review:(id,page)=>topic(id,page,true),history:activity,mall,silk,supporters,notices,downloads,player:profilePage,guild:guildPage,home,stats,events,uniques,rankings,forum,new:editor,topic:(id,page)=>topic(id,page),account,security,sender};
         const view=Object.hasOwn(handlers,page)?await handlers[page](a,b,filters):["login","signup","link","forgot","reset","verify"].includes(page)?auth(page,a):await home();
         if(n!==sequence)return;
         main.innerHTML=view;if(page==="botting")roadBot.mount(main);if(page==="player")main.querySelector("h1")?.setAttribute("translate","no");localize(main);badges();mountCommunity();
@@ -369,10 +369,12 @@ document.addEventListener("submit",async ev=>{
             toast("Changes saved.");await render();return;
         }
         if(action==="silk"||action==="mall"){
-            const premium=b.currency==="premium"||b.op==="rate",amount=Number(b.units),cost=num(amount)+" "+translate(premium?"Premium Silk":"Normal Silk");
-            const prompt=b.op==="rate"?"Set the hourly reward to "+cost+"?":b.op==="grant"?"Give "+cost+" to the account of "+b.target+"?":
+            const premium=b.currency==="premium",amount=Number(b.units),cost=num(amount)+" "+translate(premium?"Premium Silk":"Normal Silk");
+            const prompt=b.op==="supporter_rate"?(b.listing&&amount?"Award "+cost+" per UTC month to linked members of "+f.elements.listing.selectedOptions[0].text+" starting with the next sync?":"Save "+cost+" per month with payouts paused?"):
+                b.op==="rate"?"Set the hourly reward to "+cost+(Number(b.afk_minutes)?" with a "+b.afk_minutes+" minute AFK timeout?":" with AFK detection off?"):b.op==="grant"?"Give "+cost+" to the account of "+b.target+"?":
                 message("Spend {0} on {1} for {2}?",cost,f.closest("article").querySelector("h2").textContent,user.username);
             if(!confirm(prompt))return;
+            if(b.op==="rate")b.afk_minutes=Number(b.afk_minutes);
             await api(action,{...b,units:amount,premium,id:Number(b.id),ref:Number(b.ref)});
             toast(action==="mall"?"Purchased. Open the Item Chest in game.":"Silk settings saved.");
             await render();return;
@@ -406,7 +408,7 @@ document.addEventListener("submit",async ev=>{
         if(action==="discord/start"){location.assign(data.url);return}
         if(action==="discord/unlink"){toast("Discord unlinked.");await render();return}
         if(action==="passcode"){toast("Login code settings saved.");await render();return}
-        if(action==="login" && (location.hash.startsWith("#mall") || location.hash==="#new/bugs" || location.hash==="#silk" || location.hash==="#sender" || location.hash.startsWith("#verify/")))render();
+        if(action==="login" && (location.hash.startsWith("#mall") || location.hash==="#new/bugs" || location.hash==="#silk" || location.hash==="#supporters" || location.hash==="#sender" || location.hash.startsWith("#verify/")))render();
         else if(action==="thread")go("#topic/"+data.id);
         else if(action==="reply"){toast("Reply posted.");render()}
         else if(action==="forgot"){toast("If this email is confirmed, a reset link will arrive shortly.");go("#login")}
@@ -489,7 +491,9 @@ document.addEventListener("change",async ev=>{
 
 async function downloads(){
     const files=await api("downloads");
+    const botSource=files.find(f=>f.product==="RustyRoadBot-Source");
     const products={
+        RustyRoadBot:["RustyRoadBot","RustyRoad’s official bot for the iSRO client. Extract the ZIP into its own folder and run RustyRoadBot.exe."],
         "RustyRoad-Global":["RustyRoad Global 1.696","Full Windows client with Silkroad.exe and the RustyRoad icon. Extract into a new folder, open Silkroad.exe, let it update and press Start. No separate launcher download needed."],
         "RustyRoad-Launcher":["RustyRoad Launcher","Launcher only for an existing Global 1.696 installation. RustyRoad and localhost share all five game archives."],
         "Rusty-Development-Bridge":["Development Bridge · Admin only","Windows MCP tools for a dedicated local test client. Read START-HERE.txt before pairing. Requires Python and a loopback server."],
@@ -498,13 +502,15 @@ async function downloads(){
         "Rusty-Multi-client":["Rusty Multi-client","Extract the launcher beside sro_client.exe in your game folder. See START-HERE.txt for setup."],
         RustyRoad:["RustyRoad","Extract the archive before starting the launcher."]
     };
-    return heading("Downloads","RustyRoad · Windows")+files.map(f=>{
+    return heading("Downloads","RustyRoad · Windows")+files.filter(f=>f.product!=="RustyRoadBot-Source").map(f=>{
         const patcher=f.product==="RustyRoad-Launcher-Patcher";
-        const version=/^(?:RustyRoad-Launcher(?:-Patcher)?|Rusty-Development-Bridge)-(\d+\.\d+\.\d+)\.zip$/i.exec(f.name)?.[1];
+        const version=/^(?:RustyRoad-Launcher(?:-Patcher)?|Rusty-Development-Bridge|RustyRoadBot)-(\d+\.\d+\.\d+)\.zip$/i.exec(f.name)?.[1];
         return `<article class="card release"><div class="spread">
         <div><h2>${e(products[f.product][0])}${version?" "+e(version):""}</h2><small>${e(f.name)} · ${num(f.size)} bytes</small></div>
         <a class="btn" href="/community/download?file=${encodeURIComponent(f.name)}" download>${patcher?"Download patcher":"Download ZIP"} ↓</a></div>
         <p>${e(products[f.product][1])}</p>
+        ${f.product==="RustyRoadBot"?`<p><span>RustyRoadBot is a fork of</span> <a class="link" href="https://github.com/Silkroad-Developer-Community/OasisBot" target="_blank" rel="noopener noreferrer">OasisBot ↗</a>. <span>Originally developed by Niklas Gödde (ngoedde) and Mahmut YILDIRIM (SDClowen).</span> <span>The Silkroad Developer Community maintains OasisBot.</span></p>
+        <p><small>AGPL-3.0 · ${botSource?`<a class="link" href="/community/download?file=${encodeURIComponent(botSource.name)}" download>Download RustyRoadBot source ↓</a>`:"<span>RustyRoadBot source pending</span>"}</small></p>`:""}
         ${f.product==="RustyRoad-Launcher"&&Number(version?.split(".")[0])>=3?`<ol>
             <li>Start with a clean install of SilkroadOnlineGlobal_Official_v1_657.exe.</li>
             <li>Update to Global 1.696 with the original Silkroad.exe and close it. If unavailable, use the full client ZIP above.</li>
@@ -513,9 +519,9 @@ async function downloads(){
             <li>Use Start another client for extra windows. Localhost applies to the next window only and shares your graphics settings.</li>
         </ol><p><small>Unsigned Windows launcher. It updates the files in this folder. Keep a separate original if you play elsewhere.</small></p>`:""}
         ${f.product==="RustyRoad-Global"?`<p>Use Start another client for extra windows. Localhost applies to the next window only and shares your graphics settings.</p><p><small>Unsigned Windows launcher. It updates the files in this folder. Keep a separate original if you play elsewhere.</small></p>`:""}
-        ${version==="1.4.0"?`<p>F10 signs you in with your current game character. No website code is needed.</p>`:""}
-        ${version==="1.3.0"?`<p>The button below the minimap now opens Bug reports instead of Facebook. External links open in your default browser. Reapply once to upgrade.</p>`:""}
-        ${version==="1.2.1"?`<p><strong>Upgrading from 1.2.0?</strong> This release fixes the “Please Execute the Silkroad.exe” error when you press Start. Replace the old patcher and apply once. You can skip Restore and keep your server address.</p>`:""}
+        ${patcher&&version==="1.4.0"?`<p>F10 signs you in with your current game character. No website code is needed.</p>`:""}
+        ${patcher&&version==="1.3.0"?`<p>The button below the minimap now opens Bug reports instead of Facebook. External links open in your default browser. Reapply once to upgrade.</p>`:""}
+        ${patcher&&version==="1.2.1"?`<p><strong>Upgrading from 1.2.0?</strong> This release fixes the “Please Execute the Silkroad.exe” error when you press Start. Replace the old patcher and apply once. You can skip Restore and keep your server address.</p>`:""}
         ${patcher?`<p>Close the game and launcher. Extract the ZIP beside <strong>Silkroad.exe</strong>, run the patcher and select <strong>Apply patch</strong>. For RustyRoad, keep the default settings. Open <strong>Silkroad.exe</strong> to update and play.</p>
         <p><small>${["1.3.0","1.4.0"].includes(version)?"Keep the backups for Restore. The patcher is unsigned. Applying it invalidates the publisher signatures on Silkroad.exe and sro_client.exe.":"Keep the backups for Restore. The patcher and patched launcher are unsigned."}</small></p>`:""}
         <small>SHA-256</small><code>${e(f.hash)}</code></article>`;
@@ -589,6 +595,44 @@ document.addEventListener("change",async ev=>{
     }catch(err){f.value="";toast(err.message)}finally{save.disabled=false}
 });
 
+async function supporters(){
+    const w=await api("supporters");
+    const tier=id=>w.tiers.find(t=>t.id===id);
+    const selected=tier(w.listing);
+    const status=!w.observed?"Discord sync is unavailable. Rewards wait for a fresh member list.":
+        !w.tiers.length?"No Discord subscription tiers found. Once Discord approves a Supporter tier, refresh this page and select the tier here.":
+        w.listing&&!selected?"The saved tier is unavailable. Rewards are paused.":
+        selected&&w.units?"Active · "+num(w.units)+" Premium Silk per month for "+e(selected.name):"Rewards paused";
+    const choice=(id,label)=>`<option value="${e(id)}"${id===w.listing?" selected":""}>${e(label)}</option>`;
+    const settings=form("silk",hidden("op","supporter_rate")+hidden("request",crypto.randomUUID())+hidden("currency","premium")+
+        '<label>Discord subscription tier<select name="listing">'+choice("","None · Pause rewards")+
+        (w.listing&&!selected?choice(w.listing,"Unavailable · "+w.listing):"")+
+        w.tiers.map(t=>choice(t.id,t.name+" · "+t.id)).join("")+'</select></label>'+
+        input("Premium Silk per month","units","number",'min="0" max="1000000" step="1" value="'+w.units+'"'),
+        "Save monthly reward");
+    const row=m=>{
+        const result=m.credited_at?(m.current_account?num(m.units)+" Premium Silk · "+when(m.credited_at):"Already credited before relinking"):
+            !m.subscriptions.includes(w.listing)?"No reward for this tier":!w.units?"Paused":!m.username?"Link required":"Awaiting credit";
+        return `<tr><td><bdi translate="no">@${e(m.name)}</bdi><br><small>${e(m.id)}</small></td>
+            <td>${m.subscriptions.map(id=>e(tier(id).name)).join(", ")}</td>
+            <td><bdi translate="no">${e(m.username||"Unlinked")}</bdi></td><td>${result}</td></tr>`;
+    };
+    return heading("Supporters","Administration",btn("Admin portal","/admin"))+`
+        <div class="columns"><article class="card"><h2>Monthly reward</h2>${settings}</article>
+        <article class="card"><h2>Discord membership</h2><p><strong>${status}</strong></p>
+        <p>Only Discord subscription roles count. Choose the paid Supporter tier. Discord handles billing.</p>
+        <p>Linked accounts receive one credit per UTC calendar month on the next successful sync. Changing the amount leaves existing credits alone. Set zero to pause.</p>
+        ${btn("Hourly rewards","#silk")}
+        ${!w.tiers.length?link("Discord setup guide","https://creator-support.discord.com/hc/en-us/articles/10423011974551-Server-Shop-For-Server-Owners-and-Admins"):""}</article></div>
+        <article class="card panelgap"><div class="spread"><h2>Current subscribers${w.observed?" · "+num(w.members.length):""}</h2>${btn("Refresh","#supporters")}</div>
+        <p>${w.observed?"Discord checked "+when(w.observed)+" · Syncs every minute.":"Waiting for Discord."}</p>
+        <div class="auditScroll"><table class="auditTable"><thead><tr><th>Discord</th><th>Tier</th><th>Game account</th><th>This month</th></tr></thead>
+        <tbody>${w.members.map(row).join("")||'<tr><td colspan="4">'+(w.observed?"No current subscribers.":"Subscriber list unavailable.")+'</td></tr>'}</tbody></table></div></article>`;
+}
+function silkCurrency(premium){
+    return '<label>Currency<select name="currency"><option value="normal">Normal Silk</option><option value="premium"'+
+        (premium?" selected":"")+'>Premium Silk</option></select></label>';
+}
 async function silk(){
     const w=await api("silk");
     const amt=(label,min,init="")=>input(label,"units","number",'min="'+min+'" max="1000000" step="1" value="'+init+'"');
@@ -596,10 +640,12 @@ async function silk(){
     <article class="card"><h2>Grant Silk</h2><p>The balance belongs to every character on this account.</p>
     ${form("silk",hidden("op","grant")+hidden("request",crypto.randomUUID())+
     input("Exact character name","target","text",'maxlength="40" autocomplete="off"')+
-    '<label>Currency<select name="currency"><option value="normal">Normal Silk</option><option value="premium">Premium Silk</option></select></label>'+
+    silkCurrency(false)+
     amt("Amount",1),"Review grant")}</article>
-    <article class="card"><h2>Online rewards</h2><p>Accounts earn Premium Silk every 60 minutes in the world. Progress carries across logins. Set zero to pause.</p>
-    ${form("silk",hidden("op","rate")+hidden("request",crypto.randomUUID())+amt("Premium Silk per hour",0,w.hourly),"Save hourly rate")}</article></div>`;
+    <article class="card"><h2>Online rewards</h2><p>Accounts earn Silk every 60 active minutes. Set the hourly rate to zero to pause all rewards. Inactivity pauses progress without disconnecting players or closing stalls. A timeout of zero disables AFK detection.</p>
+    ${form("silk",hidden("op","rate")+hidden("request",crypto.randomUUID())+silkCurrency(w.hourly_premium)+amt("Silk per hour",0,w.hourly)+
+    input("AFK timeout (minutes)","afk_minutes","number",'required min="0" max="1440" step="1" value="'+w.afk_minutes+'"'),"Save hourly rate")}
+    <p>${link("Manage monthly Supporter rewards","#supporters")}</p></article></div>`;
 }
 async function mall(currency="normal",category="all"){
     const w=await api("mall");
@@ -612,7 +658,7 @@ async function mall(currency="normal",category="all"){
     return heading("Item Mall","Account shop",user.admin?btn("Manage Silk","#silk"):"")+`
     <section class="card"><div class="spread"><div class="buttons">
     ${btn(num(w.normal)+" "+translate("Normal Silk"),"#mall/normal",!premium)}${btn(num(w.premium)+" "+translate("Premium Silk"),"#mall/premium",premium)}</div>
-    <small>${w.hourly?num(w.hourly)+" "+translate("Premium Silk / hour")+" · "+Math.floor(w.seconds/60)+" "+translate("of 60 minutes"):"Hourly rewards paused"}</small></div>
+    <small>${w.hourly?num(w.hourly)+" "+translate(w.hourly_premium?"Premium Silk / hour":"Normal Silk / hour")+" · "+Math.floor(w.seconds/60)+" "+translate("of 60 minutes")+(w.afk_minutes?" · AFK after "+w.afk_minutes+" min":""):"Hourly rewards paused"}</small></div>
     <p>${btn("Magic Lamp · Buy a Cleaner for 10 Premium Silk","/genie")} · Each wish costs one Cleaner.</p>
     <p>F10 signs you in with your current game character. No website code is needed.</p>
     <p>Purchases go to your account’s Item Chest in game. Reopen the chest to collect them.</p>
@@ -647,7 +693,7 @@ async function activity(filter="all",number="1"){
         delta("Level",r.old_level,r.new_level);
         delta("Skill points",r.old_sp,r.new_sp);
         if(r.item_id!=null)changes.push("+"+num(r.quantity)+" × "+e(Number(r.item_id)===35024?"Specialty Goods Box · Trader pouch":r.item)+" (#"+num(r.item_id)+")");
-        if(r.silk!=null)changes.push((r.kind==="Hourly Silk rate"?"":"+")+num(r.silk));
+        if(r.silk!=null)changes.push((["Hourly Silk rate","Supporter Silk rate"].includes(r.kind)?"":"+")+num(r.silk));
         return `<tr${r.flagged?' class="review"':""}><td>${r.flagged?'<strong>Review</strong><br>':""}${when(r.at_time)}</td>
           <td><bdi>${e(r.operator_name||translate("Not recorded"))}</bdi></td><td><bdi>${e(r.subject||"—")}</bdi></td>
           <td><strong>${e(r.kind)}</strong><div>${changes.join("<br>")}</div></td></tr>`;
@@ -655,7 +701,7 @@ async function activity(filter="all",number="1"){
     const go=n=>"#history/"+(large?"large":gm?"gm":"all")+"/"+n;
     return heading("Admin history","Administration",btn("Admin portal","/admin"))+
       tabs({all:"All activity",gm:"GM commands",large:"Flagged changes"},large?"large":gm?"gm":"all","history")+
-      `<article class="card"><p>Review changes of 10 million gold, 10,000 SP, 10 levels, 100 items or 1,000 Silk and above. Every hourly rate change is flagged.</p>
+      `<article class="card"><p>Review changes of 10 million gold, 10,000 SP, 10 levels, 100 items or 1,000 Silk and above. Every hourly or monthly rate change is flagged.</p>
       <p>GM commands show the account and character. Queued means the game accepted the request. Delivery is not confirmed. Rejected grants, spawns of 10 or more monsters, equipment at +10 or above and grants of 100 or more stat points are also flagged.</p>
       <small>Older character receipts may have no recorded operator. Times are local.</small>
       <div class="auditScroll"><table class="auditTable"><thead><tr><th>Time</th><th>Operator</th><th>Target or details</th><th>Action and result</th></tr></thead>

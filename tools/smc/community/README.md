@@ -37,7 +37,17 @@ For an existing site, apply the console and Silk migrations first. As the databa
 
 History under Community management requires a website admin. Character receipts show committed changes and use a single-use operator binding made before dispatch. Abandoned requests never count as grants. Old receipts without a binding carry no operator. The separate local console has no individual website account. Silk grants and hourly settings attach their target in the same statement as the journal entry. The ledger excludes player purchases and automatic earnings. Administrative actions store event labels and IDs without message bodies, credentials or login email addresses.
 
-Review flags use absolute changes per receipt of at least 10,000,000 gold, 10,000 SP, 10 levels, 100 items or 1,000 Silk, plus all hourly rate changes. Flags are review prompts. They do not block actions or detect split grants. Keep database backups private.
+Review flags use absolute changes per receipt of at least 10,000,000 gold, 10,000 SP, 10 levels, 100 items or 1,000 Silk, plus all hourly and monthly rate changes. Flags are review prompts. They do not block actions or detect split grants. Keep database backups private.
+
+## Supporters and hourly Silk
+
+Apply the game migrations through `20270101034500_silk_afk.sql`. Existing sites with Discord linking should then apply `silk.sql`, `history.sql` and `supporters.sql` together as database owner and reload the portal. Fresh provisioning includes these files. Use the updated game agent to supply idle times to the three-argument `silk_online` function. Existing hourly progress and Premium payouts carry over. Under Admin → Silk choose the currency and rate in effect at hour completion. A zero rate pauses earning. AFK timeout defaults to five minutes. Set it to zero to count all online time. Changing the timeout has no effect on stall or connection lifetime.
+
+The server owner handles eligibility, approval, price and payout setup in Discord. Enable Server Members Intent. In Admin → Supporters, select the actual monthly Discord tier and save a whole Premium Silk amount. No selection or zero pauses payouts. The list includes all Discord subscription tiers and unlinked members. It uses a complete member scan once a minute and discards stale results. The bot checks Discord-managed subscription listing IDs, never role names, boosts or the manual Supporter label. The list shows role membership, not payment amounts, refund history or billing dates.
+
+Each current member with a linked account gets one credit per UTC calendar month at the first successful sync while eligible. This can mean two credits close together across a month boundary. There is no backfill or reversal on cancellation. Both the game account and Discord identity are checked for duplicates, even after relinking or changing the rate. Unlinking does not cancel billing. Confirm the rules and benefit with Discord before enabling. Verify the tier, link status and credit after activation.
+
+Use `SILKROAD_MALL_TEST_DATABASE` with an isolated, migrated and provisioned local test world for `node --test supporters.test.mjs mall.test.mjs`. Use a website-role connection in `RUSTY_PORTAL_TEST_DATABASE` for portal route tests.
 
 ## Bug reports
 
@@ -87,6 +97,6 @@ Enable Server Members Intent in the Discord Developer Portal and grant the bot M
 
 In the local SMC settings directory, create discord-roles-GUILDID.json with the actual guild ID in its filename. Set the JSON keys `members`, `player`, `gm` and `staff` to the respective Discord role IDs as strings. Reload the portal. The file is optional and belongs outside source control. No message content intent is required.
 
-After startup and every 30 seconds after each pass, the bot reconciles human members who have completed screening. Members is automatic. Player mirrors the website link and [GM] mirrors Staff. Assign Staff, Developer, Lead Developer and Supporter manually. Never use the managed labels for privileged access. During downtime role removal waits for the next successful pass. If sync fails, verify names, IDs, permissions and hierarchy. Disabling sync leaves existing assignments in place.
+After startup and every 30 seconds after each pass, the bot reconciles human members who have completed screening. Members is automatic. Player mirrors the website link and [GM] mirrors Staff. Assign Staff, Developer and Lead Developer manually. A manual Supporter label has no effect on paid membership. Never use the managed labels for privileged access. During downtime role removal waits for the next successful pass. If sync fails, verify names, IDs, permissions and hierarchy. Disabling sync leaves existing assignments in place.
 
 Run node --test discord.test.mjs discord-roles.test.mjs against a disposable portal database as described above. Discord replies are mocked. To verify a deployment, link a test account, sign out, sign in with Discord, run /stats from that account, and compare a single Global scroll in game and in #globals. Check that unlinking invalidates the Discord session.

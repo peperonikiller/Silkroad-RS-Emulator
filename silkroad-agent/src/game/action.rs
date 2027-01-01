@@ -250,6 +250,31 @@ pub(super) fn debuff_threat(source: EntityReference, target: EntityReference, sk
     }
 }
 
+// B070 support casts with no wind-up apply in stride. Do not confuse the
+// buff lifetime or cooldown with its wind-up. Hiding still cancels attacks.
+fn mobile_buff(skill: &RefSkillData) -> bool {
+    skill.is_grass_walk_speed_buff()
+        || (skill.timings.preparation_time == 0 && skill.timings.cast_time == 0
+            && !stealth::SightEffect::is_hiding(skill))
+}
+
+#[test]
+fn instant_imbues_keep_travel_but_prepared_buffs_stop() {
+    use silkroad_data::skilldata::SkillType;
+    let mut skill = super::status::tests::dummy_skill(SkillType::Imbue, vec![]);
+    skill.timings.preparation_time = 0;
+    skill.timings.cast_time = 0;
+    skill.timings.cooldown = 5000;
+    assert!(mobile_buff(&skill));
+    skill.type_ = SkillType::Action;
+    assert!(mobile_buff(&skill));
+    skill.timings.preparation_time = 100;
+    assert!(!mobile_buff(&skill));
+    skill.timings.preparation_time = 0;
+    skill.timings.cast_time = 100;
+    assert!(!mobile_buff(&skill));
+}
+
 // Buffs start only after all target and resource checks succeed. A forced
 // transition also halts continuous movement, which outranks ordinary Idle.
 // Preserve a stationary player's attack goal when applying a weapon imbue.
@@ -269,7 +294,13 @@ fn packed_grass_walk_speed_ranks_keep_moving() {
     for rank in skills.iter() {
         let speed = matches!(rank.group, 260 | 262 | 769);
         assert_eq!(rank.is_grass_walk_speed_buff(), speed, "{}", rank.id);
+        if matches!(rank.type_, silkroad_data::skilldata::SkillType::Imbue)
+            && rank.timings.preparation_time == 0 && rank.timings.cast_time == 0 {
+            // Some socket stone effects also use the Imbue type but grant stealth.
+            assert_eq!(mobile_buff(rank), !stealth::SightEffect::is_hiding(rank), "{}", rank.id);
+        }
         if speed {
+            assert!(mobile_buff(rank));
             counts.0 += 1;
         } else if matches!(rank.group, 261 | 768) {
             counts.1 += 1;
@@ -793,7 +824,7 @@ pub(crate) fn handle_action(
                             position.move_to(dest);
                         }
                         result = ActionType::Teleport { destination: skill_point(dest) };
-                    } else if !skill.is_grass_walk_speed_buff() {
+                    } else if friendly.is_none() || !mobile_buff(skill) {
                         if let (Some(mut mind), Some(mut queue)) = (mind, queue) {
                             // Otherwise the next swing of a running attack would end hiding at once.
                             stop_cast_movement(&mut mind, &mut queue, hiding || moving.contains(event.player));

@@ -72,6 +72,8 @@ impl Event {
 #[derive(Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
 struct Winter {
+    #[serde(default)]
+    snowflake_goal: u64,
     level: u8,
     percent: u32,
     minutes: u32,
@@ -147,6 +149,7 @@ impl Plan {
             && (1..=12).contains(&self.word.len())
             && self.word.bytes().all(|c| letter(c).is_some())
             && matches!(w.level, 110 | 120 | 130 | 140)
+            && w.snowflake_goal <= i32::MAX as u64 && w.snowflake_goal % 10 == 0
             && w.percent == 20
             && w.minutes == 60
             && [DIRTY, CLEAN]
@@ -197,6 +200,7 @@ struct Progress {
     start: i64,
     flakes: u64,
     goal: u64,
+    manual_goal: bool,
     queued: u32,
     // Lifetime credits earned. The number spent lives in character_event_claims
     // in the very transaction that consumes a Dirty Lamp and delivers the clean one.
@@ -207,12 +211,21 @@ struct Progress {
     expired: i64,
 }
 impl Progress {
+    // Remember the source of a saved goal across restarts, so returning to
+    // automatic mode requests a fresh census without resetting the round.
+    fn sync_goal(&mut self, goal: u64) {
+        if goal != 0 || self.manual_goal {
+            self.goal = goal;
+            self.manual_goal = goal != 0;
+        }
+    }
+
     fn advance(&mut self, w: &Winter, now: i64) -> bool {
         if self.goal == 0 || self.flakes < self.goal {
             return false;
         }
         self.flakes -= self.goal;
-        self.goal = 0;
+        self.goal = w.snowflake_goal;
         self.until = now + i64::from(w.minutes) * 60_000;
         if self.remaining == 0 {
             self.remaining = 0b0111;
@@ -333,7 +346,7 @@ impl Seasonal {
         (row.enabled && row.end>chrono::Utc::now().timestamp_millis()).then(||json!({"name":TITLES[i],"key":k,"start":row.start,"end":row.end,"active":self.live&(1<<i)!=0,"chance":row.chance,"gap":row.gap}))
     }).collect();
         json!({"revision":self.plan.revision,"error":self.error,"events":rows,"active":KINDS.iter().enumerate().filter_map(|(i,k)|(self.live&(1<<i)!=0).then_some(*k)).chain(carnival_active.then_some("carnival")).collect::<Vec<_>>(),
-        "goalPerCharacter":GOAL_PER_CHARACTER,"level":self.plan.winter.level,"flakes":p.flakes,"goal":p.goal,"until":p.until,"clears":p.clears,"bosses":p.remaining.count_ones(),"percent":self.plan.winter.percent,"minutes":self.plan.winter.minutes,"boxes":self.plan.boxes,"word":self.plan.word})
+        "snowflakeGoal":self.plan.winter.snowflake_goal,"goalPerCharacter":GOAL_PER_CHARACTER,"level":self.plan.winter.level,"flakes":p.flakes,"goal":p.goal,"until":p.until,"clears":p.clears,"bosses":p.remaining.count_ones(),"percent":self.plan.winter.percent,"minutes":self.plan.winter.minutes,"boxes":self.plan.boxes,"word":self.plan.word})
     }
     fn reload(&mut self, dir: &std::path::Path) -> Result<(), String> {
         let path = dir.join("seasonal.json");
@@ -546,7 +559,11 @@ pub(super) fn tick(
         }
         let s = &mut *s;
         let w = &s.plan.winter;
-        if s.progress.goal == 0 {
+        s.progress.sync_goal(w.snowflake_goal);
+        if s.progress.manual_goal {
+            // Never let a late census overwrite an admin change.
+            *census = Census::default();
+        } else if s.progress.goal == 0 {
             use tokio::sync::oneshot::error::TryRecvError;
             if let Some(rx) = &mut census.result {
                 match rx.try_recv() {
@@ -970,6 +987,26 @@ mod tests {
         assert_eq!(p.costs(2).len(), 4);
         assert_eq!(letter(b'P'), None);
     }
+    #[test]
+    fn manual_goal_preserves_progress_and_can_return_to_census_after_restart() {
+        let mut w = Plan::default().winter;
+        let mut p = Progress { goal: 21_000, flakes: 150, ..Default::default() };
+        p.sync_goal(0);
+        assert_eq!(p.goal, 21_000);
+        w.snowflake_goal = 200;
+        p.sync_goal(w.snowflake_goal);
+        assert_eq!((p.flakes, p.goal), (150, 200));
+        assert!(!p.advance(&w, 1));
+        w.snowflake_goal = 100;
+        p.sync_goal(w.snowflake_goal);
+        assert!(p.advance(&w, 2));
+        assert_eq!((p.flakes, p.goal, p.remaining), (50, 100, 7));
+        let mut saved: Progress = serde_json::from_slice(&serde_json::to_vec(&p).unwrap()).unwrap();
+        saved.sync_goal(0);
+        assert_eq!((saved.goal, saved.flakes, saved.remaining, saved.until), (0, 50, 7, p.until));
+        assert!(!saved.advance(&w, 3));
+    }
+
     #[test]
     fn gauge_waits_for_commit_and_princess_joins_on_fifth_clear() {
         let mut app = App::new();

@@ -287,6 +287,12 @@ Item name or code|Eşya adı veya kodu|Name oder Code|Nombre o código|اسم ا
 No active offers.|Aktif teklif yok.|Keine aktiven Angebote.|No hay ofertas activas.|لا توجد عروض متاحة.
 Download patcher ↓|Yama aracını indir ↓|Patcher herunterladen ↓|Descargar parcheador ↓|تنزيل أداة التحديث ↓
 Download ZIP ↓|ZIP indir ↓|ZIP herunterladen ↓|Descargar ZIP ↓|تنزيل ZIP ↓
+RustyRoad’s official bot for the iSRO client. Extract the ZIP into its own folder and run RustyRoadBot.exe.|RustyRoad’un iSRO istemcisi için resmi botu. ZIP dosyasını ayrı bir klasöre çıkarın ve RustyRoadBot.exe dosyasını çalıştırın.|RustyRoads offizieller Bot für den iSRO-Client. Entpacke die ZIP-Datei in einen eigenen Ordner und starte RustyRoadBot.exe.|El bot oficial de RustyRoad para el cliente de iSRO. Extrae el ZIP en una carpeta aparte y ejecuta RustyRoadBot.exe.|بوت RustyRoad الرسمي لعميل iSRO. فك ضغط ملف ZIP في مجلد منفصل وشغّل RustyRoadBot.exe.
+RustyRoadBot is a fork of|RustyRoadBot’un temel aldığı proje|RustyRoadBot ist ein Fork von|RustyRoadBot es una bifurcación de|RustyRoadBot نسخة متفرعة من
+Originally developed by Niklas Gödde (ngoedde) and Mahmut YILDIRIM (SDClowen).|İlk geliştiriciler Niklas Gödde (ngoedde) ve Mahmut YILDIRIM (SDClowen).|Ursprünglich entwickelt von Niklas Gödde (ngoedde) und Mahmut YILDIRIM (SDClowen).|Desarrollado originalmente por Niklas Gödde (ngoedde) y Mahmut YILDIRIM (SDClowen).|طوّر النسخة الأصلية Niklas Gödde (ngoedde) وMahmut YILDIRIM (SDClowen).
+The Silkroad Developer Community maintains OasisBot.|OasisBot’un bakımını Silkroad Developer Community üstleniyor.|Die Silkroad Developer Community pflegt OasisBot.|Silkroad Developer Community se encarga del mantenimiento de OasisBot.|يتولى فريق Silkroad Developer Community صيانة OasisBot.
+RustyRoadBot source pending|RustyRoadBot kaynak kodu henüz yayımlanmadı|Quellcode für RustyRoadBot noch ausstehend|Código fuente de RustyRoadBot pendiente de publicación|كود RustyRoadBot المصدري بانتظار النشر
+Download RustyRoadBot source ↓|RustyRoadBot kaynak kodunu indir ↓|RustyRoadBot-Quellcode herunterladen ↓|Descargar código fuente de RustyRoadBot ↓|تنزيل كود RustyRoadBot المصدري ↓
 RustyRoad Press Kit|RustyRoad Basın Kiti|RustyRoad Pressemappe|Kit de prensa de RustyRoad|الحزمة الإعلامية لـ RustyRoad
 72 loading screens, ultrawide wallpapers, launcher artwork, icons and the RustyRoad wordmark.|72 yükleme ekranı, ultra geniş duvar kâğıtları, başlatıcı görselleri, simgeler ve RustyRoad logosu.|72 Ladebilder, ultrabreite Hintergrundbilder, Launcher-Grafiken, Symbole und das RustyRoad-Logo.|72 pantallas de carga, fondos panorámicos, ilustraciones, iconos y el logotipo de RustyRoad.|٧٢ شاشة تحميل وخلفيات عريضة ورسومات المشغّل وأيقونات وشعار RustyRoad.
 Give the official Global launcher RustyRoad artwork and icons. Connect to RustyRoad or your own server for updates, notices, website links, game login and the F10 Item Mall.|Resmî başlatıcıya RustyRoad görselleri ve simgeleri ekle. Güncellemeler, duyurular, bağlantılar, giriş ve F10 için RustyRoad veya kendi sunucuna bağlan.|Gib dem offiziellen Launcher den RustyRoad-Look. Verbinde ihn für Updates, Meldungen, Links, Login und F10 mit RustyRoad oder deinem Server.|Personaliza el lanzador oficial con el arte de RustyRoad. Conéctalo a RustyRoad o a tu servidor para actualizar, leer avisos, abrir enlaces, entrar y usar F10.|أضف رسومات RustyRoad وأيقوناتها إلى المشغّل الرسمي. اتصل بخادم RustyRoad أو خادمك للتحديثات والإشعارات والروابط والدخول ومتجر F10.
@@ -361,6 +367,8 @@ Hide topic|Konuyu gizle|Thema verbergen|Ocultar tema|إخفاء الموضوع
 Hide reply|Yanıtı gizle|Antwort verbergen|Ocultar respuesta|إخفاء الرد
 reply|yanıt|Antwort|respuesta|رد
 replies|yanıt|Antworten|respuestas|ردود
+Normal Silk / hour|Normal Silk / saat|Normales Silk / Stunde|Silk normal / hora|سيلك عادي في الساعة
+Silk per hour|Saatlik Silk|Silk pro Stunde|Silk por hora|سيلك في الساعة
 Premium Silk / hour|Premium Silk / saat|Premium-Silk / Stunde|Silk prémium / hora|سيلك مميز في الساعة
 of 60 minutes|/ 60 dakika|von 60 Minuten|de 60 minutos|من ٦٠ دقيقة
 Spend {0} on {1} for {2}?|{2} için {1} ürününe {0} harcansın mı?|Für {2} den Artikel {1} für {0} kaufen?|¿Gastar {0} en {1} para {2}?|هل تريد إنفاق {0} على {1} لحساب {2}؟

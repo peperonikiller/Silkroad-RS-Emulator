@@ -22,17 +22,34 @@ test("Schedules default off and two operators cannot overwrite a newer save", as
         assert.equal(row.enabled,false);
         for(const id of Object.keys(row.weights))assert.ok(view.names[id]);
     }
+    assert.equal(view.winter.snowflakeGoal,0);
+    view.winter.snowflakeGoal=500;
     Object.assign(view.events.winter,{enabled:true,start:100,end:200});
     assert.equal(store.save(view,50)[0],200);
     assert.equal(store.save(view,50)[0],409);
     const changed=await store.view();
     assert.equal(changed.events.winter.start,100);
+    assert.equal(changed.winter.snowflakeGoal,500);
     assert.equal(changed.report.active.length,0);
     changed.events.winter.start=180;
     assert.equal(store.save(changed,150)[0],400);
     changed.events.winter.start=100;
     changed.events.winter.enabled=false;
     assert.equal(store.save(changed,150)[0],200);
+});
+test("the shared Snowflake goal can be edited during a live round without rescheduling",async t=>{
+    const store=fixture(t,{active:["winter"],flakes:150,goal:21000});
+    let view=await store.view();
+    Object.assign(view.events.winter,{enabled:true,start:100,end:200});
+    assert.equal(store.save(view,50)[0],200);
+    for(const snowflakeGoal of [500,0]){
+        view=await store.view();
+        view.winter.snowflakeGoal=snowflakeGoal;
+        assert.equal(store.save(view,150)[0],200);
+        const saved=await store.view();
+        assert.equal(saved.winter.snowflakeGoal,snowflakeGoal);
+        assert.deepEqual(saved.events.winter,view.events.winter);
+    }
 });
 test("Invalid times, percentages, words, tiers and reward injections are rejected",()=>{
     for(const change of [
@@ -41,6 +58,13 @@ test("Invalid times, percentages, words, tiers and reward injections are rejecte
       p=>Object.keys(p.events.winter.weights).forEach(k=>p.events.winter.weights[k]=0)
     ]){const p=structuredClone(defaults);change(p);assert.throws(()=>validate(p));}
     assert.equal(validate(defaults).word,"THANKS");
+    const legacy=structuredClone(defaults);
+    delete legacy.winter.snowflakeGoal;
+    assert.equal(validate(legacy).winter.snowflakeGoal,0);
+    for(const goal of [-10,15,10.5,"100",null,2147483650]){
+        legacy.winter.snowflakeGoal=goal;
+        assert.throws(()=>validate(legacy));
+    }
 });
 test("Public event cards respect disabled events and show the active gauge",()=>{
     const js=readFileSync(new URL("./community/world-ui.js",import.meta.url),"utf8");
@@ -52,6 +76,9 @@ test("Public event cards respect disabled events and show the active gauge",()=>
     assert.match(cards,/Freezing Winter/);
     assert.match(cards,/1000 Snowflakes per character/);
     assert.match(cards,/30 \/ 3000/);
+    const manual=render({seasonal:{events:[{key:"winter",active:true,name:"Freezing Winter",start:50,end:220}],snowflakeGoal:500,goal:500,flakes:150}},100);
+    assert.match(manual,/500 Snowflakes for the whole server/);
+    assert.doesNotMatch(manual,/per character/);
     const upcoming=render({seasonal:{events:[{key:"winter",active:false,name:"Freezing Winter",start:150,end:220}],goalPerCharacter:1234}},100);
     assert.match(upcoming,/1234 Snowflakes per character/);
     assert.doesNotMatch(upcoming,/<progress/);

@@ -8,6 +8,10 @@ use std::time::Instant;
 #[derive(Component)]
 pub(crate) struct LastAction(pub(crate) Instant);
 
+/// Monotonic gameplay time, independent of the socket keepalive clock.
+#[derive(Component)]
+pub(crate) struct LastGameplayInput(pub(crate) std::time::Duration);
+
 #[derive(Component, Deref)]
 pub(crate) struct Client(pub(crate) Connection);
 
