@@ -246,7 +246,7 @@ pub(crate) struct NamedDefinition<T> {
 }
 
 impl<T> NamedDefinition<T> {
-    fn new(path: &Path, index: usize, value: T) -> Self {
+    pub(crate) fn new(path: &Path, index: usize, value: T) -> Self {
         Self {
             source: DefinitionSource {
                 path: path.to_path_buf(),

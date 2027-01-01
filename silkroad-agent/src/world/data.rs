@@ -68,9 +68,8 @@ impl WorldData {
         CHARACTERS.get()?.find_id(ref_id).map(|character| character.rarity)
     }
 
-    #[cfg(test)]
     pub(crate) fn loaded() -> bool {
-        ITEMS.get().is_some()
+        ITEMS.get().is_some() && CHARACTERS.get().is_some() && GOLD.get().is_some()
     }
 
     pub(crate) fn load_data_from(media_pk2: &Pk2<impl std::io::Read + std::io::Seek>) -> Result<(), FileError> {
