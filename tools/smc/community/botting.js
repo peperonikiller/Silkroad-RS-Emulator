@@ -53,7 +53,7 @@ const roadBot=(()=>{
         const supplySelect=(key,title,options)=>`<label>${title}<select data-supply="${key}">${Object.entries(options).map(([id,name])=>`<option value="${id}" ${String(s.supply[key])===id?"selected":""}>${name}</option>`).join("")}</select></label>`;
         const pane=(i,title,desc,inner)=>`<section data-pane="${i}" ${i?"hidden":""}><h2>${title}</h2><p>${desc}</p><div class="btGrid">${inner}</div></section>`;
         return `<div id="bt" data-character="${id}">
-        <header class="spread"><div><small>CHARACTER CONTROLS</small><h1>Botting</h1></div>${btn("My characters","#account")}</header>
+        <header class="spread"><div><small>CHARACTER CONTROLS</small><h1>Botting</h1></div>${btn("Switch character","#botting")}</header>
         <section class="card btHero">
         <div class="btWho"><img src="/community/portrait?id=${Number(data.model)}" alt=""><div><h2 translate="no">${e(data.name)}</h2><small>Level <span id="btLevel">${e(data.level)}</span> · <b id="btState" role="status">Checking</b></small></div></div>
         <div class="btVitals">${["HP","MP"].map(k=>`<label>${k}<progress id="bt${k}" max="100" value="0"></progress><span id="bt${k}Text">—</span></label>`).join("")}
