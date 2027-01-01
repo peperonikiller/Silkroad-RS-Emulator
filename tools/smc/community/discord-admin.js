@@ -22,7 +22,7 @@ function guide(host){
     <p>For paid rewards, publish a Discord subscription tier and enable subscriber sync. After a successful scan, select the paid tier in Supporter rewards. Manual labels do not qualify.</p>
     ${external("https://docs.discord.com/developers/resources/guild#list-guild-members","Member access")}</article>
     <article class="card"><div class="eyebrow">05 · Verification</div><h2>Check the connection</h2>
-    <p>Use Check access, then save. Allow at least 15 seconds for reload and refresh Connection. Look for the status post. Link a regular player under Account settings, then test Discord sign-in and /stats. Website admins sign in with their password.</p>
+    <p>Use Check access, then save. Allow at least 15 seconds for reload and refresh Connection. Look for the status post. Run /help, /status, /events, /uniques or /link in any channel that allows commands. Link a regular player under Account settings, then test Discord sign-in and /silk, /characters and /stats in the stats channel. Website admins sign in with their password.</p>
     <p>If the bot is offline, check the installation and channel overrides. For sign-in errors, check the redirect and secret. For role issues, check role names, order and Server Members Intent.</p>
     <a class="btn" href="#discord">Open connection</a></article></section>`;
 }
@@ -50,7 +50,7 @@ export async function page(tab,{api,heading,btn,e,hidden,pass,rewards}){
     ${secret("secret","OAuth2 client secret")}
     <small>Windows protects both credentials on this host. Changing applications requires both new values.</small></section>
     <section class="card"><div class="spread"><h2>Channels</h2>${external(portal,"Developer Portal")}</div>
-    ${id("stats","Stats channel","Private /stats replies for linked players.")}
+    ${id("stats","Stats channel","Private /silk, /characters and /stats replies for linked players.")}
     ${id("status","Status channel","Online count and server availability.")}
     ${id("globals","Globals channel","Messages from public Global chat scrolls.")}
     <small>OAuth2 redirect</small><code>https://${e(c.host)}/community/discord/callback</code></section></div>
