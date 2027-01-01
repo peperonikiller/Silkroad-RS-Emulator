@@ -14,7 +14,7 @@ use silkroad_protocol::community::{MentorPageRequest, MentorPageResponse};
 use silkroad_protocol::local_guild::{GuildRequest,GuildCreate,GuildBreak,GuildLeave,GuildInvite,GuildKick,GuildTransfer,GuildPermissions};
 use silkroad_protocol::combat::PerformAction;
 use silkroad_protocol::world::BerserkRequest;
-use silkroad_protocol::gm::GmCommand;
+use silkroad_protocol::gm::{GmCommand, RoleQuery, RoleReply};
 use silkroad_protocol::inventory::{
     ConsignmentList, InventoryOperation, BuybackRequest, ItemRepairRequest, ItemUseRequest, ReverseList, ReverseSave, OpenItemMall, StorageOpenRequest,
 };
@@ -326,6 +326,7 @@ fn dispatch_events(packet: DynamicPacket, cmd: &mut Commands, entity: Entity) ->
 }
 
 pub(crate) fn handle_packet_inputs(
+    players: Query<(&crate::comp::player::Player, &crate::comp::GameEntity)>,
     mut query: Query<(Entity, &Client, &mut LastAction, Option<&Health>, Option<&Recovery>, Has<crate::game::stall::StallBanner>, Option<&PlayerInventory>, Has<crate::game::jobs::ChangingOutfit>), (Without<crate::game::macro_settings::hunt::OfflineHunt>,Without<crate::game::stall::web::Detached>)>,
     mut cmd: Commands,
     settings: Res<GameConfig>,
@@ -352,6 +353,23 @@ pub(crate) fn handle_packet_inputs(
                         continue;
                     }
 
+                    if let Some(req) = packet.as_packet::<RoleQuery>() {
+                        if req.version == RoleReply::VERSION && health.is_some() {
+                            if let Ok((player, actor)) = players.get(entity) {
+                                use silkroad_agent_persistence::GameRole;
+                                // Player::from_loaded already applied this character's scoped grants.
+                                let role = match player.user.permissions.effective_role() {
+                                    GameRole::Player => RoleReply::PLAYER,
+                                    GameRole::GameMaster => RoleReply::GM,
+                                    GameRole::EventMaster => RoleReply::EM,
+                                    GameRole::GameAdministrator => RoleReply::GA,
+                                    GameRole::Developer => RoleReply::DEVELOPER,
+                                };
+                                client.send(RoleReply { version: req.version, uid: actor.unique_id, role });
+                            }
+                        }
+                        continue;
+                    }
                     if let Some(req) = packet.as_packet::<silkroad_protocol::addons::Subscribe>() {
                         if health.is_some() && req.version == 1 {
                             cmd.entity(entity).insert(crate::comp::net::CombatFeed);
@@ -403,7 +421,7 @@ pub(crate) fn handle_packet_inputs(
 fn accepts_player_packet(opcode: u16, health: Option<&Health>, recovery: Option<&Recovery>, now: std::time::Duration) -> bool {
     // The client sends these right behind FinishLoading, also when it is dead, and most of them once per visit.
     // Without the trade setting nobody could trade with the player until the next login.
-    let follows_entry = matches!(opcode, ConsignmentList::ID | silkroad_protocol::mail::MailRequest::ID | UpdateGameGuide::ID
+    let follows_entry = matches!(opcode, RoleQuery::ID | ConsignmentList::ID | silkroad_protocol::mail::MailRequest::ID | UpdateGameGuide::ID
         | silkroad_protocol::inventory::TradesAllowedResponse::ID);
     if follows_entry || matches!(opcode, KeepAlive::ID | LogoutRequest::ID | CancelLogout::ID) {
         return true;
@@ -577,6 +595,29 @@ mod tests {
             app.world_mut().entity_mut(client).insert(Health::new(100));
         }
         (app, client, peer)
+    }
+
+    #[test]
+    fn role_query_reports_only_the_joined_session() {
+        for joined in [false, true] {
+            let (mut app, client, peer) = app(joined);
+            let mut player = crate::comp::player::Player::for_test("[GM]Example");
+            let actor = crate::comp::GameEntity { unique_id: 71, ref_id: 1 };
+            player.user.permissions = player.user.permissions.for_character(true, "[GM]Example");
+            app.world_mut().entity_mut(client).insert((player, actor));
+            app.update();
+            assert!(peer.sent().is_none());
+            for version in [0, 2, 1, 1] {
+                assert!(peer.push(RoleQuery { version }));
+                app.update();
+                if joined && version == 1 {
+                    let packet = peer.sent().unwrap();
+                    let reply = packet.as_packet::<RoleReply>().unwrap();
+                    assert_eq!((reply.version, reply.uid, reply.role), (1, 71, RoleReply::GM));
+                }
+                assert!(peer.sent().is_none());
+            }
+        }
     }
 
     #[test]

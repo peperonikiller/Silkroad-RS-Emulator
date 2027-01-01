@@ -11,4 +11,4 @@ pub use character::{
 };
 pub use inventory_slots::storage_slot;
 pub use server::{ServerPersistence, ServerRegistration, ServerWriteError};
-pub use user::{GamePermissions, ServerJobDistribution, ServerUser, UserPersistence, UserReadError};
+pub use user::{GamePermissions, GameRole, ServerJobDistribution, ServerUser, UserPersistence, UserReadError};
