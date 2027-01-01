@@ -12,6 +12,10 @@ test("Silk endpoints require an account and refuse unauthorized grants",async()=
     await assert.rejects(mall.view({id:1},true),{status:403});
     await assert.rejects(mall.apply({id:1},{op:"grant"},true),{status:403});
     await assert.rejects(mall.apply({id:1},{op:"rate"},false),{status:403});
+    for(const afk_minutes of [-1,1.5,1441,null,"5"]){
+        await assert.rejects(mall.apply({id:1,admin:true},
+            {op:"rate",request:randomUUID(),units:1,premium:false,afk_minutes},true),{status:400});
+    }
     await assert.rejects(mall.apply({id:1},{op:"purchase",request:randomUUID(),units:-2,premium:false},false),{status:400});
     await assert.rejects(mall.gate(new URLSearchParams("jid=1&key=invalid"),{}),{status:400});
 });
@@ -55,7 +59,36 @@ test("disposable world, real listings, rate, grants, repeat orders, chest rollba
         const grant=act("grant",false,10000,{target});
         await shop.apply(admin,grant,true);
         await assert.rejects(shop.apply(admin,grant,true),{status:409});
+        await shop.apply(admin,act("rate",true,13,{afk_minutes:1}),true);
+        // Earlier versions of the form can still change the rate safely.
         await shop.apply(admin,act("rate",true,13),true);
+        assert.equal((await shop.view(admin,true)).afk_minutes,1);
+        await run("RESET ROLE");
+        await run("SAVEPOINT before_idle");
+        const sample=(tick,ages)=>run("SELECT silk_online(array_fill($1::int,ARRAY[cardinality($3::int[])]),$2,$3)",[id,tick,ages]);
+        const progress=async()=>Number((await shop.view(admin,true)).seconds);
+        await sample(100,[0]);
+        await sample(101,[59,60]);
+        assert.equal(await progress(),1);
+        await sample(102,[60]);
+        await sample(103,[61]);
+        await sample(103,[0]);
+        await sample(102,[0]);
+        await sample(104,[0]);
+        assert.equal(await progress(),1);
+        await sample(105,[0,0]);
+        assert.equal(await progress(),2);
+        await shop.apply(admin,act("rate",false,7,{afk_minutes:0}),true);
+        await sample(106,[2147483647]);
+        assert.equal(await progress(),3);
+        await run("UPDATE silk_wallet SET seconds=3599 WHERE user_id=$1",[id]);
+        await sample(107,[2147483647]);
+        await sample(107,[2147483647]);
+        const paid=await shop.view(admin,true);
+        assert.equal(paid.normal,10007);
+        assert.equal(paid.seconds,0);
+        await run("ROLLBACK TO before_idle");
+        await run("SET LOCAL ROLE rusty_website");
         const history=adminHistory(db,server);
         await assert.rejects(history.read(user,new URLSearchParams()),{status:403});
         await assert.rejects(history.read(null,new URLSearchParams()),{status:403});

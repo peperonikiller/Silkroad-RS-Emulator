@@ -40,7 +40,13 @@ BEGIN
         change:=units;
         IF op='rate' THEN
             recipient:=who;
-            UPDATE silk_settings SET hourly=units,hourly_premium=is_premium WHERE singleton;
+            -- Older admin forms omit the timeout. Preserve the configured value.
+            IF target IS NOT NULL THEN
+                IF target !~ '^[0-9]{1,4}$' THEN RETURN 'invalid'; END IF;
+                IF target::integer>1440 THEN RETURN 'invalid'; END IF;
+            END IF;
+            UPDATE silk_settings SET hourly=units,hourly_premium=is_premium,
+                afk_minutes=coalesce(target::integer,afk_minutes) WHERE singleton;
         ELSIF op='supporter_rate' THEN
             IF NOT is_premium OR (target IS NOT NULL AND target !~ '^[1-9][0-9]{16,19}$') THEN RETURN 'invalid'; END IF;
             recipient:=who;

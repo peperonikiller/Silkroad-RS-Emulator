@@ -371,9 +371,10 @@ document.addEventListener("submit",async ev=>{
         if(action==="silk"||action==="mall"){
             const premium=b.currency==="premium",amount=Number(b.units),cost=num(amount)+" "+translate(premium?"Premium Silk":"Normal Silk");
             const prompt=b.op==="supporter_rate"?(b.listing&&amount?"Award "+cost+" per UTC month to linked members of "+f.elements.listing.selectedOptions[0].text+" starting with the next sync?":"Save "+cost+" per month with payouts paused?"):
-                b.op==="rate"?"Set the hourly reward to "+cost+"?":b.op==="grant"?"Give "+cost+" to the account of "+b.target+"?":
+                b.op==="rate"?"Set the hourly reward to "+cost+(Number(b.afk_minutes)?" with a "+b.afk_minutes+" minute AFK timeout?":" with AFK detection off?"):b.op==="grant"?"Give "+cost+" to the account of "+b.target+"?":
                 message("Spend {0} on {1} for {2}?",cost,f.closest("article").querySelector("h2").textContent,user.username);
             if(!confirm(prompt))return;
+            if(b.op==="rate")b.afk_minutes=Number(b.afk_minutes);
             await api(action,{...b,units:amount,premium,id:Number(b.id),ref:Number(b.ref)});
             toast(action==="mall"?"Purchased. Open the Item Chest in game.":"Silk settings saved.");
             await render();return;
@@ -641,8 +642,9 @@ async function silk(){
     input("Exact character name","target","text",'maxlength="40" autocomplete="off"')+
     silkCurrency(false)+
     amt("Amount",1),"Review grant")}</article>
-    <article class="card"><h2>Online rewards</h2><p>Accounts earn the selected currency every 60 minutes in the world. Progress carries across logins. Set zero to pause.</p>
-    ${form("silk",hidden("op","rate")+hidden("request",crypto.randomUUID())+silkCurrency(w.hourly_premium)+amt("Silk per hour",0,w.hourly),"Save hourly rate")}
+    <article class="card"><h2>Online rewards</h2><p>Accounts earn Silk every 60 active minutes. Set the hourly rate to zero to pause all rewards. Inactivity pauses progress without disconnecting players or closing stalls. A timeout of zero disables AFK detection.</p>
+    ${form("silk",hidden("op","rate")+hidden("request",crypto.randomUUID())+silkCurrency(w.hourly_premium)+amt("Silk per hour",0,w.hourly)+
+    input("AFK timeout (minutes)","afk_minutes","number",'required min="0" max="1440" step="1" value="'+w.afk_minutes+'"'),"Save hourly rate")}
     <p>${link("Manage monthly Supporter rewards","#supporters")}</p></article></div>`;
 }
 async function mall(currency="normal",category="all"){
@@ -656,7 +658,7 @@ async function mall(currency="normal",category="all"){
     return heading("Item Mall","Account shop",user.admin?btn("Manage Silk","#silk"):"")+`
     <section class="card"><div class="spread"><div class="buttons">
     ${btn(num(w.normal)+" "+translate("Normal Silk"),"#mall/normal",!premium)}${btn(num(w.premium)+" "+translate("Premium Silk"),"#mall/premium",premium)}</div>
-    <small>${w.hourly?num(w.hourly)+" "+translate(w.hourly_premium?"Premium Silk / hour":"Normal Silk / hour")+" · "+Math.floor(w.seconds/60)+" "+translate("of 60 minutes"):"Hourly rewards paused"}</small></div>
+    <small>${w.hourly?num(w.hourly)+" "+translate(w.hourly_premium?"Premium Silk / hour":"Normal Silk / hour")+" · "+Math.floor(w.seconds/60)+" "+translate("of 60 minutes")+(w.afk_minutes?" · AFK after "+w.afk_minutes+" min":""):"Hourly rewards paused"}</small></div>
     <p>${btn("Magic Lamp · Buy a Cleaner for 10 Premium Silk","/genie")} · Each wish costs one Cleaner.</p>
     <p>F10 signs you in with your current game character. No website code is needed.</p>
     <p>Purchases go to your account’s Item Chest in game. Reopen the chest to collect them.</p>

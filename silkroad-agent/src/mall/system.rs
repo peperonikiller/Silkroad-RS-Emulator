@@ -129,21 +129,36 @@ pub(super) fn renew(
     });
 }
 
-pub(super) fn credit(players: Query<&Player, With<Client>>, db: Res<DbPool>, tasks: Res<TaskCreator>) {
-    let ids: Vec<i32> = players
+pub(super) fn credit(
+    players: Query<(
+        &Player, Option<&crate::comp::net::LastGameplayInput>,
+        Has<crate::game::macro_settings::hunt::OfflineHunt>, Has<crate::game::stall::web::Detached>,
+    ), With<Client>>,
+    time: Res<Time<Real>>,
+    db: Res<DbPool>,
+    tasks: Res<TaskCreator>,
+) {
+    let now = time.elapsed();
+    let (ids, idle): (Vec<i32>, Vec<i32>) = players
         .iter()
-        .filter(|p| p.character.state == SpawningState::Finished)
-        .map(|p| p.user.id)
-        .collect();
+        .filter(|(p, ..)| p.character.state == SpawningState::Finished)
+        .map(|(p, input, offline, detached)| {
+            let seconds = input.filter(|_| !offline && !detached)
+                .map(|last| now.saturating_sub(last.0).as_secs())
+                .unwrap_or(u64::MAX);
+            (p.user.id, i32::try_from(seconds).unwrap_or(i32::MAX))
+        })
+        .unzip();
     if ids.is_empty() {
         return;
     }
     let pool = PgPool::clone(&db);
     let tick = chrono::Utc::now().timestamp();
     tasks.spawn(async move {
-        if let Err(err) = sqlx::query("SELECT silk_online($1,$2)")
+        if let Err(err) = sqlx::query("SELECT silk_online($1,$2,$3)")
             .bind(ids)
             .bind(tick)
+            .bind(idle)
             .execute(&pool)
             .await
         {

@@ -82,6 +82,8 @@ const NEEDED: &[(&str, &str, &str)] = &[
     ("20261231237000_collection_books", "character_collections", "pages"),
     ("20261231238000_fortress_production", "local_fortress_production", "started_at"),
     ("20261231240000_guild_war_members", "local_guild_war_member", "deaths"),
+    ("20270101034500_silk_afk", "silk_settings", "afk_minutes"),
+    ("20270101034500_silk_afk", "silk_wallet", "idle"),
 ];
 
 pub(crate) async fn missing_migrations(pool: &PgPool) -> Result<Vec<&'static str>, sqlx::Error> {
@@ -143,6 +145,7 @@ mod tests {
                     || name == "20261231235500_convoy_manifest"
                     || name == "20261231237000_collection_books"
                     || name == "20261231238000_fortress_production"
+                    || name == "20270101034500_silk_afk"
                     || ("20261229000001".."20261229000030").contains(&name.as_str())
             })
             .collect();

@@ -1,5 +1,5 @@
 use crate::comp::inventory::PlayerInventory;
-use crate::comp::net::{Client, LastAction};
+use crate::comp::net::{Client, LastAction, LastGameplayInput};
 use crate::comp::Health;
 use crate::config::{get_config, GameConfig};
 use crate::game::recovery::Recovery;
@@ -325,6 +325,27 @@ fn dispatch_events(packet: DynamicPacket, cmd: &mut Commands, entity: Entity) ->
     Ok(())
 }
 
+// Count explicit client commands, never periodic polls, rotation, automatic
+// potion use, server combat ticks, stall sales or connection maintenance.
+fn counts_for_silk(opcode: u16) -> bool {
+    use silkroad_protocol::stall::*;
+    matches!(opcode,
+        PlayerMovementRequest::ID | silkroad_protocol::movement::StopMovement::ID | SetMovementMode::ID
+        | ChatMessage::ID | TargetEntity::ID | UnTargetEntity::ID | PerformAction::ID | BerserkRequest::ID
+        | NpcTalkRequest::ID | GateTravel::ID | RebirthRequest::ID | AcceptQuest::ID | AbandonQuest::ID
+        | QuestDialogueSelection::ID | SelectQuestReward::ID | HotbarUpdate::ID | LearnSkill::ID
+        | LevelUpMastery::ID | IncreaseInt::ID | IncreaseStr::ID | InventoryOperation::ID
+        | StorageOpenRequest::ID | ItemChestClaimRequest::ID | ItemRepairRequest::ID | BuybackRequest::ID
+        | PartyInviteRequest::ID | PartyCreateRequest::ID | InvitationAnswer::ID | PartyLeaveRequest::ID
+        | GuildInvite::ID | GuildLeave::ID | silkroad_protocol::world::EmoteRequest::ID
+        | StallCreate::ID | StallUpdate::ID | StallClose::ID | StallEnter::ID | StallBuy::ID | StallLeave::ID
+        | silkroad_protocol::stall_network::StallNetworkBuy::ID | MagicPopPlayRequest::ID
+        | silkroad_protocol::alchemy::ReinforceRequest::ID | silkroad_protocol::alchemy::StoneRequest::ID
+        | silkroad_protocol::alchemy::ProcessRequest::ID | silkroad_protocol::alchemy::DismantleRequest::ID
+        | silkroad_protocol::alchemy::SocketRequest::ID | silkroad_protocol::alchemy::UpgradeRequest::ID
+    )
+}
+
 pub(crate) fn handle_packet_inputs(
     players: Query<(&crate::comp::player::Player, &crate::comp::GameEntity)>,
     mut query: Query<(Entity, &Client, &mut LastAction, Option<&Health>, Option<&Recovery>, Has<crate::game::stall::StallBanner>, Option<&PlayerInventory>, Has<crate::game::jobs::ChangingOutfit>), (Without<crate::game::macro_settings::hunt::OfflineHunt>,Without<crate::game::stall::web::Detached>)>,
@@ -336,6 +357,7 @@ pub(crate) fn handle_packet_inputs(
 ) {
     for (entity, client, mut last_action, health, recovery, stall, bag, changing_outfit) in query.iter_mut() {
         let mut had_action = false;
+        let mut active = false;
         let budget = if health.is_some() { PACKET_BUDGET } else { LOBBY_PACKET_BUDGET };
         for _ in 0..budget {
             match client.next_received() {
@@ -386,6 +408,7 @@ pub(crate) fn handle_packet_inputs(
                         }
                         continue;
                     }
+                    let gameplay = health.is_some() && counts_for_silk(packet.opcode());
                     if let Err(invalid) = dispatch_events(packet, &mut cmd, entity) {
                         if let Some(suppressed) = unhandled.permit(Instant::now()) {
                             tracing::warn!(
@@ -395,6 +418,8 @@ pub(crate) fn handle_packet_inputs(
                                 "Unhandled packet"
                             );
                         }
+                    } else {
+                        active |= gameplay;
                     }
                 },
                 Ok(None) => {
@@ -408,6 +433,9 @@ pub(crate) fn handle_packet_inputs(
         }
 
         let last_tick_time = time.last_update().unwrap_or_else(Instant::now);
+        if active {
+            cmd.entity(entity).insert(LastGameplayInput(time.elapsed()));
+        }
         if had_action {
             last_action.0 = last_tick_time;
         }
@@ -678,6 +706,37 @@ mod tests {
         assert_eq!(app.world().resource::<Seen>().exits, [true]);
         app.update();
         assert_eq!(app.world().resource::<Seen>().exits, [true, false]);
+    }
+
+    #[test]
+    fn idle_stall_keeps_connection_but_only_gameplay_refreshes_silk() {
+        use crate::game::stall::StallBanner;
+        use silkroad_protocol::{chat::ChatTarget, stall::StallSign};
+        let (mut app, client, peer) = app(true);
+        app.add_message::<PlayerInputEvent<ChatMessage>>();
+        app.world_mut().entity_mut(client).insert(StallBanner(StallSign {
+            title: "Open".into(), decoration: 0,
+        }));
+        let start = app.world().get::<LastAction>(client).unwrap().0;
+        for second in 1..=310 {
+            app.world_mut().resource_mut::<Time<Real>>().update_with_instant(start + Duration::from_secs(second));
+            if second == 1 || second == 310 {
+                peer.push(ChatMessage {
+                    target: ChatTarget::All, index: 0, contains_link: false, unknown: 0,
+                    recipient: None, message: "Hello".into(),
+                });
+            } else {
+                peer.push(KeepAlive);
+            }
+            app.update();
+            let activity = app.world().get::<LastGameplayInput>(client).unwrap();
+            assert_eq!(activity.0.as_secs(), if second == 310 { 310 } else { 1 });
+        }
+        assert!(app.world().get::<StallBanner>(client).is_some());
+        assert_eq!(app.world().resource::<Seen>().disconnects, 0);
+        assert!(!counts_for_silk(PartyMatchingListRequest::ID));
+        assert!(!counts_for_silk(Rotation::ID));
+        assert!(counts_for_silk(PlayerMovementRequest::ID));
     }
 
     #[test]

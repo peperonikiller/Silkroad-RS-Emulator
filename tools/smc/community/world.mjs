@@ -8,7 +8,7 @@ function publicReport(raw) {
     const rows=(list,keys)=>Array.isArray(list)?list.filter(row=>row&&typeof row==="object").map(row=>pick(row,keys)):[];
     const season=raw.seasonal, c=raw.carnival;
     const seasonal=season?{
-        ...pick(season,["goalPerCharacter","level","flakes","goal","until","clears","bosses","percent","minutes","boxes","word"]),
+        ...pick(season,["snowflakeGoal","goalPerCharacter","level","flakes","goal","until","clears","bosses","percent","minutes","boxes","word"]),
         events:rows(season.events,["name","key","start","end","active","chance","gap"])
     }:null;
     const carnival=c && Array.isArray(c.chances) && Array.isArray(c.gifts)?{

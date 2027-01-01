@@ -24,7 +24,7 @@ Homeless Genie takes one lamp per confirmation, preferring earned lamps over 413
 
 ## Magic Lamp web shop
 
-The lamp below the minimap opens `/genie`. The site discards incoming parameters and replaces the fragment with a fixed redirect to `/community/magic-lamp#lamp`. Both clients share the same website account, Premium Silk wallet and Item Chest. Sign in on the website if needed. The embedded browser uses the same account checks, with a single-use ticket for every form. The daily guide remains available from the room via `/community/lamp-guide`.
+The lamp below the minimap opens `/genie`. Serve the page directly over HTTPS so the embedded browser can exchange the ticket appended to the private Media fragment. The script replaces the game link in browser history and posts the ticket once to `/community/lamp`. An opaque window ID plus a separate HttpOnly cookie identify the active character. Each read checks the current game session, and each spend checks again at the database. A missing or expired game ticket cannot fall back to another website login. The Rust client and ordinary browsers without the game fragment continue to use the website account. Both flows keep the Premium Silk wallet, Item Chest and single-use order confirmation. The daily guide remains available from the room via `/community/lamp-guide`.
 
 Apply `tools/smc/community/lamp.sql` as the schema owner after `silk.sql` and before restarting the website. Sync the Media item lookup for the configured shard. Check that `road_lamp_pool(1)` returns seven rows on Rusty. The new functions and tables are additive. Reverting the web files preserves all balances and receipts. No game process restart or new packets are required.
 

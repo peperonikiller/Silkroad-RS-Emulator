@@ -10,9 +10,10 @@ To check both tabs in the official client, compare a pending delivery with an ea
 
 ## Install and test
 
-1. Back up the database and apply the server migrations including `20261231163000_silk_mall.sql`. New community site provisioning installs the wallet functions after that migration. On an existing site, run `tools/smc/community/silk.sql` in a single transaction as the schema owner. Keep the website on the restricted `rusty_website` role.
+1. Back up the database and apply the server migrations through `20270101034500_silk_afk.sql`. New community site provisioning installs the wallet functions after that migration. On an existing site, run `tools/smc/community/silk.sql` in a single transaction as the schema owner. Keep the website on the restricted `rusty_website` role.
 2. Deploy the matching agent and community site. On startup check the catalog count for this server. The importer matches enabled normal and premium shop tabs to package contents and a single positive price in policy 2 or 2048. It excludes ambiguous prices and unsupported bundles. Review item usability before advertising a release.
 3. Use the Silk admin page to credit a test character's account. Choose Normal or Premium Silk for the hourly reward. Set the rate to zero to pause accrual (default). Active time accumulates per account across sessions in the world. Login and character selection do not count. A long gap between samples earns nothing. The rate at completion determines the payout.
+   Set **AFK timeout (minutes)** to 1–1440 (default 5) or 0 for the old online-only behavior. With detection enabled, the first gameplay command starts the clock. Moving, chatting, fighting, changing equipment or managing a stall refreshes it. Keepalives, automatic potions and incoming stall sales do not. Time already earned is retained. After the timeout, the next command resumes progress without credit for idle time. This affects neither connections nor stalls nor monthly Supporter grants. Install the agent and portal changes with the migration. Older agents using the two-argument function cannot detect inactivity.
 4. Verify a web order on a test account. Check the journal, both balances, chest notification and collection. Duplicate submissions using the same request ID must debit once. Check that a full chest rolls back the debit.
 
 ## Native F10

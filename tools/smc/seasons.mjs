@@ -28,6 +28,8 @@ export function validate(plan){
         events[kind]={enabled,start,end,chance,gap,weights};
     }
     const winter={};
+    winter.snowflakeGoal=integer(plan.winter.snowflakeGoal===undefined?0:plan.winter.snowflakeGoal,0,2147483640,"Snowflake goal");
+    check(winter.snowflakeGoal%10===0,"Choose a multiple of 10 Snowflakes, or 0 for automatic.");
     for(const [key,min,max] of [["percent",20,20],["minutes",60,60],["interval",10,3600],["cap",1,500]])
         winter[key]=integer(plan.winter[key],min,max,key);
     check([110,120,130,140].includes(plan.winter.level),"Choose a supported winter boss level.");

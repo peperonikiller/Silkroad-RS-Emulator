@@ -3,6 +3,9 @@ import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
 import pg from "pg";
 import {magicLamp} from "./lamp.mjs";
+import {store} from "./mall.mjs";
+import {readFileSync} from "node:fs";
+import {runInNewContext} from "node:vm";
 
 test("one-time lamp tickets bind the account and expire on use",async()=>{
     const pool={query:async()=>({rows:["Weapon","Armor","Shield","Accessory",null,null,null].map((room,code)=>({room,code}))})};
@@ -16,7 +19,70 @@ test("one-time lamp tickets bind the account and expire on use",async()=>{
     await assert.rejects(lamp.order({id:1},{op:"grant"}),{status:400});
 });
 
+test("the embedded page clears the native link before loading game funds",()=>{
+    const script=readFileSync(new URL("lamp.js",import.meta.url),"utf8");
+    const ticket="jid=14&key="+"x".repeat(30);
+    for(const hash of ["#guide?"+ticket,"#lamp?"+ticket,"#guide","#game"]){
+        const requests=[];
+        const el={};
+        const location={pathname:hash==="#game"?"/community/magic-lamp":"/genie",hash,search:""};
+        const history={replaceState(a,b,url){location.hash=url.slice(url.indexOf("#"));}};
+        class Xhr{
+            headers={};
+            open(method,url){assert.equal(url,"/community/lamp");this.method=method}
+            setRequestHeader(k,v){this.headers[k]=v}
+            send(body){requests.push([this,body]);}
+        }
+        runInNewContext(script,{window:{history},location,document:{getElementById(){return el}},XMLHttpRequest:Xhr});
+        assert.equal(location.hash,"#game");
+        if(!hash.includes("?")){
+            assert.equal(requests.length,0);
+            continue;
+        }
+        const [open,body]=requests[0];
+        assert.equal(open.method,"POST");
+        assert.equal(JSON.parse(body).ticket,ticket);
+        assert.equal(open.headers["X-Rusty-Window"],"open");
+        open.responseText=JSON.stringify({slot:"b".repeat(32)});
+        open.onload();
+        assert.equal(requests[1][0].method,"GET");
+        assert.equal(requests[1][0].headers["X-Rusty-Window"],"b".repeat(32));
+    }
+});
+
 const url=process.env.LAMP_TEST_OWNER;
+test("native Lamp spends only against the live character ticket",{skip:!url},async t=>{
+    assert.equal(new URL(url).hostname,"127.0.0.1");
+    assert.match(new URL(url).pathname,/^\/qa_lamp/);
+    const db=new pg.Client({connectionString:url});
+    await db.connect();
+    t.after(async()=>{await db.query("ROLLBACK");await db.end()});
+    await db.query("BEGIN");
+    await db.query("INSERT INTO servers(id,name,address,token,rpc_address) VALUES(1,'QA','127.0.0.1','disabled','127.0.0.1') ON CONFLICT (id) DO NOTHING");
+    const name="qa"+randomUUID().slice(0,8);
+    const {rows:[who]}=await db.query("INSERT INTO users(username,password) VALUES($1,'disabled') RETURNING id",[name]);
+    await db.query("INSERT INTO road_accounts(user_id,email) VALUES($1,$2)",[who.id,name+"@example.invalid"]);
+    await db.query("INSERT INTO silk_wallet(user_id,premium) VALUES($1,10)",[who.id]);
+    const {rows:[actor]}=await db.query("INSERT INTO characters(user_id,server_id,charname,character_type,scale) VALUES($1,1,$2,1907,68) RETURNING id",[who.id,name]);
+    const key=randomUUID().replaceAll("-","").slice(0,30);
+    const {rows:[ticket]}=await db.query("INSERT INTO user_item_mall(user_id,character_id,server_id,key,expiry) VALUES($1,$2,1,$3,now()+interval '15 seconds') RETURNING id",[who.id,actor.id,"https:"+key]);
+    await db.query("SET LOCAL ROLE rusty_website");
+    const lamp=magicLamp(db,1),mall=store(db,1),req={headers:{}};
+    const slot=await lamp.open(mall,new URLSearchParams({jid:ticket.id,key}),{setHeader(k,v){req.headers.cookie=v.split(";")[0]}});
+    const u=await lamp.current(mall,req,slot);
+    assert.equal(u.username,name);
+    const buy={op:"buy",request:(await lamp.view(u)).request};
+    lamp.consume(u,buy);
+    await lamp.order(u,buy);
+    const state=await lamp.view(u);
+    assert.deepEqual([state.premium,state.cleaners],[0,1]);
+    await db.query("RESET ROLE");
+    await db.query("DELETE FROM user_item_mall WHERE id=$1",[ticket.id]);
+    await db.query("SET LOCAL ROLE rusty_website");
+    await assert.rejects(lamp.current(mall,req,slot),{status:403});
+    await assert.rejects(lamp.order(u,{op:"draw",room:"Weapon",request:state.request}),{status:403});
+    assert.equal((await lamp.view(u)).cleaners,1);
+});
 test("Premium only, one draw per Cleaner, no charge for stale rooms or full chests",{skip:!url},async t=>{
     assert.equal(new URL(url).hostname,"127.0.0.1");
     assert.match(new URL(url).pathname,/^\/qa_lamp/);

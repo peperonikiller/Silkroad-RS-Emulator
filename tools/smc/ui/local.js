@@ -606,7 +606,7 @@ if (location.pathname === "/admin") {
     let goalPerCharacter=1_000;
     const info={
         carnival:"Schedule one run. Jooa offers balloons during the last ten minutes of each active hour. When the event ends, new summons, giveaways, exchanges and Rubber Piece drops stop. Players can finish balloons already in play.",
-        get winter(){return `Snow Slaves drop Snowflakes. Trade 10 at So-Ok to advance the gauge. The goal is ${goalPerCharacter.toLocaleString("en-US")} Snowflakes per character on this server, including offline characters, counted at the start of each round. Everyone gets +20% EXP and skill EXP for one hour. Each goal earns a White Knight wave. After five clears, the Princess joins the Knights. Each boss winner gets one cleaning credit for a Dirty Lamp at So-Ok.`;},
+        get winter(){return `Snow Slaves drop Snowflakes. Trade 10 at So-Ok to advance the gauge. Set a shared Snowflake goal in multiples of 10. Zero uses ${goalPerCharacter.toLocaleString("en-US")} per character, including offline characters, at the start of each round. Changing the goal keeps collected flakes. Lowering it can trigger rewards immediately. Everyone gets +20% EXP and skill EXP for one hour. Each goal earns a White Knight wave. After five clears, the Princess joins the Knights. Each boss winner gets one cleaning credit for a Dirty Lamp at So-Ok.`;},
         lucky:"Collect boxes from monsters and exchange them at So-Ok. Unspent event boxes expire at the scheduled end.",
         letters:"Collect one item per letter, including repeats. Use only T, H, A, N, K and S. Keep an empty bag slot for the prize."
     };
@@ -700,6 +700,7 @@ if (location.pathname === "/admin") {
                 field("Boss level · 110 to 140",w,"level",110,140,10);
                 field("Spawn interval in seconds",w,"interval",10,3600);
                 field("Snow Slave limit",w,"cap",1,500);
+                field("Snowflake goal · 0 for auto",w,"snowflakeGoal",0,2147483640,10);
             }
             if(key==="letters")field("Word to collect",draft,"word","word");
             if(key==="lucky")field("Boxes per roll",draft,"boxes",1,10);

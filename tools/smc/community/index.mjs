@@ -95,7 +95,23 @@ export async function site({agent,settings,root,dir,observe,reply,jsonBody,mailA
             return mall.icon(Number(query.get("id")));
         }
         limit("req:"+ip,600);
-        const u=await users.current(req,secure);
+        const windowId=req.headers["x-rusty-window"];
+        const inGame=path==="lamp" && windowId!==undefined;
+        if(inGame){
+            requireThat(secure && req.headers["x-rusty-lamp"]==="1" &&
+                (!req.headers.origin || req.headers.origin==="https://"+host) &&
+                (!req.headers["sec-fetch-site"] || req.headers["sec-fetch-site"]==="same-origin"),
+                "Open the Lamp from the game.",403);
+            if(windowId==="open"){
+                requireThat(posted && req.headers["content-type"]==="application/json");
+                limit("lamp-open:"+ip,30);
+                const body=await jsonBody(req,2048);
+                requireThat(typeof body?.ticket==="string" && body.ticket.length<=1024);
+                return {slot:await lamp.open(mall,new URLSearchParams(body.ticket),res)};
+            }
+            requireThat(/^[0-9a-f]{32}$/.test(windowId),"Reopen the Lamp in game.",403);
+        }
+        const u=inGame ? await lamp.current(mall,req,windowId) : await users.current(req,secure);
         if(!posted){
             if(path==="lamp"){
                 limit("lamp-view:"+ip,90);
@@ -170,6 +186,7 @@ export async function site({agent,settings,root,dir,observe,reply,jsonBody,mailA
         if(path==="lamp"){
             lamp.consume(u,b);
             if(b.op==="login"||b.op==="logout"){
+                requireThat(!inGame,"Use the game to switch characters.",403);
                 path=b.op;
                 b.remember=false;
             }else{
@@ -286,9 +303,10 @@ export async function site({agent,settings,root,dir,observe,reply,jsonBody,mailA
                 if(req.method==="GET"&&path==="/community/discord/callback"&&secure){
                     reply(res,200,Buffer.from('<!doctype html><html lang="en"><meta charset="utf-8"><title>Discord · RustyRoad</title><link rel="stylesheet" href="/community/site.css"><main class="compact"><h1>RustyRoad</h1><p>Checking Discord sign-in…</p><a href="/#login">Return to RustyRoad</a></main><script src="/community/discord-callback.js"></script></html>'),"text/html; charset=utf-8");
                 }else if(req.method==="GET" && path==="/genie"){
-                    // The game appends its mall parameters here. Never copy them to the destination.
-                    res.writeHead(303,{"Location":"/community/magic-lamp#lamp","Cache-Control":"no-store","Referrer-Policy":"no-referrer"});
-                    res.end();
+                    // A redirect with a new fragment discards the native ticket.
+                    // Serve the same page directly so it can redeem it over HTTPS.
+                    requireThat(secure,"Use HTTPS.",403);
+                    reply(res,200,readFileSync(new URL("./lamp.html",import.meta.url)),"text/html; charset=utf-8");
                 }else if(req.method==="GET" && path==="/community/lamp-guide"){
                     const {rows:[guide]}=await pool.query(
                         "SELECT id FROM road_topics WHERE board='help' AND pinned AND NOT hidden AND staff_character IS NOT NULL AND title=$1 ORDER BY id LIMIT 1",

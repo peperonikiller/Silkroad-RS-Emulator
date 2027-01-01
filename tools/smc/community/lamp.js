@@ -1,7 +1,18 @@
 // The official client's embedded browser needs ES5, XHR and ordinary buttons.
 (function(){
     "use strict";
-    var data, selected=0, pending=false;
+    var data, selected=0, pending=false, slot="";
+    // The private Media shortcut ends in /genie#guide. Parameters appended
+    // by iSRO live in the fragment, which never reaches the HTTP server.
+    var link=location.hash.slice(1), query=location.search.slice(1);
+    var nativeLink=location.pathname==="/genie" && (link!=="" || query!=="");
+    if(nativeLink){
+        if(window.history.replaceState)window.history.replaceState(null,"","/community/magic-lamp#game");
+        else location.replace("#game");
+    }else if(link==="game"){
+        show("Reopen the Lamp from your game character.");
+        return;
+    }
     function el(id){return document.getElementById(id);}
     function safe(value){
         return String(value).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
@@ -38,9 +49,10 @@
     function render(){
         if(data.username){
             el("account").innerHTML='<b>'+safe(data.username)+'</b> &nbsp; '+data.premium+
-                ' Premium Silk &nbsp; · &nbsp; '+data.cleaners+' Lamp Cleaners &nbsp; <button id="logout">Sign out</button><br>'+
+                ' Premium Silk &nbsp; · &nbsp; '+data.cleaners+' Lamp Cleaners &nbsp; '+
+                (slot?'In game':'<button id="logout">Sign out</button>')+'<br>'+
                 button("buy","Buy 1 Cleaner · 10 Premium Silk",data.premium<10);
-            el("logout").onclick=function(){send({op:"logout"});};
+            if(!slot)el("logout").onclick=function(){send({op:"logout"});};
             el("buy").onclick=function(){
                 if(window.confirm("Buy 1 Lamp Cleaner for "+data.username+" with 10 Premium Silk?")){
                     send({op:"buy"});
@@ -68,22 +80,23 @@
         }
         hall();
     }
-    function send(body,message){
+    function send(body,message,opening){
         if(pending)return;
         pending=true;
         var xhr=new XMLHttpRequest();
         xhr.open(body?"POST":"GET","/community/lamp",true);
         xhr.timeout=18000;
         xhr.setRequestHeader("X-Rusty-Lamp","1");
+        if(opening||slot)xhr.setRequestHeader("X-Rusty-Window",opening?"open":slot);
         if(body){
-            body.request=data.request;
+            if(!opening)body.request=data.request;
             xhr.setRequestHeader("Content-Type","application/json");
             show("Please wait…");
         }
         function failed(){
             pending=false;
             data=null;
-            el("account").innerHTML='<a href="/genie">Refresh Magic Lamp</a>';
+            el("account").innerHTML=nativeLink?"Reopen the Lamp from the game.":'<a href="/genie">Refresh Magic Lamp</a>';
             el("hall").innerHTML=el("log").innerHTML="";
             show("Connection interrupted. Check recent activity before trying again.");
         }
@@ -92,6 +105,16 @@
             pending=false;
             var result;
             try{result=JSON.parse(xhr.responseText);}catch(error){failed();return;}
+            if(opening){
+                if(!result || !/^[0-9a-f]{32}$/.test(result.slot||"")){
+                    failed();
+                    show("Game sign-in failed. Reopen the Lamp from your character.");
+                    return;
+                }
+                slot=result.slot;
+                send();
+                return;
+            }
             if(!body){
                 if(!result.rooms){failed();show(result.error||"Lamp rooms unavailable.");return;}
                 data=result;
@@ -104,5 +127,11 @@
         };
         xhr.send(body?JSON.stringify(body):null);
     }
-    send();
+    if(nativeLink){
+        var ticket=query||link.replace(/^(guide|lamp)[?&]?/i,"");
+        link=query="";
+        if(!ticket){show("No game ticket received. Reopen the Lamp from the updated client.");return;}
+        send({ticket:ticket},null,true);
+        ticket="";
+    }else send();
 }());

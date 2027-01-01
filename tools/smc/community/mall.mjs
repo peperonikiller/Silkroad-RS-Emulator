@@ -12,7 +12,7 @@ export function store(pool,server,subscriptions=()=>null){
     async function view(u,admin){
         requireThat(u,"Sign in to the Item Mall.",401);
         if(admin)requireThat(u.admin,"Administrator required.",403);
-        const {rows:[wallet]}=await pool.query(`SELECT hourly,hourly_premium,coalesce(normal,0) AS normal,coalesce(premium,0) AS premium,
+        const {rows:[wallet]}=await pool.query(`SELECT hourly,hourly_premium,afk_minutes,coalesce(normal,0) AS normal,coalesce(premium,0) AS premium,
             coalesce(seconds,0) AS seconds FROM silk_settings LEFT JOIN silk_wallet ON user_id=$1 WHERE singleton`,[u.id]);
         if(admin)return wallet;
         const {rows:offers}=await pool.query(`SELECT package_id AS id,ref_id AS ref,code,tab,title,premium,price,amount,tooltip,icon_png<>'' AS icon
@@ -28,6 +28,11 @@ export function store(pool,server,subscriptions=()=>null){
         if(admin)requireThat(b.units<=1000000);
         else requireThat(positive(b.id)&&positive(b.ref));
         let name=b.op==="grant"?field(b.target,1,40):null;
+        if(b.op==="rate"&&b.afk_minutes!==undefined){
+            requireThat(Number.isInteger(b.afk_minutes)&&b.afk_minutes>=0&&b.afk_minutes<=1440,
+                "AFK timeout must be 0 to 1440 whole minutes.");
+            name=String(b.afk_minutes);
+        }
         if(b.op==="supporter_rate"){
             requireThat(b.premium&&typeof b.listing==="string");
             name=b.listing||null;

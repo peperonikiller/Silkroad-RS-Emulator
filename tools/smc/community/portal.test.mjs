@@ -34,7 +34,7 @@ test("Discord terms and privacy are public HTML pages with reciprocal links",asy
     }
 });
 
-test("native lamp shortcut discards game parameters and replaces the guide fragment",async t=>{
+test("native lamp keeps the incoming fragment for a one-time game exchange",async t=>{
     const dir=mkdtempSync(join(tmpdir(),"portal-lamp-"));
     t.mock.method(pg.Pool.prototype,"query",async()=>({rows:[{elevated:false}]}));
     const app=await site({database:"postgres://127.0.0.1/unused",root:dir,dir,
@@ -45,13 +45,74 @@ test("native lamp shortcut discards game parameters and replaces the guide fragm
         const req={url:"/genie?jid=example&key=discard",method:"GET",headers:{"user-agent":ua}};
         const res={writeHead(status,headers){Object.assign(this,{status,headers})},end(){}};
         assert.equal(await app.handle(req,res,true),true);
-        assert.equal(res.status,303);
-        assert.equal(res.headers.Location,"/community/magic-lamp#lamp");
-        assert.equal(res.headers["Referrer-Policy"],"no-referrer");
+        assert.equal(res.status,200);
+        assert.match(res.data.toString(),/lamp\.js/);
+        assert.doesNotMatch(res.data.toString(),/key=discard/);
         await app.handle({...req,url:"/community/magic-lamp"},res,true);
         assert.equal(res.status,200);
         assert.match(res.data.toString(),/lamp\.js/);
     }
+});
+
+test("game Lamp is isolated per window, checks liveness and never uses a website session",async t=>{
+    const dir=mkdtempSync(join(tmpdir(),"portal-lamp-link-"));
+    const sessions=new Map(),spent=[];
+    let active=true;
+    t.mock.method(pg.Pool.prototype,"query",async(sql,args)=>{
+        if(sql.includes("road_f10_open")){
+            const [,id,key,handle]=args;
+            if(sessions.has(id)||key!=="a".repeat(30))return {rows:[]};
+            sessions.set(id,handle);
+            return {rows:[{account:id,player:"Player"+id}]};
+        }
+        if(sql.includes("CASE WHEN road_f10_live")){
+            assert.equal(args[5],sessions.get(args[0]));
+            spent.push(args[0]);
+            return {rows:[{status:"ok"}]};
+        }
+        if(sql.includes("road_f10_live"))return {rows:[{ok:active&&sessions.get(args[1])===args[2]}]};
+        if(sql.includes("road_lamp_pool"))return {rows:Array.from({length:7},(_,code)=>({code,room:code<4?"Room"+code:null}))};
+        if(sql.includes("road_lamp_receipt"))return {rows:[]};
+        if(sql.includes("silk_wallet"))return {rows:[{premium:10,cleaners:0}]};
+        if(sql.includes("road_remember"))throw Error("Must not use website sessions");
+        return {rows:[{elevated:false}]};
+    });
+    const app=await site({database:"postgres://127.0.0.1/unused",root:dir,dir,jsonBody,
+        settings:{server:1,publicHost:"test.invalid"},mailAdapter:{enabled:false},
+        observe:async()=>null,reply(res,status,data){Object.assign(res,{status,data})}});
+    t.after(async()=>{await app.close();rmSync(dir,{recursive:true,force:true})});
+    async function call(slot,cookie,body,secure=true,more={}){
+        const req={url:"/community/lamp",method:body?"POST":"GET",
+            headers:{"x-forwarded-for":"127.0.0.1","content-type":"application/json",
+                "x-rusty-lamp":"1","x-rusty-window":slot,cookie,...more},
+            async *[Symbol.asyncIterator](){yield Buffer.from(JSON.stringify(body))}};
+        const res={setHeader(k,v){this[k]=v}};
+        await app.handle(req,res,secure);
+        return res;
+    }
+    const login=id=>({ticket:"jid="+id+"&key="+"a".repeat(30)});
+    assert.equal((await call("open","",login(1),false)).status,403);
+    assert.equal((await call("open","",login(1),true,{origin:"https://other.invalid"})).status,403);
+    assert.equal((await call("open","",{ticket:login(1).ticket+"&jid=2"})).status,400);
+    const a=await call("open","",login(1)),b=await call("open","",login(2));
+    assert.equal(a.status,200);
+    assert.match(a["Set-Cookie"],/HttpOnly; Secure; SameSite=Strict/);
+    assert.deepEqual(Object.keys(a.data),["slot"]);
+    assert.equal((await call("open","",login(1))).status,403);
+    const cookie=[a,b].map(r=>r["Set-Cookie"].split(";")[0]).join("; ");
+    assert.equal((await call(a.data.slot,b["Set-Cookie"])).status,403);
+    const view=async session=>(await call(session.data.slot,cookie)).data;
+    assert.equal((await view(a)).username,"Player1");
+    assert.equal((await view(b)).username,"Player2");
+    const order={op:"buy",request:(await view(a)).request};
+    assert.equal((await call(b.data.slot,cookie,order)).status,409);
+    order.request=(await view(a)).request;
+    assert.equal((await call(a.data.slot,cookie,order)).status,200);
+    assert.equal((await call(a.data.slot,cookie,order)).status,409);
+    order.request=(await view(a)).request;
+    active=false;
+    assert.equal((await call(a.data.slot,cookie,order)).status,403);
+    assert.deepEqual(spent,[1]);
 });
 
 test("account addresses normalize and reject invalid input",()=>{

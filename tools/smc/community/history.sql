@@ -25,6 +25,7 @@ WITH entries AS (
  SELECT 's'||s.id,s.at_time,h.shard,coalesce(h.operator_name,u.username),
     CASE WHEN s.reason='rate' THEN 'Hourly Silk rate' WHEN s.reason='supporter_rate' THEN 'Supporter Silk rate' WHEN s.premium THEN 'Premium Silk' ELSE 'Normal Silk' END,
     CASE WHEN s.reason='rate' THEN CASE WHEN s.premium THEN 'All accounts · Premium Silk' ELSE 'All accounts · Normal Silk' END
+             || CASE WHEN h.subject IS NULL THEN '' WHEN h.subject='0' THEN ' · AFK off' ELSE ' · AFK '||h.subject||' min' END
          WHEN s.reason='supporter_rate' THEN 'Premium Silk · '||coalesce(h.subject,'No tier') ELSE coalesce(h.subject,'Account · '||a.username,'#'||s.account) END,
     NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,s.delta,NULL
  FROM silk_journal s
