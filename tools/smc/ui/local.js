@@ -22,8 +22,17 @@ async function api(path, method = "GET", value) {
         signal: AbortSignal.timeout(path === "restart" ? 235000 : 35000),
     });
     if ((res.status === 401 || res.status === 403) && (key || location.pathname === "/admin")) location.replace("/");
-    const result = await res.json();
-    if (!res.ok) throw new Error(result.error || "Request failed.");
+    let result;
+    try {
+        result = await res.json();
+    } catch (error) {
+        if (error.name !== "SyntaxError") throw error;
+        const hint = res.status === 404
+            ? "Check the dashboard routes in the web proxy."
+            : "Refresh the dashboard or check the website service.";
+        throw new Error(`/api/${path} returned HTTP ${res.status} without valid JSON. ${hint}`);
+    }
+    if (!res.ok) throw new Error(result?.error || "Request failed.");
     return result;
 }
 
@@ -884,7 +893,8 @@ if (location.pathname === "/admin") {
             c.stroke();
         }
         $("radarList").replaceChildren(...[...counts].slice(0,200).map(([name,n])=>heldLine(name,n+" present")));
-        if(frame) text("radarStatus", dots.length+" shown · "+frame.age+"s old"+(frame.points.length===4096?" · First 4,096 shown":""));
+        if(frame && !frame.sectors.length) text("radarStatus","No outdoor markers yet. Showing Jangan until an active sector appears.");
+        else if(frame) text("radarStatus", dots.length+" shown · "+frame.age+"s old"+(frame.points.length===4096?" · First 4,096 shown":""));
     }
     async function refreshMap() {
         clearTimeout(timer);
@@ -908,12 +918,14 @@ if (location.pathname === "/admin") {
                 text("radarStatus","Waiting for a fresh world sample…");
                 return;
             }
-            if(document.activeElement!==sectors || !sectors.length) {
+            if(!data.sectors.length) {
+                sectors.replaceChildren(new Option("Jangan · #25000 · 0 / 0 / 0","25000"));
+            } else if(document.activeElement!==sectors || !sectors.length || !data.sectors.some(([id])=>id===region)) {
                 const list=data.sectors.sort((a,b)=>b[1][0]-a[1][0]||b[1][2]-a[1][2]||a[0]-b[0]);
                 sectors.replaceChildren(...list.map(([id,nums])=>new Option("#"+id+" · "+nums.join(" / "),String(id),false,id===region)));
             }
             if(+sectors.value!==region) {
-                frame=undefined;
+                frame=tile=undefined;
                 image.hidden=true;
                 draw();
                 timer=setTimeout(refreshMap,0);

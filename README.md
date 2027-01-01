@@ -2,11 +2,11 @@
 
 A Rust game server for the **international Silkroad Online 1.696 client**, with a local Windows launcher, optional community website and a separate [Rust client](https://github.com/peperonikiller/Silkroad-Rust-Client). Start with a private world on one PC. Add the portal, mail and Discord independently.
 
-**[Download v0.1.3 for Windows x64](https://github.com/peperonikiller/Silkroad-RS-Emulator/releases/download/v0.1.3/RustyRoad-Server-v0.1.3-Windows-x64.zip)** · [Source and checksums](https://github.com/peperonikiller/Silkroad-RS-Emulator/releases/tag/v0.1.3) · [Host a community server](docs/hosting.md) · [Roadmap](ROADMAP.md) · [Progress tracker](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/1) · [Contributor board](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54)
+**[Download v0.1.4 for Windows x64](https://github.com/peperonikiller/Silkroad-RS-Emulator/releases/download/v0.1.4/RustyRoad-Server-v0.1.4-Windows-x64.zip)** · [Source and checksums](https://github.com/peperonikiller/Silkroad-RS-Emulator/releases/tag/v0.1.4) · [Host a community server](docs/hosting.md) · [Roadmap](ROADMAP.md) · [Progress tracker](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/1) · [Contributor board](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54)
 
 ## Start playing locally
 
-1. Download **RustyRoad-Server-v0.1.3-Windows-x64.zip** and its matching `.sha256`. Run `Get-FileHash .\RustyRoad-Server-v0.1.3-Windows-x64.zip -Algorithm SHA256` in PowerShell and compare the whole hash. Extract the entire archive into a short, writable directory.
+1. Download **RustyRoad-Server-v0.1.4-Windows-x64.zip** and its matching `.sha256`. Run `Get-FileHash .\RustyRoad-Server-v0.1.4-Windows-x64.zip -Algorithm SHA256` in PowerShell and compare the whole hash. Extract the entire archive into a short, writable directory.
 2. Run **Start-RustyRoad.cmd**. Choose your own 1.696 directory containing `Media.pk2`, `Data.pk2`, `Map.pk2` and `Particles.pk2`. Add `Music.pk2` for launcher downloads. The portable distribution includes its own Python and PostgreSQL. Game archives and player accounts are excluded.
 3. Wait for **RustyRoad is ready**. Check [local status](http://127.0.0.1:15337/status) for `healthy` and `accepting`. Use the compatible local launcher to register. Connect the local test client to `127.0.0.1:15779`.
 4. Press **Enter** in the console to save and stop. Keep the folder together. On an upgrade, read **START-HERE.txt** first and back up the entire stopped installation, including `world`, `.env` and `configs`.
@@ -15,7 +15,7 @@ For the website and full operations stack, follow the [source installation](#sta
 
 ## Current status
 
-**January 1, 2027 · v0.1.3** · The catalog covers both origins and includes level 140 content. Our next milestone is a verified journey from creation to the cap. [Local test evidence and gaps](docs/systems/progression-lab.md) distinguish working code, simulations and comparisons with iSRO.
+**January 1, 2027 · v0.1.4** · The catalog covers both origins and includes level 140 content. Our next milestone is a verified journey from creation to the cap. [Local test evidence and gaps](docs/systems/progression-lab.md) distinguish working code, simulations and comparisons with iSRO.
 
 | Recent work | Evidence and remaining work |
 | --- | --- |
