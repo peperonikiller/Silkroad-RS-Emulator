@@ -193,7 +193,7 @@ fn contributing_and_withdrawing_skills_exclude_each_other() {
     let runtime = Arc::new(Runtime::new().unwrap());
     let mut app = app(&runtime, true);
     app.world_mut().resource_mut::<GameConfig>().systems.item_extras = true;
-    app.init_resource::<crate::game::inventory::checkout::Pending>();
+    app.init_resource::<crate::game::inventory::checkout::Pending>().init_resource::<Time<bevy::time::Real>>();
     crate::game::withdrawal::install(&mut app);
     let (player, peer) = master(&mut app, 1, 9, 0.0);
     app.world_mut().entity_mut(player).insert((

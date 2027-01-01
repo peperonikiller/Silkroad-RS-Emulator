@@ -2,7 +2,8 @@
 //! The client opens its window without a packet when the potion is used, and
 //! asks with 7202 or 7203. With the quest potion a potion merchant opens it, and part of the points
 //! and some gold are lost. See docs/systems/item-extras.md.
-use crate::agent::state::PerformingSkill;
+use crate::agent::goal::GoalTracker;
+use crate::agent::state::{AgentStateQueue, PerformingSkill};
 use crate::chat::guild_extras::Work as GuildWork;
 use crate::comp::exp::{Leveled, SP};
 use crate::comp::gold::GoldPouch;
@@ -12,12 +13,14 @@ use crate::comp::net::Client;
 use crate::comp::npc::NPC;
 use crate::comp::player::{PendingReturnScroll, Player};
 use crate::comp::pos::Position;
-use crate::comp::skill::SkillBook;
+use crate::comp::skill::{Hotbar, SkillBook};
 use crate::comp::status::ActiveStatusEffects;
+use crate::comp::visibility::Visibility;
 use crate::comp::Health;
 use crate::config::GameConfig;
 use crate::game::companions::is_used_scroll;
 use crate::game::inventory::checkout::{self, Draft, Progress, Receipt};
+use crate::game::recovery::{start_scroll_teleport, Recovery};
 use crate::game::target::MAX_TARGET_DISTANCE;
 use crate::input::PlayerInputEvent;
 use crate::persistence::{flush_progress, flush_skills, PersistenceCollection, Progress as SavedProgress, ProgressHold};
@@ -28,6 +31,7 @@ use silkroad_definitions::TypeId;
 use silkroad_game_base::{Item, MainInventorySlot, SpawningState};
 use silkroad_protocol::withdrawal::*;
 use silkroad_protocol::world::{NpcTalkResponse, NPC_MENU_BIT_WITHDRAW_SKILL};
+use std::collections::HashMap;
 
 #[cfg(test)]
 #[path = "withdrawal_tests.rs"]
@@ -46,7 +50,7 @@ pub(crate) fn install(app: &mut App) {
         .add_message::<PlayerInputEvent<WithdrawMasteryRequest>>()
         .add_systems(
             Update,
-            (note_potions.before(open_window), open_window.after(super::target::open_npc_shop), handle, recall.after(handle))
+            (note_potions.before(open_window), open_window.after(super::target::open_npc_shop), handle, (recall, load_again).chain().after(handle))
                 .after(super::mastery::learn_skill)
                 .after(super::mastery::handle_mastery_levelup)
                 .after(checkout::finish)
@@ -65,32 +69,143 @@ fn recall_scroll(bag: &PlayerInventory, raw: u8, level: u8) -> bool {
         && data.equip_requirements.up_to.is_none_or(|max| level <= max.get())
 }
 
+/// Everything that masteries and skills cost, at once. Skills without a mastery stay.
+fn plan_reset<'a>(
+    book: &SkillBook,
+    masteries: &MasteryKnowledge,
+    sp: u32,
+    running: &[u32],
+    is_follow_up: impl Fn(u32) -> bool,
+    price: impl Fn(u8) -> Option<u32>,
+    catalog: impl Iterator<Item = &'a RefSkillData>,
+) -> Result<Progress, u16> {
+    const REFUSED: u16 = recall_codes::UNAVAILABLE;
+    let mut known: HashMap<u32, (u8, u8)> =
+        book.entries().filter(|&(_, rank)| rank > 0).map(|(group, rank)| (group, (rank, 0))).collect();
+    let mut refund = 0u32;
+    for skill in catalog {
+        let Some((rank, found)) = known.get_mut(&skill.group).filter(|(rank, _)| skill.level <= *rank) else { continue };
+        // A running effect would outlive the skill that made it.
+        if running.contains(&skill.ref_id) {
+            return Err(REFUSED);
+        }
+        // Later stages of a chain share group and rank with the learned skill.
+        if !learnable(skill) || is_follow_up(skill.ref_id) {
+            continue;
+        }
+        *found = found.checked_add(1).filter(|found| found <= rank).ok_or(REFUSED)?;
+        refund = refund.checked_add(skill.sp).ok_or(REFUSED)?;
+    }
+    known.retain(|_, (_, found)| *found > 0);
+    // Data with a gap has no safe price.
+    if known.values().any(|(rank, found)| rank != found) {
+        return Err(REFUSED);
+    }
+    let mut skills: Vec<_> = known.into_iter().map(|(group, (rank, _))| (group, rank)).collect();
+    skills.sort_unstable();
+    let mut lowered: Vec<_> = masteries.entries().filter(|&(_, level)| level > 0).collect();
+    lowered.sort_unstable();
+    if skills.is_empty() && lowered.is_empty() {
+        return Err(recall_codes::NOTHING_TO_RESET);
+    }
+    for level in lowered.iter().flat_map(|&(_, known)| 0..known) {
+        refund = refund.checked_add(price(level).unwrap_or(0)).ok_or(REFUSED)?;
+    }
+    let sp = balance(sp, refund).map_err(|_| REFUSED)?;
+    let masteries = lowered.into_iter().map(|(mastery, _)| mastery).collect();
+    Ok(Progress::Reset { skills, masteries, refund, sp })
+}
+
 fn recall(
     mut requests: MessageReader<PlayerInputEvent<RecallRequest>>,
-    players: Query<(
-        &Client, &Player, &PlayerInventory, &Health, &Leveled, &MasteryKnowledge, &SkillBook,
-        Has<PendingReturnScroll>, Has<PerformingSkill>, Has<ProgressHold>,
+    mut players: Query<(
+        &Client, &Player, &mut PlayerInventory, &GoldPouch, &Health, &Leveled, &SP, &MasteryKnowledge, &mut SkillBook,
+        Option<&mut PersistenceCollection<SkillBook>>, Option<&ActiveStatusEffects>,
+        (Has<PendingReturnScroll>, Has<PerformingSkill>, Has<ProgressHold>, Has<SkillsReset>, Option<SavedProgress>),
     )>,
     guild: Option<Res<GuildWork>>,
+    mut store: checkout::Store,
+    mut cmd: Commands,
 ) {
     for event in requests.read() {
-        let Ok((client, player, bag, health, level, masteries, skills, returning, casting, held)) =
-            players.get(event.player) else { continue };
-        let busy = returning || casting || held || bag.busy() || health.is_dead()
+        let entity = event.player;
+        let Ok((client, player, mut bag, gold, health, level, sp, masteries, mut skills, unsaved, effects, (returning, casting, held, resetting, progress))) =
+            players.get_mut(entity) else { continue };
+        let busy = returning || casting || held || resetting || bag.busy() || health.is_dead()
             || player.character.state != SpawningState::Finished
-            || guild.as_ref().is_some_and(|work| work.busy(event.player));
-        let error = if busy {
-            recall_codes::BUSY
-        } else if recall_scroll(bag, event.input.slot, level.current_level())
-            && !skills.entries().any(|(_, rank)| rank > 0)
-            && !masteries.entries().any(|(_, rank)| rank > 0)
-        {
-            recall_codes::NOTHING_TO_RESET
+            || guild.as_ref().is_some_and(|work| work.busy(entity));
+        let planned = if busy {
+            Err(recall_codes::BUSY)
+        } else if !recall_scroll(&bag, event.input.slot, level.current_level()) {
+            Err(recall_codes::UNAVAILABLE)
+        } else if !skills.entries().chain(masteries.entries()).any(|(_, rank)| rank > 0) {
+            Err(recall_codes::NOTHING_TO_RESET)
         } else {
-            // No success until the full reset, refund and client resync can be committed together.
-            recall_codes::UNAVAILABLE
+            let running: Vec<u32> =
+                effects.map_or_else(Vec::new, |e| e.buffs.iter().map(|buff| buff.skill_id).collect());
+            plan_reset(
+                &skills,
+                masteries,
+                sp.current(),
+                &running,
+                crate::agent::chain::is_follow_up,
+                |level| WorldData::levels().get_mastery_sp_for_level(level),
+                WorldData::skills().iter(),
+            )
         };
-        client.send(RecallReply::Failure { error });
+        let mut draft = Draft::new(&bag, *gold);
+        let ready = planned.and_then(|progress| {
+            let slot = bag.slot_from_raw(event.input.slot).map_err(|_| recall_codes::UNAVAILABLE)?;
+            draft.inventory.take_from_slot(slot, 1).map_err(|_| recall_codes::UNAVAILABLE)?;
+            draft.show_rest(slot);
+            draft.progress = Some(progress);
+            Ok(())
+        });
+        if let Err(error) = ready {
+            client.send(RecallReply::Failure { error });
+            continue;
+        }
+        flush_progress(&mut store.progression, &store.tasks, &store.pool, player, progress, Some(masteries));
+        if let Some(mut unsaved) = unsaved {
+            flush_skills(&mut store.progression, &store.tasks, &store.pool, player, &mut skills, &mut unsaved);
+        }
+        store.submit(entity, player, &mut bag, draft, Receipt::Withdrawal(Reply::Reset), client);
+        if bag.busy() {
+            cmd.entity(entity).try_insert(ProgressHold::new(sp));
+        }
+    }
+}
+
+/// The reset is stored. The client still has to load the character again.
+#[derive(Component)]
+pub(in crate::game) struct SkillsReset;
+
+/// A hotbar entry that is a skill.
+const HOTBAR_SKILL: u8 = b'I';
+
+/// The client has no message for a full reset. `74F8` only makes it drop the skills of its hotbar
+/// when it reads the character the next time (00DD9EC0), so the character spawns again in place.
+fn load_again(
+    mut players: Query<
+        (Entity, &Client, &mut Player, &Health, &Position, &mut Visibility, &mut GoalTracker, &mut AgentStateQueue, Option<&mut Hotbar>),
+        (With<SkillsReset>, Without<Recovery>),
+    >,
+    settings: Res<GameConfig>,
+    time: Res<Time<Real>>,
+    mut cmd: Commands,
+) {
+    for (entity, client, mut player, health, place, mut view, mut goals, mut queue, hotbar) in &mut players {
+        if player.character.state != SpawningState::Finished || health.is_dead() {
+            continue;
+        }
+        if let Some(mut hotbar) = hotbar {
+            hotbar.forget(HOTBAR_SKILL);
+        }
+        cmd.entity(entity).try_remove::<SkillsReset>();
+        start_scroll_teleport(
+            entity, client, &mut player, &mut view, &mut goals, &mut queue, *place,
+            settings.client_timeout.into(), time.elapsed(), &mut cmd,
+        );
     }
 }
 
@@ -182,6 +297,8 @@ fn open_window(
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::game) enum Reply {
+    /// The Scroll of Skill Restore took back everything.
+    Reset,
     Skill { skill: u32 },
     Mastery { mastery: u32, level: u8 },
 }
@@ -189,6 +306,7 @@ pub(in crate::game) enum Reply {
 impl Reply {
     pub(in crate::game) fn send(self, client: &Client) {
         match self {
+            Self::Reset => client.send(RecallReply::Success),
             Self::Skill { skill } => client.send(WithdrawSkillReply::Success { skill }),
             Self::Mastery { mastery, level } => client.send(WithdrawMasteryReply::Success { mastery, level }),
         }
@@ -196,6 +314,7 @@ impl Reply {
 
     pub(in crate::game) fn reject(&self, client: &Client) {
         match self {
+            Self::Reset => client.send(RecallReply::Failure { error: recall_codes::BUSY }),
             Self::Skill { .. } => client.send(WithdrawSkillReply::Failure { error: codes::UNKNOWN }),
             Self::Mastery { .. } => client.send(WithdrawMasteryReply::Failure { error: codes::UNKNOWN }),
         }
@@ -331,7 +450,7 @@ fn removed_levels<'a>(progress: &Progress, count: u16, catalog: impl Iterator<It
             ranks.into_iter().map(|rank| rank.1).filter(|&level| level > 0).collect()
         },
         Progress::Mastery { to, .. } => (u16::from(to)..u16::from(to) + count).map_while(|level| level.try_into().ok()).collect(),
-        Progress::Recipe { .. } | Progress::RecipeUsed { .. } | Progress::StallDecoration(_) | Progress::Talisman(_) | Progress::Styria(_) | Progress::Event(_) | Progress::Boost(_) | Progress::Stats { .. } | Progress::Berserk { .. } => Vec::new(),
+        Progress::Reset { .. } | Progress::Recipe { .. } | Progress::RecipeUsed { .. } | Progress::StallDecoration(_) | Progress::Talisman(_) | Progress::Styria(_) | Progress::Event(_) | Progress::Boost(_) | Progress::Stats { .. } | Progress::Berserk { .. } => Vec::new(),
     }
 }
 

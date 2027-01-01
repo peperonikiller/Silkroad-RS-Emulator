@@ -10,10 +10,13 @@ pub struct RecallRequest {
     pub slot: u8,
 }
 
-/// 00DE4DE0. Only the refusal is supported until reset synchronization is verified.
+/// 00DE4DE0 reads only the refusal and ignores any other first byte. After a success the client
+/// waits for the character to be loaded again (00DD9EC0).
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, ByteSize, Packet, PartialEq, Eq)]
 #[packet(opcode = 0xb4f8)]
 pub enum RecallReply {
+    #[silkroad(value = 1)]
+    Success,
     #[silkroad(value = 2)]
     Failure { error: u16 },
 }

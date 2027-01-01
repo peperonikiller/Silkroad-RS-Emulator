@@ -826,6 +826,9 @@ pub(crate) fn finish(
                 if matches!(&receipt, Receipt::Alchemy { reply, .. } if matches!(**reply, crate::game::alchemy::Reply::Dismantle)) {
                     cmd.entity(entity).try_insert(crate::game::quest::Dismantled);
                 }
+                if matches!(receipt, Receipt::Withdrawal(crate::game::withdrawal::Reply::Reset)) {
+                    cmd.entity(entity).try_insert(crate::game::withdrawal::SkillsReset);
+                }
                 if let Receipt::Treasure(found) = receipt {
                     cmd.entity(entity).try_insert(found);
                 }

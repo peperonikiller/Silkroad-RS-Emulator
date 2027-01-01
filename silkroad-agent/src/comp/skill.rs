@@ -130,6 +130,13 @@ impl Hotbar {
             .filter_map(|(i, entry)| entry.map(|(kind, data)| (i as u8, kind, data)))
     }
 
+    /// Clear every entry of one kind.
+    pub fn forget(&mut self, kind: u8) {
+        for row in self.rows.iter_mut().filter(|row| row.is_some_and(|(shown, _)| shown == kind)) {
+            (*row, self.changed) = (None, true);
+        }
+    }
+
     pub fn as_list(&self) -> Vec<(u8, u8, u32)> {
         self.used_entries().collect()
     }
