@@ -13,7 +13,7 @@ Run `node --test portal.test.mjs` here. RUSTY_PORTAL_TEST_DATABASE must point to
 
 ## News and profiles
 
-The dashboard links to /#new/news and /#forum/staff. The newest news entry supplies the 400 × 300, scriptless /community/launcher panel. The original launcher has a compiled third-party banner address, separate from the notices and Media links. Hosting this route alone does not redirect it.
+Website admins can open /admin#silk, /admin#supporters, /admin#history, /admin#notices, /admin#new/news (publishers) and /admin#forum/staff without leaving the dashboard. Community forms share the public site's handlers and session checks. The standalone operator console does not load them. Existing public hash links remain available. The newest news entry supplies the 400 × 300, scriptless /community/launcher panel. The original launcher has a compiled third-party banner address, separate from the notices and Media links. Hosting this route alone does not redirect it.
 
 Only staff can see staff discussions. The database owner can pin a trusted staff topic by setting pinned and staff_character on a staff post owned by that character's user. Normal website roles cannot write these fields. Player histories exclude staff posts and hidden content. Signed-in players can open listed profiles and guilds. For a crest, log out of the game and select a 16 × 16 PNG or BMP on the guild page. Guild level 4 or leading union guild level 5 and the proper scroll are required to register. Deletion requires the corresponding removal scroll. The game agent validates and spends it.
 

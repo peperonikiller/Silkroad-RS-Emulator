@@ -15,11 +15,20 @@ test("admin navigation shows one page and only requests metrics on the relevant 
     const pages=ids.filter(id=>id.endsWith("Page"));
     const element=()=>({classList:{toggle(){}},setAttribute(){},removeAttribute(){},addEventListener(){},querySelectorAll(){return []}});
     const nodes=Object.fromEntries(ids.map(id=>[id,element()]));
-    const links=[...html.matchAll(/<a href="(#[a-z]+)"><svg/g)].map(m=>({...element(),hash:m[1]}));
+    const nav=html.split('<nav id="communityTools"')[1].split("</nav>")[0];
+    const links=[...html.replace(nav,"").matchAll(/<a href="(#[a-z]+)"><svg/g)].map(m=>({...element(),hash:m[1]}));
+    const tools=[...nav.matchAll(/<a (?:id="(\w+)" hidden )?href="(#[^"]+)">/g)].map(([,id,hash])=>
+        Object.assign(id?nodes[id]:element(),{hash}));
+    assert.deepEqual(tools.map(a=>a.hash),["#history","#silk","#supporters","#notices","#new/news","#forum/staff"]);
+    nodes.communityTools.querySelectorAll=()=>tools;
+    nodes.mailSettings.hash="#sender";
+    nodes.communityPage.shadowRoot={};
+    const changes=[];
+    nodes.communityPage.dispatchEvent=()=>changes.push(location.hash);
     const events={},location={hash:"#overview"},calls=[];
     nodes.findTool.value="";
     runInNewContext(read("operations.js"),{
-        admin:true,location,$:id=>nodes[id],setInterval(){},MutationObserver:class{observe(){}},
+        admin:true,location,Event,$:id=>nodes[id],setInterval(){},MutationObserver:class{observe(){}},
         addEventListener(name,fn){events[name]=fn},
         document:{addEventListener(){},querySelectorAll:s=>s.startsWith(".opsLinks a")?links:[]},
         window:{scrollTo(){},loadSwarm(){calls.push("swarm")},loadParity(){calls.push("parity")}},
@@ -32,7 +41,55 @@ test("admin navigation shows one page and only requests metrics on the relevant 
         const shown=key==="consignment"?"settings":key==="other"?"overview":key;
         assert.deepEqual(pages.filter(id=>!nodes[id].hidden),[shown+"Page"]);
     }
+    for(const [path,key,expected] of [
+        ["/operator","silk","overview"],["/admin","silk","community"],["/admin","supporters","community"],
+        ["/admin","history/gm/2","community"],["/admin","notices/4","community"],["/admin","new/news","community"],
+        ["/admin","forum/staff","community"],["/admin","topic/14","community"],["/admin","moderation/archive","community"],
+        ["/admin","sender","overview"],["/admin","mall","overview"],["/admin","players","players"]
+    ]){
+        Object.assign(location,{pathname:path,protocol:"https:",hash:"#"+key});
+        events.hashchange();
+        assert.deepEqual(pages.filter(id=>!nodes[id].hidden),[expected+"Page"]);
+        assert.equal(changes.at(-1),location.hash);
+    }
     assert.deepEqual(calls,["parity","swarm","server-health","pvp"]);
+});
+
+test("community views recheck access and ignore stale results after navigation",async()=>{
+    const location={hash:"#silk"},publisher={},requests=[];
+    const main={addEventListener(){},replaceChildren(){this.innerHTML=""},querySelectorAll:()=>[]};
+    const root={addEventListener(){},getElementById:id=>id==="main"?main:null};
+    let render,user=null,finish;
+    const shell={attachShadow:()=>root,addEventListener(type,fn){if(type==="community-route")render=fn}};
+    runInNewContext(readFileSync(new URL("./community/site.js",import.meta.url),"utf8"),{
+        document:{getElementById:id=>id==="communityPage"?shell:publisher},
+        addEventListener(){},window:{scrollTo(){}},location,AbortSignal,
+        fetch:async path=>{
+            requests.push(path);
+            return {ok:true,json:async()=>{
+                if(path==="/community/me")return {user};
+                if(path.startsWith("/community/history?"))return new Promise(resolve=>finish=resolve);
+                throw Error("Unexpected request");
+            }};
+        }
+    });
+    await render();
+    assert.match(main.innerHTML,/Administrator sign-in required/);
+    user={admin:true,publisher:false};
+    location.hash="#new/news";
+    await render();
+    assert.equal(publisher.hidden,true);
+    assert.match(main.innerHTML,/News publishing permission required/);
+    assert.deepEqual(requests,["/community/me","/community/me"]);
+    location.hash="#history/gm/2";
+    const pending=render();
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(requests.at(-1),"/community/history?large=0&gm=1&page=2");
+    shell.hidden=true;
+    await render();
+    finish({entries:[],more:false});
+    await pending;
+    assert.equal(main.innerHTML,"");
 });
 
 test("PvP defaults inherit all desks, reject invalid capacity and unsafe starts",()=>{

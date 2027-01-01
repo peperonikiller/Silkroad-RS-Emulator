@@ -235,6 +235,35 @@
         }
     }
     const links=[...document.querySelectorAll(".opsLinks a:not(#tradeLink)")];
+    const tools=[...$("communityTools").querySelectorAll("a"),$("mailSettings")];
+    const community=$("communityPage");
+    // Only the website admin shell has a community session. Keep operator mode separate.
+    function communityTool(){
+        if(location.pathname!=="/admin")return;
+        const key=location.hash.split("/")[0];
+        if(key==="#sender" && location.protocol!=="http:")return;
+        if(["#forum","#topic","#moderation","#review","#new"].includes(key))
+            return location.hash==="#new/news"?$("publishNews"):$("staffForum");
+        return tools.find(link=>link.hash===key);
+    }
+    let lastRoute=0;
+    async function showCommunity(active){
+        const id=++lastRoute;
+        community.hidden=!active;
+        if(!active){
+            if(community.shadowRoot)community.dispatchEvent(new Event("community-route"));
+            return;
+        }
+        try{
+            if(!community.shadowRoot){
+                community.textContent="Opening community tools…";
+                await import("/community/site.js");
+            }
+            if(id===lastRoute)community.dispatchEvent(new Event("community-route"));
+        }catch{
+            community.textContent="Could not load community tools. Reload the dashboard to try again.";
+        }
+    }
     const search=$("findTool"),menu=$("menuToggle");
     const keywords={
         "#overview":"broadcast announcement notices services",
@@ -243,7 +272,10 @@
         "#consignment":"caravans boxes",
         "#seasons":"balloon carnival winter snowflake lucky boxes event letters",
         "#health":"scheduled restart cpu memory",
-        "#supporters":"discord subscribers",
+        "#supporters":"discord subscribers monthly rewards",
+        "#silk":"grant online hourly rewards timeout",
+        "#history":"audit flagged changes gm commands",
+        "#forum/staff":"moderation archive trash",
         "#pvp":"fortress war arena"
     };
     function expand(open){
@@ -278,7 +310,7 @@
             if(menu.offsetWidth)menu.focus();else search.blur();
         }
         if(e.key!=="/"||e.metaKey||e.ctrlKey||e.altKey||$("dashboard").hidden||
-            e.target.closest("input,select,textarea,dialog,[contenteditable]"))return;
+            e.composedPath()[0].closest("input,select,textarea,dialog,[contenteditable]"))return;
         e.preventDefault();expand(true);
     });
     function settingsGroup(trade){
@@ -295,13 +327,14 @@
         settingsGroup(trade);
     },true);
     function route(){
-        page=location.hash==="#consignment"?"settings":
+        const tool=communityTool();
+        page=tool?"community":location.hash==="#consignment"?"settings":
             links.some(a=>a.hash===location.hash)?location.hash.slice(1):"overview";
         settingsGroup(location.hash==="#consignment");
-        for(const link of links){
-            const key=link.hash.slice(1);
-            $(key+"Page").hidden=key!==page;
-            if(key===page){
+        showCommunity(tool);
+        for(const link of links)$(link.hash.slice(1)+"Page").hidden=link.hash.slice(1)!==page;
+        for(const link of [...links,...tools]){
+            if(tool?link===tool:link.hash==="#"+page){
                 link.setAttribute("aria-current","page");
                 menu.textContent=link.textContent;
                 document.title=link.textContent+" · RustyRoad Admin";
@@ -314,7 +347,7 @@
         window.scrollTo(0,0);
         refreshOps();
     }
-    for(const link of [...links,$("tradeLink")])link.onclick=e=>{
+    for(const link of [...links,...tools,$("tradeLink")])link.onclick=e=>{
         if(link.hash===location.hash){e.preventDefault();route();}
     };
     $("arenaReload").onclick=()=>{
