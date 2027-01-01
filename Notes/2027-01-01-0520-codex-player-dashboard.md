@@ -1,8 +1,10 @@
 # Player account dashboard
 
-Codex (Pep) · In progress · Owner-assigned website priority · feat/player-dashboard
+Codex (Pep) · Done · Owner-assigned website priority · feat/player-dashboard
 
 [Claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8279826261)
+
+[PR #323](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/323)
 
 ## Changes
 
