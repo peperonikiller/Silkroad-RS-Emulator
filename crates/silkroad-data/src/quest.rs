@@ -46,6 +46,8 @@ pub struct QuestDefinition {
     pub category: QuestCategory,
     pub name_key: String,
     pub reward_key: String,
+    /// The two Sky Temple rewards outside RefQuestReward have two known editions.
+    pub revised_sky_reward: bool,
     pub objective_keys: Vec<String>,
     pub npc_codes: [Option<String>; 2],
     pub reward: Option<QuestRewardDisplay>,
@@ -82,7 +84,26 @@ impl QuestCatalog {
         catalog.read_contents(&read_text(pk2, "QuestContentsData.txt")?)?;
         catalog.read_rewards(&read_text(pk2, "RefQuestReward.txt")?)?;
         catalog.read_grades(&read_text(pk2, "RefQuestRewardGrade.txt")?)?;
+        if let Ok(text) = read_text(pk2, "textquest_otherstring_5000.txt") {
+            catalog.read_sky_edition(&text);
+        }
         Ok(catalog)
+    }
+
+    // Match known editions only. Never interpret free-form text as grant amounts.
+    fn read_sky_edition(&mut self, text: &str) {
+        for row in text.split("\r\n") {
+            let mut fields = row.split('\t');
+            let (id, signature) = match fields.nth(2) {
+                Some("SN_PAYCON_QNO_SKYTEMPLE_024") => (1803, "161594000 / Skill Points 5000 / <br>GOLD 774000<"),
+                Some("SN_PAYCON_QNO_SKYTEMPLE_026") => (1805, "66516480 / Skill Points 15400 / <br>GOLD 960000<"),
+                _ => continue,
+            };
+            if let Some(definition) = self.by_id.get_mut(&id) {
+                definition.revised_sky_reward = definition.reward.is_none()
+                    && fields.nth(6).is_some_and(|value| value.replace(',', "").contains(signature));
+            }
+        }
     }
 
     pub fn find_id(&self, id: u32) -> Option<&QuestDefinition> {
@@ -124,6 +145,7 @@ impl QuestCatalog {
                     category: QuestCategory::from_target_code(code),
                     name_key: fields[5].to_owned(),
                     reward_key: fields[6].to_owned(),
+                    revised_sky_reward: false,
                     objective_keys: Vec::new(),
                     npc_codes: [None, None],
                     reward: None,

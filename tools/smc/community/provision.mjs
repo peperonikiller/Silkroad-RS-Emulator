@@ -47,8 +47,10 @@ try{
             GRANT SELECT(name,server_id,item_id) ON smc_item_lookup TO rusty_website;
             GRANT SELECT(id,name,level,points,server_id) ON local_guild TO rusty_website;
             GRANT SELECT(guild_id,character_id) ON local_guild_member TO rusty_website;
-            GRANT SELECT(character_id,server_id,level,exp) ON character_jobs TO rusty_website`);
+            GRANT SELECT(server_id,user_id,job) ON user_servers TO rusty_website;
+            GRANT SELECT(character_id,server_id,level,exp,alias,rank) ON character_jobs TO rusty_website`);
         await db.query(readFileSync(new URL("./discord.sql",import.meta.url),"utf8"));
+        await db.query(readFileSync(new URL("./companion.sql",import.meta.url),"utf8"));
         if((await db.query("SELECT to_regclass('public.silk_wallet') AS wallet")).rows[0].wallet){
             await db.query(readFileSync(new URL("./silk.sql",import.meta.url),"utf8"));
             await db.query(readFileSync(new URL("./lamp.sql",import.meta.url),"utf8"));

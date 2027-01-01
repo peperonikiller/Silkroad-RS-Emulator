@@ -15,6 +15,7 @@ function guide(host){
     ${external("https://docs.discord.com/developers/topics/oauth2","OAuth2 reference")}</article>
     <article class="card"><div class="eyebrow">03 · Installation</div><h2>Choose the channels</h2>
     <p>Enable Guild Install with <b>bot</b> and <b>applications.commands</b>. Grant View Channel and Send Messages for your stats, server status and public Global chat channels. Let players use application commands in the stats channel.</p>
+    <p>Apply the portal database upgrades before enabling the bot. Members can browse /parties and /guilds. Linked players can manage private sale DMs with /sales and /sales-stop. Guild masters can list their guild for seven days with /recruit or withdraw it with /recruit-stop.</p>
     <p>In Discord, turn on User Settings → Advanced → Developer Mode. Right-click the server and each channel to copy IDs. On Connection, enter the application and server IDs to generate your install link. Open it as a server manager.</p>
     ${external("https://docs.discord.com/developers/topics/permissions","Channel permissions")}</article>
     <article class="card"><div class="eyebrow">04 · Optional sync</div><h2>Members and subscriptions</h2>
@@ -53,6 +54,8 @@ export async function page(tab,{api,heading,btn,e,hidden,pass,rewards}){
     ${id("stats","Stats channel","Private /silk, /characters and /stats replies for linked players.")}
     ${id("status","Status channel","Online count and server availability.")}
     ${id("globals","Globals channel","Messages from public Global chat scrolls.")}
+    ${toggle("worldAlerts","Post Unique alerts, party openings, seasonal countdowns, PvP results and weekly standings in Server status",c.worldAlerts)}
+    <small>Includes a Monday summary of the past seven days and current leaders. No mentions.</small>
     <small>OAuth2 redirect</small><code>https://${e(c.host)}/community/discord/callback</code></section></div>
     <section class="card panelgap"><h2>Member sync</h2>
     <p>Both options require Server Members Intent. Role sync also requires Manage Roles.</p>
@@ -100,7 +103,7 @@ export async function submit(action,b,form,{api,toast,render}){
         result.textContent=action==="pause"?"Pausing…":"Checking Discord…";
         await api("discord-settings",{action,revision,current,...(action==="pause"?{}:{
             app,guild,stats,status,globals,token,secret,subscriptions:!!b.subscriptions,
-            syncRoles:!!b.syncRoles,roles:{members,player,gm,staff}})});
+            syncRoles:!!b.syncRoles,worldAlerts:!!b.worldAlerts,roles:{members,player,gm,staff}})});
         if(action==="check"){
             result.textContent="Access verified. Re-enter your current password and save to apply.";
             return;

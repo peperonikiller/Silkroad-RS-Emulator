@@ -10,6 +10,9 @@ pub use character::CHARACTER_ITEMS;
 mod compiler;
 mod definition;
 mod runtime;
+pub mod managed;
+mod coverage;
+pub use coverage::Coverage;
 
 pub use definition::{LootStartupError, LootValidationIssue};
 pub use runtime::{Kill, LootRandom, LootTables, SystemRandom};

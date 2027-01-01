@@ -14,6 +14,8 @@ import { isIP } from "node:net";
 import { accounts, email, field, InputError, requireThat } from "./accounts.mjs";
 import {readFile as readTile} from "node:fs/promises";
 import { botting, outdoorTile, mapOwner, characterRequest, liveMap, dungeonTile, checkChat } from "./botting.mjs";
+import {pvpManager} from "../pvp.mjs";
+import {economyMonitor} from "./economy.mjs";
 import { world } from "./world.mjs";
 import {discordAuth} from "./discord-auth.mjs";
 import {discordSettings} from "./discord-settings.mjs";
@@ -38,6 +40,8 @@ export async function site({agent,settings,root,dir,observe,reply,jsonBody,mailA
     const users=accounts(pool,mail,history);
     const game=world(pool,settings.server,observe,agent);
     const bot=discordService({pool,server:settings.server,observe,dir,host,
+        readPvP:()=>{try{return pvpManager(dir).view()}catch{return null}},
+        readLeaders:kind=>game.read("ranks",null,new URLSearchParams({kind})),
         readWorld:()=>game.read("world",null,new URLSearchParams())});
     const integration=discordSettings({dir,host,state:bot.connected});
     const discord=discordAuth({pool,host,users,settings:bot.settings});
@@ -115,6 +119,25 @@ export async function site({agent,settings,root,dir,observe,reply,jsonBody,mailA
             requireThat(/^[0-9a-f]{32}$/.test(windowId),"Reopen the Lamp in game.",403);
         }
         const u=inGame ? await lamp.current(mall,req,windowId) : await users.current(req,secure);
+        if(path==="drops"){
+            requireThat(u?.admin && !inGame,"Administrator required.",403);
+            requireThat(posted && req.headers["content-type"]==="application/json");
+            res.setHeader("Cache-Control","private, no-store");
+            limit("drops:"+u.id,90);
+            const body=await jsonBody(req,2048);
+            requireThat(["monsters","items","view","simulate","save"].includes(body?.action));
+            const {current,...request}=body;
+            if(request.action==="save"){
+                limit("drops-edit:"+u.id,10);
+                await users.confirmPassword(u,current);
+            }
+            if(request.action==="simulate")limit("drops-run:"+u.id,10);
+            const [status,data]=await agent.call("drops",request);
+            requireThat(status===200,data?.error||"Unable to run the drop request.",status);
+            if(request.action==="save")await history.record(u,
+                `Drop #${request.monster} item #${request.item} changed from ${request.previous} to ${request.ppm} ppm`);
+            return data;
+        }
         if(path==="discord-settings"){
             res.setHeader("Cache-Control","private, no-store");
             requireThat(u?.admin,"Administrator required.",403);
@@ -295,6 +318,7 @@ export async function site({agent,settings,root,dir,observe,reply,jsonBody,mailA
         return users.handle(path,b,u,req,res,secure);
     }
     const assets=new Map([["/","index.html"],["/community/banner.png","banner.png"],["/community/wordmark.png","wordmark.png"],["/community/crest.png","crest.png"],["/community/site.css","site.css"],["/community/languages.js","languages.js"],["/community/site.js","site.js"],["/community/world-ui.js","world-ui.js"],["/community/world.css","world.css"],["/community/botting.js","botting.js"],["/community/botting.css","botting.css"],["/community/caravan.js","caravan.js"],["/community/valley.svg","valley.svg"]]);
+    assets.set("/community/drops.js","drops.js");
     assets.set("/community/discord-admin.js","discord-admin.js");
     assets.set("/community/discord-callback.js","discord-callback.js");
     assets.set("/community/guide.css","guide.css");
@@ -305,11 +329,15 @@ export async function site({agent,settings,root,dir,observe,reply,jsonBody,mailA
     assets.set("/community/discord-terms","discord-terms.html");
     const stopPurge=schedulePurge(pool);
     for(const path of guideImages)assets.set(path,path.slice("/community/".length));
-    const sample=()=>observe().then(game.sample).catch(()=>{});
+    const economy=economyMonitor(pool,settings.server,dir);
+    const sample=()=>{
+        void economy.sample();
+        return observe().then(game.sample).catch(()=>{});
+    };
     const clock=setInterval(sample,60000);
     clock.unref();
     sample();
-    return {host,history,close:()=>{bot.close();clearInterval(clock);stopPurge();return pool.end()},current:users.current,logout:users.logout,
+    return {host,history,economy:economy.view,close:()=>{bot.close();clearInterval(clock);stopPurge();return pool.end()},current:users.current,logout:users.logout,
         async handle(req,res,secure){
             const [path,qs]=req.url.split("?");
             // A short, fixed path fits the official client shortcut. Never forward input.

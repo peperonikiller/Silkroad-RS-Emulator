@@ -53,6 +53,7 @@
 <div class="adminActions">
 <a href="#history"><svg aria-hidden="true" class="lineIcon" viewBox="0 0 24 24"><path d="M4 11a8 8 0 1 1 2 7M4 5v6h6M12 7v5l3 2"/></svg>History</a>
 <a id="silkAdmin" hidden href="#silk"><svg aria-hidden="true" class="lineIcon" viewBox="0 0 24 24"><path d="M3 7a7 4 0 1 0 14 0 7 4 0 1 0-14 0M3 7v5c0 5 14 5 14 0V7M7 16c0 6 14 6 14 0v-5l-4-3"/></svg>Silk &amp; AFK</a>
+<a href="#drops"><svg aria-hidden="true" class="lineIcon" viewBox="0 0 24 24"><path d="M3 8l9-5 9 5v9l-9 5-9-5zM3 8l9 5 9-5M12 13v9M8 5l9 5"/></svg>Monster drops</a>
 <a href="#supporters"><svg aria-hidden="true" class="lineIcon" viewBox="0 0 24 24"><path d="M12 20 4 12C-1 5 7 1 12 7c5-6 13-2 8 5Z"/></svg>Supporters</a>
 <a id="launcherNotices" hidden href="#notices"><svg aria-hidden="true" class="lineIcon" viewBox="0 0 24 24"><path d="M4 9h5l10-5v16l-10-5H4zM6 15l2 5h3l-2-5M9 9v6"/></svg>Launcher notices</a>
 <a id="publishNews" hidden href="#new/news"><svg aria-hidden="true" class="lineIcon" viewBox="0 0 24 24"><path d="M5 15 16 4l4 4L9 19l-5 1zM13 7l4 4M14 20h7"/></svg>Publish news</a>
@@ -117,6 +118,20 @@
 <section id="playersPage" hidden>
 <div class="opsTitle"><div><small>Server &nbsp; / &nbsp; Offline edits</small><h1>Players</h1></div></div>
 <p id="playerAccess" role="status">Checking administrator access…</p>
+<details class="card" id="radar">
+<summary>Live outdoor map</summary>
+<p>Choose a sector and hover over a marker. Counts are for the public world, excluding dungeon copies.</p>
+<div class="radarGrid">
+<div class="radarTile"><img id="radarLand" hidden alt=""><canvas width="640" height="640" id="radarPoints" aria-label="Live positions in the selected sector"></canvas></div>
+<div>
+<label>Sector · players / monsters / Uniques<select id="radarSector"></select></label>
+<label>Show<select id="radarKind"><option value="">All markers</option><option value="0">Players</option><option value="1">Monsters</option><option value="2">Uniques</option></select></label>
+<label>Filter by name or ID<input id="radarFilter" type="search"></label>
+<p><span class="radarPlayer">● Players</span> · <span class="radarMob">● Monsters</span> · <span class="radarUnique">◆ Uniques</span></p>
+<p id="radarStatus" role="status"></p><strong id="radarHover"></strong>
+<div class="heldList" id="radarList"></div>
+</div>
+</div></details>
 <section class="card" id="players" hidden>
 
 <div class="desk">
@@ -132,6 +147,17 @@
 <div id="emptyPlayer" class="empty"><strong>Select a character</strong><p>Find a player to edit their level, set skill points or give an item. Log the account out before making changes.</p></div>
 <div id="editor" hidden>
 <div class="row"><h2 id="character"></h2><span id="presence"></span></div>
+<details id="holdings">
+<summary>Inventory, account storage and GM history</summary>
+<p>Read-only snapshot of the last save. Online changes may still be pending.</p>
+<div class="search"><label>Find an item<input id="heldFilter" type="search" placeholder="Name, code or ID"></label>
+<label>Location<select id="heldLocation"><option value="">All slots</option><option value="bag">Character</option><option value="chest">Account storage</option></select></label>
+<button type="button" id="refreshHeld" class="secondary">Refresh</button></div>
+<p id="heldStatus" role="status"></p>
+<div id="heldItems" class="heldList"></div>
+<h3>Last 40 GM changes</h3>
+<div id="heldHistory" class="heldList"></div>
+</details>
 <form id="stats" class="search">
 <label>Level<input type="number" id="newLevel" required min="1" step="1"></label>
 <label>Skill points<input type="number" id="newSp" required min="0" max="2147483647" step="1"></label>
@@ -299,6 +325,11 @@
 <p id="healthPresence"></p>
 <div class="opsScroll"><table class="opsTable"><thead><tr><th>Service</th><th>State</th><th>CPU</th><th>Memory</th><th>Uptime</th></tr></thead>
 <tbody id="serviceList"></tbody></table></div>
+<details id="currency"><summary>Gold supply · last 7 days</summary>
+<p class="opsNote">Saved gold on current characters, sampled every 10 minutes. Storage and escrow are excluded. Transfers can change this total without creating gold.</p>
+<strong id="currencyValue"></strong>
+<canvas id="currencyTrend" width="960" height="112" aria-label="Character gold over time"></canvas>
+<p id="currencyStatus" role="status"></p></details>
 <p class="opsNote">Listening confirms a local port is open. Login readiness also checks the game agent, gateway and database. Network rates include all active host interfaces except loopback and tunnels.</p>
 </section>
 <section class="card" id="scheduleCard" hidden>
@@ -331,6 +362,8 @@
 <small id="arenaDesk"></small>
 <h2 id="arenaTitle"></h2>
 <div id="queueReport"></div>
+<details><summary>Recent matches</summary><p>Finishers only. The server keeps the last 100 matches across all events.</p>
+<div id="arenaHistory" class="heldList"></div></details>
 <div id="arenaSettings"></div>
 <p id="arenaPreview"></p>
 <div class="buttons"><button id="arenaReload" type="button" class="secondary">Reload</button>

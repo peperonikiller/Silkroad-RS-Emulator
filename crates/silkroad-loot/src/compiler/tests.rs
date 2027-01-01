@@ -1272,3 +1272,30 @@ fn listed_areas_only_drop_the_equipment_of_their_people() {
     write_definitions(dir.path(), &file.replace("\"Typo\"", "\"CHINA\""));
     assert!(compile_in(dir.path(), &catalog).is_err());
 }
+
+#[test]
+fn operator_drops_compile_under_normal_item_and_budget_rules() {
+    use crate::managed::*;
+    let catalog = catalog();
+    let dir = tempfile::tempdir().unwrap();
+    write_definitions(dir.path(), r#"(
+        version: 1, default_profile: Some("base"),
+        pools:[(name:"gold",entries:[(weight:1,generator:Gold)])],
+        profiles:[(name:"base",rolls:[(pool:"gold",attempts:1,chance:1.0)])],
+    )"#);
+    let row = ManagedDrop { monster:"MOB_TEST_YOUNG".into(), item:"ITEM_CH_SWORD_01".into(), ppm:1_000_000 };
+    let write = |rows:&[ManagedDrop]| std::fs::write(dir.path().join(MANAGED_FILE),encode_drops(rows).unwrap()).unwrap();
+    write(std::slice::from_ref(&row));
+    let tables = compile_in(dir.path(), &catalog).unwrap();
+    assert!(tables.coverage(100,false).unwrap().assigned_gear.contains(&row.item));
+    assert!(tables.coverage(101,false).unwrap().assigned_gear.is_empty());
+    for invalid in [
+        vec![row.clone(),row.clone()],
+        vec![ManagedDrop{item:"ITEM_ETC_NODROP".into(),..row.clone()}],
+        vec![ManagedDrop{ppm:1_000_001,..row.clone()}],
+        vec![ManagedDrop{monster:"NPC_TEST".into(),..row.clone()}],
+    ] {
+        write(&invalid);
+        assert!(compile_in(dir.path(), &catalog).is_err());
+    }
+}

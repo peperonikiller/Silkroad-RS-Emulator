@@ -213,7 +213,7 @@ impl Audit {
                 wrong.push(format!("race {}, client {}", definition.race.map_or("both", label), expected.map_or("both", label)));
             }
             let sp_exp = rule.more.map_or(0, |more| more.sp_exp);
-            let paid = (definition.exp, definition.sp, sp_exp, rule.gold_reward());
+            let paid = (definition.exp, rule.skill_points(), sp_exp, rule.gold_reward());
             let row = rule.data.reward.as_ref().map(|row| (row.exp, row.sp, row.sp_exp, row.gold));
             let text = audit.published.text_reward(&format!("SN_PAYCON_{}",
                 // The towns share the text of a daily quest.
@@ -221,6 +221,12 @@ impl Audit {
             let agrees = supplier::offer(id).is_some() || row == Some(paid)
                 || row.is_none_or(|row| row == (0, 0, 0, 0) || row.1 != paid.1) && text.is_some_and(|text| text == (paid.0, paid.1))
                 || row.is_none() && paid == (0, 0, 0, 0);
+            if let Some((1805, (_, points))) = text.map(|reward| (id, reward)) {
+                let expected = if points == 15_400 { 960_000 } else { 430_000 };
+                if paid.3 != expected {
+                    wrong.push(format!("Bound Souls paid {} gold, expected {expected}", paid.3));
+                }
+            }
             if !agrees {
                 wrong.push(format!("pays {paid:?}, table {row:?}, text {text:?}"));
             }
@@ -321,7 +327,7 @@ impl Audit {
                 wrong.push(format!("EXP {gained} instead of {due}"));
             }
             // The audit brings everything that these quests take, so they pay the highest step.
-            let due = definition.sp + more.map_or(0, |more| more.sp_exp / 400) + pages::pay_steps(id).last().map_or(0, |step| step.1);
+            let due = game.rule(id).skill_points() + more.map_or(0, |more| more.sp_exp / 400) + pages::pay_steps(id).last().map_or(0, |step| step.1);
             let gained = game.player::<SP, _>(SP::current) - sp;
             if gained != due {
                 wrong.push(format!("SP {gained} instead of {due}"));
@@ -593,7 +599,7 @@ fn the_quests_for_the_levelling_estimate() {
         let job = quest.more.and_then(|more| more.job.as_ref()).is_some();
         let previous: Vec<_> = definition.previous.iter().map(u32::to_string).collect();
         writeln!(table, "{}\t{}\t{}\t{race}\t{job}\t{:?}\t{}\t{kills:.0}\t{bosses:.0}\t{}\t{}", definition.id, definition.code, quest.data.level.max(1),
-            quest.limit(), previous.join(","), definition.exp, definition.sp).unwrap();
+            quest.limit(), previous.join(","), definition.exp, quest.skill_points()).unwrap();
         written += 1;
     }
     assert!(written > 800, "{written}");

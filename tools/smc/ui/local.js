@@ -386,7 +386,69 @@ function showPouch(p) {
     $("boxAmount").max = String(free);
     $("boxAmount").value = free && !bag.blocked ? "1" : "";
 }
+let snapshot = null, inspection = 0;
+function clearHoldings() {
+    inspection++;
+    snapshot = null;
+    $("holdings").open = false;
+    $("heldFilter").value = $("heldLocation").value = "";
+    $("heldItems").replaceChildren();
+    $("heldHistory").replaceChildren();
+    text("heldStatus", "");
+}
+function heldLine(title, detail) {
+    const line = document.createElement("div");
+    const name = document.createElement("strong");
+    name.textContent = title;
+    const sub = document.createElement("small");
+    sub.textContent = detail;
+    line.append(name, sub);
+    return line;
+}
+function filterHeld() {
+    if (!snapshot) return;
+    const q = $("heldFilter").value.trim().toLowerCase();
+    const location = $("heldLocation").value;
+    const matches = snapshot.items.filter(i =>
+        (!location || location === (i.chest ? "chest" : "bag")) &&
+        (!q || String(i.id) === q || (i.name+" "+i.code).toLowerCase().includes(q)));
+    text("heldStatus", matches.length+" of "+snapshot.items.length+" occupied slots");
+    $("heldItems").replaceChildren(...matches.map(i => heldLine(
+        i.name+(i.plus ? " +"+i.plus : "")+" × "+metric(i.count),
+        (i.chest ? "Storage" : "Character")+" · Slot "+i.slot+" · #"+i.id+(i.name === i.code ? "" : " · "+i.code))));
+}
+async function inspectHeld() {
+    const target = player, ticket = ++inspection;
+    if (!target || !$("holdings").open) return;
+    snapshot = null;
+    $("heldItems").replaceChildren();
+    $("heldHistory").replaceChildren();
+    text("heldStatus","Loading saved items…");
+    try {
+        const result = await api("holdings","POST",{id:target.id});
+        if (ticket !== inspection || target !== player) return;
+        snapshot = result;
+        filterHeld();
+        const log = result.history.map(h => {
+            const changes = [];
+            if (h.item_id) changes.push("Item #"+h.item_id+" × "+h.quantity);
+            for (const [key,label] of [["gold","Gold"],["level","Level"],["sp","SP"]]) {
+                const a = h["old_"+key], b = h["new_"+key];
+                if (a != null && b != null && a !== b) changes.push(label+" "+a+" → "+b);
+            }
+            return heldLine(changes.join(" · ") || "GM action", new Date(h.at).toLocaleString());
+        });
+        $("heldHistory").replaceChildren(...(log.length ? log : ["No GM changes recorded."]));
+    } catch (e) {
+        if (ticket === inspection && target === player) text("heldStatus",e.message);
+    }
+}
+$("holdings").addEventListener("toggle", inspectHeld);
+$("refreshHeld").addEventListener("click", inspectHeld);
+$("heldFilter").addEventListener("input", filterHeld);
+$("heldLocation").addEventListener("change", filterHeld);
 function selectCharacter(p) {
+    clearHoldings();
     player = p;
     item = null;
     $("emptyPlayer").hidden = true;
@@ -429,6 +491,7 @@ function lookup(prefix, select) {
         results.replaceChildren();
         $(prefix + "Pager").hidden = true;
         if (characters) {
+            clearHoldings();
             player = null;
             $("editor").hidden = true;
             $("emptyPlayer").hidden = false;
@@ -791,4 +854,106 @@ if (location.pathname === "/admin") {
         }catch(error){text("seasonResult",error.message)}
         finally{button.disabled=false}
     };
+}
+
+// The private map is sampled only while open. Never reuse a previous sector's image.
+{
+    const panel = $("radar"), sectors = $("radarSector"), image = $("radarLand"), canvas = $("radarPoints");
+    const colors = ["#70eddd","#ff9180","#ffca58"];
+    const active = () => admin && panel.open && !$("playersPage").hidden && !document.hidden;
+    let frame, dots = [], timer, generation = 0, tile;
+    function draw() {
+        const c = canvas.getContext("2d");
+        c.clearRect(0,0,640,640);
+        text("radarHover","");
+        const kind = $("radarKind").value, query = $("radarFilter").value.toLowerCase().trim();
+        dots = (frame?.points || []).filter(([,,k,name,id]) =>
+            (!kind || +kind === k) && (!query || name.toLowerCase().includes(query) || String(id) === query));
+        const counts = new Map();
+        for (const [x,z,k,name,id] of dots) {
+            const title = name + (id ? " · #"+id : "");
+            counts.set(title, (counts.get(title) || 0)+1);
+            c.beginPath();
+            c.fillStyle = colors[k];
+            c.strokeStyle = "#17120b";
+            const u=x/3, v=640-z/3;
+            if (k===2) {
+                c.moveTo(u,v-8); c.lineTo(u+7,v); c.lineTo(u,v+8); c.lineTo(u-7,v); c.closePath();
+            } else c.arc(u,v,k===0?6:3,0,2*Math.PI);
+            c.fill();
+            c.stroke();
+        }
+        $("radarList").replaceChildren(...[...counts].slice(0,200).map(([name,n])=>heldLine(name,n+" present")));
+        if(frame) text("radarStatus", dots.length+" shown · "+frame.age+"s old"+(frame.points.length===4096?" · First 4,096 shown":""));
+    }
+    async function refreshMap() {
+        clearTimeout(timer);
+        timer=undefined;
+        const ticket = ++generation;
+        if(!active()) {
+            frame = tile = undefined;
+            image.hidden=true;
+            sectors.replaceChildren();
+            draw();
+            text("radarStatus","");
+            return;
+        }
+        const region = +sectors.value;
+        try {
+            const data=await api("radar","POST",{region});
+            if(ticket!==generation || !active())return;
+            if(data.waiting) {
+                frame=undefined;
+                draw();
+                text("radarStatus","Waiting for a fresh world sample…");
+                return;
+            }
+            if(document.activeElement!==sectors || !sectors.length) {
+                const list=data.sectors.sort((a,b)=>b[1][0]-a[1][0]||b[1][2]-a[1][2]||a[0]-b[0]);
+                sectors.replaceChildren(...list.map(([id,nums])=>new Option("#"+id+" · "+nums.join(" / "),String(id),false,id===region)));
+            }
+            if(+sectors.value!==region) {
+                frame=undefined;
+                image.hidden=true;
+                draw();
+                timer=setTimeout(refreshMap,0);
+                return;
+            }
+            frame=data;
+            draw();
+            if(region && tile!==region) {
+                image.hidden=true;
+                const {png}=await api("map-tile","POST",{region});
+                if(ticket!==generation || !active())return;
+                tile=region;
+                if(png) {
+                    image.src="data:image/png;base64,"+png;
+                    image.hidden=false;
+                }
+            }
+        } catch(e) {
+            if(ticket!==generation)return;
+            frame=undefined;
+            draw();
+            text("radarStatus",e.message);
+        } finally {
+            if(ticket===generation && active() && !timer)timer=setTimeout(refreshMap,5000);
+        }
+    }
+    function update() {clearTimeout(timer);timer=undefined;refreshMap();}
+    canvas.addEventListener("pointermove",event=>{
+        const rect=canvas.getBoundingClientRect();
+        let nearest=14, label="";
+        for (const [x,z,,name] of dots) {
+            const d=Math.hypot(x/3-event.offsetX*640/rect.width,640-z/3-event.offsetY*640/rect.height);
+            if(d<nearest){nearest=d;label=name+" · Sector X "+x+" / Z "+z;}
+        }
+        text("radarHover",label);
+    });
+    sectors.addEventListener("change",()=>{frame=tile=undefined;image.hidden=true;draw();update()});
+    $("radarKind").addEventListener("change",draw);
+    $("radarFilter").addEventListener("input",draw);
+    panel.addEventListener("toggle",update);
+    document.addEventListener("visibilitychange",()=>{if(panel.open)update()});
+    new MutationObserver(()=>{if(panel.open)update()}).observe($("playersPage"),{attributes:true,attributeFilter:["hidden"]});
 }

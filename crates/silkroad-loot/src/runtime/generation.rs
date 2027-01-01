@@ -85,7 +85,6 @@ impl LootTables {
         self.plans.contains_key(&monster_ref_id)
     }
 
-    #[cfg(test)]
     pub(crate) fn plans(&self) -> &HashMap<u32, CompiledMonsterPlan> {
         &self.plans
     }

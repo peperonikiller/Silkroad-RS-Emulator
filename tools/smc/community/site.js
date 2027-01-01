@@ -90,6 +90,11 @@ function badges(){
 const signature=v=>`<div class="byline">${face(v)}<div><strong>${v.guild?'<span class="guildtag">'+crest(v)+' ['+(user?link(v.guild,'#guild/'+v.guild_id):e(v.guild))+(v.grant_name?' * '+e(v.grant_name):'')+']</span> ':''}${player(v)}</strong>${v.level?'<small>Lv. '+num(v.level)+' · '+e(v.build)+'</small>':''}</div></div>`;
 const author=v=>`<div class="byline">${face(v)}<div><strong>${player(v)}</strong>${guild(v)}</div></div>`;
 function ranked(rows,kind="level"){
+    if(kind==="hunters"||kind==="thieves"){
+        return rows.map((r,i)=>`<div class="line"><span class="rank ${i<3?"top":""}">${String(i+1).padStart(2,"0")}</span>
+            <div class="grow"><strong translate="no">${e(r.alias)}</strong><small>Rank ${num(r.promotion)} · ${num(r.progress)} job XP</small></div>
+            <span class="badge">Job Lv. ${num(r.rank_level)}</span></div>`).join("")||'<p class="empty">No listed job aliases yet.</p>';
+    }
     return rows.map((r,i)=>`<div class="line"><span class="rank ${i<3?"top":""}">${String(i+1).padStart(2,"0")}</span>
       <div class="grow">${kind==="guilds"?guild(r):author(r)}<small>${kind==="guilds"?num(r.members)+" members · "+num(r.points)+" GP":'<span translate="no">'+e(r.motto||"")+'</span>'}</small></div>
       <span class="badge">${kind==="jobs"?"Job ":""}Lv. ${num(r.rank_level??r.level)}</span></div>`).join("")||'<p class="empty">No entries yet.</p>';
@@ -167,8 +172,8 @@ const details=pairs=>`<div class="details">${pairs.map(([k,v])=>`<div><small>${e
 const stats=()=>worldPage("stats"),events=()=>worldPage("events"),uniques=()=>worldPage("uniques");
 const tabs=(choices,active,path)=>`<div class="tabs">${Object.entries(choices).map(([key,value])=>btn(value,"#"+path+"/"+key,active===key)).join("")}</div>`;
 async function rankings(kind="level"){
-    if(!["level","guilds","jobs"].includes(kind))kind="level";
-    return heading("Leaderboards","Rusty · Top 50")+tabs({level:"Characters",jobs:"Job levels",guilds:"Guilds"},kind,"rankings")+
+    if(!["level","guilds","jobs","hunters","thieves"].includes(kind))kind="level";
+    return heading("Leaderboards","Rusty · Top 50")+tabs({level:"Characters",jobs:"Job levels",hunters:"Hunters",thieves:"Thieves",guilds:"Guilds"},kind,"rankings")+
         `<section class="card">${ranked(await api("ranks?kind="+kind),kind)}</section>`;
 }
 const pager=(path,p,next)=>`<div class="spread panelgap">${p?btn("← Previous",path+"/"+(p-1)):""}${next?btn("Next →",path+"/"+(p+1)):""}</div>`;
@@ -497,13 +502,20 @@ async function render(){
         if(user&&["login","signup","link"].includes(page))page="account";
         if(!shell){appearance();access(page);localize($("access"))}
         const tools={moderation,review:(id,page)=>topic(id,page,true),history:activity,silk,supporters,notices,forum,new:editor,topic:(id,page)=>topic(id,page),sender};
-        if(shell)tools.discord=discordIntegration;
+        if(shell){
+            tools.discord=discordIntegration;
+            tools.drops=async()=>{
+                dropAdmin??=await import("/community/drops.js");
+                return dropAdmin.page(heading);
+            };
+        }
         if(shell&&!Object.hasOwn(tools,page))return;
         const handlers=shell?tools:{...tools,botting,mall,downloads,player:profilePage,guild:guildPage,home,stats,events,uniques,rankings,account,security};
         const view=Object.hasOwn(handlers,page)?await handlers[page](a,b,filters):["login","signup","link","forgot","reset","verify"].includes(page)?auth(page,a):await home();
         if(n!==sequence)return;
         main.innerHTML=playerPage(page,view);
         if(shell&&page==="discord")discordAdmin.mount(root);
+        if(shell&&page==="drops")dropAdmin.mount(main,{api,e,num,toast});
         if(page==="botting"&&a)roadBot.mount(main);
         if(page==="player")main.querySelector("h1")?.setAttribute("translate","no");
         localize(main);badges();mountCommunity();
@@ -791,7 +803,7 @@ root.addEventListener("change",async ev=>{
     }catch(err){f.value="";toast(err.message)}finally{save.disabled=false}
 });
 
-let discordAdmin;
+let discordAdmin,dropAdmin;
 async function discordIntegration(tab){
     discordAdmin??=await import("/community/discord-admin.js");
     return discordAdmin.page(tab,{api,heading,btn,e,hidden,pass,rewards:()=>membership(true)});

@@ -18,6 +18,7 @@ function publicReport(raw) {
     }:null;
     return {sampled:raw.sampled,clock:raw.clock,seasonal,carnival,
         jobs:Array.isArray(raw.jobs)?rows(raw.jobs,["job","accounts","characters","highest","average"]):null,
+        parties:rows(raw.parties,["id","min","max","size","limit"]),
         uniques:rows(raw.uniques,["id","name","level","alive","remaining","killer","defeated"])};
 }
 export function world(pool,server,observe,agent) {
@@ -75,6 +76,15 @@ export function world(pool,server,observe,agent) {
       CASE WHEN c.strength>c.intelligence*1.15 THEN 'STR' WHEN c.intelligence>c.strength*1.15 THEN 'INT' ELSE 'Hybrid' END AS build,${badge}`;
     const order = "c.level DESC,c.exp DESC,c.last_logout DESC NULLS LAST,c.id";
     async function ranks(kind){
+        if(kind==="hunters"||kind==="thieves"){
+            // Keep job aliases separate from character profiles, portraits and guilds.
+            return cache(kind,()=>all(`SELECT j.alias,j.level AS rank_level,j.rank AS promotion,j.exp::text AS progress
+                FROM character_jobs j JOIN characters c ON c.id=j.character_id AND c.server_id=j.server_id
+                JOIN user_servers s ON s.user_id=c.user_id AND s.server_id=c.server_id
+                ${profile}
+                WHERE j.server_id=$1 AND s.job=$2 AND c.deletion_end IS NULL AND coalesce(p.listed,true)
+                ORDER BY j.level DESC,j.exp DESC,j.alias LIMIT 50`,[server,kind==="hunters"?1:2]));
+        }
         requireThat(["level","jobs","guilds"].includes(kind));
         return cache(kind,()=>kind==="guilds"?all(`SELECT ${badge},g.level,g.points,
            (SELECT count(*) FROM local_guild_member WHERE guild_id=g.id)::int members

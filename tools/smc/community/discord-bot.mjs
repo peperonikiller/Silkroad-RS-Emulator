@@ -97,6 +97,62 @@ async function worldReply({readWorld,host},page,render){
     return [...render(report),"[View all "+page+"](https://"+host+"/#"+page+")"].join("\n");
 }
 
+const linked=`FROM road_discord d JOIN road_accounts w ON w.user_id=d.user_id AND w.verified
+    JOIN users u ON u.id=w.user_id AND lower(u.email)=w.email`;
+const masters=linked+` JOIN characters c ON c.user_id=d.user_id AND c.server_id=$1 AND c.deletion_end IS NULL
+    JOIN local_guild_member m ON m.character_id=c.id AND m.grade=3
+    JOIN local_guild g ON g.id=m.guild_id AND g.server_id=c.server_id`;
+
+async function recruit({pool,server},id){
+    const {rows}=await pool.query(`WITH eligible AS (SELECT g.id,d.discord_id ${masters} WHERE d.discord_id=$2)
+        INSERT INTO road_recruitment(server_id,discord_id,guild_id)
+        SELECT $1,discord_id,id FROM eligible WHERE (SELECT count(*) FROM eligible)=1
+        ON CONFLICT(server_id,discord_id) DO UPDATE SET guild_id=excluded.guild_id,created=now()
+        RETURNING guild_id`,[server,id]);
+    return rows.length?"Your guild is listed in /guilds for seven days. Use /recruit-stop to remove it.":
+        "Link a verified account with exactly one guild master on this server to list a guild.";
+}
+async function guilds({pool,server}){
+    const {rows}=await pool.query(`SELECT g.name,g.level ${masters}
+        JOIN road_recruitment r ON r.server_id=g.server_id AND r.guild_id=g.id AND r.discord_id=d.discord_id
+        WHERE r.created>now()-interval '7 days' ORDER BY r.created DESC LIMIT 24`,[server]);
+    return rows.length?["**Recruiting guilds** · Contact a guild in game.",
+        ...rows.map(g=>"`"+safe(g.name).slice(0,32)+"` · Lv "+g.level)].join("\n"):"No guilds are currently recruiting.";
+}
+async function sales({pool,server,host},id){
+    const {rows}=await pool.query(`INSERT INTO road_sale_subscriber(server_id,discord_id)
+        SELECT $1,d.discord_id ${linked} WHERE d.discord_id=$2
+        ON CONFLICT DO NOTHING RETURNING discord_id`,[server,id]);
+    if(!rows.length&&!(await pool.query("SELECT 1 FROM road_sale_subscriber WHERE server_id=$1 AND discord_id=$2",[server,id])).rowCount)
+        return linkHelp(host);
+    return "Sale DMs enabled. Allow direct messages from this server. Use /sales-stop to turn them off.";
+}
+
+// Claim notices once, grouping by seller. No character, price, buyer or item is sent.
+// Delivery is best effort. Never fall back to a public channel if DMs are closed.
+export async function saleAlerts({pool,server},send){
+    await pool.query("DELETE FROM road_recruitment WHERE server_id=$1 AND created<now()-interval '7 days'",[server]);
+    await pool.query("DELETE FROM road_sale_notice WHERE server_id=$1 AND created<now()-interval '24 hours'",[server]);
+    const {rows}=await pool.query(`WITH target AS (SELECT d.discord_id ${linked}
+        JOIN road_sale_notice n ON n.discord_id=d.discord_id AND n.server_id=$1
+        GROUP BY d.discord_id ORDER BY min(n.created) LIMIT 5)
+        DELETE FROM road_sale_notice n USING target t WHERE n.server_id=$1 AND n.discord_id=t.discord_id
+        RETURNING n.discord_id`,[server]);
+    for(const id of new Set(rows.map(r=>r.discord_id))){
+        const n=rows.filter(r=>r.discord_id===id).length;
+        await send(id,{content:"RustyRoad · "+(n===1?"One consignment listing sold.":n+" consignment listings sold.")+
+            " Visit the consignment trader to check your proceeds. Use /sales-stop to disable these DMs.",allowedMentions:noPing}).catch(()=>{});
+    }
+}
+
+const partyLine=p=>"Party #"+p.id+" · Lv "+p.min+"–"+p.max+" · "+p.size+"/"+p.limit;
+async function partyList({readWorld}){
+    const {report}=await readWorld();
+    if(!report)return "Live party matching is unavailable.";
+    return report.parties?.length?["**Open parties** · Join through Party Matching in game.",
+        ...report.parties.slice(0,20).map(partyLine)].join("\n"):"No open parties listed.";
+}
+
 // Keep help, dispatch and guild registration on the same list.
 const commands=[
     {name:"help",description:"Show all commands and where to use them",run:({config})=>[
@@ -110,6 +166,18 @@ const commands=[
         health(await observe())?.content??"Server status is unavailable. Try again shortly."},
     {name:"events",description:"See active and upcoming events",run:ctx=>worldReply(ctx,"events",events)},
     {name:"uniques",description:"See live Uniques and upcoming respawns",run:ctx=>worldReply(ctx,"uniques",uniques)},
+    {name:"parties",description:"See open in-game party matching slots",run:partyList},
+    {name:"guilds",description:"See guilds recruiting this week",run:guilds},
+    {name:"recruit",description:"List your guild publicly for seven days as guild master",account:true,run:recruit},
+    {name:"recruit-stop",description:"Remove your recruitment listing",account:true,run:async({pool,server},id)=>{
+        await pool.query("DELETE FROM road_recruitment WHERE server_id=$1 AND discord_id=$2",[server,id]);
+        return "Your guild recruitment listing is off.";
+    }},
+    {name:"sales",description:"Enable private consignment sale DMs",account:true,run:sales},
+    {name:"sales-stop",description:"Disable sale DMs and clear queued notices",account:true,run:async({pool,server},id)=>{
+        await pool.query("DELETE FROM road_sale_subscriber WHERE server_id=$1 AND discord_id=$2",[server,id]);
+        return "Sale DMs are off.";
+    }},
     {name:"silk",description:"Check Normal and Premium Silk and hourly progress",account:true,
         run:({pool,host},id)=>silk(pool,id,host)},
     {name:"characters",description:"List your characters, levels, guilds and gold",account:true,
@@ -171,6 +239,88 @@ export function statusPanel({send,edit,save,state={}}){
     };
 }
 
+// Compare only consecutive fresh public samples. A restart is a baseline,
+// never a spawn wave. A disappearance on its own is not a credited kill.
+export function worldAlerts({readWorld,readLeaders,readPvP,send,host,state={},save}){
+    let previousArena,lastPartyAlert=0;
+    let prev;
+    const announced=new Set(state.countdowns||[]);
+    const title=name=>"`"+safe(name).replace(/^MOB_/,"").replaceAll("_"," ").slice(0,60)+"`";
+    return async function poll(){
+        const {report:r,stats}=await readWorld();
+        if(!r){prev=undefined;return}
+        if(prev&&r.sampled<=prev.sampled)return;
+        const lines=[];
+        if(prev&&r.sampled-prev.sampled<=60000){
+            if(r.sampled-lastPartyAlert>=60000 && Array.isArray(prev.parties)){
+                const open=new Set(prev.parties.map(p=>p.id));
+                const added=(r.parties||[]).filter(p=>!open.has(p.id));
+                if(added.length){
+                    lines.push(partyLine(added[0])+" · "+(added.length>1?(added.length-1)+" more · ":"")+"See /parties.");
+                    lastPartyAlert=r.sampled;
+                }
+            }
+            const last=new Map(prev.uniques.map(b=>[b.id,b]));
+            for(const b of r.uniques){
+                const old=last.get(b.id);
+                if(!old)continue;
+                const kill=b.defeated>Math.max(old.defeated||0,prev.sampled-5000)&&b.defeated<=r.sampled+5000;
+                if(kill)lines.push(title(b.name)+" was defeated"+(b.killer?" by "+title(b.killer):"")+".");
+                if(b.alive&&(!old.alive||kill))lines.push(title(b.name)+" has appeared.");
+            }
+        }
+        prev=r;
+        const arena=readPvP?.();
+        const report=arena?.report;
+        if(report && previousArena && report.at>previousArena.at && report.at-previousArena.at<=60000){
+            for(const {id,name} of arena.modes){
+                const row=report.rows.find(v=>v.id===id);
+                const old=previousArena.rows.find(v=>v.id===id);
+                if(old && row?.enabled && row.closes && row.closes!==old.closes){
+                    lines.push(title(name)+" registration is open until "+safe(row.closes)+" (server time).");
+                }
+                const recent=(report.recent||[]).filter(m=>m.mode===id&&m.at>previousArena.at&&m.at<=report.at&&m.totals.some(n=>n>0));
+                if(recent.length){
+                    const [w,d,l]=recent.reduce((s,m)=>s.map((n,i)=>n+m.totals[i]),[0,0,0]);
+                    lines.push(title(name)+" · "+recent.length+" finished · "+w+" won, "+d+" drew, "+l+" lost.");
+                }
+            }
+        }
+        previousArena=report;
+        const pending=new Set();
+        for(const event of r.seasonal?.events||[]){
+            const time=event.active?event.end:event.start;
+            const id=[event.key,time,event.active].join("/");
+            if(time>r.sampled&&time-r.sampled<=900000){
+                pending.add(id);
+                if(!announced.has(id))lines.push(title(event.name)+(event.active?" ends ":" starts ")+relative(time)+".");
+            }
+        }
+        const prior=[...announced].join(",");
+        for(const id of announced)if(!pending.has(id))announced.delete(id);
+        if(lines.length){
+            const shown=lines.slice(0,10);
+            if(shown.length<lines.length)shown.push("And "+(lines.length-shown.length)+" more world updates.");
+            await send({content:shown.join("\n"),allowedMentions:noPing});
+            for(const id of pending)announced.add(id);
+        }
+        if(prior!==[...announced].join(",")){
+            state.countdowns=[...announced];
+            save?.(state);
+        }
+        const now=new Date(r.sampled),day=now.toISOString().slice(0,10);
+        if(now.getUTCDay()===1&&now.getUTCHours()>=12&&state.week!==day){
+            const top=await Promise.all(["level","jobs","guilds"].map(readLeaders));
+            const leaders=top.map((rows,i)=>["Characters","Jobs","Guilds"][i]+" · "+
+                (rows.slice(0,3).map(r=>title(r.name||r.guild)).join(", ")||"No entries"));
+            await send({content:["**Weekly RustyRoad report**",format(stats.recent)+" characters logged out in the past 7 days.",
+                "**Current leaders**",...leaders,"https://"+host+"/#rankings"].join("\n"),allowedMentions:noPing});
+            state.week=day;
+            save(state);
+        }
+    };
+}
+
 async function connect(services,config){
     const {pool,server,observe,dir,host}=services;
     const {Client,Events,Routes,GatewayIntentBits}=await import("discord.js");
@@ -192,9 +342,15 @@ async function connect(services,config){
         const file=join(dir,"discord-status-"+config.app+"-"+config.status+".json");
         let state;
         try{state=JSON.parse(readFileSync(file,"utf8"))}catch{}
-        const panel=statusPanel({state,send:p=>status.send(p),edit:(id,p)=>status.messages.edit(id,p),
-            save:value=>{writeFileSync(file+".tmp",JSON.stringify(value));renameSync(file+".tmp",file)}});
-        let working=false,check=0;
+        state??={};
+        const save=value=>{writeFileSync(file+".tmp",JSON.stringify(value));renameSync(file+".tmp",file)};
+        const panel=statusPanel({state,save,send:p=>status.send(p),edit:(id,p)=>status.messages.edit(id,p)});
+        const alerts=config.worldAlerts===true&&worldAlerts({...services,state,save,send:p=>!closed&&status.send(p)});
+        let working=false,check=0,notifying=false;
+        async function direct(id,payload){
+            const member=await status.guild.members.fetch({user:id,force:true});
+            if(!closed)await member.send(payload);
+        }
         async function tick(){
             if(working||closed||!client.isReady())return;
             working=true;
@@ -202,6 +358,11 @@ async function connect(services,config){
                 if(Date.now()>=check){
                     check=Date.now()+10000;
                     await panel(await observe()).catch(fault);
+                    if(alerts)await alerts().catch(fault);
+                    if(!notifying){
+                        notifying=true;
+                        saleAlerts(services,direct).catch(fault).finally(()=>{notifying=false});
+                    }
                     await pool.query(`INSERT INTO community_relay(server_id,active_until) VALUES($1,now()+interval '30 seconds')
                         ON CONFLICT(server_id) DO UPDATE SET active_until=excluded.active_until`,[server]);
                 }

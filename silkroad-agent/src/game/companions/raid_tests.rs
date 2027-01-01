@@ -548,6 +548,16 @@ fn a_loss_that_is_not_stored_drops_nothing() {
 #[test]
 #[ignore = "requires local migrated PostgreSQL and Media.pk2"]
 fn logout_drops_only_committed_transport_stacks_once() {
+    logout_cargo(false);
+}
+
+#[test]
+#[ignore = "requires local migrated PostgreSQL and Media.pk2"]
+fn town_disconnect_preserves_committed_cargo_without_floor_copies() {
+    logout_cargo(true);
+}
+
+fn logout_cargo(safe: bool) {
     use crate::{ext::DbPool, world::WorldData};
     let media = pk2_sync::sync::readonly::Pk2::open_readonly(std::env::var_os("SILKROAD_MEDIA_PK2").unwrap(), "169841").unwrap();
     WorldData::load_data_from(&media).unwrap();
@@ -574,6 +584,13 @@ fn logout_drops_only_committed_transport_stacks_once() {
     game.app.insert_resource::<DbPool>(pool.clone().into()).add_systems(Last, crate::net::despawn_disconnected);
     // A partial sale has committed but its reply has not reached the world.
     let (owner, _peer) = game.leader(1, HUNTER, &[(0, goods(43102, 20)), (2, goods(43103, 40))]);
+    if safe {
+        let town = silkroad_game_base::LocalPosition(24999u16.into(), cgmath::Vector3::new(500., 0., 500.)).to_global();
+        let pos = place(0.).beside(town, place(0.).rotation());
+        assert!(crate::world::monster_data::is_town(pos.location().region()));
+        *game.app.world_mut().get_mut::<crate::comp::pos::Position>(owner).unwrap() = pos;
+        game.app.world_mut().resource_mut::<Companions>().0.get_mut(&(owner,Kind::Transport)).unwrap().position = pos;
+    }
     for _ in 0..2 {
         game.app.world_mut().write_message(ClientDisconnectedEvent(owner));
     }
@@ -586,6 +603,14 @@ fn logout_drops_only_committed_transport_stacks_once() {
     }
     game.app.update();
     assert_eq!(game.cart(owner), None);
+    if safe {
+        assert!(game.ground().is_empty());
+        let amounts: Vec<i32> = runtime.block_on(sqlx::query_scalar(
+            "SELECT amount::int FROM character_pet_items ORDER BY slot"
+        ).fetch_all(&pool)).unwrap();
+        assert_eq!(amounts, [7,40]);
+        return;
+    }
     assert_eq!(game.ground(), [(43102, 7, false), (43103, 40, false)]);
     runtime.block_on(async {
         let state: (bool, i64) = sqlx::query_as(

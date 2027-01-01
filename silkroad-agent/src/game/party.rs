@@ -177,6 +177,16 @@ struct MatchingRequest {
 }
 
 impl Parties {
+    /// Match the in-game member limits. Never export the leader, title or roster.
+    pub(super) fn open_listings(&self) -> Vec<(u32, u8, u8, usize, usize)> {
+        self.listings.iter().filter_map(|(&id, details)| {
+            let party = self.groups.get(&id)?;
+            let count = party.members.len();
+            let limit = if party.settings & 1 != 0 { 8 } else { 4 };
+            (count > 0 && count < limit).then_some((id, details.min_level, details.max_level, count, limit))
+        }).collect()
+    }
+
     /// Any open question of the party, union party or academy.
     pub(crate) fn has_prompt(&self, e: Entity) -> bool { self.owns_prompt(e) || self.other_prompts.contains(&e) }
     /// Opens or removes a question of the union party or academy.
@@ -1335,6 +1345,25 @@ mod tests {
         assert_eq!(parties.direct_invite_settings(member, Some(id), None), Err(refusal::LEADER_ONLY));
         assert_eq!(parties.exp_share_members(member), Some([leader, member].as_slice()));
         assert_eq!(parties.loot_party(member), Some(id));
+    }
+
+    #[test]
+    fn public_listings_exclude_full_and_retired_parties() {
+        let mut parties = Parties::default();
+        let mut world = World::new();
+        for (settings, limit) in [(0, 4), (3, 8)] {
+            let id = parties.create(world.spawn_empty().id(), settings);
+            parties.listings.insert(id, PartyMatchingSettings {
+                settings, purpose: 0, min_level: 5, max_level: 100, title: "Private title".into(),
+            });
+            assert_eq!(parties.open_listings(), [(id, 5, 100, 1, limit)]);
+            for _ in 1..limit {
+                parties.groups.get_mut(&id).unwrap().members.push(world.spawn_empty().id());
+            }
+            assert!(parties.open_listings().is_empty());
+            parties.groups.remove(&id);
+            assert!(parties.open_listings().is_empty());
+        }
     }
 
     #[test]

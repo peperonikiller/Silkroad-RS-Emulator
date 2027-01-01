@@ -1,6 +1,11 @@
 //! Private loopback routes for the local dashboard. The browser never receives this key.
 pub(crate) mod catalogue;
 mod players;
+
+async fn radar(Json(tile): Json<catalogue::Tile>) -> Json<serde_json::Value> {
+    Json(crate::game::unique::report::radar::read(tile.region))
+}
+mod drops;
 pub(crate) mod training;
 #[cfg(test)]
 mod tests;
@@ -32,6 +37,7 @@ pub(crate) struct Admin {
     queue: LoginQueue,
     shutdown: ShutdownRequest,
     tasks: TaskCreator,
+    loot: crate::config::LootConfig,
     media: Arc<PathBuf>,
     indexed: Arc<OnceCell<()>>,
 }
@@ -140,6 +146,7 @@ pub(crate) fn routes(
         mastery_caps: [game.masteries.chinese_per_level, game.masteries.european_per_level],
         crests: game.systems.guild_crests && game.systems.guild_extras,
         jobs: game.systems.jobs,
+        loot: game.loot.clone(),
         pool,
         queue,
         shutdown,
@@ -151,6 +158,9 @@ pub(crate) fn routes(
         .route("/smc/bot-character", post(training::endpoint))
         .route("/smc/restart", post(restart))
         .route("/smc/players", post(players::players))
+        .route("/smc/holdings", post(players::holdings))
+        .route("/smc/radar", post(radar))
+        .route("/smc/drops", post(drops::handle))
         .route("/smc/items", post(catalogue::items))
         .route("/smc/map-tile",post(catalogue::map_tile))
         .route("/smc/bot-chat",post(crate::chat::web::endpoint))

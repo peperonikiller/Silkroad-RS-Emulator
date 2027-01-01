@@ -24,6 +24,7 @@ impl Hunt {
             category: QuestCategory::Normal,
             name_key: String::new(),
             reward_key: String::new(),
+            revised_sky_reward: false,
             objective_keys: vec![],
             npc_codes: [None, None],
             reward: None,

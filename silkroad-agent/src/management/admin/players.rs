@@ -77,6 +77,42 @@ pub(super) async fn players(State(admin): State<Admin>, Json(search): Json<Searc
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+pub(super) struct Inspect {
+    id: i32,
+}
+
+/// Only persisted data, including the account chest of the selected character.
+/// Bind ownership through the shard-filtered character, never through a supplied account.
+pub(super) async fn holdings(State(admin): State<Admin>, Json(input): Json<Inspect>) -> Result<Json<Value>, Failure> {
+    let mut tx = admin.pool.begin().await?;
+    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY").execute(&mut *tx).await?;
+    let owner: i32 = sqlx::query_scalar(
+        "SELECT user_id FROM characters WHERE server_id=$1 AND id=$2 AND deletion_end IS NULL")
+        .bind(admin.server).bind(input.id).fetch_optional(&mut *tx).await?
+        .ok_or(Failure::Bad("Select a current character on this server."))?;
+    let rows = sqlx::query_as::<_, (bool, i32, i32, i32, i32)>(
+        "SELECT false,slot::int,item_obj_id::int,upgrade_level::int,amount::int
+         FROM character_items WHERE character_id=$1
+         UNION ALL SELECT true,slot::int,item_obj_id::int,upgrade_level::int,amount::int
+         FROM account_chest_items WHERE user_id=$2 ORDER BY 1,2")
+        .bind(input.id).bind(owner).fetch_all(&mut *tx).await?;
+    let history: Value = sqlx::query_scalar(
+        "SELECT coalesce(jsonb_agg(to_jsonb(t) ORDER BY t.at DESC),'[]'::jsonb)
+         FROM (SELECT created_at AS at,item_id,quantity,old_gold::text,new_gold::text,
+                      old_level,new_level,old_sp,new_sp
+               FROM smc_player_actions WHERE server_id=$1 AND character_id=$2
+               ORDER BY created_at DESC LIMIT 40) t")
+        .bind(admin.server).bind(input.id).fetch_one(&mut *tx).await?;
+    tx.commit().await?;
+    let items = rows.into_iter().map(|(chest, slot, id, plus, count)| {
+        let code = WorldData::items().find_id(id as u32).map(|i| i.common.id.as_str()).unwrap_or("Unknown item");
+        json!({"chest":chest, "slot":slot, "id":id, "name":catalogue::label(code), "code":code, "plus":plus, "count":count})
+    }).collect::<Vec<_>>();
+    Ok(Json(json!({"items":items, "history":history})))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(super) struct Change {
     id: i32,
     revision: String,

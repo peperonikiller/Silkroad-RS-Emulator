@@ -85,7 +85,7 @@ The F10 cart belongs to one ten-minute game shop session. Opening a new session 
 
 Use the public website over HTTPS. Review the public Terms of Service at /community/discord-terms and privacy policy at /community/discord-privacy before adding their full HTTPS URLs in the Discord Developer Portal. Customize the operator, support links and service rules for your deployment.
 
-Apply the game migration for community activity. On an existing website apply discord.sql once as the database owner. Fresh provisioning includes it. Keep the portal and agent on the same shard. Install the locked dependencies with npm ci --ignore-scripts --omit=dev.
+Apply the game migration for community activity. On an existing website apply upgrade-grants.sql, discord.sql and companion.sql in that order as the game database owner after the consignment and job migrations. If the agent uses a separate role, it needs SELECT on the subscriber and Discord link tables and INSERT on road_sale_notice to queue notifications. The website role cannot change listings. Fresh provisioning includes it. Keep the portal and agent on the same shard. Install the locked dependencies with npm ci --ignore-scripts --omit=dev.
 
 Open **Server → Discord Integration → Setup guide** at `/admin#discord/guide`. Use a separate application for your server.
 

@@ -452,6 +452,8 @@ pub(crate) struct LootConfig {
     pub(crate) monster_drop_level_gap: u8,
     /// Roll white stats and blue options on monster equipment, with local odds.
     pub(crate) local_drop_stats: bool,
+    /// Opt in to the documented community estimates for selected quest collections.
+    pub(crate) community_quest_rates: bool,
 }
 
 impl Default for LootConfig {
@@ -461,6 +463,7 @@ impl Default for LootConfig {
             rate: 1.0,
             monster_drop_level_gap: 6,
             local_drop_stats: true,
+            community_quest_rates: false,
         }
     }
 }

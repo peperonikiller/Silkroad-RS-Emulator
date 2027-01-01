@@ -38,6 +38,7 @@ fn console_player_round_trip() {
         .await
         .unwrap();
         let admin = Admin {
+        loot: Default::default(),
             crests: true,
             jobs: true,
             mastery_caps: [3, 2],
