@@ -36,13 +36,14 @@ export async function site({agent,settings,root,dir,observe,reply,jsonBody,mailA
     const mail=mailAdapter||brevo(dir,"https://"+host);
     const history=adminHistory(pool,settings.server);
     const users=accounts(pool,mail,history);
-    const bot=discordService({pool,server:settings.server,observe,dir,host});
+    const game=world(pool,settings.server,observe,agent);
+    const bot=discordService({pool,server:settings.server,observe,dir,host,
+        readWorld:()=>game.read("world",null,new URLSearchParams())});
     const integration=discordSettings({dir,host,state:bot.connected});
     const discord=discordAuth({pool,host,users,settings:bot.settings});
     const mall=store(pool,settings.server,bot.subscriptions);
     const lamp=magicLamp(pool,settings.server);
     const extra=extras({pool,server:settings.server,dir,root,agent});
-    const game=world(pool,settings.server,observe,agent);
     let faces;
     async function portrait(id){
         requireThat(id==="palette"||/^[0-9]{1,8}$/.test(id));

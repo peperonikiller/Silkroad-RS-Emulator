@@ -97,7 +97,24 @@ Open **Server → Discord Integration → Setup guide** at `/admin#discord/guide
 
 Players sign in normally, open Manage account, enter their current password and approve Discord. One Discord identity maps to one account. Only identify is requested. Login and unlink use the normal HTTPS site. Discord sessions cannot administer the website. Unlinking ends those sessions. Discord sign-in never changes the game password or secondary code.
 
-Use /stats in the configured stats channel for a private reply. The highest level and guild reflect the highest active character. The current shard's active characters contribute to totals. Kills and gameplay gold changes start at the migration date. Transfers, storage, dropped gold and real money are excluded. Counters are asynchronous and not an accounting ledger.
+### Discord slash commands
+
+The bot registers guild commands on connection, leaving unrelated commands in place. Every reply is visible only to the caller. Enable Use Application Commands for players in the stats channel.
+
+| Command | Where | Result |
+| --- | --- | --- |
+| /help | Server | Available commands and the configured stats channel |
+| /link | Server | Account settings link and instructions |
+| /status | Server | Login availability and connected count |
+| /events | Server | Active and upcoming events, including winter progress |
+| /uniques | Server | Public living Uniques and up to three upcoming respawns |
+| /silk | Stats channel | Both balances, hourly reward type, remaining active time and AFK timeout |
+| /characters | Stats channel | Active characters, levels, guilds and gold on this shard |
+| /stats | Stats channel | Linked account totals |
+
+The last three commands resolve the invoking Discord ID on each request. They accept no target or amount. Link your own account through Account settings. No command grants, spends or converts Silk. Public timers use the website's filtered report and stop displaying when it goes stale.
+
+For /stats, the highest level and guild reflect the highest active character. The current shard's active characters contribute to totals. Kills and gameplay gold changes start at the migration date. Transfers, storage, dropped gold and real money are excluded. Counters are asynchronous and not an accounting ledger.
 
 The status channel has a single editable status post with an online count, transition notices and restart warnings from the shard. The bot polls for health and updates the count at most once per minute. The Globals channel carries only accepted public Global chat scrolls. It suppresses mentions and uses yellow ANSI formatting on clients that support it. Item links become [item]. During downtime the relay lease expires after 30 seconds. On reconnect the bot discards lines more than 90 seconds old. Joining Discord does not automatically link an account.
 

@@ -453,7 +453,7 @@ function security(){
     ${user.admin?(local?btn("Email delivery","#sender"):'<p>Manage email delivery on the server computer.</p>'):""}
     </section>${preferences()}
     <div class="accountSettings"><div>
-    ${discord?`<section class="card"><h2>Discord</h2><p>${discord.linked?"Linked to Discord ID ending in "+e(discord.suffix)+". Use /stats in the configured Discord stats channel for a private report.":"Link one Discord account for website sign-in and private game stats. Your game login stays the same."} <a href="/community/discord-terms">Terms of Service</a> · <a href="/community/discord-privacy">Discord privacy policy</a></p>
+    ${discord?`<section class="card"><h2>Discord</h2><p>${discord.linked?"Linked to Discord ID ending in "+e(discord.suffix)+". Use /help in Discord to find the channel for private /stats, /silk and /characters replies.":"Link one Discord account for website sign-in and private game stats. Your game login stays the same."} <a href="/community/discord-terms">Terms of Service</a> · <a href="/community/discord-privacy">Discord privacy policy</a></p>
     ${form(discord.linked?"discord/unlink":"discord/start",hidden("intent","link")+pass("current",true),discord.linked?"Unlink Discord":"Link Discord")}</section>`:""}
     <section class="card"><h2>Change password</h2><p>This changes both logins and signs you out of other browser sessions.</p>
     ${form("password",pass("current",true)+pass(),"Change password")}</section></div>
