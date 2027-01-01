@@ -3,6 +3,7 @@ import {schedulePurge} from "./moderation.mjs";
 import {adminHistory} from "./history.mjs";
 import {gameShop} from "./game-shop.mjs";
 import {store} from "./mall.mjs";
+import {magicLamp} from "./lamp.mjs";
 import {extras,markdown,guideImages} from "./extras.mjs";
 import {download} from "./patch.mjs";
 import pg from "pg";
@@ -36,6 +37,7 @@ export async function site({agent,settings,root,dir,observe,reply,jsonBody,mailA
     const bot=discordService({pool,server:settings.server,observe,dir,host});
     const discord=discordAuth({pool,host,users,settings:bot.settings});
     const mall=store(pool,settings.server);
+    const lamp=magicLamp(pool,settings.server);
     const extra=extras({pool,server:settings.server,dir,root,agent});
     const game=world(pool,settings.server,observe,agent);
     let faces;
@@ -94,6 +96,10 @@ export async function site({agent,settings,root,dir,observe,reply,jsonBody,mailA
         limit("req:"+ip,600);
         const u=await users.current(req,secure);
         if(!posted){
+            if(path==="lamp"){
+                limit("lamp-view:"+ip,90);
+                return lamp.view(u);
+            }
             if(path==="portrait")return portrait(query.get("id"));
             if(path==="me")return {discord:await discord.summary(u,secure),user:u?{...u,publisher:await game.read("publisher",u,query)}:null,mail:mail.enabled,local:!secure};
             if(path==="mall"||path==="silk")return mall.view(u,path==="silk");
@@ -159,6 +165,17 @@ export async function site({agent,settings,root,dir,observe,reply,jsonBody,mailA
         }
         const b=await jsonBody(req,20000);
         requireThat(b && typeof b==="object" && !Array.isArray(b));
+        if(path==="lamp"){
+            lamp.consume(u,b);
+            if(b.op==="login"||b.op==="logout"){
+                path=b.op;
+                b.remember=false;
+            }else{
+                requireThat(u,"Sign in first.",401);
+                limit("silk:"+u.id,30);
+                return lamp.order(u,b);
+            }
+        }
         if(["discord/start","discord/finish","discord/unlink"].includes(path)){
             limit("discord:"+ip,24);
             if(u)limit("discord-user:"+u.id,12);
@@ -242,6 +259,9 @@ export async function site({agent,settings,root,dir,observe,reply,jsonBody,mailA
     const assets=new Map([["/","index.html"],["/community/banner.png","banner.png"],["/community/wordmark.png","wordmark.png"],["/community/crest.png","crest.png"],["/community/site.css","site.css"],["/community/languages.js","languages.js"],["/community/site.js","site.js"],["/community/world-ui.js","world-ui.js"],["/community/world.css","world.css"],["/community/botting.js","botting.js"],["/community/botting.css","botting.css"],["/community/caravan.js","caravan.js"],["/community/valley.svg","valley.svg"]]);
     assets.set("/community/discord-callback.js","discord-callback.js");
     assets.set("/community/guide.css","guide.css");
+    assets.set("/community/magic-lamp","lamp.html");
+    assets.set("/community/lamp.css","lamp.css");
+    assets.set("/community/lamp.js","lamp.js");
     assets.set("/community/discord-privacy","discord-privacy.html");
     assets.set("/community/discord-terms","discord-terms.html");
     const stopPurge=schedulePurge(pool);
@@ -265,6 +285,9 @@ export async function site({agent,settings,root,dir,observe,reply,jsonBody,mailA
                     reply(res,200,Buffer.from('<!doctype html><html lang="en"><meta charset="utf-8"><title>Discord · RustyRoad</title><link rel="stylesheet" href="/community/site.css"><main class="compact"><h1>RustyRoad</h1><p>Checking Discord sign-in…</p><a href="/#login">Return to RustyRoad</a></main><script src="/community/discord-callback.js"></script></html>'),"text/html; charset=utf-8");
                 }else if(req.method==="GET" && path==="/genie"){
                     // The game appends its mall parameters here. Never copy them to the destination.
+                    res.writeHead(303,{"Location":"/community/magic-lamp#lamp","Cache-Control":"no-store","Referrer-Policy":"no-referrer"});
+                    res.end();
+                }else if(req.method==="GET" && path==="/community/lamp-guide"){
                     const {rows:[guide]}=await pool.query(
                         "SELECT id FROM road_topics WHERE board='help' AND pinned AND NOT hidden AND staff_character IS NOT NULL AND title=$1 ORDER BY id LIMIT 1",
                         ["Genie's Lamp and the Daily Quest Manager"]);

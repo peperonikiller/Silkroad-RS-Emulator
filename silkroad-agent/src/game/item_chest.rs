@@ -748,6 +748,37 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "local Media and disposable LAMP_TEST_OWNER with lamp.sql and synced item lookup"]
+    async fn web_lamp_rewards_reach_the_bag_once() -> Result<(), sqlx::Error> {
+        let items = crate::world::packed_test_items();
+        let pool = sqlx::postgres::PgPoolOptions::new().max_connections(1)
+            .connect(&std::env::var("LAMP_TEST_OWNER").unwrap()).await?;
+        sqlx::raw_sql(
+            "SET search_path TO pg_temp;
+             CREATE TEMP TABLE account_item_chest (LIKE public.account_item_chest INCLUDING DEFAULTS);
+             CREATE TEMP TABLE character_items (LIKE public.character_items INCLUDING DEFAULTS);
+             CREATE UNIQUE INDEX ON character_items (character_id, slot);
+             INSERT INTO account_item_chest (id,user_id,item_ref_id,item_code,amount,source_type)
+             SELECT ref,5,ref,code,1,2 FROM public.road_lamp_pool(1)"
+        ).execute(&pool).await?;
+        let refs: Vec<i32> = sqlx::query_scalar("SELECT item_ref_id FROM account_item_chest")
+            .fetch_all(&pool).await?;
+        assert_eq!(refs.len(), 7);
+        for id in refs {
+            let run = || claim(pool.clone(), 5, 11, "Fixture".into(), i64::from(id),
+                PlayerInventory::for_test(49).preview(), |key| items.find_id(key));
+            let ClaimOutcome::Delivered(stacks) = run().await? else { panic!("lamp item {id}") };
+            assert_eq!(stacks.len(), 1);
+            assert!(matches!(run().await?, ClaimOutcome::Refused(ITEM_CHEST_ERROR_UNAVAILABLE)));
+            let saved: (i32, i16) = sqlx::query_as(
+                "DELETE FROM character_items WHERE character_id=11 AND slot=17 RETURNING item_obj_id, amount"
+            ).fetch_one(&pool).await?;
+            assert_eq!(saved, (id, 1));
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
     #[ignore = "local Media and disposable SILKROAD_MALL_TEST_DATABASE with the synced catalog"]
     async fn every_mall_package_reaches_the_bag_once() -> Result<(), sqlx::Error> {
         use silkroad_definitions::type_id::ObjectType;

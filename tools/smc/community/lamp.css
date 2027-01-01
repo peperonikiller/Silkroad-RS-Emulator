@@ -1,0 +1,25 @@
+*{box-sizing:border-box}
+body{margin:0;background:#080807;color:#f5efdf;font:15px/1.45 "Segoe UI",Arial,sans-serif}
+main{display:block;max-width:760px;margin:auto;padding:14px}
+header{border-bottom:1px solid #725628;line-height:44px;text-align:right}
+header img{float:left;width:118px;height:42px;object-fit:contain}
+h1,h2{font:normal 30px Georgia,serif;margin:14px 0 5px}
+h2{font-size:22px}
+a,b,#message{color:#ffcf69}
+button,input,select{font:inherit;margin:4px 4px 4px 0;padding:7px 11px;background:#151410;border:1px solid #957335;color:#fff4d2;border-radius:3px}
+button{cursor:pointer}
+button:hover,button:focus{border-color:#ffeaac;color:#ffeaac}
+button.active,button.gold{background:#ffca58;color:#181306;font-weight:bold}
+button:disabled{cursor:default;background:#2a271f;color:#c3bda9;border-color:#534a34}
+input{width:170px}
+#account,#hall{background:#141310;padding:12px;margin:12px 0;border:1px solid #463a23}
+#hall{background:linear-gradient(130deg,#271d0f,#100f0d 70%)}
+p{margin:7px 0}
+#message{min-height:22px}
+.room{width:24%;margin-right:1%;padding:10px 0}
+table{width:100%;border-collapse:collapse;margin:8px 0 12px}
+td{padding:5px 0;border-bottom:1px solid #493b25}
+td+td{text-align:right}
+small,footer{color:#c5bbab;font-size:13px}
+footer{padding-top:8px}
+@media(max-width:550px){.room{width:49%}header img{width:84px}body{font-size:14px}input{width:100%}}

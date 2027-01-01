@@ -50,6 +50,7 @@ try{
             GRANT SELECT(character_id,server_id,level,exp) ON character_jobs TO rusty_website`);
         if((await db.query("SELECT to_regclass('public.silk_wallet') AS wallet")).rows[0].wallet){
             await db.query(readFileSync(new URL("./silk.sql",import.meta.url),"utf8"));
+            await db.query(readFileSync(new URL("./lamp.sql",import.meta.url),"utf8"));
             await db.query(readFileSync(new URL("./history.sql",import.meta.url),"utf8"));
         }
         await db.query(readFileSync(new URL("./moderation.sql",import.meta.url),"utf8"));

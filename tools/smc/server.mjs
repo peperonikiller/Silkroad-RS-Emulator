@@ -222,14 +222,17 @@ const server = createServer(async (request, response) => {
         if (!viaHttps && authority !== host && !(args.local && authority === "localhost:" + Number(args.port))) {
             return reply(response, 403, { error: "Invalid host" });
         }
-        // The embedded game browser can omit Origin on form submits. Only
-        // the dedicated HTTPS checkout accepts this, with its own window
-        // cookie and one-use order nonce. A supplied Origin must still match.
+        // Embedded browsers can omit Origin. Both HTTPS checkouts use one-use
+        // tickets. Lamp XHR additionally requires a non-simple header and JSON.
+        // Never accept a mismatched Origin or cross-site Fetch Metadata.
+        const lampXHR = viaHttps && request.method === "POST" && request.url === "/community/lamp"
+            && request.headers.origin === undefined && !request.headers["sec-fetch-site"]
+            && request.headers["x-rusty-lamp"] === "1" && request.headers["content-type"] === "application/json";
         const nativeForm = viaHttps && request.method === "POST" && /^\/community\/game-shop\/[0-9a-f]{32}$/.test(request.url)
             && request.headers.origin === undefined && !request.headers["sec-fetch-site"];
         const publicHead = request.method === "HEAD"
             && ["/b", "/community/discord-privacy", "/community/discord-terms"].includes(request.url.split("?")[0]);
-        if (!nativeForm && (request.headers.origin !== undefined || (community && request.method !== "GET" && !publicHead))
+        if (!nativeForm && !lampXHR && (request.headers.origin !== undefined || (community && request.method !== "GET" && !publicHead))
             && request.headers.origin !== origin) {
             return reply(response, 403, { error: "Invalid origin" });
         }

@@ -613,6 +613,7 @@ async function mall(currency="normal",category="all"){
     <section class="card"><div class="spread"><div class="buttons">
     ${btn(num(w.normal)+" "+translate("Normal Silk"),"#mall/normal",!premium)}${btn(num(w.premium)+" "+translate("Premium Silk"),"#mall/premium",premium)}</div>
     <small>${w.hourly?num(w.hourly)+" "+translate("Premium Silk / hour")+" · "+Math.floor(w.seconds/60)+" "+translate("of 60 minutes"):"Hourly rewards paused"}</small></div>
+    <p>${btn("Magic Lamp · Buy a Cleaner for 10 Premium Silk","/genie")} · Each wish costs one Cleaner.</p>
     <p>F10 signs you in with your current game character. No website code is needed.</p>
     <p>Purchases go to your account’s Item Chest in game. Reopen the chest to collect them.</p>
     <div class="spread"><label class="grow">Browse ${kind} Silk<select id="shopTab"><option value="${href}all">All categories</option>
