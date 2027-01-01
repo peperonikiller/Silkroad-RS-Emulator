@@ -85,18 +85,24 @@ pub(crate) fn honor_weapon(item: &silkroad_game_base::Item) -> bool {
     silkroad_data::itemdata::is_honor_weapon(&item.reference.common)
 }
 
-/// The packages of the honor shop carry the parameter 3 << 16. Read here as the
-/// stored MATTR_REPAIR value, so a new weapon shows two repairs. Inferred.
-const NEW_HONOR_WEAPON: u64 = 3;
+/// The stored MATTR_REPAIR value of a new honor weapon. 1.696 shows five repairs
+/// in the honor shop and on the weapon right after the purchase, and it stores
+/// one more than it shows.
+const NEW_HONOR_WEAPON: u64 = 6;
 
 pub(crate) fn limit_repairs(item: &mut silkroad_game_base::Item) {
     if !honor_weapon(item) {
         return;
     }
     let degree = item.reference.combat.degree();
-    if let Some(option) = CATALOG.get().and_then(|catalog| catalog.option("MATTR_REPAIR", degree)) {
-        item.magic[0] = u64::from(option.id) | NEW_HONOR_WEAPON << 32;
+    if let Some(option) = CATALOG.get().and_then(|catalog| new_repair_option(catalog, degree)) {
+        item.magic[0] = option;
     }
+}
+
+fn new_repair_option(catalog: &Catalog, degree: u8) -> Option<u64> {
+    let option = catalog.option("MATTR_REPAIR", degree)?;
+    Some(u64::from(option.id) | NEW_HONOR_WEAPON << 32)
 }
 
 pub(crate) fn spend_honor_repair(item: &mut silkroad_game_base::Item) -> bool {
