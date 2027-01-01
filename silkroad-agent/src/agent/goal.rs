@@ -717,6 +717,11 @@ pub(crate) fn apply_goal(
                     continue;
                 }
                 if position.distance_to(target_pos) <= range * range && (args.party_buff || !navmesh.separated(position, target_pos)) {
+                    // This walk was only the way to the ally. An instant buff does not
+                    // end a walk by itself, so it has to end here.
+                    if args.party_buff && moving.is_some() {
+                        state.push(Transition::force(AgentState::Idle));
+                    }
                     // Nothing is paid yet. The ordinary request path checks everything again.
                     requests.write(PlayerInputEvent::new(entity, PerformAction::Do(DoActionType::UseSkill {
                         ref_id: args.skill.ref_id,
