@@ -75,8 +75,11 @@ fn item_kind(item: &Item) -> Option<ObjectType> {
     ObjectType::from_type_id(&item.reference.common.type_id)
 }
 
-// Keep the hand combinations consistent with the starter-gear compiler.
+// Shields can be worn alone. Ammunition always needs its matching weapon.
 fn compatible(weapon: Option<ObjectType>, secondary: ObjectType) -> bool {
+    if weapon.is_none() {
+        return matches!(secondary, ObjectType::Item(ObjectItem::Equippable(ObjectEquippable::Shield(_))));
+    }
     let Some(ObjectType::Item(ObjectItem::Equippable(ObjectEquippable::Weapon(kind)))) = weapon else {
         return false;
     };
@@ -121,7 +124,8 @@ fn check_destination(
             }
         },
         (EquipmentSlot::SecondaryWeapon, Some(secondary)) => {
-            if !compatible(inventory.weapon().and_then(item_kind), secondary) {
+            let weapon = inventory.weapon().map(|item| item_kind(item).ok_or(Error::EquipItemErr)).transpose()?;
+            if !compatible(weapon, secondary) {
                 return Err(Error::EquipItemErr);
             }
         },
@@ -322,7 +326,10 @@ mod tests {
                 matches!(kind, OneHandSword | WarlockStaff | ClericRod)
             );
         }
+        assert!(compatible(Option::None, shield(ObjectRace::Chinese)));
+        assert!(compatible(Option::None, shield(ObjectRace::European)));
         assert!(!compatible(Option::None, arrow));
+        assert!(!compatible(Option::None, bolt));
     }
 
     fn slot(n: u8) -> MainInventorySlot {
@@ -569,19 +576,17 @@ mod tests {
             [6, 7, 17, 18].map(|n| id(&inv, n)),
             [Some(10739), None, Some(10775), Some(10738)]
         );
-        let mut remove = fixture(20);
+        // Only the weapon needs a free slot. With the bag now full, equipping
+        // a bow into the empty hand frees exactly one cell for the shield.
+        let mut remove = fixture(19);
+        assert!(rows(plan_move(&mut remove, who, slot(6), slot(18), 1).unwrap()).is_empty());
+        assert_eq!([6, 7, 17, 18].map(|n| id(&remove, n)), [None, Some(251), Some(215), Some(71)]);
+        assert!(remove.empty_slot().is_none());
         assert_eq!(
-            rows(plan_move(&mut remove, who, slot(6), slot(18), 1).unwrap()),
-            [AdditionalMove::Slots {
-                source: 7,
-                target: 19,
-                amount: 1
-            }]
+            rows(plan_move(&mut remove, who, slot(17), slot(6), 1).unwrap()),
+            [AdditionalMove::Slots { source: 7, target: 17, amount: 1 }]
         );
-        assert_eq!(
-            [6, 7, 18, 19].map(|n| id(&remove, n)),
-            [None, None, Some(71), Some(251)]
-        );
+        assert_eq!([6, 7, 17, 18].map(|n| id(&remove, n)), [Some(215), None, Some(251), Some(71)]);
     }
 
     #[test]
@@ -640,6 +645,11 @@ mod tests {
         swap(&mut inv, 6, 32);
         let empty = stats(&inv);
         assert!(sword.0 > empty.0);
+        swap(&mut inv, 31, 7);
+        let shield_only = stats(&inv);
+        assert_eq!(shield_only.0, empty.0);
+        assert!(shield_only.1 > empty.1 && shield_only.2 > empty.2);
+        swap(&mut inv, 7, 31);
         swap(&mut inv, 32, 6);
         assert_eq!(sword, stats(&inv));
         assert!(inv.set_durability(slot(6), 0));
@@ -677,6 +687,10 @@ mod tests {
         rejected(&mut eu, wearer, 18, 7, Error::EquipItemErr);
         move_player_item(&mut eu, wearer, slot(7), slot(17), 20).unwrap();
         move_player_item(&mut eu, wearer, slot(21), slot(6), 1).unwrap();
+        move_player_item(&mut eu, wearer, slot(18), slot(7), 1).unwrap();
+        move_player_item(&mut eu, wearer, slot(6), slot(22), 1).unwrap();
+        assert_eq!(eu.get_item_at(slot(7)).unwrap().reference.common.ref_id, 10738);
+        move_player_item(&mut eu, wearer, slot(7), slot(18), 1).unwrap();
         move_player_item(&mut eu, wearer, slot(18), slot(7), 1).unwrap();
         move_player_item(&mut eu, wearer, slot(19), slot(1), 1).unwrap();
         rejected(&mut eu, wearer, 1, 20, Error::DifferentSex);

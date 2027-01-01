@@ -37,7 +37,7 @@ The shared reader uses Media columns 32–39 in pairs. An explicit character lev
 
 The packed move test uses a level 110 character with Warrior 12 and Rogue 13. Try both directions of a swap with 11588. The server should reject it with `1810`, keep both slots and queue no writes. Equip 11840 successfully. Try 12092 before and after raising Cleric to 13, with other clothing slots empty. Confirm it works only after the promotion. Native UI, the choice of error on a live server and persistence across reconnect still need a live check. This change validates new moves and leaves existing inventories intact.
 
-The hand combinations follow the existing starter gear rules. Sword and blade accept a Chinese shield. One-handed sword, warlock staff and cleric rod accept a European shield. Bow and crossbow take arrows and bolts respectively. Garment and robe currently exclude the other two apparel families in their respective regions. The light and heavy families may mix. Confirm the exact combinations in live play.
+A character can wear a shield with an empty main hand. Removing the weapon keeps the shield equipped and its defense active. Sword and blade accept a Chinese shield. One-handed sword, warlock staff and cleric rod accept a European shield. Bow and crossbow take arrows and bolts respectively. Garment and robe currently exclude the other two apparel families in their respective regions. The light and heavy families may mix. Confirm the exact combinations in live play.
 
 ### Mixed apparel after breakage
 
@@ -56,6 +56,8 @@ The packed test `broken_protector_loses_defense_but_still_occupies_the_leg_slot`
 REA located the inventory slot assertions near `014A5BC8`. In the read-only 1.696 Ghidra review, `00881020` sends a single `7034/00` request. On success `008780B0` reads the primary source, destination and 16-bit quantity. The reply continues with a one-byte count at `00876120`. Each supplementary inventory move has an operation byte of zero, two absolute slot bytes and a 16-bit quantity. The writer at `00878600` agrees. The receiver at `00D97E60` applies the primary move first, then calls `00D986B0` for the additional rows.
 
 Our server uses this list to put an incompatible shield or ammunition stack in the first free backpack position after a weapon change. It keeps compatible off-hands equipped. Directly equipping an incompatible off-hand still fails with `180E`. No space for the displaced item means `1807` and no changes. This is a server policy. The native packet layout alone does not establish the official server's choice of slot or which drag gestures the live client permits.
+
+Removing a sword needs just one free bag slot. If the bag is now full and the main hand is empty, equipping a bow frees its original slot for the shield. If the sword is still equipped, it takes the bow’s slot and the shield needs another free slot. Without one, the entire swap fails. Removing a bow or crossbow still stows its ammunition.
 
 Whole moves, swaps and capped merges run on a draft. The database transaction checks ownership, wallet and every affected slot, including empty destinations. Only a successful commit updates the live inventory and sends the receipt. Run the `equipment_followups` tests with the 1.696 agent and protocol packages enabled together, `--include-ignored`, local Media and a disposable `SILKROAD_TEST_DATABASE_URL`. They cover both races, complete ammo stacks, explicit refusal, full bags, stale slots, rollback and retry.
 
