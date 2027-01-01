@@ -130,7 +130,7 @@ test("local dashboard separates status, admin controls and cross-origin requests
     const savedPlan = (await (await fetch(base + "/api/overview", { headers })).json()).schedule;
     assert.equal(savedPlan.time, "04:30");
     assert.deepEqual(savedPlan.days, [1,3]);
-    for (const name of ["players", "items", "change", "restart"]) {
+    for (const name of ["players", "holdings", "radar", "map-tile", "items", "change", "restart"]) {
         const url = base + "/api/" + name;
         assert.equal((await fetch(url, { method: "POST", body: "{}" })).status, 401);
         assert.equal((await fetch(url, { method: "POST", headers: { ...headers, Origin: "https://elsewhere.invalid" }, body: "{}" })).status, 403);

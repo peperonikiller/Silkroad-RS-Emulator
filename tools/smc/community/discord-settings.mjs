@@ -35,6 +35,8 @@ function candidate(body,old){
         next[key]=value;
     }
     requireThat(typeof body.subscriptions==="boolean"&&typeof body.syncRoles==="boolean","Check sync options.");
+    requireThat(body.worldAlerts===undefined||typeof body.worldAlerts==="boolean","Check world alerts.");
+    next.worldAlerts=body.worldAlerts??old?.worldAlerts??false;
     next.subscriptions=body.subscriptions;
     next.roles=body.syncRoles?ids(roleNames,body.roles):null;
     if(next.roles)requireThat(new Set(Object.values(next.roles)).size===4,"Choose four distinct roles.");
@@ -99,7 +101,7 @@ export function discordSettings({dir,host,state,seal=protect,request=fetch}){
             unchanged(revision);
             return {revision,host,configured:!!config,paused:!!config?.paused,
                 connected:!!config&&!config.paused&&state(revision),subscriptions:!!config&&config.subscriptions!==false,
-                roles,roleError,...(config?ids(labels,config):{})};
+                worldAlerts:config?.worldAlerts===true,roles,roleError,...(config?ids(labels,config):{})};
         },
         async update(body){
             const {revision,action}=body;

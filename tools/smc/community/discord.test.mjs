@@ -57,7 +57,7 @@ test("help matches registered guild commands and never replaces unrelated comman
     }};
     await registerCommands(rest,"guild");
     await registerCommands(rest,"guild");
-    assert.deepEqual(created.sort(),["characters","events","help","link","silk","stats","status","uniques"]);
+    assert.deepEqual(created.sort(),["characters","events","guilds","help","link","parties","recruit","recruit-stop","sales","sales-stop","silk","stats","status","uniques"]);
     const help=await invoke("help",{},{channelId:"4"});
     for(const name of created)assert.ok(help.includes("/"+name));
     assert.ok(help.includes("<#2>"));assert.match(await invoke("link"),/rusty\.invalid\/#security/);

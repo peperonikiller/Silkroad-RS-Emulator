@@ -101,10 +101,10 @@ export function localAgent(key, status, audit, restart = restartAgent, request =
                     return error(409, "Restart blocked or unconfirmed. Check the service status and local agent logs.");
                 } finally { restarting = false; }
             }
-            if (!["players", "items", "change", "crest", "portraits", "map-tile", "world-report", "bot-chat", "bot-maps", "bot-character"].includes(action)) return error(404, "Unknown operation.");
+            if (!["players", "holdings", "radar", "items", "drops", "change", "crest", "portraits", "map-tile", "world-report", "bot-chat", "bot-maps", "bot-character"].includes(action)) return error(404, "Unknown operation.");
             const chatSend = action === "bot-chat" && body?.send != null;
             const training = action === "bot-character" && body?.op !== "view";
-            const write = training || action === "change" || action === "crest" || chatSend;
+            const write = (action === "drops" && body?.action === "save") || training || action === "change" || action === "crest" || chatSend;
             if (write) changes++;
             try {
                 const json = JSON.stringify(body);
@@ -119,10 +119,12 @@ export function localAgent(key, status, audit, restart = restartAgent, request =
                 if (![200, 400, 409, 503].includes(res.status)) throw new Error();
                 if(action==="bot-chat" && !res.ok)return error(res.status,"Chat unavailable. Refresh and check the current session.");
                 const data = await res.json();
-                if (training && res.ok) audit("bot-character", { character: data.id, operation: body.op });
+                if (action === "drops" && write && res.ok) audit("monster-drop", { monster: body.monster, item: body.item, ppm: body.ppm });
+                else if (training && res.ok) audit("bot-character", { character: data.id, operation: body.op });
                 else if (write && !chatSend && res.ok) audit(action==="crest"?"guild-crest":"player-change", { character: data.id, request: body.request });
                 return [res.status, data];
             } catch {
+                if (action === "drops" && write) return error(503, "Result unknown. Reload the monster before retrying.");
                 if (chatSend) return error(503, "Delivery unknown. Check chat before retrying.");
                 return error(503, write ? "Result unknown. Check the character before retrying." :
                     "Local agent unavailable. Check that the updated agent is running.");

@@ -379,3 +379,16 @@ button:disabled{opacity:.65}
  header .secondary,#communityBack{font-size:13px}
  #logout{padding:7px 10px}
 }
+#holdings { margin-block: 1rem; }
+#holdings .search { display:flex; flex-wrap:wrap; gap:.6rem; align-items:end; }
+.heldList { max-height:16rem; overflow:auto; overflow-wrap:anywhere; }
+.heldList > div { padding:.5rem .3rem; border-bottom:1px solid #ffffff20; }
+.heldList small { display:block; margin-top:.2rem; }
+
+.radarGrid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,19rem),1fr)); gap:1rem; }
+.radarTile { position:relative; aspect-ratio:1; align-self:start; background:#090e11; }
+.radarTile > * { position:absolute; inset:0; width:100%; height:100%; }
+.radarPlayer { color:#70eddd; }
+.radarMob { color:#ff9180; }
+.radarUnique { color:#ffca58; }
+#currencyTrend { width:100%; display:block; max-height:9rem; }
