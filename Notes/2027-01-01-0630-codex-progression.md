@@ -11,3 +11,4 @@ Open: live 1.696 and iSRO evidence, boss odds and drop rates, tutorial records, 
 
 In progress · Owner requested paired PRs, merge and server deployment. Rechecking upstream, isolated tests and website schema.
 Restored an isolated copy of the server database. Portal grants and sale trigger applied twice and passed permission checks. Gameplay and portal test results are recorded in docs/systems/progression-lab.md.
+Handoff · [Server #326](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/326) · [Client #215](https://github.com/peperonikiller/Silkroad-Rust-Client/pull/215). Isolated database restore and repeated companion upgrade passed. Upstream client reconciled through afd5044. The shortcut test requires a clean options profile. Live deployment and the v0.1.3 operator guide, roadmap and tracker follow after merge. F10 untouched.
