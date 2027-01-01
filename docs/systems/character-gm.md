@@ -70,3 +70,9 @@ INSERT INTO game_role_command_grants (role, command_id) VALUES ('character_gm', 
 | 49 | ClearInven | Destroys items without a way back |
 | 57, 64 | prison (name, u32), release (name) | No prison: place and unit of the time are not known. The block of an account belongs to the website |
 | 56, 65–66, 68–70, 74–77 | checksromacrouser, rotime, entergmm, pet2, reset_optlv, endofvip, vipclass, CellServerCheck, changevip | Unconfirmed semantics or missing game systems |
+
+## Rust client effective role
+
+The official 1.696 snapshot retains its existing console bit and layout. A Rust client can send 0x7F74 with a single version byte (1) after entering the world. That connection alone receives 0xBF74 containing the version byte, its own little-endian u32 world UID and a role byte. Player is 0, GM 1, EM 2, GA 3 and Developer 4. A character-only GM reports GM even when the account role is player. The query has no target or privilege input. Unsupported versions and requests outside the world receive no reply.
+
+The Rust staff UI requires the console bit and a matching GM, EM or GA reply. Command grants remain server-side. A role response grants no command rights. Reconnect after changing roles.

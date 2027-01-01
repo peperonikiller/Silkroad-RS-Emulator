@@ -3,6 +3,30 @@ use skrillax_packet::Packet;
 use skrillax_serde::*;
 use skrillax_stream::registry::PacketRegistryBuilder;
 
+/// Rust client only. A request never selects a character or asserts a role.
+#[derive(Serialize, Deserialize, ByteSize, Packet, Debug, Clone, Copy)]
+#[packet(opcode = 0x7f74)]
+pub struct RoleQuery {
+    pub version: u8,
+}
+
+#[derive(Serialize, Deserialize, ByteSize, Packet, Debug, Clone, Copy)]
+#[packet(opcode = 0xbf74)]
+pub struct RoleReply {
+    pub version: u8,
+    pub uid: u32,
+    pub role: u8,
+}
+
+impl RoleReply {
+    pub const VERSION: u8 = 1;
+    pub const PLAYER: u8 = 0;
+    pub const GM: u8 = 1;
+    pub const EM: u8 = 2;
+    pub const GA: u8 = 3;
+    pub const DEVELOPER: u8 = 4;
+}
+
 /// A point in a region and the number of the world, which is 1 for the open one.
 #[derive(Serialize, Deserialize, ByteSize, Debug, Clone, Copy, PartialEq)]
 pub struct GmPlace {
@@ -325,6 +349,7 @@ pub trait GmPacketRegistryExt {
 impl GmPacketRegistryExt for PacketRegistryBuilder {
     fn register_gm_packets(self) -> Self {
         self.register_incoming::<GmCommand>().register_outgoing::<GmResponse>()
+            .register_incoming::<RoleQuery>().register_outgoing::<RoleReply>()
     }
 }
 
