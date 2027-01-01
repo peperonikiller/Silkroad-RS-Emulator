@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import pg from "pg";
 import {randomBytes} from "node:crypto";
+import {readFileSync} from "node:fs";
 import {worldAlerts,saleAlerts,command} from "./discord-bot.mjs";
 import {world} from "./world.mjs";
 
@@ -42,6 +43,15 @@ test("Seasonal countdowns and Monday leaderboard are deduplicated",async()=>{
     assert.match(sent[0].content,/Winter.*:R>/);
     assert.match(sent[1].content,/Guilds.*Guild/);
     assert.equal(state.week,"2027-01-04");
+});
+
+test("New and upgraded websites can read faction membership without premium fields",()=>{
+    for(const file of ["provision.mjs","upgrade-grants.sql"]){
+        const sql=readFileSync(new URL(file,import.meta.url),"utf8");
+        const grant=sql.match(/GRANT\s+SELECT\s*\(([^)]+)\)\s+ON\s+user_servers\s+TO\s+rusty_website\b/i);
+        assert.ok(grant,file);
+        assert.deepEqual(grant[1].split(",").map(column=>column.trim()).sort(),["job","server_id","user_id"],file);
+    }
 });
 
 test("Job standings filter server, faction, visibility and pending deletion",async()=>{
