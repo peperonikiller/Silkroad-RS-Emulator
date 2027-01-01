@@ -44,6 +44,22 @@ impl CharacterPersistence {
         quest::save_progression(&self.pool, character, snapshot).await
     }
 
+    /// Remember whether the character shows the Beginner's Mark. False if it is not theirs.
+    pub async fn save_beginner_mark(
+        &self, owner: CharacterOwner, character: u32, shown: bool,
+    ) -> Result<bool, sqlx::Error> {
+        let result = sqlx::query(
+            "UPDATE characters SET beginner_mark = $4
+             WHERE id = $1 AND user_id = $2 AND server_id = $3 AND deletion_end IS NULL",
+        )
+        .bind(i64::from(character))
+        .bind(owner.user_id)
+        .bind(i32::from(owner.server_id))
+        .bind(shown)
+        .execute(&self.pool).await?;
+        Ok(result.rows_affected() == 1)
+    }
+
     /// The client sends one or more newly viewed guide bits, not a replacement mask.
     pub async fn mark_guide_seen(
         &self, owner: CharacterOwner, character: u32, flags: u64,

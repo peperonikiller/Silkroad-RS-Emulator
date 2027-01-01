@@ -192,7 +192,7 @@ pub(crate) fn player_visibility_update(
                         ));
                     }
                     let teams = super::arena::TeamMarks::of(contestant);
-                    if let Some(flags) = player.preferences.appearance {
+                    if let Some(flags) = player.appearance() {
                         appearances.push(silkroad_protocol::world::AppearanceUpdate { uid: entity.unique_id, flags });
                     }
                     let mut state = entity_state_from_agent(agent, dead, status_opt, entity.unique_id);

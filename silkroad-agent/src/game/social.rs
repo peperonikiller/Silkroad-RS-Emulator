@@ -16,7 +16,9 @@ use tokio::sync::oneshot::{error::TryRecvError, Receiver};
 
 pub(crate) struct Preferences {
     pub guide_flags: u64,
-    pub appearance: Option<u8>,
+    appearance: Option<u8>,
+    /// The last choice of the Beginner's Mark that is not saved yet.
+    unsaved_mark: Option<bool>,
     accepts_trades: Option<bool>,
     last_emote: Option<Duration>,
 }
@@ -26,6 +28,7 @@ impl Preferences {
         Self {
             guide_flags,
             appearance: None,
+            unsaved_mark: None,
             accepts_trades: None,
             last_emote: None,
         }
@@ -54,6 +57,30 @@ impl Preferences {
     }
 }
 
+const BEGINNER_MARK: u8 = 1;
+
+impl Player {
+    /// The display flags of B402 once the client has chosen any. The mark ends after level 20.
+    pub(crate) fn appearance(&self) -> Option<u8> {
+        let flags = self.preferences.appearance?;
+        Some(flags & !BEGINNER_MARK | if self.character.beginner_mark { BEGINNER_MARK } else { 0 })
+    }
+
+    /// Takes a 7402 and tells whether others see a change.
+    fn choose_appearance(&mut self, flags: u8) -> bool {
+        // A12AA0 consumes these three display bits. This is cosmetic only.
+        let flags = flags & 0x13;
+        let before = self.appearance();
+        let shown = flags & BEGINNER_MARK != 0;
+        if self.preferences.appearance.is_none_or(|old| old & BEGINNER_MARK != flags & BEGINNER_MARK) {
+            self.preferences.unsaved_mark = Some(shown);
+        }
+        self.preferences.appearance = Some(flags);
+        self.character.beginner_mark = Self::beginner_mark(shown, self.character.level, self.character.max_level);
+        before != self.appearance()
+    }
+}
+
 fn visible(observer: Entity, actors: &Visibility, source: EntityReference) -> bool {
     observer == source.0 || actors.entities_in_radius.contains(&source)
 }
@@ -74,10 +101,8 @@ pub(crate) fn relay(
         if player.character.state != SpawningState::Finished {
             continue;
         }
-        // A12AA0 consumes these three display bits. This is cosmetic only.
-        let flags = request.input.0 & 0x13;
-        let changed = player.preferences.appearance != Some(flags);
-        player.preferences.appearance = Some(flags);
+        let changed = player.choose_appearance(request.input.0);
+        let flags = player.appearance().unwrap_or_default();
         let source = EntityReference(request.player, *object);
         for (entity, client, visibility) in &watchers {
             if (changed || entity == request.player) && visible(entity, visibility, source) {
@@ -108,6 +133,33 @@ pub(crate) fn relay(
                 });
             }
         }
+    }
+}
+
+// The client sends 7402 only when the option changes, never at login, so the
+// choice has to be kept here. One write per character at a time, always the latest.
+pub(crate) fn save_marks(
+    mut players: Query<(Entity, &mut Player)>,
+    mut pending: Local<std::collections::HashMap<Entity, Receiver<()>>>,
+    persistence: Res<CharacterPersistenceResource>,
+    server: Res<ServerId>,
+    tasks: Res<TaskCreator>,
+    mut writes: ResMut<crate::persistence::ProgressionWrites>,
+) {
+    pending.retain(|_, done| matches!(done.try_recv(), Err(TryRecvError::Empty)));
+    for (entity, mut player) in &mut players {
+        if player.preferences.unsaved_mark.is_none() || pending.contains_key(&entity) {
+            continue;
+        }
+        let Some(shown) = player.preferences.unsaved_mark.take() else { continue };
+        let owner = CharacterOwner { user_id: player.user.id, server_id: server.0 };
+        let (db, character) = ((*persistence).clone(), player.character.id);
+        let done = writes.enqueue(&tasks, owner.user_id, async move {
+            if !matches!(db.save_beginner_mark(owner, character, shown).await, Ok(true)) {
+                tracing::warn!(character, "Cannot save the choice of the beginner's mark");
+            }
+        });
+        pending.insert(entity, done);
     }
 }
 
@@ -244,6 +296,51 @@ mod tests {
         set.entities_in_radius.clear();
         assert!(!visible(other, &set, source));
     }
+}
+
+#[test]
+fn the_beginner_mark_follows_the_option_up_to_level_20() {
+    let mut player = Player::for_test("beginner");
+    (player.character.level, player.character.max_level, player.character.beginner_mark) = (5, 5, true);
+    // Nothing chosen in this session: the spawn data alone carries the mark.
+    assert_eq!((player.appearance(), player.preferences.unsaved_mark), (None, None));
+    assert!(player.choose_appearance(0));
+    assert_eq!((player.appearance(), player.character.beginner_mark), (Some(0), false));
+    assert_eq!(player.preferences.unsaved_mark.take(), Some(false));
+    // The same choice again is no news and needs no write.
+    assert!(!player.choose_appearance(0));
+    assert_eq!(player.preferences.unsaved_mark, None);
+    assert!(player.choose_appearance(0xff));
+    assert_eq!((player.appearance(), player.preferences.unsaved_mark.take()), (Some(0x13), Some(true)));
+    // Level 21 ends it. A lost level does not bring it back, the saved choice stays.
+    (player.character.level, player.character.max_level) = (20, 21);
+    assert!(player.choose_appearance(0));
+    assert!(!player.choose_appearance(1));
+    assert_eq!((player.appearance(), player.character.beginner_mark), (Some(0), false));
+    assert_eq!(player.preferences.unsaved_mark, Some(true));
+}
+
+#[tokio::test]
+#[ignore = "local Postgres, temporary characters table only"]
+async fn the_choice_of_the_beginner_mark_is_saved_for_the_owner_only() -> Result<(), sqlx::Error> {
+    let pool = sqlx::postgres::PgPoolOptions::new()
+        .max_connections(1)
+        .connect(&std::env::var("DATABASE_URL").unwrap())
+        .await?;
+    sqlx::raw_sql(
+        "CREATE TEMP TABLE characters (id bigint, user_id int, server_id int, deletion_end timestamp, beginner_mark bool DEFAULT true NOT NULL);
+         INSERT INTO pg_temp.characters(id,user_id,server_id) VALUES(3,9,1),(4,10,1)",
+    ).execute(&pool).await?;
+    let db = silkroad_agent_persistence::CharacterPersistence::new(pool.clone());
+    let owner = CharacterOwner { user_id: 9, server_id: 1 };
+    assert!(!db.save_beginner_mark(owner, 4, false).await?);
+    assert!(!db.save_beginner_mark(CharacterOwner { server_id: 2, ..owner }, 3, false).await?);
+    for shown in [false, true, false] {
+        assert!(db.save_beginner_mark(owner, 3, shown).await?);
+        let saved: Vec<bool> = sqlx::query_scalar("SELECT beginner_mark FROM pg_temp.characters ORDER BY id").fetch_all(&pool).await?;
+        assert_eq!(saved, [shown, true]);
+    }
+    Ok(())
 }
 
 #[test]
