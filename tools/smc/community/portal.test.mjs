@@ -241,6 +241,35 @@ test("official tab names map to English store categories",async()=>{
         ["Alchemy Immortal","Alchemy Astral","Devil's Spirit","Extension Gear","Premium Tickets"]);
 });
 
+test("public iSRO bot download pairs only with its own source version",async t=>{
+    const {extras}=await import("./extras.mjs");
+    const dir=mkdtempSync(join(tmpdir(),"bot-release-"));
+    t.after(()=>rmSync(dir,{recursive:true,force:true}));
+    mkdirSync(join(dir,"downloads"));
+    const add=name=>writeFileSync(join(dir,"downloads",name),"abc");
+    const site=extras({dir});
+    const bot="RustyRoadBot-2.10.1.zip", source="RustyRoadBot-Source-2.10.1.zip";
+    add("RustyRoadBot-Source-2.11.0.zip");
+    add("RustyRoadBot.zip");
+    assert.deepEqual(await site.releases(),[]);
+    add("RustyRoadBot-2.9.0.zip");
+    add("RustyRoadBot-2.10.1.zip.bak");
+    add(bot);
+    assert.deepEqual((await site.releases()).map(f=>f.name),[bot]);
+    await assert.rejects(site.send("RustyRoadBot-Source-2.11.0.zip",{}),e=>e.status===404);
+    await assert.rejects(site.send("RustyRoadBot-2.9.0.zip",{}),e=>e.status===404);
+    add(source);
+    assert.deepEqual((await site.releases()).map(f=>f.name),[bot,source]);
+    const server=createServer((req,res)=>site.send(req.url.slice(1),res));
+    await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
+    t.after(()=>server.close());
+    for(const name of [bot,source]){
+        const res=await fetch("http://127.0.0.1:"+server.address().port+"/"+name);
+        assert.equal(res.headers.get("content-disposition"),'attachment; filename="'+name+'"');
+        assert.equal(await res.text(),"abc");
+    }
+});
+
 test("launcher patcher, client and multi-client have independent downloads", async t=>{
     const {extras}=await import("./extras.mjs");
     const dir=mkdtempSync(join(tmpdir(),"release-"));

@@ -84,10 +84,13 @@ export function extras({pool,server,dir,root,agent}){
         if(!files)files=(async()=>{
             const folder=join(dir,"downloads"),out=[];
             const entries=await readdir(folder,{withFileTypes:true}).catch(e=>{if(e.code==="ENOENT")return [];throw e});
-            for(const product of ["RustyRoad-Global","RustyRoad-Launcher","RustyRoad-Launcher-Patcher","Rusty-Multi-client","RustyRoad-Press-Kit","RustyRoad","Rusty-Development-Bridge"]){
+            for(const product of ["RustyRoad-Global","RustyRoad-Launcher","RustyRoadBot","RustyRoadBot-Source","RustyRoad-Launcher-Patcher","Rusty-Multi-client","RustyRoad-Press-Kit","RustyRoad","Rusty-Development-Bridge"]){
                 if(out.some(f=>f.product==="RustyRoad-Launcher") && ["RustyRoad-Launcher-Patcher","Rusty-Multi-client"].includes(product))continue;
                 const versioned=new RegExp("^"+product+"-[0-9]+(?:[.][0-9]+)+[.]zip$");
-                const name=entries.filter(f=>f.isFile()&&versioned.test(f.name))
+                // Only offer the source archive matching the currently published bot.
+                const source=product==="RustyRoadBot-Source";
+                const paired=source&&out.find(f=>f.product==="RustyRoadBot")?.name.replace("RustyRoadBot-", "RustyRoadBot-Source-");
+                const name=entries.filter(f=>f.isFile()&&versioned.test(f.name)&&(!source||f.name===paired))
                     .map(f=>f.name).sort((a,b)=>b.localeCompare(a,"en",{numeric:true}))[0];
                 if(!name)continue;
                 const handle=await open(join(folder,name),"r");

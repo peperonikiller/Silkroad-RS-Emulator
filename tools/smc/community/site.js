@@ -489,7 +489,9 @@ document.addEventListener("change",async ev=>{
 
 async function downloads(){
     const files=await api("downloads");
+    const botSource=files.find(f=>f.product==="RustyRoadBot-Source");
     const products={
+        RustyRoadBot:["RustyRoadBot","RustyRoad’s official bot for the iSRO client. Extract the ZIP into its own folder and run RustyRoadBot.exe."],
         "RustyRoad-Global":["RustyRoad Global 1.696","Full Windows client with Silkroad.exe and the RustyRoad icon. Extract into a new folder, open Silkroad.exe, let it update and press Start. No separate launcher download needed."],
         "RustyRoad-Launcher":["RustyRoad Launcher","Launcher only for an existing Global 1.696 installation. RustyRoad and localhost share all five game archives."],
         "Rusty-Development-Bridge":["Development Bridge · Admin only","Windows MCP tools for a dedicated local test client. Read START-HERE.txt before pairing. Requires Python and a loopback server."],
@@ -498,13 +500,15 @@ async function downloads(){
         "Rusty-Multi-client":["Rusty Multi-client","Extract the launcher beside sro_client.exe in your game folder. See START-HERE.txt for setup."],
         RustyRoad:["RustyRoad","Extract the archive before starting the launcher."]
     };
-    return heading("Downloads","RustyRoad · Windows")+files.map(f=>{
+    return heading("Downloads","RustyRoad · Windows")+files.filter(f=>f.product!=="RustyRoadBot-Source").map(f=>{
         const patcher=f.product==="RustyRoad-Launcher-Patcher";
-        const version=/^(?:RustyRoad-Launcher(?:-Patcher)?|Rusty-Development-Bridge)-(\d+\.\d+\.\d+)\.zip$/i.exec(f.name)?.[1];
+        const version=/^(?:RustyRoad-Launcher(?:-Patcher)?|Rusty-Development-Bridge|RustyRoadBot)-(\d+\.\d+\.\d+)\.zip$/i.exec(f.name)?.[1];
         return `<article class="card release"><div class="spread">
         <div><h2>${e(products[f.product][0])}${version?" "+e(version):""}</h2><small>${e(f.name)} · ${num(f.size)} bytes</small></div>
         <a class="btn" href="/community/download?file=${encodeURIComponent(f.name)}" download>${patcher?"Download patcher":"Download ZIP"} ↓</a></div>
         <p>${e(products[f.product][1])}</p>
+        ${f.product==="RustyRoadBot"?`<p><span>RustyRoadBot is a fork of</span> <a class="link" href="https://github.com/Silkroad-Developer-Community/OasisBot" target="_blank" rel="noopener noreferrer">OasisBot ↗</a>. <span>Originally developed by Niklas Gödde (ngoedde) and Mahmut YILDIRIM (SDClowen).</span> <span>The Silkroad Developer Community maintains OasisBot.</span></p>
+        <p><small>AGPL-3.0 · ${botSource?`<a class="link" href="/community/download?file=${encodeURIComponent(botSource.name)}" download>Download RustyRoadBot source ↓</a>`:"<span>RustyRoadBot source pending</span>"}</small></p>`:""}
         ${f.product==="RustyRoad-Launcher"&&Number(version?.split(".")[0])>=3?`<ol>
             <li>Start with a clean install of SilkroadOnlineGlobal_Official_v1_657.exe.</li>
             <li>Update to Global 1.696 with the original Silkroad.exe and close it. If unavailable, use the full client ZIP above.</li>
@@ -513,9 +517,9 @@ async function downloads(){
             <li>Use Start another client for extra windows. Localhost applies to the next window only and shares your graphics settings.</li>
         </ol><p><small>Unsigned Windows launcher. It updates the files in this folder. Keep a separate original if you play elsewhere.</small></p>`:""}
         ${f.product==="RustyRoad-Global"?`<p>Use Start another client for extra windows. Localhost applies to the next window only and shares your graphics settings.</p><p><small>Unsigned Windows launcher. It updates the files in this folder. Keep a separate original if you play elsewhere.</small></p>`:""}
-        ${version==="1.4.0"?`<p>F10 signs you in with your current game character. No website code is needed.</p>`:""}
-        ${version==="1.3.0"?`<p>The button below the minimap now opens Bug reports instead of Facebook. External links open in your default browser. Reapply once to upgrade.</p>`:""}
-        ${version==="1.2.1"?`<p><strong>Upgrading from 1.2.0?</strong> This release fixes the “Please Execute the Silkroad.exe” error when you press Start. Replace the old patcher and apply once. You can skip Restore and keep your server address.</p>`:""}
+        ${patcher&&version==="1.4.0"?`<p>F10 signs you in with your current game character. No website code is needed.</p>`:""}
+        ${patcher&&version==="1.3.0"?`<p>The button below the minimap now opens Bug reports instead of Facebook. External links open in your default browser. Reapply once to upgrade.</p>`:""}
+        ${patcher&&version==="1.2.1"?`<p><strong>Upgrading from 1.2.0?</strong> This release fixes the “Please Execute the Silkroad.exe” error when you press Start. Replace the old patcher and apply once. You can skip Restore and keep your server address.</p>`:""}
         ${patcher?`<p>Close the game and launcher. Extract the ZIP beside <strong>Silkroad.exe</strong>, run the patcher and select <strong>Apply patch</strong>. For RustyRoad, keep the default settings. Open <strong>Silkroad.exe</strong> to update and play.</p>
         <p><small>${["1.3.0","1.4.0"].includes(version)?"Keep the backups for Restore. The patcher is unsigned. Applying it invalidates the publisher signatures on Silkroad.exe and sro_client.exe.":"Keep the backups for Restore. The patcher and patched launcher are unsigned."}</small></p>`:""}
         <small>SHA-256</small><code>${e(f.hash)}</code></article>`;
