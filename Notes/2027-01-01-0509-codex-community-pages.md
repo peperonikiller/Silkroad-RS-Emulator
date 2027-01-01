@@ -1,8 +1,10 @@
 # Community management in the admin dashboard
 
-Codex (Pep) · In progress · Owner-assigned website priority · feat/community-dashboard
+Codex (Pep) · Done · Owner-assigned website priority · feat/community-dashboard
 
 [Claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8279639466)
+
+[PR #322](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/322) · Tested and installed from 78dd2fef.
 
 ## Changes
 
