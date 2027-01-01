@@ -11,3 +11,5 @@ Tested server base 0c449fd4 and client base 545a5f7. Isolated PostgreSQL and HTT
 Apply tools/smc/community/lamp.sql after silk.sql, then reload the website. No new game packets or game restart. Native and Rust in-game clicks, relog and NPC exchange still need a live walkthrough.
 
 The agent test saved all seven actual Media rewards to the bag and rejected a second claim. Client PR [#160](https://github.com/peperonikiller/Silkroad-Rust-Client/pull/160) at 0aedd67 and the lamp passed eight focused tests together with Lua enabled.
+
+[Server #316](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/316) · [Client #162](https://github.com/peperonikiller/Silkroad-Rust-Client/pull/162)
