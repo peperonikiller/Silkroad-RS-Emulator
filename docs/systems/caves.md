@@ -35,7 +35,7 @@ A dungeon is one region with bit 15 set in its number. `dungeon/dungeoninfo.txt`
 
 Two kinds of gate exist.
 
-- **A building.** Outside, two buildings lead into the temple: 26993 in region 22347 (gate 171 to 173) and 26994 in region 21067 (gate 172 to 174). They use the normal travel menu and `705A`. The server now places both. Their `B045` has two more u16 in front of the menu: traders with hunters, and thieves (`00DC6520`).
+- **A building.** Outside, two buildings lead into the temple: 26993 in region 22347 (gate 171 to 173) and 26994 in region 21067 (gate 172 to 174). They use the normal travel menu and `705A`. With the Egypt temple enabled, the gate board replaces the zero fallback with the two job counts for copy zero of the temple and its shrines. Players in transit count at their destination. Civilians count for neither union. The server now places both. Their `B045` has two more u16 in front of the menu: traders with hunters, and thieves (`00DC6520`).
 - **A zone.** The meshes of the caves mark a surface with a name such as `GATE_DUNGEON_DH_OUT`. `EventZoneData.txt` ties the name to a gate in `TeleportData.txt`, and `TeleportLink.txt` says where it leads. The client has no request for this. The server moves a player who walks into the zone. This rule is **inferred**, not read.
 
 | Gates | From | To | Level |
@@ -68,7 +68,7 @@ The server checks each use: the player stands in the zone, is alive and has fini
 | `1C2F` | Has no right to move on | A temple gate with the suit of the other side |
 
 - **Transports.** Kind 2 stands on every gate of a town, a fortress and the temple, and on no ferry, airship or tunnel. The client says "Cannot teleport in the case of having already summoned a transport. (Can use a ferry)". So a ferry takes the transport along. That kind 2 means this rule is **inferred** from the pattern.
-- **Job suit.** `ENTER_LIMIT_CONDITION_JOB_CLOTHES_PUT_ON` is on for the temple. The guard at 171 says "Only Merchants/Hunters may enter", the one at 172 "Only Thieves may enter". The way out asks for no suit. With `jobs = false` nobody is asked. Scrolls and guild recalls into the temple do not check the suit. The limit on the balance of the two sides (70 percent, from 30 players on) is not built.
+- **Job suit.** `ENTER_LIMIT_CONDITION_JOB_CLOTHES_PUT_ON` is on for the temple. The guard at 171 says "Only Merchants/Hunters may enter", the one at 172 "Only Thieves may enter". The way out asks for no suit. With `jobs = false` nobody is asked. Scrolls and guild recalls into the temple do not check the suit. With jobs and the Egypt temple enabled, from 30 occupants onward a gate denies entry with `1C2D` if adding the entrant would put their side over 70 percent.
 
 - **From field to field.** A gate can also lead to another place outside. The server places these too: Mount Roc (160), the two pairs in Egypt (178 with 180, 179 with 181, from level 95 on the way in), and the ones for higher levels, whose menu offers no way below the level.
 - **Reply for the Roc gate.** `B045` of building 24303 has two u32 in front of its menu (`00DC6D5C`). The client prints them as "Entering Lv limit :%d ~ %d" (`00D16CE3`). The server sends 80 and its own highest level.
@@ -107,13 +107,12 @@ A field region keeps its short coordinates. All of these bytes are unchanged. A 
 | Distance at which a part of a dungeon wakes up and falls asleep | 2500 and 3500 units | `game/player_activity.rs` |
 | Height within which a floor counts | 50 units | `OBJECT_VERTICAL_TOLERANCE` |
 | Gap between two doorways that still belong together | 40 units | `DOORWAY_GAP` in `silkroad-navmesh/src/dungeon.rs` |
-| The two temple buildings report 0 players of each job union. The client shows the numbers only from 30 together on (`00D16A90`) | 0 | `game/target.rs` |
+| Both outer gates send two u16 counts before the menu in `B045`. The client displays them from 30 total occupants (`00D16A90`). | Hunters and traders together, then thieves | `game/egypt_temple/gates.rs` and `game/target.rs` |
 | Marker of a hunt in a cave points at the entrance in the field | | `game/quest.rs` |
 
 ## Not known or not built
 
 - What opens the gate from level 4 to level 5 of the tomb. The client has the texts "Gate of Sarin Tribe has opened" and "closed", but the condition is not in its files. Levels 5 and 6 stay closed until then.
-- How many players of each job union are in the temple. The server does not count them.
 - Real contents for the [treasure boxes](treasure-boxes.md) on level 2 of the tomb.
 - Wall edges with flag 32 in the files. They are treated as open.
 

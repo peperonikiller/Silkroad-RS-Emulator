@@ -637,3 +637,39 @@ fn every_way_through_the_temple_can_be_walked() {
     }
     assert!(far.is_empty(), "{far:?}");
 }
+
+#[test]
+fn both_outer_gates_report_the_unions_even_below_the_display_threshold() {
+    use crate::game::recovery::ReturnGate;
+    use silkroad_protocol::world::TargetEntityResult;
+
+    let mut game = Game::new(true);
+    let gates = [(26993, 171), (26994, 172)].map(|(ref_id, teleport_id)| {
+        let unique_id = 100_000 + ref_id;
+        let entity = game.app.world_mut().spawn((
+            GameEntity { unique_id, ref_id },
+            ReturnGate { teleport_id, has_tax: false },
+        )).id();
+        (entity, unique_id)
+    });
+    let check = |game: &Game, counts| {
+        for (entity, uid) in gates {
+            let board = game.app.world().get::<super::gates::Board>(entity).unwrap();
+            let fallback = TargetEntityResult::success_teleport_gate(uid, 1, None).with_gate_crowd(0, 0);
+            let TargetEntityResult::Success(gate) = board.complete(fallback) else {
+                panic!("expected a gate menu");
+            };
+            assert_eq!(board.crowd, Some(counts));
+            assert_eq!(gate.gate_menu(), Some((1, None)));
+        }
+    };
+    let _first = game.join(Some(HUNTER), 110, SHRINES[0].gate);
+    let _second = game.join(Some(HUNTER), 110, SHRINES[0].gate);
+    let (thief, _peer) = game.join(Some(THIEF), 110, SHRINES[0].arrival);
+    let _civilian = game.join(None, 110, SHRINES[0].gate);
+    game.app.update();
+    check(&game, (2, 1));
+    game.app.world_mut().despawn(thief);
+    game.app.update();
+    check(&game, (2, 0));
+}
