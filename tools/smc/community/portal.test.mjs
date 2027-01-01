@@ -34,6 +34,26 @@ test("Discord terms and privacy are public HTML pages with reciprocal links",asy
     }
 });
 
+test("native lamp shortcut discards game parameters and replaces the guide fragment",async t=>{
+    const dir=mkdtempSync(join(tmpdir(),"portal-lamp-"));
+    t.mock.method(pg.Pool.prototype,"query",async()=>({rows:[{elevated:false}]}));
+    const app=await site({database:"postgres://127.0.0.1/unused",root:dir,dir,
+        settings:{server:1,publicHost:"test.invalid"},mailAdapter:{enabled:false},
+        observe:async()=>null,reply(res,status,data,type){Object.assign(res,{status,data,type})}});
+    t.after(async()=>{await app.close();rmSync(dir,{recursive:true,force:true})});
+    for(const ua of ["Trident/7.0","Mozilla"]){
+        const req={url:"/genie?jid=example&key=discard",method:"GET",headers:{"user-agent":ua}};
+        const res={writeHead(status,headers){Object.assign(this,{status,headers})},end(){}};
+        assert.equal(await app.handle(req,res,true),true);
+        assert.equal(res.status,303);
+        assert.equal(res.headers.Location,"/community/magic-lamp#lamp");
+        assert.equal(res.headers["Referrer-Policy"],"no-referrer");
+        await app.handle({...req,url:"/community/magic-lamp"},res,true);
+        assert.equal(res.status,200);
+        assert.match(res.data.toString(),/lamp\.js/);
+    }
+});
+
 test("account addresses normalize and reject invalid input",()=>{
     assert.equal(email(" Test@Example.Org "),"test@example.org");
     for(const v of ["bad","a..b@example.org","test@invalid","x@a.net\r\nBCC:fake"])assert.throws(()=>email(v));

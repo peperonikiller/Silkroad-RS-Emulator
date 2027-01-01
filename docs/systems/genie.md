@@ -22,7 +22,17 @@ A successful roll commits item 41436 and journal credit together. The manager ex
 
 Homeless Genie takes one lamp per confirmation, preferring earned lamps over 41385 (10 Normal Silk) and 41401 (10 Premium Silk). A changed lamp type invalidates the offer. Each lamp occupies a slot until redeemed. An exchange replaces it in place.
 
-## Guide shortcut
+## Magic Lamp web shop
+
+The lamp below the minimap opens `/genie`. The site discards incoming parameters and replaces the fragment with a fixed redirect to `/community/magic-lamp#lamp`. Both clients share the same website account, Premium Silk wallet and Item Chest. Sign in on the website if needed. The embedded browser uses the same account checks, with a single-use ticket for every form. The daily guide remains available from the room via `/community/lamp-guide`.
+
+Apply `tools/smc/community/lamp.sql` as the schema owner after `silk.sql` and before restarting the website. Sync the Media item lookup for the configured shard. Check that `road_lamp_pool(1)` returns seven rows on Rusty. The new functions and tables are additive. Reverting the web files preserves all balances and receipts. No game process restart or new packets are required.
+
+The [2011 guide](https://www.silkroad4arab.com/vb/showthread.php?mode=threaded&p=3967715) describes Premium Silk, lamp rooms, storage and NPC coupons. RustyRoad uses 10 Premium Silk per account-bound Cleaner and one Cleaner per wish on its single shard. Local odds are 1% for the selected degree 12 rare equipment coupon, 9% for an enhancer coupon, and 45% each for HP+1000 and MP+1000. No official odds were verified. Each draw creates one Web Gacha entry (source 2). Use the [Gori exchange](item-exchange.md) for coupons. The daily lamps and Magic POP cards have their own rules.
+
+Test purchases with the restricted website role on a disposable database. Set `LAMP_TEST_OWNER` only for the isolated QA database with a name starting with `qa_lamp` and run `node --test lamp.test.mjs` from the community directory. With local `SILKROAD_MEDIA_PK2`, run `cargo test -p silkroad-agent web_lamp_rewards_reach_the_bag_once -- --ignored`. Verify the UI separately in both clients.
+
+## Daily guide
 
 Publish a pinned Help & Guides post with a staff character byline and the title **Genie's Lamp and the Daily Quest Manager**. Keep that title stable. The portal finds this public topic by title and falls back to Help & Guides when unpublished. The older browser gets the same topic rendered on the server. The shortcut uses the existing client mount point and no new packets.
 
