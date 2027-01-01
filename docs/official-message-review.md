@@ -53,7 +53,8 @@ The layouts come from the handler at the given address in the client named in [s
 | `3405` | `00D96020` | A block of chat or trade until a time | No such punishment, and the texts are Korean |
 | `30E7` | `00DC87A0` | u8. 1: more than 100 m from the transport. 2: more than 30 m from a captured monster | "You cannot move" is a rule that the server does not apply. A captive that cannot follow appears again next to its captor, see [quests](npc-quests.md) |
 | `30DC` | `00DD9E30` | u32 unused, u8. 1 starts action `80000020` of the own character | Unknown whether it ends, see [gathering](systems/gathering.md) |
-| `315A`, `315C`, `315D`, `315E`, `3161`, `B160` | `00DF9D70`, `00DF9A90`, `00DF9B90`, `00DF9B20`, `00DF9E00`, `00DF94A0` | More about lent items | Only the use of one (`715F`) is known |
+| `315A`, `315D`, `3161` | `00DF9D70`, `00DF9B90`, `00DF9E00` | Possible lent item messages | Only the use of one (`715F`) is known |
+| `315C`, `315E`, `B160` | `00DF9A90`, `00DF9B20`, `00DF94A0` | [Stall effect list](systems/item-extras.md) and cancellation reply | The list key is known. Which effects belong remains unverified. |
 | `325C`, `325D`, `325E` | `00DF9510`, `00DF9930`, `00DF96F0` | Items with a time in the bag of a pet | No such items in the bag of a pet |
 | `B0C0`, `B0C7` | `00DB8990`, `00DD4B60` | Replies to `70C0` and `70C7` | The same |
 | `B03F`, `B0F6` | `00DC6230`, `00DB9630` | Replies to `703F` and `70F6` | The same |
