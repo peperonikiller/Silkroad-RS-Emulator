@@ -301,6 +301,8 @@ pub const NPC_MENU_BIT_REPAIR: u8 = 4;
 pub const GATE_MENU_BIT_RETURN_POINT: u8 = 7;
 pub const GATE_MENU_BIT_TRAVEL: u8 = 8;
 pub const NPC_MENU_BIT_WITHDRAW_SKILL: u8 = 10;
+/// Adds no menu entry. The open shop takes transports only with it (00DBF3CE, 00CC5FF0, 00C8A7C5).
+pub const NPC_MENU_BIT_BUYS_TRANSPORT: u8 = 11;
 /// Entries of the menu in `TargetEntityResult::with_gate_rows` (00DC79B7).
 pub const GATE_MENU_BIT_ROWS: u8 = 0x1a;
 pub const NPC_MENU_BIT_GACHA: u8 = 15;
