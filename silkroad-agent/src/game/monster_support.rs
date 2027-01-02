@@ -13,7 +13,8 @@ use silkroad_protocol::combat::{ActionType, PerformActionUpdate};
 
 pub(crate) fn wild(origin: &SpawnedBy) -> bool {
     matches!(origin, SpawnedBy::Spawner(_) | SpawnedBy::Monster(_) | SpawnedBy::None
-        | SpawnedBy::Test(_) | SpawnedBy::Quest(_) | SpawnedBy::Winter(..))
+        | SpawnedBy::Test(_) | SpawnedBy::Quest(_) | SpawnedBy::Winter(..)
+        | SpawnedBy::Scroll)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

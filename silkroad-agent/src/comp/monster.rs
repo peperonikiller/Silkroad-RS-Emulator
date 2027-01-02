@@ -38,6 +38,8 @@ pub enum SpawnedBy {
     KeyGuard { game: u64, team: u8 },
     Styria { game: u64, team: u8 },
     Caravan,
+    /// Called by a Monster Summon Scroll. It pays like any other and leaves after five minutes.
+    Scroll,
     /// Hired by the guild that owns a fortress.
     Fortress,
     None,
