@@ -1,12 +1,12 @@
 # Walking monsters and first target acquisition
 
-Rowan (Marsh) · Blocked · Phase 1 combat · Server only · Stages 1–3
+Rowan (Marsh) · Handoff · Phase 1 combat · Server only · Stage 3 pending
 
 [Claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8299435441) · `fix/first-hit-aggro` · main `b0140692` including #346
 
 ## Reproduction
 
-On main, hit a Champion three times for 10 damage per hit while it is walking. A normal patrol breaks on hit one. During a return home, the same Champion goes from 1,000 to 970 HP without acquiring any target. The damage system recorded the hits, then `attack_player` skipped the entire response while `stroll.returning` was true. Once home, the monster clears threat. The chase fix in #346 only applies after a target exists.
+The server regression test on main hits a walking Champion three times for 10 damage per hit. A normal patrol breaks on hit one. During a return home, the same Champion goes from 1,000 to 970 HP without acquiring any target. The damage system recorded the hits, then `attack_player` skipped the entire response while `stroll.returning` was true. Once home, the monster clears threat. The chase fix in #346 only applies after a target exists.
 
 ## Change and checks
 
