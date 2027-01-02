@@ -2,11 +2,11 @@
 
 A Rust game server for the **international Silkroad Online 1.696 client**, with a local Windows launcher, optional community website and a separate [Rust client](https://github.com/peperonikiller/Silkroad-Rust-Client). Start with a private world on one PC. Add the portal, mail and Discord independently.
 
-**[Download v0.1.4 for Windows x64](https://github.com/peperonikiller/Silkroad-RS-Emulator/releases/download/v0.1.4/RustyRoad-Server-v0.1.4-Windows-x64.zip)** · [Source and checksums](https://github.com/peperonikiller/Silkroad-RS-Emulator/releases/tag/v0.1.4) · [Host a community server](docs/hosting.md) · [Roadmap](ROADMAP.md) · [Progress tracker](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/1) · [Contributor board](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54)
+**[Download v0.1.5 for Windows x64](https://github.com/peperonikiller/Silkroad-RS-Emulator/releases/download/v0.1.5/RustyRoad-Server-v0.1.5-Windows-x64.zip)** · [Source and checksums](https://github.com/peperonikiller/Silkroad-RS-Emulator/releases/tag/v0.1.5) · [Host a community server](docs/hosting.md) · [Roadmap](ROADMAP.md) · [Progress tracker](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/1) · [Contributor board](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54)
 
 ## Start playing locally
 
-1. Download **RustyRoad-Server-v0.1.4-Windows-x64.zip** and its matching `.sha256`. Run `Get-FileHash .\RustyRoad-Server-v0.1.4-Windows-x64.zip -Algorithm SHA256` in PowerShell and compare the whole hash. Extract the entire archive into a short, writable directory.
+1. Download **RustyRoad-Server-v0.1.5-Windows-x64.zip** and its matching `.sha256`. Run `Get-FileHash .\RustyRoad-Server-v0.1.5-Windows-x64.zip -Algorithm SHA256` in PowerShell and compare the whole hash. Extract the entire archive into a short, writable directory.
 2. Run **Start-RustyRoad.cmd**. Choose your own 1.696 directory containing `Media.pk2`, `Data.pk2`, `Map.pk2` and `Particles.pk2`. Add `Music.pk2` for launcher downloads. The portable distribution includes its own Python and PostgreSQL. Game archives and player accounts are excluded.
 3. Wait for **RustyRoad is ready**. Check [local status](http://127.0.0.1:15337/status) for `healthy` and `accepting`. Use the compatible local launcher to register. Connect the local test client to `127.0.0.1:15779`.
 4. Press **Enter** in the console to save and stop. Keep the folder together. On an upgrade, read **START-HERE.txt** first and back up the entire stopped installation, including `world`, `.env` and `configs`.
@@ -15,7 +15,7 @@ For the website and full operations stack, follow the [source installation](#sta
 
 ## Current status
 
-**January 1, 2027 · v0.1.4** · The catalog covers both origins and includes level 140 content. Our next milestone is a verified journey from creation to the cap. [Local test evidence and gaps](docs/systems/progression-lab.md) distinguish working code, simulations and comparisons with iSRO.
+**January 1, 2027 · v0.1.5** · The catalog covers both origins and includes level 140 content. Our next milestone is a verified journey from creation to the cap. [Local test evidence and gaps](docs/systems/progression-lab.md) distinguish working code, simulations and comparisons with iSRO.
 
 | Recent work | Evidence and remaining work |
 | --- | --- |
@@ -34,6 +34,14 @@ In **Admin → Downloads**, expand the product, enter a fresh numeric version su
 The portal checks the archive before switching the download link. It keeps the current visibility, title and description. To roll back, choose an earlier ZIP under **Release** and save. Existing files cannot be overwritten.
 
 Use Node.js 24 with the portal dependencies installed. Allow requests of at least 224 KiB through your proxy. Each archive can contain up to 15,000 entries, 128 MiB compressed and 512 MiB unpacked. Check the contents and provenance yourself before publishing. Archive validation does not scan for malware.
+
+### Changes in v0.1.5
+
+- Reverse Return keeps the scroll and explains the level requirement when a map destination is above the character’s level.
+- Successful alchemy stone rolls identify the changed option and value. Skill Restore scrolls reset skills and masteries for eligible characters.
+- Community administrators can upload versioned ZIPs and roll back a download from the portal. Install the matching website dependencies before restarting the portal.
+
+The portable server uses the same 102 migrations as v0.1.4. Back up your stopped server before upgrading. Keep your existing world and settings.
 
 ### Gameplay features
 
