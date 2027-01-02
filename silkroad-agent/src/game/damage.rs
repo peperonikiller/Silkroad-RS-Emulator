@@ -616,7 +616,7 @@ pub(crate) fn attack_player(
             &DamageReceiver,
             &mut GoalTracker,
             &mut AgentStateQueue,
-            &RandomStroll,
+            &mut RandomStroll,
             &Position,
             Option<&ActiveStatusEffects>,
         ),
@@ -634,10 +634,10 @@ pub(crate) fn attack_player(
         Some((mob, goal.attack_target().filter(|_| !hp.is_dead())?))
     }));
     for event in events.read() {
-        let Ok((mob, health, receiver, mut goal, mut state, stroll, place, status)) = query.get_mut(event.target.0) else {
+        let Ok((mob, health, receiver, mut goal, mut state, mut stroll, place, status)) = query.get_mut(event.target.0) else {
             continue;
         };
-        if health.is_dead() || stroll.returning || status.is_some_and(|status| status.bad_status.has(BadStatusType::Confusion)) {
+        if health.is_dead() || status.is_some_and(|status| status.bad_status.has(BadStatusType::Confusion)) {
             continue;
         }
 
@@ -645,17 +645,28 @@ pub(crate) fn attack_player(
         let calm = event.hits.is_empty() && super::hostility::calms(event.attack.skill);
         let eligible = |ent| players.get(ent).ok().filter(|(_, pos, hp, stone)| (*stone || slots.available(mob, ent)) && !hp.is_dead()
             && pos.copy_number() == place.copy_number() && stroll.in_pursuit_area(pos.location()));
-        let preferred_entity = receiver.preferred(current_target_entity, |uid| {
-            let ent = lookup.get_entity_for_id(uid)?;
-            eligible(ent).filter(|(id, ..)| id.unique_id == uid).map(|_| ent)
-        }).or_else(|| {
-            if calm { return None; }
-            let source = match event.attack.origin {
-                crate::event::DamageOrigin::Companion(uid) => lookup.get_entity_for_id(uid)?,
-                _ => event.source.0,
-            };
-            eligible(source).map(|_| source)
-        });
+        use crate::event::DamageOrigin;
+        let source = match event.attack.origin {
+            DamageOrigin::Companion(uid) => lookup.get_entity_for_id(uid),
+            _ => Some(event.source.0),
+        };
+        let preferred_entity = if stroll.returning {
+            // Walking home suppresses sight and old threat. Only a new blow
+            // from a pursuable attacker can interrupt the return.
+            if !matches!(event.attack.origin, DamageOrigin::Direct | DamageOrigin::Companion(_))
+                || !event.hits.iter().any(|hit| hit.amount > 0 && !hit.is_blocked)
+                || !health.change.is_some_and(|delta| delta < 0)
+                || !stroll.in_pursuit_area(place.location())
+            {
+                continue;
+            }
+            source.filter(|&ent| eligible(ent).is_some())
+        } else {
+            receiver.preferred(current_target_entity, |uid| {
+                let ent = lookup.get_entity_for_id(uid)?;
+                eligible(ent).filter(|(id, ..)| id.unique_id == uid).map(|_| ent)
+            }).or_else(|| source.filter(|&ent| !calm && eligible(ent).is_some()))
+        };
 
         let Some(chosen) = preferred_entity else {
             // Nobody is hated any more. The monster lets go and walks home.
@@ -668,6 +679,9 @@ pub(crate) fn attack_player(
         };
 
         if current_target_entity != Some(chosen) {
+            if stroll.returning {
+                stroll.returning = false;
+            }
             slots.change(mob, current_target_entity, Some(chosen));
             goal.switch_goal(AgentGoal::attacking(chosen));
             state.push(Transition::force(AgentState::Idle));
