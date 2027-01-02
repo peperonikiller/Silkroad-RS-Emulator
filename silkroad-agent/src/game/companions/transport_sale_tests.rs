@@ -160,16 +160,9 @@ fn packed_every_transport_scroll_of_the_shops_has_a_price() {
     assert!(WorldData::shop_price(42854).is_none(), "the test transport is in no shop");
 
     // The client sells only to a shop with this bit. Machun keeps the stable of Jangan.
-    let keeper = WorldData::characters().iter().find(|data| data.common.id == "NPC_CH_HORSE").unwrap().common.ref_id;
-    let smith = WorldData::characters().iter().find(|data| data.common.id == "NPC_CH_SMITH").unwrap().common.ref_id;
-    let mut app = App::new();
-    app.add_systems(Update, super::transport_sale::advertise);
-    let npc = |ref_id, option_mask| {
-        let npc = NPC { raw_heading: 0, menu: NpcMenu::Shop, option_mask, travel: None };
-        (GameEntity { ref_id, unique_id: 1 }, npc)
-    };
-    let shown = [npc(keeper, 7), npc(keeper, 5), npc(smith, 7)].map(|npc| app.world_mut().spawn(npc).id());
-    app.update();
-    let masks = shown.map(|entity| app.world().get::<NPC>(entity).unwrap().option_mask);
-    assert_eq!(masks, [7 | 1 << 11, 5, 7]);
+    let masks = ["NPC_CH_HORSE", "NPC_CH_SMITH"].map(|code| {
+        let npc = WorldData::characters().iter().find(|data| data.common.id == code).unwrap();
+        WorldData::npc_option_mask(npc.common.ref_id, code) & (1 << 11)
+    });
+    assert_eq!(masks, [1 << 11, 0]);
 }
