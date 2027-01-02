@@ -538,17 +538,30 @@ fn pooled_party_beats_the_solo_finisher_and_credits_the_strongest_member() {
 }
 
 #[test]
-fn a_hit_interrupts_a_champions_patrol_but_not_its_return_home() {
+fn a_champion_reacts_to_the_first_hit_mid_walk() {
     use crate::agent::{
         component::AgentGoalReachedEvent,
         state::{Idle, MovementTarget, Moving, StateTransitionEvent, run_transitions},
     };
-    for (returning, distance, reacts) in [(false, 10., true), (true, 10., false), (true, 600., false)] {
+    for (returning, distance, crowded, reacts) in [
+        (false, 10., false, true),
+        (true, 10., false, true),
+        (true, 500., false, true),
+        (true, 501., false, false),
+        (true, 10., true, false),
+    ] {
         let mut field = Ground::new();
         field.0.add_message::<StateTransitionEvent>()
             .add_message::<AgentGoalReachedEvent>()
             .add_systems(Update, run_transitions.after(attack_player));
         let player = field.player(1, distance);
+        if crowded {
+            for uid in 20..26 {
+                let other = field.mob(uid, 0.);
+                field.0.world_mut().get_mut::<GoalTracker>(other.0).unwrap()
+                    .switch_goal(AgentGoal::attacking(player.0));
+            }
+        }
         let mob = field.mob(11, 0.);
         let mut actor = field.0.world_mut().entity_mut(mob.0);
         actor.get_mut::<Monster>().unwrap().rarity = EntityRarity::new(false, EntityRarityType::Champion);
@@ -559,14 +572,46 @@ fn a_hit_interrupts_a_champions_patrol_but_not_its_return_home() {
         actor.get_mut::<GoalTracker>().unwrap().switch_goal(AgentGoal::moving_to(end));
         actor.insert(Moving::new(MovementTarget::Location(end)));
 
-        field.hit(player, mob, 10, skill(vec![]));
+        let mut targets = Vec::new();
+        for _ in 0..3 {
+            field.hit(player, mob, 10, skill(vec![]));
+            targets.push(field.chases(mob));
+        }
         let actor = field.0.world().entity(mob.0);
-        assert_eq!(health(&field, mob), 990);
-        assert_eq!(field.chases(mob), reacts.then_some(player.0), "returning={returning}, distance={distance}");
+        assert_eq!(health(&field, mob), 970);
+        assert_eq!(targets, [reacts.then_some(player.0); 3], "returning={returning}, distance={distance}, crowded={crowded}");
         assert_eq!(actor.contains::<Moving>(), !reacts);
         assert_eq!(actor.contains::<Idle>(), reacts);
-        assert_eq!(actor.get::<RandomStroll>().unwrap().returning, returning);
+        assert_eq!(actor.get::<RandomStroll>().unwrap().returning, returning && !reacts);
     }
+}
+
+#[test]
+fn returning_monsters_ignore_damage_ticks_and_blocked_hits_but_respond_to_a_pet() {
+    let mut field = Ground::new();
+    let owner = field.player(1, 10.);
+    let pet = field.spawn(2, 20.);
+    field.0.world_mut().entity_mut(pet.0).insert(crate::game::companions::CombatPet(owner.0));
+    let mob = field.mob(11, 0.);
+    field.0.world_mut().get_mut::<RandomStroll>(mob.0).unwrap().returning = true;
+
+    let mut hit = |origin, blocked| {
+        field.0.world_mut().write_message(DamageReceiveEvent {
+            primary: mob, source: owner, target: mob, threat_pct: 100,
+            attack: SkillDefinition { origin, skill: skill(vec![]), instance: 1, prepared: false },
+            hits: vec![DamageHitInstance {
+                amount: 10, is_crit: false, is_blocked: blocked, is_knockdown: false, is_knockback: false,
+            }],
+        });
+        field.0.update();
+        (health(&field, mob), field.chases(mob))
+    };
+    assert_eq!(hit(DamageOrigin::Periodic, false), (990, None));
+    assert_eq!(hit(DamageOrigin::Direct, true), (990, None));
+    assert_eq!(hit(DamageOrigin::Companion(2), false), (980, Some(pet.0)));
+    let actor = field.0.world().entity(mob.0);
+    assert!(!actor.get::<RandomStroll>().unwrap().returning);
+    assert_eq!(actor.get::<DamageReceiver>().unwrap().total_damage_of(1), 20);
 }
 
 #[test]
