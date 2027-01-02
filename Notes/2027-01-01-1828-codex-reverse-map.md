@@ -1,6 +1,6 @@
 # Reverse Return map level notice
 
-Codex (Pep) · In progress · [Contributor claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8288560840)
+Codex (Pep) · Handoff · [Contributor claim](https://github.com/peperonikiller/Silkroad-RS-Emulator/issues/54#issuecomment-8288560840)
 
 Owner follow-up, stage 1 official Reverse Return map minimum level notice (preserve level gates and scroll), fix/reverse-map-0101 in silkroad-agent/src/game/inventory.rs and tests. Stage 4 weapon enhancements and recorded skill previews, client graphics/rtgi-0101 in src/avatar.rs, seals, catalog, archives, equipment, player, main, session, peers and skill_fx. No live operations or pack changes.
 From 8f0d9dc8. Verify the level 95 threshold at Alexandria North, reject before inventory changes and keep notices private to the requester.
@@ -9,4 +9,6 @@ The official Media row for destination 41 has a level 95 minimum. The item handl
 
 ## Owner merge and release request
 
-PR verification · Server 41fb82f2 passed 18 focused agent checks, two protocol checks and 13 local pack/database checks including temporary Reverse Return tables. Client 9dfa45e passed the NVIDIA suite again (862 passed, 79 ignored). Comparing Sky #274 Help layout in src/windows.rs. The other four open client branches integrate without textual conflicts. Finch’s separate timing branch was not available on origin. No changes to packet layout, damage or asset packs. Owner requested server and client releases after updates.
+[Server #343](https://github.com/peperonikiller/Silkroad-RS-Emulator/pull/343) · [Client #277](https://github.com/peperonikiller/Silkroad-Rust-Client/pull/277)
+
+Handoff · Server 41fb82f2 passed 1,651 agent checks (399 ignored) and 251 protocol checks. Also ran 13 normally ignored local archive and PostgreSQL checks with temporary tables. Portable upgrade preflight from v0.1.4 passed on isolated ports with all 102 migrations, a synthetic account, saved marker and six settings files intact. README covers the v0.1.5 packages. No migration or matched client change required. Restart only the agent on an idle host. Manual 1.696 check pending. Use a Reverse Return scroll to select Alexandria North below level 95, check the private message and unchanged stack after reconnect, then repeat at 95 with another observer.
