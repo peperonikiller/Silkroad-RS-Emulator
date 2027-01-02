@@ -330,6 +330,43 @@ fn stunned_agents_hold_their_goal_and_rooted_agents_only_act_in_place() {
 }
 
 #[test]
+fn a_chasing_monster_can_strike_before_reaching_its_old_waypoint() {
+    use crate::comp::monster::RandomStroll;
+    let mut app = world();
+    app.insert_resource(Navmesh::flat_for_test(at(0.).location().region()))
+        .add_systems(Update, (apply_goal, run_transitions).chain());
+    let player = spawn(&mut app, 1, 250.);
+    app.world_mut().entity_mut(player).insert(Player::for_test("target"));
+    let mob = spawn(&mut app, 2, 0.);
+    let mut actor = app.world_mut().entity_mut(mob);
+    actor.remove::<Idle>().insert((
+        monster(),
+        RandomStroll::new(at(0.).location(), 500., 1..2),
+        Moving::new(MovementTarget::Location(at(140.).position())),
+    ));
+    actor.get_mut::<GoalTracker>().unwrap().switch_goal(AgentGoal::attacking_with(player, strike()));
+    step(&mut app, 50);
+    let walking = |app: &App| {
+        let moving = app.world().get::<Moving>(mob).unwrap();
+        assert!(matches!(moving.parameter, MovementTarget::Location(end) if end == at(140.).position()));
+    };
+    walking(&app);
+
+    // Close enough but still on the far side of a wall.
+    let wall = at(0.).position().to_local().1.x + 5.;
+    app.insert_resource(Navmesh::walled_for_test(at(0.).location().region(), Some(wall)));
+    app.world_mut().entity_mut(player).insert(at(10.));
+    step(&mut app, 50);
+    walking(&app);
+
+    app.insert_resource(Navmesh::flat_for_test(at(0.).location().region()));
+    step(&mut app, 50);
+    let actor = app.world().entity(mob);
+    assert!(actor.contains::<PerformingSkill>());
+    assert!(!actor.contains::<Moving>());
+}
+
+#[test]
 fn a_root_stops_a_walk_at_once_and_reports_it() {
     let mut app = world();
     app.add_systems(Update, movement);

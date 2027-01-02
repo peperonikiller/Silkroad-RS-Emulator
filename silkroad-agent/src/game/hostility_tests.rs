@@ -538,6 +538,38 @@ fn pooled_party_beats_the_solo_finisher_and_credits_the_strongest_member() {
 }
 
 #[test]
+fn a_hit_interrupts_a_champions_patrol_but_not_its_return_home() {
+    use crate::agent::{
+        component::AgentGoalReachedEvent,
+        state::{Idle, MovementTarget, Moving, StateTransitionEvent, run_transitions},
+    };
+    for (returning, distance, reacts) in [(false, 10., true), (true, 10., false), (true, 600., false)] {
+        let mut field = Ground::new();
+        field.0.add_message::<StateTransitionEvent>()
+            .add_message::<AgentGoalReachedEvent>()
+            .add_systems(Update, run_transitions.after(attack_player));
+        let player = field.player(1, distance);
+        let mob = field.mob(11, 0.);
+        let mut actor = field.0.world_mut().entity_mut(mob.0);
+        actor.get_mut::<Monster>().unwrap().rarity = EntityRarity::new(false, EntityRarityType::Champion);
+        let mut stroll = actor.get_mut::<RandomStroll>().unwrap();
+        stroll.returning = returning;
+        stroll.home = Ground::at(-100.).location();
+        let end = Ground::at(-100.).position();
+        actor.get_mut::<GoalTracker>().unwrap().switch_goal(AgentGoal::moving_to(end));
+        actor.insert(Moving::new(MovementTarget::Location(end)));
+
+        field.hit(player, mob, 10, skill(vec![]));
+        let actor = field.0.world().entity(mob.0);
+        assert_eq!(health(&field, mob), 990);
+        assert_eq!(field.chases(mob), reacts.then_some(player.0), "returning={returning}, distance={distance}");
+        assert_eq!(actor.contains::<Moving>(), !reacts);
+        assert_eq!(actor.contains::<Idle>(), reacts);
+        assert_eq!(actor.get::<RandomStroll>().unwrap().returning, returning);
+    }
+}
+
+#[test]
 fn fresh_monsters_wait_five_seconds_for_sight_but_fight_back_immediately() {
     use crate::agent::component::MovementState;
     use std::time::Duration;

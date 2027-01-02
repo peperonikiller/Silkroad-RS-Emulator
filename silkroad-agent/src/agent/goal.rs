@@ -375,8 +375,7 @@ pub(crate) fn apply_goal(
                     continue;
                 }
 
-                // Players can interrupt walking. Monsters finish their current waypoint.
-                if idle.is_none() && (stroll.is_some() || moving.is_none()) {
+                if idle.is_none() && moving.is_none() {
                     continue;
                 }
 
@@ -418,7 +417,16 @@ pub(crate) fn apply_goal(
                     goal.reset();
                     continue;
                 }
+                // A moving target can enter reach before the chase waypoint.
+                // Keep the current leg until a strike can actually start.
+                let pursuing = stroll.is_some() && moving.is_some();
+                if pursuing && range_to_target > range_squared {
+                    continue;
+                }
                 if wild && monster_support::kind(skill).is_some() {
+                    if pursuing {
+                        continue;
+                    }
                     // Keep the hostile goal to resume after recovery. Support is centered on the caster.
                     let cast = AgentState::PerformSkill(SkillParameter::new(SkillTarget::Entity(args.target), skill));
                     state.push(Transition::create(cast, TransitionPriority::Default, true));
@@ -463,6 +471,9 @@ pub(crate) fn apply_goal(
                         AgentState::PerformSkill(SkillParameter::new(SkillTarget::Entity(args.target), skill));
                     state.push(Transition::create(target_state, TransitionPriority::Default, true));
                     goal.forget_blow();
+                } else if pursuing {
+                    // A wall still separates them. Follow the planned path around it.
+                    continue;
                 } else if rooted {
                     // It cannot walk up to the target. Another blow may reach further.
                     goal.forget_blow();
