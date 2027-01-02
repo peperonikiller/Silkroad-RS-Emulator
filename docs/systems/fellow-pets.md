@@ -29,9 +29,30 @@ Addresses are in the 1.696 client.
 - **Experience.** The columns for pets in `leveldata.txt` hold the need of each level and the most skill points that a pet can store. The rest carries over after a level. The client stops working on a gain of zero (kind 8 is checked at 00DD4096 to 00DD4106), so none is sent.
 - **Slots.** Claw 0, charm 1, saddle 2, scale 3, amulet 4, choker 5, tattoos 6 and 7, books 8 to 13. One place for a book opens at level 30 and then one every 30 levels. Column 58 of an item names the line.
 - **Skills.** A model names the first rank of six skills. Bits 0 to 5 of the switches are these, bits 6 to 11 are the books. A rank needs a level of the pet. The `pet2` parameter holds a condition, a value, whom it asks about, and a chance. The help texts in the client explain the conditions. The MP column of a skill is its cost in satiety.
-- **Supplies.** `Param5` is 1 for items of fellow pets. The first two requirements are a span of levels of the pet. The client counts 99 percent satiety as full. Its text says that a pet below 30 percent loses half of its values.
+- **Supplies.** `Param5` is 1 for items of fellow pets. The first two requirements are a span of levels of the pet. The client counts 99 percent satiety as full. Its text about half of the values below 30 percent (`UIIT_MSG_COSPETERR_HGP_30LOW`) speaks of the HGP of attack pets.
 - **Reply to an evolution.** 00DD62C0 reads kind u8 (00DD62D8), result u8 (00DD62F4), an unused u32 (00DD6359), gold u64 (00DD636B), item slot u8 (00DD637A), scroll slot u8 (00DD6389), scroll u32 (00DD6398) and model u32 (00DD63A7), in this order. The item in the scroll slot takes the first number at offset 0x30 (01065FC0). That is the item number: 01063340 looks the item data up with it. The second goes to 0x34 (01066060), where 30C9 kind 7 also puts the new model of a pet (00DD4787).
 - **Evolution.** The potion names one scroll for each line. Item 41199 writes one name with two underscores, and the server reads it as one.
+
+## Guide of the original game
+
+The owner gave a guide from April 2012 (elitepvpers, "The Fellow-Pet System") as the reference on 2027-01-01. It is a player's text, so it gives rules and few numbers.
+
+| Guide | Server |
+| --- | --- |
+| Three lines, from a scroll or by evolution with a potion. The level stays, the experience starts at 0 | Yes. The client says the same and adds that the name stays |
+| A dismissed pet goes back into its scroll. Not in combat and not while the player is dead | Yes, `440D` and `4411` |
+| With a cape the pet is dismissed and cannot be called until free PvP is off | Yes, `18B9`. `UIIT_MSG_COSPETERR_UNSUMMON_FREEBATTLE` says so for growth pets, and the client shows it with an attack pet out (00AED4E0), so it holds for both |
+| One name, then only after a Naming Scroll | Yes |
+| Own experience from hunting, never above the level of the master | Yes |
+| From level 10 a death costs experience, never a level | Yes. The amount is a local choice |
+| Satiety falls with time and with skills. At 0 no experience | Yes. The pace is a local choice |
+| From 70 percent satiety as strong as ten levels higher, up to 30 percent as ten levels lower | Yes, for the combat values and the level in the damage formula. Health stays |
+| Water of Life from shops, the enhanced one from monsters | Yes. The chance is a local choice |
+| Stones of Resurrection by level, from shops | Yes |
+| Unique skills open and grow with the level. Six places for books from monsters and quests | Yes, books from monsters |
+| A book only comes out with a Removal Rondo at a stable | No: 1.696 has the window but not the item. A book comes out like gear |
+| SP storage and "pick up items" from amulets, berserk from chokers | Yes. The second skill of every amulet in 1.696 takes the stored SP back (`P2SKILL_SPECIAL_SP_GET_A`). None picks up goods |
+| Riding needs the saddle of the Item Mall | Yes |
 
 ## Rules on the server
 
@@ -52,7 +73,7 @@ Addresses are in the 1.696 client.
 
 The normal path uses the packed cooldown and next-skill delay, skill satiety costs, growth rows and level caps. The one-second AI poll is an implementation interval. Combat formulas still use the existing player model where server formulas are unknown. The 30-second rest deadline survives reconnects.
 
-The optional `[game]` setting `fellow-local-rates = true` enables the estimated passive drain, gear wear and guaranteed evolution and transfer rules below. These are off by default. Disabled conversions return a failure before consuming any item. The passive clock counts active time only, retains partial ticks on dismissal and pauses during satiety protection.
+The optional `[game]` setting `fellow-local-rates = true` enables the estimated gear wear below. It is off by default. Hunger over time, evolution and level transfer do not depend on it any more: the guide and the texts of the client describe them. The passive clock counts active time only, retains partial ticks on dismissal and pauses during satiety protection.
 
 ## Local choices
 
@@ -62,12 +83,13 @@ The optional `[game]` setting `fellow-local-rates = true` enables the estimated 
 - It uses a skill by itself when the switch is on, the condition holds, the chance hits and the skill is ready. Buffs and heals come first, then the attack of the highest rank, then the default attack. It checks buffs once per second. Cast duration and next delay determine the pause.
 - `apru` raises the attack of the master in percent. The points of `apau` are added to the attack.
 - The protective line takes a part of the damage of its master for a number of hits, as `lkdr` says. Other pets take a direct hit of a monster that they fight, like attack pets.
-- **PvP.** Heals and attack buffs for the master, and the damage that a protective pet takes, also work in free PvP, arenas and other fights between players. The pet strikes a player exactly when its master may ([free PvP](free-pvp.md)): not in a town, not a member of the own team, not somebody hidden. Its area skills spare the party. If the cape goes, the pet stops at once. It does not attack transports in the job robbery. That the client sends the ordinary order `70C5` with a player as the target was not seen. A pet that dies this way gives nobody experience, loot or a kill.
+- **PvP.** With a cape on there is no fellow pet. Heals and attack buffs for the master, and the damage that a protective pet takes, work in guild wars, arenas and the other fights between players. The pet strikes a player exactly when its master may ([free PvP](free-pvp.md)): not in a town, not a member of the own team, not somebody hidden. Its area skills spare the party. When the fight ends, the pet stops at once. It does not attack transports in the job robbery. That the client sends the ordinary order `70C5` with a player as the target was not seen. A pet that dies this way gives nobody experience, loot or a kill.
 - An attack of a fellow pet ends the stealth or invisibility of its master, like the master's own attack. Its heals and buffs do not. The attack of an attack pet does not either, as before.
 - Only charms, scales and tattoos have durability in the client data. A tattoo loses one point after 100 hits given, a charm or scale after 100 hits taken, like the gear of a player. A smith repairs one worn piece at the price of player gear.
 - The five pieces of a new pet are worth nothing at an NPC: their sell price (column 31) is 0. No NPC in the client data sells the scrolls. So a scroll is no source of gold, and the pieces need no mark.
 - Evolution and level transfer cost only their item and always succeed. The evolved pet keeps name and level and starts without experience. After a transfer the source has level 1.
-- Death takes no experience. A revival gives full health.
+- A death by a monster from level 10 costs `death-experience-loss` percent (2) of the need of the level, as for a player, but no more than the pet has. Players do not cost experience. A revival gives full health.
+- Enhanced Water of Life drops in the field with 2 percent, one piece, in the tier of the monster ([fellow.ron](../../configs/loot/fellow.ron)). Nothing drops above level 140.
 - Stored skill points go to the master through the skill of the amulet. `3426` tells the amount and sets the number in the window to 0. The pet stays where it is.
 - Buffs, bad states and cooldowns of a pet are not stored.
 
@@ -85,7 +107,8 @@ The optional `[game]` setting `fellow-local-rates = true` enables the estimated 
 4. Put on another claw and take it off. Try one above the level of the pet and one of another line.
 5. Dismiss the pet and call it at once. The client should show the text about the pause. Try again after 30 seconds.
 6. Use a satiety potion and an HP potion. Let the pet die, use the scroll, then the revival item.
-7. Mount the pet with its saddle and ride. The second player should see it, also one who comes later. Try to use the recall skill of step 10 while riding: the client should refuse. Try to mount it in a cave or the Forgotten World.
+7. Mount the pet with its saddle and ride. The second player should see it, also one who comes later. Try to use the recall skill of step 11 while riding: the client should refuse. Try to mount it in a cave or the Forgotten World.
 8. Fight until a charm, scale or tattoo loses durability, then repair it at a smith from the window of the pet. For a piece marked **Repair invalid**, expect the same refusal as in the bag (`B547` failure `0003` for worn gear). The piece keeps its wear and magic options and the owner keeps the gold, including at levels where repairs are free.
 9. Use an evolution potion on a resting attack pet. Move a level between two resting fellow pets.
-10. Wear an amulet that stores skill points, kill monsters and use its recall skill. Compare the skill points of the character before and after, also after a login.
+10. Put on a PvP cape with a pet out. It must go, and its scroll must be refused until the cape is off.
+11. Wear an amulet that stores skill points, kill monsters and use its recall skill. Compare the skill points of the character before and after, also after a login.

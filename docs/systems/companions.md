@@ -234,7 +234,7 @@ Paying a route premium between them would allow immediate resale at a profit.
 ## Rules for attack pets
 
 - The scroll names a model of level 1. Every level is the next model of the same family, up to 140, with its own HP and skill. A new level therefore shows the pet again with a new world ID.
-- The pet attacks only monsters, also when its owner fights in free PvP. It hunts near the owner, in sight of the owner, outside towns. The owner must be alive. Every hit also passes `hostile_action_allowed`, with the owner as the attacker. In addition the damage code drops any hit of a pet on a player.
+- The pet attacks only monsters, also in a guild war. With a cape of free PvP it is sent away and cannot be called (`18B9`). It hunts near the owner, in sight of the owner, outside towns. The owner must be alive. Every hit also passes `hostile_action_allowed`, with the owner as the attacker. In addition the damage code drops any hit of a pet on a player.
 - A hit applies no states and no knockdown.
 - A hit uses the damage code of a common monster of the pet's level, with the pet's own skill and pause. The imbue, the weapon and the current action of the owner are not touched.
 - A fed, summoned attack pet earns XP from nearby monster kills even when its owner lands every hit. The server counts actual HP removed by the owner and pet together once, using the existing damage record. Damage by other players reduces that share. The owner keeps their usual reward.

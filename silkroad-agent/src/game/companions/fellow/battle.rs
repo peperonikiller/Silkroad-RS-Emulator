@@ -539,7 +539,7 @@ pub(super) struct Side {
 impl Side {
     fn of_fellow(pet: &Pet, stats: &ComputedCombatStats) -> Self {
         Self {
-            level: pet.level(),
+            level: pet.fellow.as_ref().map_or(1, |fellow| fellow.fighting_level(pet.model)),
             attack: [[stats.phy_atk_min, stats.phy_atk_max], [stats.mag_atk_min, stats.mag_atk_max]],
             hit: stats.hit_rate,
             critical: stats.crit_ratio,

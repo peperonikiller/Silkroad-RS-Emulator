@@ -21,6 +21,7 @@ use crate::event::ClientDisconnectedEvent;
 use crate::ext::{DbPool, EntityIdPool};
 use crate::game::drop::SpawnDrop;
 use crate::game::exchange::Exchanges;
+use crate::game::free_pvp::FreePvp;
 
 use crate::game::jobs::{for_goods, side_of, Career, Gain};
 use crate::game::recovery::Recovery;
@@ -236,6 +237,7 @@ pub(crate) struct Owner {
     pub(super) keeper: Option<&'static mut PetKeeper>,
     recovering: Has<Recovery>,
     status: Option<&'static ActiveStatusEffects>,
+    pvp: Option<&'static FreePvp>,
     pub(super) points: Option<&'static mut crate::comp::exp::SP>,
     pub(super) points_held: super::fellow::Held,
 }
@@ -582,6 +584,8 @@ fn check_scroll(owner: &OwnerItem, item: &Item, summoned: impl Fn(Kind) -> bool)
         return Err(INVALID_ITEM);
     } else if kind.fights() && (summoned(Kind::Attack) || summoned(Kind::Fellow)) {
         return Err(super::fellow::ONE_FIGHTER);
+    } else if kind.fights() && owner.pvp.is_some_and(|pvp| pvp.team() != 0) {
+        return Err(NOT_IN_FREE_PVP);
     } else if reference.required_level.is_some_and(|level| owner.level.current_level() < level.get()) {
         return Err(LEVEL_TOO_LOW);
     }

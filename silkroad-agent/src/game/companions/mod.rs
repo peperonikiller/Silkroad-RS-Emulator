@@ -69,6 +69,8 @@ const LEVEL_TOO_LOW: u16 = 0x1810;
 const REUSE_DELAY: u16 = 0x185b;
 const BUSY: u16 = 0x181e;
 /// The pet of the scroll is dead or its time is over.
+/// UIIT_MSG_COSPETERR_CANT_SUMMON_FREEBATTLE at 00CDF18B.
+const NOT_IN_FREE_PVP: u16 = 0x18b9;
 const PET_IS_DEAD: u16 = 0x18a4;
 const TRANSPORT_OUT: u16 = 0x185c;
 const TRANSPORT_NOT_USABLE: u16 = 0x1871;

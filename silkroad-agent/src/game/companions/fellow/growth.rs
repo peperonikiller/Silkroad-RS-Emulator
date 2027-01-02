@@ -34,6 +34,9 @@ const HUNGER_PAUSE: Duration = Duration::from_secs(5 * 60);
 const SAVE_PAUSE: Duration = Duration::from_secs(30);
 /// Skill experience for one point, as for players.
 const EXP_PER_SP: u64 = 400;
+/// How many levels a full stomach gives and an empty one takes.
+const FED_LEVELS: u8 = 10;
+const LOSES_FROM: u8 = 10;
 
 /// A row of chargrowdata.txt.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -118,9 +121,27 @@ impl Fellow {
         Growth::of(model).full_hp(self.level)
     }
 
-    /// The help text of the client halves the values below 30 percent.
-    pub(super) fn weak(&self, model: &RefCharacterData) -> bool {
-        u64::from(self.satiety) * 100 < u64::from(Growth::of(model).satiety) * 30
+    /// The guide of the original game: from 70 percent satiety it is as strong as one ten levels
+    /// higher, up to 30 percent as one ten levels lower. Its health stays that of its own level.
+    pub(super) fn fighting_level(&self, model: &RefCharacterData) -> u8 {
+        let (part, full) = (u64::from(self.satiety) * 100, u64::from(Growth::of(model).satiety));
+        if part >= full * 70 {
+            self.level.saturating_add(FED_LEVELS)
+        } else if part <= full * 30 {
+            self.level.saturating_sub(FED_LEVELS).max(1)
+        } else {
+            self.level
+        }
+    }
+
+    /// From level 10 a death costs experience, but never a level. Local choice: the same part of
+    /// the level as for a player.
+    fn loses(&self, experience: u64, percent: u8, needed: Option<u64>) -> u64 {
+        if self.level < LOSES_FROM {
+            return 0;
+        }
+        let part = u128::from(needed.unwrap_or(0)) * u128::from(percent.min(100)) / 100;
+        part.min(u128::from(experience)) as u64
     }
 
     /// Add experience as the client does (00742620): the rest stays after a
@@ -168,28 +189,31 @@ impl Fellow {
     }
 }
 
+/// What the death of a fellow pet costs. Before the change is stored.
+pub(in crate::game::companions) fn mourn(pet: &mut Pet, percent: u8) {
+    if !pet.is_dead() {
+        return;
+    }
+    if let Some(fellow) = &pet.fellow {
+        let needed = WorldData::levels().get(&fellow.level).map(|row| row.pet_exp);
+        pet.experience -= fellow.loses(pet.experience, percent, needed);
+    }
+}
+
 /// Local choice: the values follow from strength, intelligence and level in the
 /// way of a player, because the client only shows what the server sends.
 pub(super) fn stats(pet: &Pet, mods: &CombatStatModifiers) -> ComputedCombatStats {
     let Some(fellow) = &pet.fellow else { return ComputedCombatStats::default() };
-    let (strength, intelligence) = Growth::of(pet.model).points(fellow.level);
+    let level = fellow.fighting_level(pet.model);
+    let (strength, intelligence) = Growth::of(pet.model).points(level);
     let gear = super::gear::worn(pet)
         .map(|item| (item.reference, item.upgrade_level(), item.variance.unwrap_or_default()));
-    let mut stats = compute_character_combat_stats(fellow.level, strength, intelligence, 0, gear, mods);
-    if fellow.weak(pet.model) {
-        for value in [
-            &mut stats.phy_atk_min, &mut stats.phy_atk_max, &mut stats.mag_atk_min, &mut stats.mag_atk_max,
-            &mut stats.phy_def, &mut stats.mag_def, &mut stats.hit_rate, &mut stats.parry_rate,
-        ] {
-            *value /= 2.0;
-        }
-    }
-    stats
+    compute_character_combat_stats(level, strength, intelligence, 0, gear, mods)
 }
 
 /// The combat values for the window.
 pub(super) fn shown(pet: &Pet, uid: u32, stats: &ComputedCombatStats) -> FellowStats {
-    let level = pet.level();
+    let level = pet.fellow.as_ref().map_or(1, |fellow| fellow.fighting_level(pet.model));
     let (strength, intelligence) = Growth::of(pet.model).points(level);
     let small = |value: f32| value.round().clamp(0.0, f32::from(u16::MAX)) as u16;
     FellowStats {
@@ -261,12 +285,10 @@ pub(super) fn grow(
         let live = &mut active.fellow;
         live.since_save += time.delta();
         let mut store_now = live.unsaved && live.since_save >= SAVE_PAUSE;
-        if settings.fellow_local_rates {
-            if let Some(fellow) = pet.fellow.as_mut().filter(|p| p.satiety > 0 && unix_now() >= p.full_until) {
-                live.unsaved = true;
-                if fellow.advance_hunger(time.delta(), row.hunger) {
-                    changes.push(CompanionChange::Hunger(fellow.satiety));
-                }
+        if let Some(fellow) = pet.fellow.as_mut().filter(|p| p.satiety > 0 && unix_now() >= p.full_until) {
+            live.unsaved = true;
+            if fellow.advance_hunger(time.delta(), row.hunger) {
+                changes.push(CompanionChange::Hunger(fellow.satiety));
             }
         }
         let storing = skills::kept_sp(pet);
@@ -312,6 +334,23 @@ pub(super) fn grow(
 #[cfg(test)]
 pub(super) fn plain_full_hp(level: u8) -> u32 {
     PLAIN.full_hp(level)
+}
+
+#[test]
+fn satiety_is_worth_ten_levels_and_a_death_takes_no_level() {
+    let model = super::super::tests::model();
+    let mut pet = Fellow { level: 20, ..Fellow::new(model) };
+    let full = Growth::of(model).satiety;
+    for (percent, level) in [(100, 30), (70, 30), (69, 20), (31, 20), (30, 10), (0, 10)] {
+        pet.satiety = full / 100 * percent;
+        assert_eq!(pet.fighting_level(model), level, "{percent}");
+    }
+    pet.level = 4;
+    assert_eq!(pet.fighting_level(model), 1);
+    assert_eq!((pet.loses(500, 2, Some(1000)), { pet.level = 9; pet.loses(500, 2, Some(1000)) }), (0, 0));
+    pet.level = 10;
+    assert_eq!([500, 7, 0].map(|has| pet.loses(has, 2, Some(1000))), [20, 7, 0]);
+    assert_eq!((pet.loses(500, 0, Some(1000)), pet.loses(500, 2, None)), (0, 0));
 }
 
 #[test]

@@ -1,0 +1,51 @@
+// LOCAL: fellow.ron. The guide of the original game names monsters as the source of the Enhanced
+// Water of Life. It gives no chance: 2 % and one piece are our choice. Tiers follow the item levels.
+(
+    version: 1,
+    pools: [
+        (name: "fellow-water-01", entries: [
+            (weight: 1, generator: Item((code: "ITEM_PET2_GOODS_HP_POTION_B_01", amount: Fixed(1)))),
+        ]),
+        (name: "fellow-water-02", entries: [
+            (weight: 1, generator: Item((code: "ITEM_PET2_GOODS_HP_POTION_B_02", amount: Fixed(1)))),
+        ]),
+        (name: "fellow-water-03", entries: [
+            (weight: 1, generator: Item((code: "ITEM_PET2_GOODS_HP_POTION_B_03", amount: Fixed(1)))),
+        ]),
+        (name: "fellow-water-04", entries: [
+            (weight: 1, generator: Item((code: "ITEM_PET2_GOODS_HP_POTION_B_04", amount: Fixed(1)))),
+        ]),
+        (name: "fellow-water-05", entries: [
+            (weight: 1, generator: Item((code: "ITEM_PET2_GOODS_HP_POTION_B_05", amount: Fixed(1)))),
+        ]),
+        (name: "fellow-water-06", entries: [
+            (weight: 1, generator: Item((code: "ITEM_PET2_GOODS_HP_POTION_B_06", amount: Fixed(1)))),
+        ]),
+        (name: "fellow-water-07", entries: [
+            (weight: 1, generator: Item((code: "ITEM_PET2_GOODS_HP_POTION_B_07", amount: Fixed(1)))),
+        ]),
+        (name: "fellow-water-08", entries: [
+            (weight: 1, generator: Item((code: "ITEM_PET2_GOODS_HP_POTION_B_08", amount: Fixed(1)))),
+        ]),
+    ],
+    profiles: [
+        (name: "fellow-water-01", rolls: [(pool: "fellow-water-01", attempts: 1, chance: 0.02)]),
+        (name: "fellow-water-02", rolls: [(pool: "fellow-water-02", attempts: 1, chance: 0.02)]),
+        (name: "fellow-water-03", rolls: [(pool: "fellow-water-03", attempts: 1, chance: 0.02)]),
+        (name: "fellow-water-04", rolls: [(pool: "fellow-water-04", attempts: 1, chance: 0.02)]),
+        (name: "fellow-water-05", rolls: [(pool: "fellow-water-05", attempts: 1, chance: 0.02)]),
+        (name: "fellow-water-06", rolls: [(pool: "fellow-water-06", attempts: 1, chance: 0.02)]),
+        (name: "fellow-water-07", rolls: [(pool: "fellow-water-07", attempts: 1, chance: 0.02)]),
+        (name: "fellow-water-08", rolls: [(pool: "fellow-water-08", attempts: 1, chance: 0.02)]),
+    ],
+    extra_rewards: [
+        (source: Levels(min: 1, max: 70, unique: false), profile: "fellow-water-01", copies: (min: 1, max: 1)),
+        (source: Levels(min: 71, max: 80, unique: false), profile: "fellow-water-02", copies: (min: 1, max: 1)),
+        (source: Levels(min: 81, max: 90, unique: false), profile: "fellow-water-03", copies: (min: 1, max: 1)),
+        (source: Levels(min: 91, max: 100, unique: false), profile: "fellow-water-04", copies: (min: 1, max: 1)),
+        (source: Levels(min: 101, max: 110, unique: false), profile: "fellow-water-05", copies: (min: 1, max: 1)),
+        (source: Levels(min: 111, max: 120, unique: false), profile: "fellow-water-06", copies: (min: 1, max: 1)),
+        (source: Levels(min: 121, max: 130, unique: false), profile: "fellow-water-07", copies: (min: 1, max: 1)),
+        (source: Levels(min: 131, max: 140, unique: false), profile: "fellow-water-08", copies: (min: 1, max: 1)),
+    ],
+)
