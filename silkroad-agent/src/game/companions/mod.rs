@@ -126,7 +126,7 @@ pub(crate) fn install(app: &mut App) {
         )
         // A kill counts in the frame of the last hit.
         .add_systems(Update, combat::grow.after(super::damage::handle_damage).run_if(enabled))
-        .add_systems(PreUpdate, defence::bodies.run_if(enabled))
+        .add_systems(PreUpdate, (defence::bodies, transport_sale::advertise).run_if(enabled))
         .add_plugins(fellow::install)
         // Before the next frame can tick an effect on a transport.
         .add_systems(

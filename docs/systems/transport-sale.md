@@ -1,6 +1,8 @@
 # Transport sale in the 1.696 client
 
-A player can sell an empty trade transport to a stable. Summon it, get off, open the shop of a stable keeper and drag the icon of the transport onto the shop. The client asks first, then sends `70C7` with the NPC and mode 3. The transport has no ID in this request: it is the one that the sender leads.
+A player can sell an empty trade transport to a stable. Summon it, get off, open the shop of a stable keeper and hold Ctrl while you click the portrait of the transport next to the map. The client asks first, then sends `70C7` with the NPC and mode 3. The transport has no ID in this request: it is the one that the sender leads.
+
+The client offers this only at an NPC whose `B045` has menu bit `0B` (00DBF3CE). Otherwise it says that the shop does not trade this item and sends nothing. The agent gives the bit to every stable with a shop. It adds no menu entry.
 
 **Price (owner's rule).** Half of what the shops of this server ask for the scroll, rounded down. The lowest shop price counts. That gives 400 to 2,700 gold for the scrolls 43087 to 43101. A scroll that no shop sells for gold cannot be sold. The question of the client always shows 10 gold, because it reads column 31 of the character data. The gold that arrives is the half.
 
