@@ -40,6 +40,8 @@ mod raid_tests;
 mod switch_tests;
 #[cfg(test)]
 pub(in crate::game) mod tests;
+#[cfg(test)]
+mod transport_sale_tests;
 mod way;
 #[cfg(test)]
 mod way_tests;

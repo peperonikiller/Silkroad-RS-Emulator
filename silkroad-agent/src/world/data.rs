@@ -159,6 +159,16 @@ impl WorldData {
             .and_then(|shops| shops.get(&(npc_ref_id, tab, slot)))
     }
 
+    /// What the shops ask for one piece of an item that costs gold alone.
+    /// The lowest price counts, so that nobody earns by buying and selling.
+    pub(crate) fn shop_price(item: u32) -> Option<u64> {
+        NPC_SHOP_ITEMS.get()?.values()
+            .filter(|offer| offer.item_id == item && offer.units == 1 && offer.gold > 0
+                && offer.tokens.is_empty() && offer.guild_points == 0 && offer.honor_points == 0)
+            .map(|offer| offer.gold)
+            .min()
+    }
+
     pub(crate) fn sells_honor_goods(npc_ref_id: u32) -> bool {
         let sells = |(&(npc, ..), offer): (&(u32, u8, u8), &ShopOffer)| npc == npc_ref_id && offer.honor_points > 0;
         NPC_SHOP_ITEMS.get().is_some_and(|shops| shops.iter().any(sells))

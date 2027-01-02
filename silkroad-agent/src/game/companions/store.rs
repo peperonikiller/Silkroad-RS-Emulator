@@ -346,6 +346,48 @@ pub(super) async fn commit_sale(
     })
 }
 
+/// A sold transport: gold in, scroll and animal out, all or nothing.
+pub(super) async fn commit_transport(
+    pool: &PgPool, character: u32, cart: super::transport_sale::Sold, payment: Payment,
+) -> WriteOutcome {
+    let result = retry_rolled_back(|| async {
+        let mut tx = pool.begin().await?;
+        let paid = sqlx::query("UPDATE characters SET gold = $1 WHERE id = $2 AND gold = $3")
+            .bind(payment.after as i64)
+            .bind(character as i32)
+            .bind(payment.before as i64)
+            .execute(&mut *tx)
+            .await?;
+        // The items of a bag go with its pet, so one that still has any stays.
+        let retired = sqlx::query(
+            "DELETE FROM character_pets p
+             WHERE id = $1 AND character_id = $2 AND scroll_ref = $3
+               AND NOT EXISTS (SELECT 1 FROM character_pet_items WHERE pet_id = p.id)",
+        )
+        .bind(cart.id as i64)
+        .bind(character as i32)
+        .bind(cart.scroll as i32)
+        .execute(&mut *tx)
+        .await?;
+        let surrendered = sqlx::query("DELETE FROM character_items WHERE character_id = $1 AND item_obj_id = $2 AND variance = $3")
+            .bind(character as i32)
+            .bind(cart.scroll as i32)
+            .bind(cart.id as i64)
+            .execute(&mut *tx)
+            .await?;
+        if [paid, retired, surrendered].iter().any(|done| done.rows_affected() != 1) {
+            tx.rollback().await?;
+            return Ok(WriteOutcome::Uncertain);
+        }
+        let committed = tx.commit().await.map(|()| 1);
+        Ok::<_, sqlx::Error>(WriteOutcome::of(committed, character, "sold transport"))
+    });
+    result.await.unwrap_or_else(|error| {
+        tracing::error!(%error, character, pet = cart.id, "The sale of a transport was rolled back");
+        WriteOutcome::Rejected
+    })
+}
+
 /// Queue a change that concerns the pet alone.
 pub(super) fn save(writes: &mut ProgressionWrites, tasks: &TaskCreator, pool: &PgPool, player: &Player, pet: &mut Pet) {
     save_write(writes, tasks, pool, player, PetWrite::of(player.character.id, pet));

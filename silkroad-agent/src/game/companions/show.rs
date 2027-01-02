@@ -69,7 +69,8 @@ pub(in crate::game) fn replicate(
         // Logout handles transport dismissal separately before owner despawn.
         let remember = !active.ending && !active.wrecked() && scroll.is_some()
             && keeper.as_deref().and_then(|k| k.get(active.pet)).is_some_and(|p| !p.expired() && !p.is_dead());
-        if remember != active.remembered {
+        let selling = keeper.as_deref().is_some_and(|k| k.selling == Some(active.pet));
+        if remember != active.remembered && !selling {
             store::remember(&mut writes, &tasks, &pool, player, active.pet, remember);
             active.remembered = remember;
         }

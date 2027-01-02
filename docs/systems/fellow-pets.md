@@ -73,7 +73,7 @@ The optional `[game]` setting `fellow-local-rates = true` enables the estimated 
 
 ## Not built
 
-- **Removing a book (7425).** No item in the client data does this, so every request answers `4418`.
+- **Removing a book (7425).** The client has texts for a "Removal Rondo" that deletes a learned skill for gold, but no such item exists in its data, so every request answers `4418`. Nothing is missing for players: a book can be taken out of its place like gear.
 - **Skills of sockets** and the condition `mdie`. The nine skills `P2SKILL_SOCKET_*` (33796 to 33804) are the only ones with it: three raise a dead master, the others help and heal. No item and no pet links to them and their name is "Test Pet 2 Item Skill", so no player can reach them.
 - **Knockback and knockdown.** No skill of a pet (33461 to 33920) has a parameter for it in the client data, so there is nothing to build.
 
