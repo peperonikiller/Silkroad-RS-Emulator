@@ -13,3 +13,12 @@ The owner gave a guide of the original game as the reference for fellow pets. [T
 - Monsters up to level 140 drop Enhanced Water of Life.
 
 `fellow-local-rates` now only switches the wear of pet gear. No migration, no protocol change.
+
+## Checks
+
+- Official 1.696 client on the local server, 2027-01-01: with a Red Dragon out, the red cape sent it away when the countdown ended. Its scroll was then refused with `18B9`.
+- Full local check. See the pull request for the result.
+- Covered by tests only: the ten levels up and down, the experience lost by a death, the drop of Enhanced Water of Life.
+- Not run here: two winter boss tests, one GM slot test and 14 portal test files, because files or packages are missing on this PC.
+
+Local choices: the pace of hunger (300 in 5 minutes), the loss by a death (2 percent of the level) and the drop chance. The guide gives no numbers for them.
