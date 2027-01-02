@@ -61,7 +61,7 @@ pub(crate) fn do_spawn_mobs(
             },
             health: if event.ref_id == super::events::seasonal::SNOW {
                 Health::new(super::events::seasonal::SNOW_HP)
-            } else if effective_rarity.is_party() {
+            } else if effective_rarity.is_party() || matches!(event.spawner, Some(SpawnedBy::Scroll)) {
                 crate::world::spawning::monster_health(character_def.hp, effective_rarity)
             } else {
                 Health::new(super::quest_places::health(event.ref_id, character_def.hp))
@@ -91,6 +91,9 @@ pub(crate) fn do_spawn_mobs(
             goal.switch_goal(crate::agent::goal::AgentGoal::attacking(target));
             // The shipment's visibility and lifetime govern pursuit, not a fixed clock.
             spawning.insert(super::companions::ambush::Raider { owner, cart });
+        }
+        if let Some(SpawnedBy::Scroll) = event.spawner {
+            spawning.insert(crate::comp::Despawn::from(super::summon_scroll::STAYS));
         }
         if rat {
             spawning.insert(RatCombo::default());

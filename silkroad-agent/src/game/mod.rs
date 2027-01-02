@@ -101,6 +101,7 @@ pub(crate) mod prompts;
 pub(crate) mod egypt_temple;
 pub(crate) mod exchange;
 mod flowers;
+mod summon_scroll;
 mod ground;
 mod hawk;
 pub(crate) mod gathering;
@@ -198,6 +199,7 @@ impl Plugin for GamePlugin {
         trace::install(app);
         disguise::install(app);
         flowers::install(app);
+        summon_scroll::install(app);
         statues::install(app);
         weather::install(app);
         app.add_plugins(ChatPlugin)

@@ -1112,6 +1112,9 @@ pub(crate) fn handle_item_use_input(
         if settings.systems.titles && super::titles::crest::claims_item_use(&inventory, &event.input) {
             continue;
         }
+        if super::summon_scroll::claims_item_use(&inventory, &event.input) {
+            continue;
+        }
         if super::boosters::claims_item_use(&inventory, &event.input) || super::quest::claims_item_use(&inventory, &event.input) {
             continue;
         }
