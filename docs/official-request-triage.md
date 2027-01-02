@@ -153,7 +153,7 @@ The original Ghidra pass covered 113 IDs at 173 send sites, with 147 candidate w
 | 70C0 | 1 | 00893BD0 | 00DB8990 | Interacted object ID (u32) from `0085E520`. No known caller | Refusal only |
 | 70C5 | 16 | 00741120, 0075D5D0, 0087A5D0, 00880030, 00AA8410, 00AC7440, 00C0ADD0, 00C893D0, 00D89590, 00D89740, 00D89930, 00DCF190 | 00D998C0 | Companion commands | [Mount movement only](riding-horses.md), on by default |
 | 70C6 | 1 | 00D3E1F0 | 00DD78F0 | Dismiss a horse or transport, see [companions](systems/companions.md) | Built |
-| 70C7 | 1 | 00D3BF90 | 00DD4B60 | Sells the own transport to an NPC. Interacted object ID (u32) and byte 3 (00AD8670, 00AD8780) | Validated refusals only. No payout or scroll removal. See [transport sale](systems/transport-sale.md) |
+| 70C7 | 1 | 00D3BF90 | 00DD4B60 | Sells the own transport to an NPC. Interacted object ID (u32) and byte 3 (00AD8670, 00AD8780) | Built. Half of the shop price, and the scroll goes too. See [transport sale](systems/transport-sale.md) |
 | 70CB | 1 | 00D47EC0 | 00DD4C60 | [Mount state](riding-horses.md) | On by default, live check pending |
 | 70D8 | 1 | 00D46F00 | 00DC1CF0 | Current quest confirmation · `snd_quest` | Implemented with checks |
 | 70DB | 1 | 00D3CE20 | 00DE6090 | Cancels gathering with a quest item. Quest ID (u32) | Built. See [gathering](systems/gathering.md) |

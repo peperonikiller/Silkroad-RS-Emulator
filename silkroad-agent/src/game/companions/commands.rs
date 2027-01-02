@@ -70,6 +70,8 @@ pub(super) enum Effect {
     Care { slot: u8, remaining: u16, type_id: [u8; 4], care: Care },
     /// Goods bought or sold. The answer already names slot and count.
     Trade { payment: Payment, gain: Option<Gain>, escorts: Vec<Escort>, reply: Reply },
+    /// An empty transport goes back to a stable, with its scroll.
+    Sell { payment: Payment, cart: super::transport_sale::Sold },
     /// A destroyed or released transport loses its goods. They appear once that is stored.
     Raid { spoils: Vec<SpawnDrop>, rewards: Vec<Escort>, manual: bool },
     /// Goods from the ground for the bag of a transport. The drop is claimed
@@ -180,7 +182,16 @@ impl Store<'_> {
             Effect::Raid { rewards, .. } if !rewards.is_empty() => Some((None, None, rewards)),
             _ => None,
         };
-        let result = if let Some((payment, gain, escorts)) = settlement {
+        let result = if let Effect::Sell { payment, cart } = effect {
+            let character = owner.player.character.id;
+            let work = async move { store::commit_transport(&pool, character, cart, payment).await };
+            let Some(write) = self.writes.enqueue_sale(&mut self.vitals, &self.tasks, vec![account], character, work) else {
+                refuse(owner.client, &effect);
+                return;
+            };
+            keeper.selling = Some(cart.id);
+            Ticket::Wallet(write)
+        } else if let Some((payment, gain, escorts)) = settlement {
             let character = owner.player.character.id;
             let accounts = std::iter::once(account).chain(escorts.iter().map(|e| e.account)).collect();
             let shares: Vec<_> = escorts.iter().map(|e| (e.character, e.gain)).collect();
@@ -362,6 +373,7 @@ fn settle_one(
     }
     let Some(keeper) = owner.keeper.as_deref_mut() else { return false };
     keeper.locked = false;
+    keeper.selling = None;
     owner.inventory.quest_pending = false;
     if outcome == WriteOutcome::Rejected {
         refuse(owner.client, &change.effect);
@@ -389,8 +401,22 @@ fn settle_one(
         },
         _ => false,
     };
-    keeper.put(change.pet.clone());
+    if matches!(change.effect, Effect::Sell { .. }) {
+        keeper.retire(change.pet.id);
+    } else {
+        keeper.put(change.pet.clone());
+    }
     match &change.effect {
+        Effect::Sell { payment, cart } => {
+            owner.gold.payment(payment.after);
+            owner.client.send(SellTransportReply::Success(0));
+            owner.client.send(InventoryOperationResult::Success(Reply::RemovedByServer { slot: cart.slot, reason: 0 }));
+            if let Some(active) = companions.get_mut(change.player, Kind::Transport).filter(|active| active.pet == cart.id) {
+                // Its row is gone, so there is no flag left to clear.
+                active.remembered = false;
+                active.ending = true;
+            }
+        },
         Effect::Fellow(act) => act.settled(&mut owner, companions.get_mut(change.player, Kind::Fellow), &change.pet, shown),
         Effect::Summon { slot, type_id } => {
             let reply = if companions.summon(change.player, *owner.entity, *owner.position, &change.pet, ids) {
@@ -487,6 +513,7 @@ fn refuse(client: &Client, effect: &Effect) {
             client.send(InventoryOperationResult::Failure(Error::Busy));
         },
         Effect::Fellow(act) => act.refused(client),
+        Effect::Sell { .. } => client.send(SellTransportReply::Refused(super::transport_sale::NOT_CONTROLLED)),
         Effect::Raid { manual: true, .. } => client.send(PetReleaseResponse::Failure { reason: BUSY }),
         // Tried again by `raid::fall`.
         Effect::Raid { .. } => {},

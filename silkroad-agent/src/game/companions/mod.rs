@@ -16,6 +16,7 @@ mod health;
 mod logout;
 mod manage;
 mod transport_sale;
+pub(crate) use transport_sale::is_stable;
 pub(crate) use defence::{CombatPet, PetDefence};
 mod pet;
 pub(crate) mod raid;
@@ -40,6 +41,8 @@ mod raid_tests;
 mod switch_tests;
 #[cfg(test)]
 pub(in crate::game) mod tests;
+#[cfg(test)]
+mod transport_sale_tests;
 mod way;
 #[cfg(test)]
 mod way_tests;

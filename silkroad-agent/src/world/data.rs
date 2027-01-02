@@ -159,6 +159,16 @@ impl WorldData {
             .and_then(|shops| shops.get(&(npc_ref_id, tab, slot)))
     }
 
+    /// What the shops ask for one piece of an item that costs gold alone.
+    /// The lowest price counts, so that nobody earns by buying and selling.
+    pub(crate) fn shop_price(item: u32) -> Option<u64> {
+        NPC_SHOP_ITEMS.get()?.values()
+            .filter(|offer| offer.item_id == item && offer.units == 1 && offer.gold > 0
+                && offer.tokens.is_empty() && offer.guild_points == 0 && offer.honor_points == 0)
+            .map(|offer| offer.gold)
+            .min()
+    }
+
     pub(crate) fn sells_honor_goods(npc_ref_id: u32) -> bool {
         let sells = |(&(npc, ..), offer): (&(u32, u8, u8), &ShopOffer)| npc == npc_ref_id && offer.honor_points > 0;
         NPC_SHOP_ITEMS.get().is_some_and(|shops| shops.iter().any(sells))
@@ -201,6 +211,10 @@ impl WorldData {
             }
             if code_name.contains("_SMITH") {
                 mask |= 1u64 << NPC_MENU_BIT_AVATAR_MAGIC;
+            }
+            // Without this bit the client refuses the sale of a transport by itself.
+            if crate::game::companions::is_stable(code_name) {
+                mask |= 1u64 << silkroad_protocol::world::NPC_MENU_BIT_BUYS_TRANSPORT;
             }
         }
         if is_warehouse {
@@ -325,6 +339,8 @@ mod tests {
     #[test]
     fn potion_warehouse_and_standard_npc_option_masks_match_client() {
         assert_eq!(WorldData::compute_npc_option_mask(true, "NPC_CH_POTION"), 0x0407);
+        assert_eq!(WorldData::compute_npc_option_mask(true, "NPC_CH_HORSE"), 0x0807);
+        assert_eq!(WorldData::compute_npc_option_mask(false, "NPC_CH_HORSE"), 0x05);
         assert_eq!(WorldData::compute_npc_option_mask(false, "NPC_CH_WAREHOUSE_M"), 0x0D);
         assert_eq!(WorldData::compute_npc_option_mask(false, "NPC_CH_EVENT_KISAENG2"), 0x1C_0000_0005);
         assert_eq!(WorldData::compute_npc_option_mask(true, "NPC_EU_ARMOR"), 0x17);

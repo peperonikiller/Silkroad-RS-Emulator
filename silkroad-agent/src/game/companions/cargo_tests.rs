@@ -169,7 +169,7 @@ impl Game {
         self.app.world().resource::<Companions>().shown_pet(player, CART)
     }
 
-    fn carter(&mut self, outfit_kind: u8) -> (Entity, skrillax_server::DetachedPeer) {
+    pub(super) fn carter(&mut self, outfit_kind: u8) -> (Entity, skrillax_server::DetachedPeer) {
         let (owner, peer) = self.join(1, &[(8, outfit(outfit_kind)), (17, cart_scroll())]);
         self.app.world_mut().entity_mut(owner).insert((PetKeeper::new([cart(3)]), Career::default()));
         (owner, peer)
@@ -181,7 +181,8 @@ fn transport_sale_requires_one_matching_scroll_and_an_empty_unmounted_cart() {
     use super::transport_sale::check_cart;
     let mut keeper = PetKeeper::new([cart(3)]);
     let bag = main_bag(&[(17, cart_scroll())]);
-    assert_eq!(check_cart(&keeper, CART, false, &bag), Ok(()));
+    let sold = super::transport_sale::Sold { id: CART, scroll: 15, slot: 17 };
+    assert_eq!(check_cart(&keeper, CART, false, &bag), Ok(sold));
     assert_eq!(check_cart(&keeper, CART, true, &bag), Err(0x4409));
     assert_eq!(check_cart(&keeper, CART + 1, false, &bag), Err(0x4407));
     assert_eq!(check_cart(&keeper, CART, false, &main_bag(&[])), Err(0x4407));
@@ -213,7 +214,7 @@ fn sale_retries_with_no_open_shop_leave_the_transport_scroll_and_wallet_alone() 
         assert_eq!(game.cart(owner), Some(uid));
         assert_eq!(game.app.world().get::<GoldPouch>(owner).unwrap().amount(), gold);
         let bag = game.app.world().get::<crate::comp::inventory::PlayerInventory>(owner).unwrap();
-        assert_eq!(super::transport_sale::check_cart(game.keeper(owner), CART, false, bag), Ok(()));
+        assert!(super::transport_sale::check_cart(game.keeper(owner), CART, false, bag).is_ok());
         assert!(game.app.world().resource::<Pending>().0.is_empty());
     }
 }

@@ -316,6 +316,9 @@ pub(crate) struct PetKeeper {
     pub(super) resume: Vec<u64>,
     /// A change of a pet and possibly the main bag is on its way to the database.
     pub(super) locked: bool,
+    /// The transport whose sale is on its way to the database. Its row may be
+    /// gone already, so nothing else may be saved about it.
+    pub(super) selling: Option<u64>,
     /// A transport walks behind its owner.
     pub(super) leading: bool,
     /// Pets that are stored but could not be read. Their scrolls stay locked.
@@ -329,7 +332,7 @@ pub(crate) struct PetKeeper {
 
 impl PetKeeper {
     pub(super) fn new(pets: impl IntoIterator<Item = Pet>) -> Self {
-        Self { resume: Vec::new(), pets: pets.into_iter().map(|pet| (pet.id, pet)).collect(), locked: false, leading: false, unreadable: HashSet::new(), working: true, target_trade: false, next_care: HashMap::new() }
+        Self { resume: Vec::new(), pets: pets.into_iter().map(|pet| (pet.id, pet)).collect(), locked: false, selling: None, leading: false, unreadable: HashSet::new(), working: true, target_trade: false, next_care: HashMap::new() }
     }
 
     /// A number that no pet of this player has.
