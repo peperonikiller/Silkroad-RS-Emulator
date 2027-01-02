@@ -610,6 +610,20 @@ pub(crate) fn handle_buyback_input(
     }
 }
 
+fn reject_low_reverse_level(client: &Client, dest: &silkroad_data::teleport::OptionalTeleportLocation, level: u8) -> bool {
+    use silkroad_protocol::chat::{ChatSource, ChatUpdate};
+
+    if !dest.active || dest.name_key == "xxx" || u16::from(level) >= dest.min_level {
+        return false;
+    }
+    client.send(ItemUseResponse::Failure { error_code: LEVEL_TOO_LOW });
+    client.send(ChatUpdate::new(ChatSource::Notice, format!(
+        "Reverse Return requires level {} for this destination. You are level {level}. Your scroll was not used.",
+        dest.min_level
+    )));
+    true
+}
+
 fn reject_repair(client: &Client, error_code: u16) {
     use silkroad_protocol::chat::{ChatSource, ChatUpdate};
 
@@ -1201,7 +1215,17 @@ pub(crate) fn handle_item_use_input(
                 continue;
             }
             let target = match reverse {
-                Some(ReverseTarget::Location(id)) => optional_teleport_to_id(id, level.current_level(), &navmesh),
+                Some(ReverseTarget::Location(id)) => {
+                    // iSRO closes the map silently on a rejected item use. Reply to the owner
+                    // before scheduling a return, starting cooldowns or mutating the stack.
+                    let current = level.current_level();
+                    if WorldData::optional_teleports().get(&id)
+                        .is_some_and(|dest| reject_low_reverse_level(client, dest, current))
+                    {
+                        continue;
+                    }
+                    optional_teleport_to_id(id, current, &navmesh)
+                }
                 Some(ReverseTarget::Party(_)) => reverse_party_pos,
                 Some(other) => player.reverse.destination(other),
                 None => None,
@@ -1882,10 +1906,48 @@ pub(crate) fn expire_flower_buffs(
 #[cfg(test)]
 mod item_use_tests {
     use super::*;
+
     use silkroad_data::common::{RefCommon, RefOrigin};
     use silkroad_data::itemdata::{RefBiologicalType, RefItemData, RefItemRarity};
     use silkroad_game_base::{BagSlot, ChangeTracked};
     use std::time::Duration;
+
+    #[test]
+    fn reverse_map_notice_uses_the_active_destinations_minimum() {
+        use silkroad_protocol::chat::{ChatSource, ChatUpdate};
+
+        let mut dest: silkroad_data::teleport::OptionalTeleportLocation =
+            "1\t41\t0\tSN_ZONE_21836_16\t23603\t1030\t80\t512\t1\t-1\t1\t95\t999".parse().unwrap();
+        let (connection, peer) = skrillax_server::Connection::detached();
+        let client = Client(connection);
+        for level in [90, 94] {
+            assert!(reject_low_reverse_level(&client, &dest, level));
+            assert!(matches!(peer.sent().unwrap().into_packet::<ItemUseResponse>(),
+                Ok(ItemUseResponse::Failure { error_code: LEVEL_TOO_LOW })));
+            let notice = peer.sent().unwrap().into_packet::<ChatUpdate>().ok().unwrap();
+            assert!(matches!(notice.source, ChatSource::Notice));
+            assert_eq!(notice.message, format!(
+                "Reverse Return requires level 95 for this destination. You are level {level}. Your scroll was not used."));
+        }
+        assert!(!reject_low_reverse_level(&client, &dest, 95));
+        assert!(dest.available(95));
+        dest.active = false;
+        assert!(!reject_low_reverse_level(&client, &dest, 90));
+        dest.active = true;
+        dest.name_key = "xxx".into();
+        assert!(!reject_low_reverse_level(&client, &dest, 90));
+        assert!(peer.sent().is_none());
+    }
+
+    #[test]
+    fn rejected_reverse_scroll_preserves_the_stack() {
+        let (mut inventory, slot) = inventory_with(ObjectConsumable::Scroll(ObjectConsumableScroll::Reverse));
+        let word = inventory.get_item_at(slot).unwrap().reference.common.type_id.to_packed_le_bytes();
+        assert!(take_usable_item(&mut inventory, &use_request(slot, word), 90, None, None,
+            &ActiveStatusEffects::default()).is_err());
+        assert_eq!(inventory.get_item_at(slot).unwrap().stack_size(), 2);
+        assert!(inventory.changes().is_empty());
+    }
 
     #[test]
     #[ignore = "requires SILKROAD_MEDIA_PK2"]
