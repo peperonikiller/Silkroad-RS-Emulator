@@ -692,10 +692,6 @@ fn a_level_moves_from_one_resting_pet_to_another() {
         origin: 0,
         action: FellowGrowthAction::TransferLevel { item_slot, source_slot, target_slot },
     };
-    game.send(owner, request(19, 17, 18));
-    assert!(matches!(answers(&peer)[..], [Got::Growth(FellowGrowthResponse::Transfer { result: TransferResult::Failed { .. } })]));
-    assert_eq!((game.amount(owner, 19), game.waiting()), (2, 0));
-    game.app.world_mut().resource_mut::<GameConfig>().fellow_local_rates = true;
     for (request, wanted) in [
         (request(19, 18, 17), LEVEL_NOT_HIGHER), (request(19, 17, 17), LEVEL_NOT_HIGHER),
         (request(17, 17, 18), WRONG_STATE), (request(19, 17, 30), WRONG_STATE),
@@ -802,7 +798,6 @@ fn an_evolution_potion_turns_an_attack_pet_into_a_fellow_pet() {
         let ask = |scroll_slot: u8, choice: u8| FellowGrowthRequest {
             origin: 0, action: FellowGrowthAction::Evolve { item_slot: 18, scroll_slot, choice },
         };
-        game.app.world_mut().resource_mut::<GameConfig>().fellow_local_rates = true;
         game.send(owner, ask(17, 3));
         game.send(owner, ask(18, choice));
         assert_eq!((answers(&peer).len(), game.waiting()), (2, 0));
@@ -898,7 +893,14 @@ fn a_fellow_pet_fights_grows_and_dies() {
     assert!(answers(&peer).iter().any(|m| matches!(m, Got::Removal(CANNOT_FIND_SKILL))));
 
     // The monster that it fights strikes back until it dies. Its owner stays whole.
-    game.pet(owner, DINO).hp = 1;
+    let needed = WorldData::levels().get(&10).unwrap().pet_exp;
+    let percent = 2;
+    game.app.world_mut().resource_mut::<GameConfig>().death_experience_loss = percent;
+    {
+        let mut pet = game.pet(owner, DINO);
+        (pet.hp, pet.experience) = (1, needed / 2);
+        pet.fellow.as_mut().unwrap().level = 10;
+    }
     for instance in 1..=30 {
         {
             let mut pets = game.app.world_mut().resource_mut::<Companions>();
@@ -916,6 +918,8 @@ fn a_fellow_pet_fights_grows_and_dies() {
         }
     }
     assert!(game.out(owner).is_none() && game.pet(owner, DINO).is_dead());
+    let left = (game.pet(owner, DINO).level(), game.pet(owner, DINO).experience);
+    assert_eq!(left, (10, needed / 2 - needed * u64::from(percent) / 100));
     assert_eq!(game.app.world().get::<Health>(owner).unwrap().current_health, 100);
     answers(&peer);
     game.use_slot(owner, 17, vec![]);
@@ -926,7 +930,7 @@ fn a_fellow_pet_fights_grows_and_dies() {
 #[test]
 #[ignore = "set SILKROAD_MEDIA_PK2 and SILKROAD_DATA_PK2 to local 1.696 archives"]
 fn a_fellow_pet_strikes_only_whom_its_master_may_strike() {
-    use crate::game::free_pvp::FreePvp;
+    use crate::game::contest::Contests;
     load();
     let (nav, home, field) = open_ground(200.0);
     let mut game = kennel();
@@ -939,10 +943,11 @@ fn a_fellow_pet_strikes_only_whom_its_master_may_strike() {
     let rival_uid = game.app.world().get::<GameEntity>(rival).unwrap().unique_id;
     let reference = EntityReference(rival, *game.app.world().get::<GameEntity>(rival).unwrap());
     let full = 100_000;
+    let war = |side: u64| if side == 0 { Contests::default() } else { Contests::at_war(side) };
     let cases = [(1, 2, true), (0, 2, false), (1, 0, false), (1, 1, false), (0, 0, false)];
     for (own, other, allowed) in cases {
         for (player, team) in [(owner, own), (rival, other)] {
-            game.app.world_mut().entity_mut(player).insert((FreePvp::in_team(team), Health::new(full)));
+            game.app.world_mut().entity_mut(player).insert((war(team), Health::new(full)));
         }
         game.app.world_mut().get_mut::<Visibility>(owner).unwrap().entities_in_radius.insert(reference);
         game.wait(100);
@@ -957,16 +962,33 @@ fn a_fellow_pet_strikes_only_whom_its_master_may_strike() {
         assert_eq!(left < full, allowed, "{own} against {other}: {left}");
         assert_eq!(game.app.world().get::<Health>(owner).unwrap().current_health, full);
     }
-    // The fight ends with the cape, without a new order.
-    game.app.world_mut().entity_mut(owner).insert(FreePvp::in_team(1));
-    game.app.world_mut().entity_mut(rival).insert((FreePvp::in_team(2), Health::new(full)));
+    // The fight ends with the war, without a new order.
+    game.app.world_mut().entity_mut(owner).insert(war(1));
+    game.app.world_mut().entity_mut(rival).insert((war(2), Health::new(full)));
     game.wait(100);
     game.send(owner, command(uid, COMPANION_ATTACK, Some(rival_uid)));
-    game.app.world_mut().entity_mut(rival).insert((FreePvp::in_team(0), Health::new(full)));
+    game.app.world_mut().entity_mut(rival).insert((war(0), Health::new(full)));
     for _ in 0..50 {
         game.wait(100);
     }
     assert_eq!(game.app.world().get::<Health>(rival).unwrap().current_health, full);
+}
+
+/// With the cape of free PvP no pet fights: it goes, and its scroll does not call it.
+#[test]
+fn a_cape_sends_the_pet_away_until_it_is_off() {
+    use crate::game::free_pvp::FreePvp;
+    let mut game = kennel();
+    let (owner, peer) = game.master(vec![fellow(DINO, 5, dino(), 30)], &[(17, scroll_of(DINO))], place(1000.0));
+    game.call(owner);
+    game.app.world_mut().entity_mut(owner).insert(FreePvp::in_team(1));
+    game.wait(100);
+    assert!(game.out(owner).is_none());
+    answers(&peer);
+    game.use_slot(owner, 17, vec![]);
+    assert!(matches!(answers(&peer)[..], [Got::Used(Some(super::super::NOT_IN_FREE_PVP))]));
+    game.app.world_mut().entity_mut(owner).insert(FreePvp::in_team(0));
+    game.call(owner);
 }
 
 #[test]

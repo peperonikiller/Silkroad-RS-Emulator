@@ -177,9 +177,9 @@ fn an_attack_pet_shows_its_growth_and_refuses_wrong_targets() {
     assert_eq!(growth, Some((55, 7, 4_000)));
 
     let (stranger, _other) = game.join(2, &[]);
-    // Even opponents in free PvP are no prey for a pet.
-    for (player, team) in [(owner, 1), (stranger, 2)] {
-        game.app.world_mut().entity_mut(player).insert(crate::game::free_pvp::FreePvp::in_team(team));
+    // Even opponents in a guild war are no prey for a pet.
+    for (player, side) in [(owner, 1), (stranger, 2)] {
+        game.app.world_mut().entity_mut(player).insert(crate::game::contest::Contests::at_war(side));
     }
     let object = *game.app.world().get::<GameEntity>(stranger).unwrap();
     let mut view = game.app.world_mut().get_mut::<Visibility>(owner).unwrap();

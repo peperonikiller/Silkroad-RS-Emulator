@@ -177,6 +177,9 @@ ground items. One 35% roll for 1â€“3 enhancers uses a single copy and a uni
 Ordinary loot multipliers do not change these chances or amounts. Named assignments and level
 bands may both apply. Test the combined totals whenever adding profiles.
 
+`fellow.ron` gives Enhanced Water of Life for fellow pets the same way, in the eight level tiers of the
+items up to 140. The 2% are a local choice.
+
 ### Unique loot
 
 See `uniques.ron`. `unique_loot` names one profile and the pools that it replaces. It applies to

@@ -107,7 +107,7 @@ pub(super) fn suffer(
     mut companions: ResMut<Companions>,
     mut owners: Query<(Collector, Has<Recovery>)>,
     clients: Query<&Client, Without<Recovery>>,
-    time: Res<Time>,
+    (time, settings): (Res<Time>, Res<GameConfig>),
     (mut writes, tasks, pool): (ResMut<ProgressionWrites>, Res<TaskCreator>, Res<DbPool>),
 ) {
     for (&(entity, _), active) in companions.fighters() {
@@ -130,6 +130,7 @@ pub(super) fn suffer(
             active.body.status.bad_status.clear_all();
         }
         if pet.hp != before {
+            super::fellow::growth::mourn(pet, settings.death_experience_loss);
             store::save(&mut writes, &tasks, &pool, owner.player, pet);
         }
         // A kit can kill a zombie. That change is stored already.

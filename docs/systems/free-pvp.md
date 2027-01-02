@@ -43,6 +43,7 @@ The team matters. The client only lets you attack a player when both have a team
 - The loser loses no items, no EXP and no durability. The winner gets no loot, EXP, quest credit, berserk points or unique kill.
 - The team stays after death and after a teleport. It is off after a new login.
 - Monsters behave as before.
+- Attack and [fellow pets](fellow-pets.md) go when the cape comes and cannot be called with it (`18B9`).
 - Players can only hurt monsters and allowed opponents. Pets and NPCs cannot be hurt. Target support never hands over a player.
 
 ## With other systems

@@ -133,6 +133,7 @@ impl PetDefence<'_, '_> {
             if self.settings.as_ref().is_some_and(|cfg| cfg.fellow_local_rates) {
                 super::fellow::gear::wear(uid, pet, false, self.clients.get(entity).ok());
             }
+            super::fellow::growth::mourn(pet, self.settings.as_ref().map_or(0, |cfg| cfg.death_experience_loss));
             store::save(writes, tasks, pool, owner, pet);
             if pet.hp > 0 && self.settings.as_ref().is_some_and(|settings| settings.systems.pet_extras) {
                 active.body.suffer_from(skill, event.source.1.unique_id);
@@ -145,7 +146,9 @@ impl PetDefence<'_, '_> {
 
 impl PetDefence<'_, '_> {
     /// What is left of a hit after a fellow pet took its part for its master.
-    pub fn share(&mut self, owner: Entity, player: &Player, amount: u32, magical: bool) -> u32 {
+    pub fn share(&mut self, source: Entity, owner: Entity, player: &Player, amount: u32, magical: bool) -> u32 {
+        // As for a player, only a monster costs experience.
+        let cost = if self.monsters.contains(source) { self.settings.as_ref().map_or(0, |cfg| cfg.death_experience_loss) } else { 0 };
         let (Some(active), Some(writes), Some(tasks), Some(pool)) =
             (&mut self.active, &mut self.writes, &self.tasks, &self.pool)
         else {
@@ -160,6 +163,7 @@ impl PetDefence<'_, '_> {
         let taken = active.fellow.guarded(amount, magical);
         if taken > 0 {
             pet.hp = pet.hp.saturating_sub(taken);
+            super::fellow::growth::mourn(pet, cost);
             store::save(writes, tasks, pool, player, pet);
             show_health(active, pet.hp, EntityBarUpdateSource::Damage, |viewer| self.clients.get(viewer).ok());
         }

@@ -9,6 +9,7 @@ use crate::comp::visibility::Visibility;
 use crate::comp::inventory::PlayerInventory;
 use crate::comp::{EntityReference, GameEntity};
 use crate::ext::EntityIdPool;
+use crate::game::free_pvp::FreePvp;
 use crate::game::jobs::Dress;
 use crate::game::recovery::Recovery;
 use silkroad_game_base::SpawningState;
@@ -21,6 +22,7 @@ use std::collections::HashSet;
 
 type OwnerView<'a> = (
     &'a Position, &'a GameEntity, &'a Player, &'a PlayerInventory, Option<&'a mut PetKeeper>, Has<Recovery>, Dress,
+    Option<&'a FreePvp>,
 );
 
 /// Show, hide and remove pets. Loading players see nothing: the client builds
@@ -48,7 +50,7 @@ pub(in crate::game) fn replicate(
     }
     companions.0.retain(|&(entity, kind), active| {
         let owner = owners.get_mut(entity).ok().filter(|(_, object, ..)| **object == active.owner);
-        let Some((position, _, player, inventory, mut keeper, recovering, dress)) = owner else {
+        let Some((position, _, player, inventory, mut keeper, recovering, dress, pvp)) = owner else {
             active.hide(&clients);
             let _ = ids.return_id(active.object.unique_id);
             return false;
@@ -61,6 +63,8 @@ pub(in crate::game) fn replicate(
         let called = transport && active.pet == summons::CALLED;
         // Nobody leads a transport without the outfit.
         active.ending |= transport && dress.side().is_none();
+        // UIIT_MSG_COSPETERR_UNSUMMON_FREEBATTLE: no pet fights beside a cape.
+        active.ending |= kind.fights() && pvp.is_some_and(|pvp| pvp.team() != 0);
         // A destroyed transport never comes back into view. It stays until the
         // loss of its goods is stored, see `raid::fall`.
         let laden = keeper.as_deref().and_then(|keeper| keeper.get(active.pet)).is_some_and(|pet| pet.bag.items().next().is_some());

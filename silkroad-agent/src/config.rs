@@ -84,7 +84,7 @@ pub(crate) struct GameConfig {
     /// `pickup_hold`, which keeps it in bounds.
     #[serde(default = "pickup_delay_ms")]
     pub(crate) pickup_delay_ms: u16,
-    /// Optional local balance rules without authoritative server evidence.
+    /// Wear of the gear of fellow pets, at a pace that no source gives.
     #[serde(default)]
     pub(crate) fellow_local_rates: bool,
     /// The fights in the dungeons. Without them every dungeon is closed.

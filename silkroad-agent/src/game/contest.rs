@@ -35,6 +35,11 @@ pub(crate) struct Contests(Vec<Side>);
 #[allow(dead_code)] // Used by the systems that start fights.
 impl Contests {
     /// Replaces an earlier entry with the same kind and id.
+    #[cfg(test)]
+    pub(crate) fn at_war(side: u64) -> Self {
+        Self(vec![Side { kind: ContestKind::GuildWar, id: 1, side }])
+    }
+
     pub(crate) fn join(&mut self, entry: Side) {
         self.leave(entry.kind, entry.id);
         self.0.push(entry);
