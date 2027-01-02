@@ -10,7 +10,6 @@ use crate::comp::GameEntity;
 use crate::game::exchange::Exchanges;
 use crate::game::inventory::merchant;
 use crate::world::{EntityLookup, WorldData};
-use silkroad_protocol::world::{NPC_MENU_BIT_BUYS_TRANSPORT, NPC_MENU_BIT_SHOP};
 
 const NO_TRANSPORT: u16 = 0x4406;
 pub(super) const NOT_CONTROLLED: u16 = 0x4407;
@@ -32,18 +31,8 @@ pub(super) fn payout(shop_price: u64, gold: u64) -> Option<Payment> {
     Some(Payment { before: gold, after })
 }
 
-fn is_stable(code: &str) -> bool {
+pub(crate) fn is_stable(code: &str) -> bool {
     code.starts_with("NPC_") && code.contains("_HORSE")
-}
-
-/// Without this bit the client refuses the sale by itself and sends nothing.
-pub(super) fn advertise(mut npcs: Query<(&GameEntity, &mut NPC), Added<NPC>>) {
-    for (entity, mut npc) in &mut npcs {
-        let code = WorldData::characters().find_id(entity.ref_id).map(|data| data.common.id.as_str());
-        if npc.option_mask & (1 << NPC_MENU_BIT_SHOP) != 0 && code.is_some_and(is_stable) {
-            npc.option_mask |= 1 << NPC_MENU_BIT_BUYS_TRANSPORT;
-        }
-    }
 }
 
 pub(super) fn check_cart(keeper: &PetKeeper, id: u64, mounted: bool, inventory: &Inventory) -> Result<Sold, u16> {
